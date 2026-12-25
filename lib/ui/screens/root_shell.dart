@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/theme/nouveau_theme.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori/ui/screens/schedule_screen.dart';
 import 'package:shiori/ui/screens/shelf_screen.dart';
-import 'package:shiori/ui/widgets/prism_glass_bar.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({
@@ -82,80 +81,12 @@ class _RootShellState extends State<RootShell> {
 
   @override
   Widget build(BuildContext context) {
-    final disableMotion = MediaQuery.disableAnimationsOf(context);
-    final duration = disableMotion
-        ? Duration.zero
-        : const Duration(milliseconds: 420);
-
-    return Scaffold(
-      extendBody: true,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 840;
-
-          final content = IndexedStack(
-            index: _selectedIndex,
-            children: List<Widget>.generate(_pages.length, (index) {
-              final active = index == _selectedIndex;
-              return AnimatedOpacity(
-                opacity: active ? 1.0 : 0.0,
-                duration: duration,
-                curve: NouveauMotion.curve,
-                child: AnimatedSlide(
-                  offset: active ? Offset.zero : const Offset(0, 0.012),
-                  duration: duration,
-                  curve: NouveauMotion.curve,
-                  child: _pages[index],
-                ),
-              );
-            }),
-          );
-
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(left: isWide ? 86 : 0),
-                child: content,
-              ),
-              if (isWide)
-                Positioned(
-                  left: 16,
-                  top: 0,
-                  bottom: 0,
-                  child: SafeArea(
-                    child: Center(
-                      child: PrismGlassDock(
-                        selectedIndex: _selectedIndex,
-                        onSelect: _onSelectTab,
-                        icons: _dockIcons,
-                        labels: _dockLabels,
-                        vertical: true,
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 14,
-                  child: SafeArea(
-                    top: false,
-                    child: Center(
-                      child: PrismGlassDock(
-                        selectedIndex: _selectedIndex,
-                        onSelect: _onSelectTab,
-                        icons: _dockIcons,
-                        labels: _dockLabels,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+    return NouveauAdaptiveShell(
+      selectedIndex: _selectedIndex,
+      onSelect: _onSelectTab,
+      icons: _dockIcons,
+      labels: _dockLabels,
+      pages: _pages,
     );
   }
 }
