@@ -1,0 +1,47 @@
+name: shiori
+description: Shiori (栞) — Art Nouveau third-party Android client for 9anime.ms.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.7.0
+  html: ^0.15.5
+  shared_preferences: ^2.5.0
+  media_kit: ^1.2.0
+  media_kit_video: ^2.0.0
+  media_kit_libs_android_video: ^1.3.6
+  media_kit_libs_windows_video: ^1.0.10
+  webview_flutter: ^4.13.0
+  webview_flutter_android: ^4.13.0
+  wakelock_plus: ^1.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/rules/9anime_ms.json
+  fonts:
+    - family: PlayfairDisplay
+      fonts:
+        - asset: assets/fonts/PlayfairDisplay-Variable.ttf
+        - asset: assets/fonts/PlayfairDisplay-Italic-Variable.ttf
+          style: italic
+    - family: LXGWWenKai
+      fonts:
+        - asset: assets/fonts/LXGWWenKaiLite-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
+          weight: 600
+        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
+          weight: 700
