@@ -19,6 +19,10 @@ dependencies:
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.13.0
   wakelock_plus: ^1.4.0
+  shiori_ui:
+    git:
+      url: https://github.com/SXP-Simon/shiori-ui.git
+      ref: main
 
 dev_dependencies:
   flutter_test:
@@ -29,19 +33,3 @@ flutter:
   uses-material-design: true
   assets:
     - assets/rules/9anime_ms.json
-  fonts:
-    - family: PlayfairDisplay
-      fonts:
-        - asset: assets/fonts/PlayfairDisplay-Variable.ttf
-        - asset: assets/fonts/PlayfairDisplay-Italic-Variable.ttf
-          style: italic
-    - family: LXGWWenKai
-      fonts:
-        - asset: assets/fonts/LXGWWenKaiLite-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
-          weight: 600
-        - asset: assets/fonts/LXGWWenKaiLite-Medium.ttf
-          weight: 700
