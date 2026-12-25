@@ -477,7 +477,7 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "1ef78d75657853d41fc34e2fb93de1ae06ec114a"
+      resolved-ref: eac76c660ebbef4600bbd854770b7522db1417dc
       url: "https://github.com/SXP-Simon/shiori-ui.git"
     source: git
     version: "0.2.0"

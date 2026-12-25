@@ -6,11 +6,8 @@ import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/main.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/theme/nouveau_ornaments.dart';
-import 'package:shiori/theme/nouveau_palette.dart';
-import 'package:shiori/theme/nouveau_theme.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
-import 'package:shiori/ui/widgets/prism_glass_bar.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 
 class _FakeNineAnimeClient extends NineAnimeClient {
   _FakeNineAnimeClient(this.detail);
@@ -290,6 +287,82 @@ void main() {
       find.text('Frieren: Beyond Journey\'s End').last,
     );
     expect(firstResumeSize.height, lessThan(80));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ScheduleScreen renders NouveauDayPillStrip and NouveauVineTimelineRow', (
+    WidgetTester tester,
+  ) async {
+    final controller = await _buildTestController(tester);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ShioriApp(controller: controller));
+    await tester.pump(const Duration(milliseconds: 650));
+
+    await tester.tap(find.text('放送表'));
+    await tester.pump(const Duration(milliseconds: 650));
+
+    expect(find.byType(NouveauDayPillStrip), findsOneWidget);
+    expect(find.byType(NouveauVineTimelineRow), findsOneWidget);
+    expect(find.text('Frieren: Beyond Journey\'s End'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('DiscoverScreen renders NouveauSearchBar, toggles NouveauFilterPanel, and shows NouveauPosterCard', (
+    WidgetTester tester,
+  ) async {
+    final controller = await _buildTestController(tester);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ShioriApp(controller: controller));
+    await tester.pump(const Duration(milliseconds: 650));
+
+    await tester.tap(find.text('探索'));
+    await tester.pump(const Duration(milliseconds: 650));
+
+    expect(find.byType(NouveauSearchBar), findsOneWidget);
+    expect(find.byType(NouveauFilterPanel), findsOneWidget);
+    expect(find.byType(NouveauPosterCard), findsWidgets);
+
+    await tester.tap(find.text('筛选'));
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.text('题材'), findsOneWidget);
+    expect(find.text('音轨'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ShelfScreen settings tab renders NouveauBotanicalOrb and opens NouveauGlassBottomSheet', (
+    WidgetTester tester,
+  ) async {
+    final controller = await _buildTestController(tester);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(ShioriApp(controller: controller));
+    await tester.pump(const Duration(milliseconds: 650));
+
+    await tester.tap(find.text('设置'));
+    await tester.pump(const Duration(milliseconds: 650));
+
+    expect(find.byType(NouveauBotanicalOrb), findsNWidgets(4));
+
+    await tester.scrollUntilVisible(
+      find.text('+ 导入规则'),
+      240,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('+ 导入规则'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.byType(NouveauGlassBottomSheet), findsOneWidget);
+    expect(find.text('导入 KazumiRules 规则'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
