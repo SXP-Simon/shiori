@@ -396,49 +396,50 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           ),
         ),
 
-        // Floating frosted top controls
+        // Minimal whisper-light corner controls so backdrop artwork stays unobstructed
         SafeArea(
           bottom: false,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1100),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
                 child: Row(
-              children: [
-                _GlassCircleButton(
-                  tooltip: '返回',
-                  icon: Icons.arrow_back_rounded,
-                  onTap: () => Navigator.of(context).maybePop(),
-                ),
-                const Spacer(),
-                PrismSegmentedPill<TitleLanguage>(
-                  compact: true,
-                  selected: widget.controller.titleLanguage,
-                  onChanged: widget.controller.setTitleLanguage,
-                  options: const [
-                    PillOption(value: TitleLanguage.en, label: 'EN'),
-                    PillOption(value: TitleLanguage.jp, label: '日本語'),
+                  children: [
+                    IconButton(
+                      tooltip: '返回',
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(blurRadius: 10, color: Colors.black87),
+                        ],
+                      ),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: isBookmarked ? '取消收藏' : '收藏番剧',
+                      icon: Icon(
+                        isBookmarked
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        color: isBookmarked ? NouveauColors.gold : Colors.white,
+                        shadows: const [
+                          Shadow(blurRadius: 10, color: Colors.black87),
+                        ],
+                      ),
+                      onPressed: () {
+                        final payload = _bookmarkPayload();
+                        if (payload != null) {
+                          widget.controller.toggleBookmark(payload);
+                        }
+                      },
+                    ),
                   ],
                 ),
-                const SizedBox(width: 8),
-                _GlassCircleButton(
-                  tooltip: isBookmarked ? '取消收藏' : '收藏番剧',
-                  icon: isBookmarked
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_border_rounded,
-                  iconColor: isBookmarked ? NouveauColors.gold : null,
-                  onTap: () {
-                    final payload = _bookmarkPayload();
-                    if (payload != null) {
-                      widget.controller.toggleBookmark(payload);
-                    }
-                  },
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
           ),
         ),
 
@@ -483,21 +484,37 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                     ],
                     const SizedBox(height: 14),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: NouveauVineButton(
-                        icon: Icons.play_arrow_rounded,
-                        label: primaryAction.label,
-                        onPressed: primaryAction.watchUrl.isEmpty
-                            ? null
-                            : () => _openTheater(
-                                  watchUrl: primaryAction.watchUrl,
-                                  initialProgress: progress,
-                                  initialAudio: progress?.audio ??
-                                      widget.controller.preferredAudio,
-                                ),
-                      ),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: NouveauVineButton(
+                            icon: Icons.play_arrow_rounded,
+                            label: primaryAction.label,
+                            onPressed: primaryAction.watchUrl.isEmpty
+                                ? null
+                                : () => _openTheater(
+                                      watchUrl: primaryAction.watchUrl,
+                                      initialProgress: progress,
+                                      initialAudio: progress?.audio ??
+                                          widget.controller.preferredAudio,
+                                    ),
+                          ),
+                        ),
+                        PrismSegmentedPill<TitleLanguage>(
+                          compact: true,
+                          selected: widget.controller.titleLanguage,
+                          onChanged: widget.controller.setTitleLanguage,
+                          options: const [
+                            PillOption(value: TitleLanguage.en, label: 'EN'),
+                            PillOption(value: TitleLanguage.jp, label: '日本語'),
+                          ],
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -911,126 +928,101 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: visibleEpisodes.map((ep) {
-              final isCurrent = currentEp == ep.number;
-              final isWatched = watchedSet.contains(ep.number);
-
-              final Color bg;
-              final Color fg;
-              final Color borderColor;
-              if (isCurrent) {
-                bg = scheme.primary;
-                fg = scheme.onPrimary;
-                borderColor = NouveauColors.gold.withValues(alpha: 0.72);
-              } else if (isWatched) {
-                bg = NouveauColors.gold.withValues(alpha: 0.14);
-                fg = scheme.onSurface;
-                borderColor = NouveauColors.gold.withValues(alpha: 0.68);
-              } else {
-                bg = scheme.surfaceContainerLow;
-                fg = scheme.onSurface;
-                borderColor = palette.goldStroke;
-              }
-
-              return PrismPress(
-                onTap: () => _openTheater(
-                  watchUrl: ep.watchUrl,
-                  initialProgress: progress,
-                  initialAudio:
-                      progress?.audio ?? widget.controller.preferredAudio,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final cols = w >= 860 ? 12 : (w >= 520 ? 6 : 4);
+              const gap = 10.0;
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: visibleEpisodes.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: gap,
+                  mainAxisSpacing: gap,
+                  mainAxisExtent: 42,
                 ),
-                scaleDown: 0.94,
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 52, minHeight: 38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: borderColor,
-                      width: isCurrent || isWatched ? 1.2 : 1.0,
+                itemBuilder: (context, idx) {
+                  final ep = visibleEpisodes[idx];
+                  final isCurrent = currentEp == ep.number;
+                  final isWatched = watchedSet.contains(ep.number);
+
+                  final Color bg;
+                  final Color fg;
+                  final Color borderColor;
+                  if (isCurrent) {
+                    bg = scheme.primary;
+                    fg = scheme.onPrimary;
+                    borderColor = NouveauColors.gold.withValues(alpha: 0.72);
+                  } else if (isWatched) {
+                    bg = NouveauColors.gold.withValues(alpha: 0.14);
+                    fg = scheme.onSurface;
+                    borderColor = NouveauColors.gold.withValues(alpha: 0.68);
+                  } else {
+                    bg = scheme.surfaceContainerLow;
+                    fg = scheme.onSurface;
+                    borderColor = palette.goldStroke;
+                  }
+
+                  return PrismPress(
+                    onTap: () => _openTheater(
+                      watchUrl: ep.watchUrl,
+                      initialProgress: progress,
+                      initialAudio:
+                          progress?.audio ?? widget.controller.preferredAudio,
                     ),
-                    boxShadow: isCurrent
-                        ? [
-                            BoxShadow(
-                              color: scheme.primary.withValues(alpha: 0.32),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ]
-                        : const [],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (isCurrent) ...[
-                        const PlayingWaveBars(
-                          color: NouveauColors.gold,
-                          size: 12,
+                    scaleDown: 0.94,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: borderColor,
+                          width: isCurrent || isWatched ? 1.2 : 1.0,
                         ),
-                        const SizedBox(width: 6),
-                      ],
-                      Text(
-                        '${ep.number}',
-                        textAlign: TextAlign.center,
-                        style: textTheme.labelMedium?.copyWith(
-                          color: fg,
-                          fontWeight:
-                              isCurrent ? FontWeight.w700 : FontWeight.w600,
-                        ),
+                        boxShadow: isCurrent
+                            ? [
+                                BoxShadow(
+                                  color: scheme.primary.withValues(alpha: 0.32),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : const [],
                       ),
-                    ],
-                  ),
-                ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (isCurrent) ...[
+                            const PlayingWaveBars(
+                              color: NouveauColors.gold,
+                              size: 11,
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          Text(
+                            '${ep.number}',
+                            textAlign: TextAlign.center,
+                            style: textTheme.labelMedium?.copyWith(
+                              color: fg,
+                              fontWeight: isCurrent
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               );
-            }).toList(),
+            },
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _GlassCircleButton extends StatelessWidget {
-  const _GlassCircleButton({
-    required this.icon,
-    required this.onTap,
-    required this.tooltip,
-    this.iconColor,
-  });
-
-  final IconData icon;
-  final VoidCallback onTap;
-  final String tooltip;
-  final Color? iconColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.nouveau.scheme;
-    return Tooltip(
-      message: tooltip,
-      child: PrismPress(
-        onTap: onTap,
-        scaleDown: 0.92,
-        borderRadius: BorderRadius.circular(999),
-        child: PrismGlassSurface(
-          borderRadius: BorderRadius.circular(999),
-          padding: const EdgeInsets.all(9),
-          blur: 18,
-          child: Icon(
-            icon,
-            size: 20,
-            color: iconColor ?? scheme.onSurface,
-          ),
-        ),
       ),
     );
   }

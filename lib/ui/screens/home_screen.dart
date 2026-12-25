@@ -62,6 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_) => TheaterScreen(
             controller: widget.controller,
             watchUrl: item.directWatchUrl,
+            infoUrl: item.infoUrl,
             initialAudio: widget.controller.preferredAudio,
           ),
         ),
@@ -77,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => TheaterScreen(
           controller: widget.controller,
           watchUrl: progress.episodeWatchUrl,
+          infoUrl: progress.infoUrl,
           initialProgress: progress,
           initialAudio: progress.audio,
         ),

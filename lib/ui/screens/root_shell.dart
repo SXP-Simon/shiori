@@ -22,10 +22,11 @@ class RootShell extends StatefulWidget {
 
 class _RootShellState extends State<RootShell> {
   static const List<IconData> _dockIcons = <IconData>[
-    Icons.auto_stories_rounded,
+    Icons.home_rounded,
     Icons.schedule_rounded,
     Icons.explore_rounded,
     Icons.bookmark_rounded,
+    Icons.tune_rounded,
   ];
 
   static const List<String> _dockLabels = <String>[
@@ -33,6 +34,7 @@ class _RootShellState extends State<RootShell> {
     '放送表',
     '探索',
     '书签匣',
+    '设置',
   ];
 
   final ValueNotifier<int> _shelfPaneNotifier = ValueNotifier<int>(0);
@@ -54,6 +56,10 @@ class _RootShellState extends State<RootShell> {
         controller: widget.controller,
         onGoDiscover: () => _onSelectTab(2),
         paneNotifier: _shelfPaneNotifier,
+      ),
+      ShelfScreen(
+        controller: widget.controller,
+        settingsOnly: true,
       ),
     ];
   }

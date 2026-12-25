@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart' hide AudioTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -42,6 +43,7 @@ class TheaterScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.watchUrl,
+    this.infoUrl,
     this.animeDetail,
     this.initialProgress,
     this.initialAudio,
@@ -49,6 +51,7 @@ class TheaterScreen extends StatefulWidget {
 
   final AppController controller;
   final String watchUrl;
+  final String? infoUrl;
   final AnimeDetail? animeDetail;
   final WatchProgress? initialProgress;
   final AudioTrack? initialAudio;
@@ -75,6 +78,50 @@ class _TheaterScreenState extends State<TheaterScreen> {
 (function() {
   if (window.__shioriSnifferInstalled) return;
   window.__shioriSnifferInstalled = true;
+
+  // Fix Android WebView touch race in anisrc HTML5 player (.vp):
+  // 1. On touch tap, Android WebView emits a synthetic mousemove right BEFORE
+  //    pointerup's 260ms toggle timer runs. mousemove calls Xt() which adds
+  //    .vp--ui, so 260ms later pointerup sees .vp--ui === true and IMMEDIATELY
+  //    removes it (flashing controls open for 260ms and slamming them shut!).
+  // 2. Android WebView also emits synthetic mouseleave after touch lift, which
+  //    hides .vp--ui after 600ms.
+  // Blocking touch-derived mousemove/mouseleave eliminates both races cleanly.
+  try {
+    var __lastTouchAt = 0;
+    document.addEventListener('touchstart', function() {
+      __lastTouchAt = Date.now();
+    }, { capture: true, passive: true });
+    document.addEventListener('touchend', function() {
+      __lastTouchAt = Date.now();
+    }, { capture: true, passive: true });
+    document.addEventListener('mousemove', function(ev) {
+      var fromTouch = (ev.sourceCapabilities && ev.sourceCapabilities.firesTouchEvents) ||
+                      (Date.now() - __lastTouchAt < 900);
+      if (fromTouch) {
+        ev.stopImmediatePropagation();
+      }
+    }, true);
+    function blockLeave(ev) {
+      var t = ev.target;
+      if (!t || !t.classList) return;
+      if (t.id === 'vp' || t.classList.contains('vp') || t.classList.contains('vp-bottom')) {
+        ev.stopImmediatePropagation();
+      }
+    }
+    window.addEventListener('mouseleave', blockLeave, true);
+    document.addEventListener('mouseleave', blockLeave, true);
+    document.addEventListener('pointerleave', blockLeave, true);
+    document.addEventListener('mouseout', function(ev) {
+      var t = ev.target;
+      if (t && (t.id === 'vp' || (t.classList && t.classList.contains('vp-bottom')))) {
+        if (!ev.relatedTarget) {
+          ev.stopImmediatePropagation();
+        }
+      }
+    }, true);
+  } catch (_) {}
+
   function report(url) {
     try {
       if (!url || typeof url !== 'string') return;
@@ -145,6 +192,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   late String _currentWatchUrl;
   late AudioTrack _currentAudio;
+  AnimeDetail? _detail;
   WatchSession? _session;
   List<_ServerOption> _options = const [];
   int _selectedOptionIndex = 0;
@@ -174,6 +222,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void initState() {
     super.initState();
     _currentWatchUrl = widget.watchUrl;
+    _detail = widget.animeDetail;
     _currentAudio = widget.initialAudio ??
         widget.initialProgress?.audio ??
         widget.controller.preferredAudio;
@@ -185,7 +234,39 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     _enableWakelock();
     _startProgressTimer();
+    _loadDetailIfMissing();
     _resolveAndPlay(preservePositionSeconds: null);
+  }
+
+  Future<void> _loadDetailIfMissing() async {
+    if (_detail != null) return;
+    final candidates = <String>[
+      (widget.infoUrl ?? '').trim(),
+      (widget.initialProgress?.infoUrl ?? '').trim(),
+    ];
+    final infoUrl = candidates.firstWhere(
+      (u) => u.isNotEmpty,
+      orElse: () {
+        final slug = _effectiveSlug.trim();
+        return slug.isNotEmpty ? 'https://9anime.ms/info/$slug' : '';
+      },
+    );
+    if (infoUrl.isEmpty) return;
+    try {
+      final fetched = await widget.controller.client.fetchDetail(infoUrl);
+      if (!mounted || _detail != null) return;
+      setState(() {
+        _detail = fetched;
+        if (fetched.episodes.length > _rangeChunkSize) {
+          final curEp = _currentEpisodeNumber;
+          final idx = fetched.episodes.indexWhere((e) => e.number == curEp);
+          if (idx >= 0) {
+            _selectedRangeIndex = idx ~/ _rangeChunkSize;
+          }
+        }
+      });
+      _syncControlNotifiers();
+    } catch (_) {}
   }
 
   @override
@@ -288,6 +369,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _persistProgressNow() {
+    if (_webViewActive) return;
     final slug = _effectiveSlug;
     if (slug.isEmpty) return;
 
@@ -298,7 +380,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final durSec = _duration.inSeconds;
     if (posSec <= 0 && durSec <= 0 && _session == null) return;
 
-    final detail = widget.animeDetail;
+    final detail = _detail;
     final prev = widget.controller.progressFor(slug) ?? widget.initialProgress;
     final enTitle = _session?.enTitle.isNotEmpty == true
         ? _session!.enTitle
@@ -309,7 +391,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     final progress = WatchProgress(
       slug: slug,
-      infoUrl: detail?.infoUrl ?? prev?.infoUrl ?? '',
+      infoUrl: detail?.infoUrl ?? prev?.infoUrl ?? widget.infoUrl ?? '',
       enTitle: enTitle,
       jpTitle: jpTitle,
       posterUrl: detail?.posterUrl ?? prev?.posterUrl ?? '',
@@ -328,7 +410,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   int get _currentEpisodeNumber {
     if (_session != null) return _session!.episodeNumber;
-    final episodes = widget.animeDetail?.episodes;
+    final episodes = _detail?.episodes;
     if (episodes != null) {
       for (final ep in episodes) {
         if (ep.watchUrl == _currentWatchUrl) return ep.number;
@@ -341,7 +423,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (_session != null && _session!.nextWatchUrl.isNotEmpty) {
       return _session!.nextWatchUrl;
     }
-    final episodes = widget.animeDetail?.episodes;
+    final episodes = _detail?.episodes;
     if (episodes != null && episodes.isNotEmpty) {
       final cur = _currentEpisodeNumber;
       final idx = episodes.indexWhere((e) => e.number == cur);
@@ -397,7 +479,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
 
       // Sync episode range pill
-      final episodes = widget.animeDetail?.episodes;
+      final episodes = _detail?.episodes;
       if (episodes != null && episodes.length > _rangeChunkSize) {
         final ordered =
             _episodesDescending ? episodes.reversed.toList() : episodes;
@@ -713,18 +795,28 @@ class _TheaterScreenState extends State<TheaterScreen> {
             }
             return NavigationDecision.prevent;
           },
+          onPageStarted: (_) {
+            _webController?.runJavaScript(_snifferScript);
+          },
           onPageFinished: (_) {
             _webController?.runJavaScript(_snifferScript);
           },
         ),
-      )
-      ..loadRequest(
-        Uri.parse(url),
-        headers: const {
-          'Referer': 'https://9anime.ms/',
-          'User-Agent': StreamResolver.mobileUserAgent,
-        },
       );
+    final platform = controller.platform;
+    if (platform is AndroidWebViewController) {
+      try {
+        await platform.setMediaPlaybackRequiresUserGesture(false);
+      } catch (_) {}
+    }
+
+    await controller.loadRequest(
+      Uri.parse(url),
+      headers: const {
+        'Referer': 'https://9anime.ms/',
+        'User-Agent': StreamResolver.mobileUserAgent,
+      },
+    );
 
     if (!mounted) return;
     setState(() {
@@ -1498,104 +1590,46 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildWebViewStage(BuildContext context) {
-    final epNum = _currentEpisodeNumber;
+    // Pure unobstructed WebView surface—never permanently overlap the web player's
+    // own title bar, back button, or fullscreen controls.
+    // All secondary controls (切回原生 HLS / 全屏) live cleanly in the below-stage
+    // console when not fullscreen; in fullscreen, system Back exits via PopScope.
     return ColoredBox(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (_webController != null)
-            WebViewWidget(controller: _webController!),
-
-          // Minimal dark top strip
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xCC000000), Colors.transparent],
-                ),
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: '返回',
-                    icon: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: Colors.white,
-                    ),
-                    onPressed: () {
-                      if (_webFullscreen) {
-                        _toggleWebFullscreen();
-                      } else {
-                        Navigator.of(context).maybePop();
-                      }
-                    },
-                  ),
-                  Text(
-                    'EP $epNum',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      fontFamilyFallback: ['LXGWWenKai'],
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_sniffedM3u8 != null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: InkWell(
-                        onTap: () => _openSniffedNative(
-                          _sniffedM3u8!,
-                          referer: _options[_selectedOptionIndex].embedUrl ??
-                              _currentWatchUrl,
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _cinemaGold.withValues(alpha: 0.22),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: _cinemaGold.withValues(alpha: 0.78),
-                              width: 1,
-                            ),
-                          ),
-                          child: const Text(
-                            '切回原生 HLS',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              fontFamilyFallback: ['LXGWWenKai'],
-                            ),
-                          ),
-                        ),
+            KeyedSubtree(
+              key: ObjectKey(_webController),
+              child: WebViewWidget(controller: _webController!),
+            ),
+          if (_webFullscreen)
+            Positioned(
+              top: 10,
+              right: 10,
+              child: SafeArea(
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.48),
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: _toggleWebFullscreen,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      child: Icon(
+                        Icons.fullscreen_exit_rounded,
+                        size: 20,
+                        color: Colors.white,
                       ),
                     ),
-                  IconButton(
-                    tooltip: _webFullscreen ? '退出全屏' : '全屏',
-                    icon: Icon(
-                      _webFullscreen
-                          ? Icons.fullscreen_exit_rounded
-                          : Icons.fullscreen_rounded,
-                      color: Colors.white,
-                    ),
-                    onPressed: _toggleWebFullscreen,
                   ),
-                ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -1753,12 +1787,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ? _options[_selectedOptionIndex]
         : null;
     final activeServerLabel = activeOption?.label ?? '加载中';
-    final modeDesc = activeOption != null
-        ? _modeDescription(activeOption.mode)
-        : '解析中';
     final nextUrl = _nextEpisodeWatchUrl();
 
-    final rawEpisodes = widget.animeDetail?.episodes ?? const <EpisodeItem>[];
+    final rawEpisodes = _detail?.episodes ?? const <EpisodeItem>[];
     final episodes = _episodesDescending
         ? rawEpisodes.reversed.toList()
         : rawEpisodes;
@@ -1899,7 +1930,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                                   ),
                                 ),
                                 child: Text(
-                                  '线路 · $activeServerLabel ($modeDesc) ▾',
+                                  '$activeServerLabel ▾',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: textTheme.labelSmall?.copyWith(
@@ -1909,6 +1940,76 @@ class _TheaterScreenState extends State<TheaterScreen> {
                                 ),
                               ),
                             ),
+                            if (_webViewActive && _sniffedM3u8 != null)
+                              PrismPress(
+                                onTap: () => _openSniffedNative(
+                                  _sniffedM3u8!,
+                                  referer: _options[_selectedOptionIndex]
+                                          .embedUrl ??
+                                      _currentWatchUrl,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: NouveauColors.gold
+                                        .withValues(alpha: 0.20),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: NouveauColors.gold
+                                          .withValues(alpha: 0.72),
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '切回原生 HLS',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurface,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (_webViewActive)
+                              PrismPress(
+                                onTap: _toggleWebFullscreen,
+                                borderRadius: BorderRadius.circular(999),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: scheme.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: palette.goldStroke,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.fullscreen_rounded,
+                                        size: 15,
+                                        color: scheme.onSurface,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        '全屏',
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: scheme.onSurface,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             if (nextUrl.isNotEmpty)
                               PrismPress(
                                 onTap: () => _switchEpisode(nextUrl),
@@ -2057,76 +2158,84 @@ class _TheaterScreenState extends State<TheaterScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: visibleEpisodes.map((ep) {
-                final isCurrent = ep.number == epNum;
-                final isWatched = watchedSet.contains(ep.number);
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 520 ? 6 : 4;
+                const gap = 10.0;
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: visibleEpisodes.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    crossAxisSpacing: gap,
+                    mainAxisSpacing: gap,
+                    mainAxisExtent: 42,
+                  ),
+                  itemBuilder: (context, idx) {
+                    final ep = visibleEpisodes[idx];
+                    final isCurrent = ep.number == epNum;
+                    final isWatched = watchedSet.contains(ep.number);
 
-                final Color bg;
-                final Color fg;
-                final Color borderColor;
-                if (isCurrent) {
-                  bg = scheme.primary;
-                  fg = scheme.onPrimary;
-                  borderColor = NouveauColors.gold.withValues(alpha: 0.72);
-                } else if (isWatched) {
-                  bg = NouveauColors.gold.withValues(alpha: 0.14);
-                  fg = scheme.onSurface;
-                  borderColor = NouveauColors.gold.withValues(alpha: 0.68);
-                } else {
-                  bg = scheme.surfaceContainerLow;
-                  fg = scheme.onSurface;
-                  borderColor = palette.goldStroke;
-                }
+                    final Color bg;
+                    final Color fg;
+                    final Color borderColor;
+                    if (isCurrent) {
+                      bg = scheme.primary;
+                      fg = scheme.onPrimary;
+                      borderColor = NouveauColors.gold.withValues(alpha: 0.72);
+                    } else if (isWatched) {
+                      bg = NouveauColors.gold.withValues(alpha: 0.14);
+                      fg = scheme.onSurface;
+                      borderColor = NouveauColors.gold.withValues(alpha: 0.68);
+                    } else {
+                      bg = scheme.surfaceContainerLow;
+                      fg = scheme.onSurface;
+                      borderColor = palette.goldStroke;
+                    }
 
-                return PrismPress(
-                  onTap: () => _switchEpisode(ep.watchUrl),
-                  scaleDown: 0.94,
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minWidth: 52,
-                      minHeight: 38,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: bg,
+                    return PrismPress(
+                      onTap: () => _switchEpisode(ep.watchUrl),
+                      scaleDown: 0.94,
                       borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: borderColor,
-                        width: isCurrent || isWatched ? 1.2 : 1.0,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (isCurrent) ...[
-                          PlayingWaveBars(
-                            color: NouveauColors.gold,
-                            size: 12,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          '${ep.number}',
-                          textAlign: TextAlign.center,
-                          style: textTheme.labelMedium?.copyWith(
-                            color: fg,
-                            fontWeight:
-                                isCurrent ? FontWeight.w700 : FontWeight.w600,
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: borderColor,
+                            width: isCurrent || isWatched ? 1.2 : 1.0,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (isCurrent) ...[
+                              const PlayingWaveBars(
+                                color: NouveauColors.gold,
+                                size: 11,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Text(
+                              '${ep.number}',
+                              textAlign: TextAlign.center,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: fg,
+                                fontWeight: isCurrent
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 );
-              }).toList(),
+              },
             ),
           ],
         ],

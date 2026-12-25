@@ -25,11 +25,13 @@ class ShelfScreen extends StatefulWidget {
     required this.controller,
     this.onGoDiscover,
     this.paneNotifier,
+    this.settingsOnly = false,
   });
 
   final AppController controller;
   final VoidCallback? onGoDiscover;
   final ValueNotifier<int>? paneNotifier;
+  final bool settingsOnly;
 
   @override
   State<ShelfScreen> createState() => _ShelfScreenState();
@@ -91,6 +93,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
         builder: (_) => TheaterScreen(
           controller: widget.controller,
           watchUrl: progress.episodeWatchUrl,
+          infoUrl: progress.infoUrl,
           initialProgress: progress,
           initialAudio: progress.audio,
         ),
@@ -125,45 +128,42 @@ class _ShelfScreenState extends State<ShelfScreen> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
+        if (widget.settingsOnly) {
+          return Padding(
+            padding: EdgeInsets.only(top: topInset + 6),
+            child: _buildAtelierPane(context),
+          );
+        }
+
         return Column(
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(16, topInset + 14, 16, 12),
               child: Center(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: PrismSegmentedPill<int>(
-                    selected: _pane,
-                    onChanged: _setPane,
-                    options: const [
-                      PillOption(
-                        value: 0,
-                        icon: Icons.bookmark_rounded,
-                        label: '我的追番',
-                      ),
-                      PillOption(
-                        value: 1,
-                        icon: Icons.history_rounded,
-                        label: '观看历史',
-                      ),
-                      PillOption(
-                        value: 2,
-                        icon: Icons.tune_rounded,
-                        label: '偏好与规则',
-                      ),
-                    ],
-                  ),
+                child: PrismSegmentedPill<int>(
+                  selected: _pane.clamp(0, 1),
+                  onChanged: _setPane,
+                  options: const [
+                    PillOption(
+                      value: 0,
+                      icon: Icons.bookmark_rounded,
+                      label: '我的追番',
+                    ),
+                    PillOption(
+                      value: 1,
+                      icon: Icons.history_rounded,
+                      label: '观看历史',
+                    ),
+                  ],
                 ),
               ),
             ),
             Expanded(
               child: IndexedStack(
-                index: _pane,
+                index: _pane.clamp(0, 1),
                 children: [
                   _buildBookmarksPane(context),
                   _buildHistoryPane(context),
-                  _buildAtelierPane(context),
                 ],
               ),
             ),
@@ -431,8 +431,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
             ),
             PrismListRow(
               leading: const PrismGlyphBadge(icon: Icons.translate_rounded),
-              title: '番剧标题语言',
-              subtitle: '切换英文译名或日语罗马音',
+              title: '标题语言',
+              subtitle: '英文译名 / 日语罗马音',
               trailing: PrismSegmentedPill<TitleLanguage>(
                 compact: true,
                 selected: controller.titleLanguage,

@@ -129,8 +129,9 @@ class _PrismGlassDockState extends State<PrismGlassDock> {
     final children = List<Widget>.generate(count, (index) {
       final active = index == safeIndex;
       final label = index < widget.labels.length ? widget.labels[index] : '';
+      final hSlotWidth = count >= 5 ? 62.0 : _slotWidth;
       return SizedBox(
-        width: widget.vertical ? _verticalSlotWidth : _slotWidth,
+        width: widget.vertical ? _verticalSlotWidth : hSlotWidth,
         height: widget.vertical ? _verticalSlotHeight : _slotHeight,
         child: PrismPress(
           onTap: () => _handleSelect(index),

@@ -168,7 +168,7 @@ Future<AppController> _buildTestController(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('PrismGlassDock renders 4 icons with clear functional labels', (
+  testWidgets('PrismGlassDock renders 5 icons with clear functional labels including 设置', (
     WidgetTester tester,
   ) async {
     final controller = await _buildTestController(tester);
@@ -183,7 +183,7 @@ void main() {
     expect(dock, findsOneWidget);
     expect(
       find.descendant(of: dock, matching: find.byType(Icon)),
-      findsNWidgets(4),
+      findsNWidgets(5),
     );
     expect(find.descendant(of: dock, matching: find.text('首页')), findsOneWidget);
     expect(
@@ -195,6 +195,7 @@ void main() {
       find.descendant(of: dock, matching: find.text('书签匣')),
       findsOneWidget,
     );
+    expect(find.descendant(of: dock, matching: find.text('设置')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -250,13 +251,19 @@ void main() {
     expect(find.byType(NouveauArchFrame), findsOneWidget);
     expect(find.text('Frieren: Beyond Journey\'s End'), findsOneWidget);
     expect(find.text('剧情简介'), findsOneWidget);
-    expect(find.text('选集列表'), findsOneWidget);
-    expect(find.text('28'), findsOneWidget);
 
     // Flip title script to JP
     await tester.tap(find.text('日本語'));
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Sousou no Frieren'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('选集列表'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('选集列表'), findsOneWidget);
+    expect(find.text('28'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
