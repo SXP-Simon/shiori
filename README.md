@@ -6,17 +6,11 @@ Shiori 基于 Flutter 与 `media_kit` 构建，支持 Android 与 Windows 桌面
 
 ## 界面预览
 
-| 首页 · 青瓷森林（浅色） | 首页 · 曜石透明黑（深色） |
-| :---: | :---: |
-| ![首页 浅色](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/ui-home-light.png) | ![首页 深色](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/ui-home-dark.png) |
+![首页](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/win-home-light.png)
 
-| 偏好与规则 · 四色主题 | 详情页 · 穆夏拱门 |
+| 每日放送表 | 探索与发现 |
 | :---: | :---: |
-| ![偏好与规则](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/ui-shelf-themes.png) | ![详情页](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/ui-detail-light.png) |
-
-| 天青蓝 · 浅色 | 天青蓝 · 深色 |
-| :---: | :---: |
-| ![天青蓝 浅色](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/ui-theme-azure-light.png) | ![天青蓝 深色](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/ui-theme-azure-dark.png) |
+| ![每日放送表](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/win-schedule.png) | ![探索与发现](https://raw.githubusercontent.com/SXP-Simon/shiori/assets/win-discover.png) |
 
 ## 主要特性
 
@@ -56,13 +50,6 @@ flutter build apk --release
 # 构建 Windows Release 桌面端
 flutter build windows --release
 ```
-
-## 鸣谢与参考
-
-- 规则规范参考：[Predidit/Kazumi](https://github.com/Predidit/Kazumi) 与 [Predidit/KazumiRules](https://github.com/Predidit/KazumiRules)
-- 界面美学与组件参考：[chen08209/prism_ui](https://github.com/chen08209/prism_ui)、[SXP-Simon/Panache](https://github.com/SXP-Simon/Panache) 及新艺术运动风（Art Nouveau）设计规范
-- 播放内核：[media_kit](https://github.com/media-kit/media-kit)
-- 字体：[Playfair Display](https://fonts.google.com/specimen/Playfair+Display)、[霞鹜文楷 LXGW WenKai Lite](https://github.com/lxgw/LxgwWenKai-Lite)
 
 ## 声明
 
