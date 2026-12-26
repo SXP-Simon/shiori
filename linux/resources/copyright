@@ -1,0 +1,10 @@
+Shiori for Linux
+https://github.com/SXP-Simon/shiori
+
+Shiori's bundled Flutter engine, Dart packages, fonts and other assets have
+individual copyright and license notices. The installed application carries
+them in /usr/lib/shiori/data/flutter_assets/NOTICES.Z (gzip compressed).
+
+The application links against the operating system's libmpv and its media
+dependencies. The packages providing these libraries carry their respective
+copyright and license notices in /usr/share/doc/<package>/copyright.

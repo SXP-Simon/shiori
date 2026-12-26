@@ -1,19 +1,24 @@
 # Shiori 栞
 
-**English** · [简体中文](README.zh-CN.md) · [Download for Android and Windows](https://github.com/SXP-Simon/shiori/releases/latest)
+**English** · [简体中文](README.zh-CN.md) · [Downloads](https://github.com/SXP-Simon/shiori/releases)
 
-Shiori is an anime app for Android and Windows. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
+Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
 ![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop-azure-en.png)
 
 ## Get started
 
-Choose a package from the [latest release](https://github.com/SXP-Simon/shiori/releases/latest).
+Get Android and Windows packages from the [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest). During the initial rollout, Linux, macOS and iOS packages appear only in [prereleases](https://github.com/SXP-Simon/shiori/releases). Open the release’s **Assets** to choose a file for your device.
 
-- **Android** — Choose `arm64-v8a` for most phones, `armeabi-v7a` for 32-bit ARM devices or `x86_64` for 64-bit x86 devices and emulators. If you’re unsure, the `universal` APK covers all three. For manual installation, download a file ending in `.apk`. Shiori uses the smaller `.apk.gz` files for in-app updates.
-- **Windows** — Extract the entire x64 ZIP and run `shiori.exe`.
+- **Android** — Choose `arm64-v8a` for most phones, `armeabi-v7a` for 32-bit ARM devices or `x86_64` for 64-bit x86 devices and emulators. The `universal` APK covers all three. Download the `.apk` for manual installation and allow installs from your browser or file manager if prompted. The `.apk.gz` files are for in-app updates.
+- **Windows** — Extract the entire `windows-x64.zip` archive and run `shiori.exe`.
+- **Linux** — Download `Shiori-<tag>-linux-x64.deb` for a compatible amd64 Debian or Ubuntu desktop. The package is built on Ubuntu 24.04. From the download directory, run `sudo apt install "./Shiori-<tag>-linux-x64.deb"` with the actual file name. APT resolves GTK 3, OpenSSL, Secret Service and system libmpv (`libmpv2`) dependencies. AniList sign-in storage needs an unlocked Secret Service keyring, such as GNOME Keyring.
+- **macOS** — Download `macos-arm64.zip` for Apple silicon or `macos-x64.zip` for Intel. Unzip it and move `Shiori.app` to Applications. These builds are ad hoc signed and unnotarized. If macOS blocks the first launch, verify the download and use **System Settings → Privacy & Security → Open Anyway** if available.
+- **iOS and iPadOS** — Download `ios-unsigned.ipa` for a device running iOS or iPadOS 13 or later. Sign it with your own Apple account before installing. The [iOS installation guide](docs/ios.zh-CN.md) covers AltStore, Xcode and xtool, as well as renewal for free developer signing.
 
-The Android player uses libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later). See the [notices](NOTICES) and [relinking instructions](tool/android/README.md). The release workflow provides matching player sources in `Shiori-<tag>-android-player-sources.zip` alongside the app source for the same tag.
+To check for later preview builds in the app, enable **Include prereleases** in Settings.
+
+Release assets include `SHA256SUMS.txt`. Android, macOS and iOS bundle libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later). The `android-player-sources.zip` and `apple-player-sources.zip` assets pair with the app source from the same tag. See the [notices](NOTICES), [Android relinking instructions](tool/android/README.md) and [Apple player source guide](tool/apple/README.md).
 
 Shiori starts in English. Switch to Simplified Chinese in **Settings → Language**. You can choose English or romaji titles and set your preferred audio separately.
 
@@ -26,6 +31,8 @@ Shiori starts in English. Switch to Simplified Chinese in **Settings → Languag
 - **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
 - **Keep your place.** Save shows to your library and resume from your watch history. Shiori remembers the playback source you chose for each series.
 - **Watch offline.** Select episodes and an audio track on the series page. Manage supported downloads under **Library → Offline**.
+- **Control playback.** Choose a route under **Playback source**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections display placeholders while they load.
+- **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
 
 ## AniList in Shiori
@@ -62,22 +69,33 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 
 ## Build from source
 
-Install Flutter and the toolchain for your target platform. Build the Windows app on Windows. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
+Use Flutter 3.44.8 and the toolchain for your target. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
 
-To reproduce the Android releases built by CI, [build the three Android players](tool/android/README.md#android-播放器构建) and set the Gradle environment variables first. Without those variables, a local build uses the original media_kit player and lacks the EGL and HLS fixes.
+For CI-equivalent Android packages, [build the three Android players](tool/android/README.md#android-播放器构建) and set the Gradle environment variables first. A build with the default media_kit player omits Shiori’s Android EGL and HLS patches.
 
 ```sh
 flutter pub get --enforce-lockfile
-flutter analyze
-flutter test
+flutter analyze --no-pub
+flutter test --no-pub
 
 # Android, one standalone APK per ABI
 flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
 # Windows
-flutter build windows --release
+flutter build windows --release --no-pub
+
+# Linux, then package the generated bundle
+flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
+tag=v0.0.5-pre.1  # Use the version in pubspec.yaml without its build number
+tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
+
+# On macOS, set tag as above before packaging the Apple builds
+tool/macos/package.sh "$tag" dist
+tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
 
-Omit `--split-per-abi` to build a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and on-device comparisons.
+Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
+
+On a branch, the [Release workflow](.github/workflows/release.yml) produces build artifacts. The optional `tag` must match `v<version>` from `pubspec.yaml` without its build number. Use `ports_only` or run the [Linux and Apple workflow](.github/workflows/platforms.yml) directly to build just the new ports. The Release workflow publishes from version tags with test inputs disabled and marks tags such as `v0.0.5-pre.1` as prereleases.
 
 Shiori is an independent client. It does not host video content. Availability and offline support depend on the source you use.

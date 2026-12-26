@@ -39,6 +39,12 @@ llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x8b3174
 
 只有已核对的输入和输出 SHA-256 可以通过处理。未知库原样保留。显式指定替换库时，上游或本地库摘要不匹配会终止构建。升级依赖时，先在隔离构建中对照解码后的全部重定位三元组、动态符号、段对齐、代码和展开表，再用最低 API 和 16 KiB 页设备测试加载、回溯与播放，最后更新摘要。不要只复制一次构建打印出的哈希。
 
+## CI 构建与测试输入
+
+[Release 工作流](../../.github/workflows/release.yml)会生成 Android APK、Windows ZIP、Linux amd64 DEB、macOS 两种架构的 ZIP 和 iOS 无签名 IPA，以及 Android 与 Apple 播放器源码包。新平台首批版本从预发行页提供。安装方法见[项目说明](../../README.zh-CN.md)与 [iOS 安装指南](../../docs/ios.zh-CN.md)。
+
+在分支上手动运行只生成产物。可选的 `tag` 使用 `pubspec.yaml` 中去掉构建号的版本并加上 `v`，例如 `v0.0.5-pre.1`。填写时须与应用版本一致。选择 `ports_only` 时关闭对比输入，工作流仅构建 Linux、macOS、iOS 和 Apple 播放器源码包。也可直接运行 [Linux 与 Apple 工作流](../../.github/workflows/platforms.yml)，其唯一输入为可选的 `tag`。版本标签会在关闭测试输入时触发发布。
+
 ## 体积与设备对比
 
 使用 Python 3.11 或更高版本分析同一架构的两个已签名安装包。输出的 `-groups.csv` 按模块统计，`-files.csv` 列出每个 ZIP 条目的原始长度、包内长度、压缩方式、数据偏移及解压后的 SHA-256。两张表均将 ZIP 结构、对齐填充与签名块合并单列，便于核对总字节数。减少值为正时表示变小。
@@ -47,11 +53,11 @@ llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x8b3174
 python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 ```
 
-在工作分支手动运行 Release 工作流不会发布版本。指定对比或候选运行 ID 时请选择分支，标签上的此类测试会跳过构建和发布。引用的同仓库 Release 运行需保有 `Shiori-android-apks` 产物。可用 `emulator_gpu` 指定测试机的渲染方式。默认在 Xvfb 中使用 Mesa llvmpipe，也可选模拟器自带的 SwiftShader。此项仅影响设备检查。
+在工作分支使用下列对比输入，并关闭 `ports_only`。指定对比或候选运行 ID 时请选择分支，标签上的此类测试会跳过构建和发布。引用的同仓库 Release 运行需保有 `Shiori-android-apks` 产物。可用 `emulator_gpu` 指定测试机的渲染方式。默认在 Xvfb 中使用 Mesa llvmpipe，也可选模拟器自带的 SwiftShader。此项仅影响设备检查。
 
 | `compare_run` | `candidate_run` | 工作分支的行为 |
 | --- | --- | --- |
-| 留空 | 留空 | 常规 Android、Windows 构建 |
+| 留空 | 留空 | 常规 Android、Windows、Linux、macOS 和 iOS 构建 |
 | 基准运行 ID | 留空 | 构建当前代码，执行设备对比和 Windows 启动检查 |
 | 基准运行 ID | 候选运行 ID | 复用两组签名 APK 执行设备对比 |
 | 留空 | 候选运行 ID | 只测已有候选包的启动和离线播放，每台设备预热一次并测量一次 |
@@ -70,13 +76,17 @@ python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 - 视频验证结束后，使用应用界面切换简体中文和深色主题。检查设置、放送表、AniList、书签匣、首页的页面语义和截图，并重启进程核对偏好是否保留。
 - Windows 作业在启用对比时使用系统工具展开 ZIP，检查首次绘制后窗口可见且能响应。
 
+### 播放控制检查
+
+原生播放器支持拖动进度条、倍速、字幕轨道与样式、下一集和全屏。触控布局支持滑动或双击跳转及长按加速。截图预览可保存原画或带字幕的 PNG。Android 8 及以上设备在系统支持且允许时可使用画中画。排查截屏或恢复播放问题时，记录播放源和所选字幕轨道。
+
 ## Android 播放器构建
 
 部分 Android 模拟器拒绝值为零的 `EGL_CONTEXT_FLAGS_KHR`。上游 [mpv 6b8bd807](https://github.com/mpv-player/mpv/commit/6b8bd8072fc2abcc14183f91e31f5823481e5614) 在首次创建上下文失败后，去掉该属性再试一次。修复保留 GPU 渲染和原有解码配置。
 
 Android 切换到视频输出时，mpv 可能从首帧前一秒开始重新读流。原版 FFmpeg n6.0 的 HLS 解复用器可能拒绝早于首段的时间，造成暂停在零秒。fMP4 切换或拖动时，过期的片段索引还可能使播放直接结束。[FFmpeg 补丁](ffmpeg-hls.patch)回移了上游的起点处理、关键帧时间修正和 MOV 分片索引重置及释放逻辑。它不修改解码器、画面输出方式或应用的播放状态。
 
-CI 为 arm64-v8a、armeabi-v7a 和 x86_64 指定重建库。Windows 使用原来的播放器。本地未指定重建库时仍使用插件自带的播放器，可能在部分设备上遇到上述问题。
+CI 为 arm64-v8a、armeabi-v7a 和 x86_64 指定重建库。本地 Android 构建默认使用插件自带的播放器，可能在部分设备上遇到上述问题。Windows 使用插件自带的播放器。Linux 使用系统 libmpv。macOS 和 iOS 的播放器构建见 [Apple 播放器源码说明](../apple/README.md)。
 
 在 Linux x86_64 上从仓库根目录运行。使用 Python 3.12、GNU Make、Ninja、pkg-config、GNU tar、patch、curl、unzip、系统 C 编译器和 Android SDK 命令行工具。NDK r25c 只用于复建该播放器，应用本身仍使用 Flutter 指定的 NDK。
 

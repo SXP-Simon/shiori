@@ -48,7 +48,7 @@ cp -a "$bundle/." "$app/"
 ln -s ../lib/shiori/shiori "$pkg/usr/bin/shiori"
 install -m 644 "$repo/linux/resources/$desktop_id.desktop" "$pkg/usr/share/applications/"
 install -m 644 "$repo/linux/resources/$desktop_id.png" "$pkg/usr/share/icons/hicolor/256x256/apps/"
-install -m 644 "$repo/NOTICES" "$pkg/usr/share/doc/shiori/"
+install -m 644 "$repo/linux/resources/copyright" "$pkg/usr/share/doc/shiori/"
 chmod -R go+rX "$pkg"
 
 # dpkg-shlibdeps uses the host distribution's ABI versions, including libmpv
