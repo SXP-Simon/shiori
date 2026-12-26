@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
@@ -30,10 +31,12 @@ class ShelfScreen extends StatefulWidget {
 
 class _ShelfScreenState extends State<ShelfScreen> {
   int _pane = 0;
+  late final Future<PackageInfo> _package = PackageInfo.fromPlatform();
 
   @override
   void initState() {
     super.initState();
+    _pane = widget.paneNotifier?.value.clamp(0, 1) ?? 0;
     widget.paneNotifier?.addListener(_onExternalPaneChanged);
   }
 
@@ -55,7 +58,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   void _onExternalPaneChanged() {
     final target = widget.paneNotifier?.value;
     if (target != null && target != _pane && mounted) {
-      setState(() => _pane = target.clamp(0, 2));
+      setState(() => _pane = target.clamp(0, 1));
     }
   }
 
@@ -98,18 +101,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _KazumiRuleSheet(
-        controller: widget.controller,
-        existing: existing,
-      ),
+      builder: (_) =>
+          _KazumiRuleSheet(controller: widget.controller, existing: existing),
     );
-  }
-
-  int _columnsForWidth(double width) {
-    if (width < 520) return 2;
-    if (width < 820) return 3;
-    if (width < 1120) return 4;
-    return 5;
   }
 
   @override
@@ -128,26 +122,35 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
         return Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(16, topInset + 14, 16, 12),
-              child: Center(
-                child: PrismSegmentedPill<int>(
-                  selected: _pane.clamp(0, 1),
-                  onChanged: _setPane,
-                  options: const [
-                    PillOption(
-                      value: 0,
-                      icon: Icons.bookmark_rounded,
-                      label: '我的追番',
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final inset = NouveauPosterLayout.inset(constraints.maxWidth);
+                final compact = constraints.maxWidth < 520;
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(inset, topInset + 18, inset, 12),
+                  child: PrismSectionHeader(
+                    title: '书签匣',
+                    large: true,
+                    trailing: PrismSegmentedPill<int>(
+                      compact: compact,
+                      selected: _pane.clamp(0, 1),
+                      onChanged: _setPane,
+                      options: const [
+                        PillOption(
+                          value: 0,
+                          icon: Icons.bookmark_rounded,
+                          label: '我的追番',
+                        ),
+                        PillOption(
+                          value: 1,
+                          icon: Icons.history_rounded,
+                          label: '观看历史',
+                        ),
+                      ],
                     ),
-                    PillOption(
-                      value: 1,
-                      icon: Icons.history_rounded,
-                      label: '观看历史',
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
             Expanded(
               child: IndexedStack(
@@ -179,45 +182,28 @@ class _ShelfScreenState extends State<ShelfScreen> {
       );
     }
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1180),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final hPad = width >= 820 ? 24.0 : 16.0;
-            final gridWidth = math.max(200.0, width - hPad * 2);
-            final cols = _columnsForWidth(width);
-            const spacing = 14.0;
-            final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
-            final tileHeight = (tileWidth / 0.67) + 52.0;
-
-            return GridView.builder(
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 112),
-              itemCount: bookmarks.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
-                crossAxisSpacing: spacing,
-                mainAxisSpacing: 16,
-                mainAxisExtent: tileHeight,
-              ),
-              itemBuilder: (context, index) {
-                final item = bookmarks[index];
-                return NouveauPosterCard(
-                  title: item.titleFor(lang),
-                  posterUrl: item.posterUrl,
-                  fallbackUrl: item.backdropUrl,
-                  subCount: item.subCount,
-                  dubCount: item.dubCount,
-                  badgeFallback: item.latestEp,
-                  onTap: () => _openDetail(item),
-                );
-              },
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
+        return GridView.builder(
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(layout.padding, 6, layout.padding, 112),
+          itemCount: bookmarks.length,
+          gridDelegate: layout.grid,
+          itemBuilder: (context, index) {
+            final item = bookmarks[index];
+            return NouveauPosterCard(
+              title: item.titleFor(lang),
+              posterUrl: item.posterUrl,
+              fallbackUrl: item.backdropUrl,
+              subCount: item.subCount,
+              dubCount: item.dubCount,
+              badgeFallback: item.latestEp,
+              onTap: () => _openDetail(item),
             );
           },
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -233,54 +219,51 @@ class _ShelfScreenState extends State<ShelfScreen> {
       );
     }
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1180),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final hPad = width >= 820 ? 24.0 : 16.0;
-            final gridWidth = math.max(200.0, width - hPad * 2);
-            final cols = width < 560
-                ? 1
-                : width < 900
-                    ? 2
-                    : width < 1200
-                        ? 3
-                        : 4;
-            const spacing = 16.0;
-            final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
-            final tileHeight = (tileWidth * 9 / 16) + 46.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final hPad = NouveauPosterLayout.inset(width);
+        final gridWidth = math.max(200.0, width - hPad * 2);
+        final cols = width < 560
+            ? 1
+            : width < 900
+            ? 2
+            : width < 1200
+            ? 3
+            : 4;
+        const spacing = 16.0;
+        final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
+        final tileHeight =
+            tileWidth * 9 / 16 +
+            MediaQuery.textScalerOf(context).scale(15) * 1.28 +
+            12;
 
-            return GridView.builder(
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 112),
-              itemCount: history.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
-                crossAxisSpacing: spacing,
-                mainAxisSpacing: 16,
-                mainAxisExtent: tileHeight,
-              ),
-              itemBuilder: (context, index) {
-                final progress = history[index];
-                return ResumeBackdropCard(
-                  title: progress.titleFor(lang),
-                  backdropUrl: progress.backdropUrl,
-                  posterUrl: progress.posterUrl,
-                  statusLabel:
-                      '续播 · EP ${progress.episodeNumber} · ${progress.formattedPosition}',
-                  progressRatio: progress.progressRatio,
-                  width: double.infinity,
-                  onTap: () => _openTheater(progress),
-                  onDismiss: () =>
-                      widget.controller.removeProgress(progress.slug),
-                );
-              },
+        return GridView.builder(
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 112),
+          itemCount: history.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: 16,
+            mainAxisExtent: tileHeight,
+          ),
+          itemBuilder: (context, index) {
+            final progress = history[index];
+            return ResumeBackdropCard(
+              title: progress.titleFor(lang),
+              backdropUrl: progress.backdropUrl,
+              posterUrl: progress.posterUrl,
+              statusLabel:
+                  'EP ${progress.episodeNumber} · ${progress.formattedPosition}',
+              progressRatio: progress.progressRatio,
+              width: double.infinity,
+              onTap: () => _openTheater(progress),
+              onDismiss: () => widget.controller.removeProgress(progress.slug),
             );
           },
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -296,6 +279,25 @@ class _ShelfScreenState extends State<ShelfScreen> {
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
           children: [
+            PrismSectionHeader(
+              title: '偏好设置',
+              large: true,
+              trailing: FutureBuilder<PackageInfo>(
+                future: _package,
+                builder: (context, snapshot) {
+                  final version = snapshot.data?.version;
+                  if (version == null || version.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return NouveauFactPill(
+                    label: version.contains('-')
+                        ? '预发布 · v$version'
+                        : 'v$version',
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 24),
             PrismGroupedCard(
               header: const PrismSectionHeader(
                 title: '外观与主题',
@@ -305,38 +307,20 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      NouveauBotanicalOrb(
-                        label: '青瓷森林',
-                        color: NouveauColors.forest,
-                        selected:
-                            controller.palette == BotanicalPalette.celadon,
-                        onTap: () =>
-                            controller.setPalette(BotanicalPalette.celadon),
-                      ),
-                      NouveauBotanicalOrb(
-                        label: '紫藤鸢尾',
-                        color: NouveauColors.wisteria,
-                        selected: controller.palette == BotanicalPalette.iris,
-                        onTap: () =>
-                            controller.setPalette(BotanicalPalette.iris),
-                      ),
-                      NouveauBotanicalOrb(
-                        label: '珊瑚玫瑰',
-                        color: NouveauColors.coralRose,
-                        selected:
-                            controller.palette == BotanicalPalette.coralRose,
-                        onTap: () =>
-                            controller.setPalette(BotanicalPalette.coralRose),
-                      ),
-                      NouveauBotanicalOrb(
-                        label: '天青蓝',
-                        color: NouveauColors.azure,
-                        selected: controller.palette == BotanicalPalette.azure,
-                        onTap: () =>
-                            controller.setPalette(BotanicalPalette.azure),
-                      ),
+                      for (final kind in BotanicalPalette.values)
+                        Expanded(
+                          child: NouveauBotanicalOrb(
+                            label: kind.displayLabelZh,
+                            color: NouveauPalette.of(
+                              kind,
+                              scheme.brightness,
+                            ).scheme.primary,
+                            selected: controller.palette == kind,
+                            onTap: () => controller.setPalette(kind),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -364,8 +348,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
               ),
               children: [
                 PrismListRow(
-                  leading:
-                      const PrismGlyphBadge(icon: Icons.headphones_rounded),
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.headphones_rounded,
+                  ),
                   title: '默认音轨',
                   subtitle: '优先加载原声字幕或英语配音',
                   trailing: PrismSegmentedPill<AudioTrack>(
@@ -440,8 +425,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     },
                     onDelete: controller.rules[i].builtIn
                         ? null
-                        : () => controller
-                            .removeCustomRule(controller.rules[i].name),
+                        : () => controller.removeCustomRule(
+                            controller.rules[i].name,
+                          ),
                   ),
               ],
             ),
@@ -532,7 +518,7 @@ class _RuleListRow extends StatelessWidget {
               'XPath + HLS',
               maxLines: 1,
               style: textTheme.labelSmall?.copyWith(
-                color: active ? NouveauColors.gold : scheme.onSurfaceVariant,
+                color: active ? palette.brassInk : scheme.onSurfaceVariant,
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
               ),
@@ -571,10 +557,7 @@ class _RuleListRow extends StatelessWidget {
 }
 
 class _KazumiRuleSheet extends StatefulWidget {
-  const _KazumiRuleSheet({
-    required this.controller,
-    this.existing,
-  });
+  const _KazumiRuleSheet({required this.controller, this.existing});
 
   final AppController controller;
   final KazumiRule? existing;
@@ -600,8 +583,9 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
 }''';
 
   late final TextEditingController _jsonController;
-  final TextEditingController _testQueryController =
-      TextEditingController(text: 'frieren');
+  final TextEditingController _testQueryController = TextEditingController(
+    text: 'frieren',
+  );
 
   bool _testing = false;
   bool _parseError = false;
@@ -804,10 +788,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainer,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: palette.goldStroke,
-                        width: 0.8,
-                      ),
+                      border: Border.all(color: palette.goldStroke, width: 0.8),
                     ),
                     child: Row(
                       children: [

@@ -10,12 +10,10 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
-  const DiscoverScreen({
-    super.key,
-    required this.controller,
-  });
+  const DiscoverScreen({super.key, required this.controller, this.searchFocus});
 
   final AppController controller;
+  final FocusNode? searchFocus;
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
@@ -65,6 +63,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   bool _filtersOpen = false;
   bool _loading = false;
   bool _loadingMore = false;
+  bool _failed = false;
   bool _hasMore = true;
   bool _pickingRandom = false;
   int _page = 1;
@@ -98,7 +97,12 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   void _onScroll() {
-    if (_loading || _loadingMore || !_hasMore) return;
+    if (_loading ||
+        _loadingMore ||
+        !_hasMore ||
+        (_debounce?.isActive ?? false)) {
+      return;
+    }
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 320) {
@@ -107,7 +111,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   void _onQueryChanged(String value) {
-    setState(() {});
+    // Invalidate results for the previous query even during the debounce.
+    _requestToken++;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 320), () {
       _fetch(reset: true);
@@ -116,7 +121,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   void _clearQuery() {
     _queryController.clear();
-    setState(() {});
     _debounce?.cancel();
     _fetch(reset: true);
   }
@@ -156,10 +160,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       if (mounted) {
         setState(() {
           _loading = true;
+          _failed = false;
           _loadingMore = false;
           _hasMore = true;
           _page = 1;
         });
+        if (_scrollController.hasClients && _scrollController.offset > 0) {
+          _scrollController.jumpTo(0);
+        }
       }
     } else {
       if (mounted) {
@@ -175,8 +183,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         if (query.isEmpty) {
           fetched = const <AnimeCardItem>[];
         } else {
-          final ruleItems =
-              await widget.controller.ruleEngine.search(activeRule, query);
+          final ruleItems = await widget.controller.ruleEngine.search(
+            activeRule,
+            query,
+          );
           fetched = ruleItems.map(_mapRuleResult).toList();
         }
       } else if (query.isNotEmpty && !_filter.hasActiveFilters) {
@@ -193,15 +203,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       if (!mounted || token != _requestToken) return;
 
       setState(() {
-        if (reset) {
-          _results = fetched;
-        } else {
-          final seen = _results.map((e) => e.infoUrl).toSet();
-          final unique = fetched.where((e) => seen.add(e.infoUrl)).toList();
-          _results = <AnimeCardItem>[..._results, ...unique];
-        }
+        final seen = reset
+            ? <String>{}
+            : _results.map((e) => e.infoUrl).toSet();
+        final unique = fetched.where((e) => seen.add(e.infoUrl)).toList();
+        _results = reset ? unique : [..._results, ...unique];
         _page = targetPage;
-        _hasMore = !_usingCustomRule && fetched.isNotEmpty;
+        // Some sources repeat the last page instead of returning an empty list.
+        _hasMore = !_usingCustomRule && unique.isNotEmpty;
         _loading = false;
         _loadingMore = false;
       });
@@ -210,6 +219,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       setState(() {
         if (reset) {
           _results = const <AnimeCardItem>[];
+          _failed = true;
         }
         _hasMore = false;
         _loading = false;
@@ -245,18 +255,20 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       _diceController.reset();
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => AnimeDetailScreen(
-            controller: widget.controller,
-            infoUrl: url,
-          ),
+          builder: (_) =>
+              AnimeDetailScreen(controller: widget.controller, infoUrl: url),
         ),
       );
     } catch (_) {
-      // Silently ignore transient network error; user may tap dice again.
-    } finally {
-      _diceController.stop();
-      _diceController.reset();
       if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('暂时无法随机选片，请稍后再试')));
+      }
+    } finally {
+      if (mounted) {
+        _diceController.stop();
+        _diceController.reset();
         setState(() => _pickingRandom = false);
       }
     }
@@ -272,13 +284,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         ),
       ),
     );
-  }
-
-  int _columnsForWidth(double width) {
-    if (width < 520) return 2;
-    if (width < 820) return 3;
-    if (width < 1120) return 4;
-    return 5;
   }
 
   @override
@@ -297,47 +302,75 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         return LayoutBuilder(
           builder: (context, constraints) {
             final viewportWidth = constraints.maxWidth;
-            final headerPad = viewportWidth >= 820 ? 24.0 : 16.0;
+            final headerPad = NouveauPosterLayout.inset(viewportWidth);
+            final showTitle = constraints.maxHeight > 480;
+            final wide = viewportWidth >= 760;
 
             return Column(
               children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1180),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        headerPad,
-                        topInset + 12,
-                        headerPad,
-                        10,
-                      ),
-                      child: NouveauSearchBar(
-                        controller: _queryController,
-                        onChanged: _onQueryChanged,
-                        onSubmitted: (_) {
-                          _debounce?.cancel();
-                          _fetch(reset: true);
-                        },
-                        onClear: _clearQuery,
-                        showFilterButton: true,
-                        filtersHighlighted: filtersHighlighted,
-                        activeFilterCount: activeCount,
-                        onToggleFilters: () {
-                          setState(() => _filtersOpen = !_filtersOpen);
-                        },
-                        trailingAction: NouveauGoldSpinActionButton(
-                          icon: Icons.casino_rounded,
-                          tooltip: '随机漫游',
-                          onTap: _pickingRandom ? null : _openRandomAnime,
-                          turns: _diceController,
+                if (!wide && showTitle)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      headerPad,
+                      topInset + 20,
+                      headerPad,
+                      14,
+                    ),
+                    child: const PrismSectionHeader(title: '探索番剧', large: true),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    headerPad,
+                    !wide && showTitle ? 0 : topInset + (wide ? 24 : 10),
+                    headerPad,
+                    14,
+                  ),
+                  child: Row(
+                    children: [
+                      if (wide && showTitle) ...[
+                        const Expanded(
+                          child: PrismSectionHeader(title: '探索番剧', large: true),
+                        ),
+                        const SizedBox(width: 24),
+                      ],
+                      Expanded(
+                        flex: wide ? 2 : 1,
+                        child: NouveauSearchBar(
+                          controller: _queryController,
+                          focusNode: widget.searchFocus,
+                          onChanged: _onQueryChanged,
+                          onSubmitted: (_) {
+                            _debounce?.cancel();
+                            _fetch(reset: true);
+                          },
+                          onClear: _clearQuery,
+                          showFilterButton: true,
+                          filtersHighlighted: filtersHighlighted,
+                          activeFilterCount: activeCount,
+                          onToggleFilters: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() => _filtersOpen = !_filtersOpen);
+                          },
+                          trailingAction: NouveauGoldSpinActionButton(
+                            icon: Icons.casino_rounded,
+                            tooltip: '随机漫游',
+                            onTap: _pickingRandom ? null : _openRandomAnime,
+                            turns: _diceController,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1180),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: math.max(
+                      0.0,
+                      constraints.maxHeight - topInset - (wide ? 114 : 160),
+                    ),
+                  ),
+                  child: SingleChildScrollView(
+                    primary: false,
                     child: NouveauFilterPanel(
                       isOpen: _filtersOpen,
                       horizontalPadding: headerPad,
@@ -435,9 +468,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     ),
                   ),
                 ),
-                Expanded(
-                  child: _buildGridArea(context, lang),
-                ),
+                if (_loading && _results.isNotEmpty)
+                  const LinearProgressIndicator(minHeight: 2),
+                Expanded(child: _buildGridArea(context, lang)),
               ],
             );
           },
@@ -453,6 +486,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       return const NouveauPosterGridSkeleton();
     }
 
+    if (_failed) {
+      return NouveauCrestEmptyState(
+        title: '暂时无法加载番剧',
+        actionIcon: Icons.refresh_rounded,
+        actionLabel: '重新加载',
+        onAction: () => _fetch(reset: true),
+      );
+    }
     if (_results.isEmpty) {
       final hasConstraints =
           _filter.hasActiveFilters || _queryController.text.trim().isNotEmpty;
@@ -468,23 +509,15 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final basePad = width >= 820 ? 24.0 : 16.0;
-        final hPad = width > 1180
-            ? (width - 1180) / 2 + basePad
-            : basePad;
-        final gridWidth = math.max(200.0, width - hPad * 2);
-        final cols = _columnsForWidth(gridWidth);
-        const spacing = 14.0;
-        final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
-        final tileHeight = (tileWidth / 0.67) + 52.0;
-
+        final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
+        final hPad = layout.padding;
         return RefreshIndicator(
           color: palette.scheme.primary,
           backgroundColor: palette.scheme.surfaceContainerLow,
           onRefresh: () => _fetch(reset: true),
           child: CustomScrollView(
             controller: _scrollController,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
@@ -492,27 +525,19 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
                 sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final item = _results[index];
-                      return NouveauPosterCard(
-                        title: item.titleFor(lang),
-                        posterUrl: item.posterUrl,
-                        fallbackUrl: item.backdropUrl,
-                        subCount: item.subCount,
-                        dubCount: item.dubCount,
-                        badgeFallback: item.latestEp,
-                        onTap: () => _openDetail(item),
-                      );
-                    },
-                    childCount: _results.length,
-                  ),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
-                    crossAxisSpacing: spacing,
-                    mainAxisSpacing: 16,
-                    mainAxisExtent: tileHeight,
-                  ),
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final item = _results[index];
+                    return NouveauPosterCard(
+                      title: item.titleFor(lang),
+                      posterUrl: item.posterUrl,
+                      fallbackUrl: item.backdropUrl,
+                      subCount: item.subCount,
+                      dubCount: item.dubCount,
+                      badgeFallback: item.latestEp,
+                      onTap: () => _openDetail(item),
+                    );
+                  }, childCount: _results.length),
+                  gridDelegate: layout.grid,
                 ),
               ),
               if (_loadingMore)

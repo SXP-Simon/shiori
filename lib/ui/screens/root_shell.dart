@@ -8,10 +8,7 @@ import 'package:shiori/ui/screens/schedule_screen.dart';
 import 'package:shiori/ui/screens/shelf_screen.dart';
 
 class RootShell extends StatefulWidget {
-  const RootShell({
-    super.key,
-    required this.controller,
-  });
+  const RootShell({super.key, required this.controller});
 
   final AppController controller;
 
@@ -36,8 +33,10 @@ class _RootShellState extends State<RootShell> {
     '设置',
   ];
 
+  final _searchFocus = FocusNode();
   final ValueNotifier<int> _shelfPaneNotifier = ValueNotifier<int>(0);
   int _selectedIndex = 0;
+  final _visited = <int>{0};
 
   late final List<Widget> _pages;
 
@@ -48,25 +47,31 @@ class _RootShellState extends State<RootShell> {
       HomeScreen(
         controller: widget.controller,
         onNavigateTab: _openShelfHistory,
+        onSearch: _openSearch,
       ),
       ScheduleScreen(controller: widget.controller),
-      DiscoverScreen(controller: widget.controller),
+      DiscoverScreen(controller: widget.controller, searchFocus: _searchFocus),
       ShelfScreen(
         controller: widget.controller,
         onGoDiscover: () => _onSelectTab(2),
         paneNotifier: _shelfPaneNotifier,
       ),
-      ShelfScreen(
-        controller: widget.controller,
-        settingsOnly: true,
-      ),
+      ShelfScreen(controller: widget.controller, settingsOnly: true),
     ];
   }
 
   @override
   void dispose() {
+    _searchFocus.dispose();
     _shelfPaneNotifier.dispose();
     super.dispose();
+  }
+
+  void _openSearch() {
+    _onSelectTab(2);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _selectedIndex == 2) _searchFocus.requestFocus();
+    });
   }
 
   void _openShelfHistory() {
@@ -76,17 +81,30 @@ class _RootShellState extends State<RootShell> {
 
   void _onSelectTab(int index) {
     if (index == _selectedIndex) return;
-    setState(() => _selectedIndex = index);
+    _searchFocus.unfocus();
+    setState(() {
+      _visited.add(index);
+      _selectedIndex = index;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return NouveauAdaptiveShell(
+      railHeader: const ShioriWordmark(),
+      railDecoration: const NouveauSprig(),
       selectedIndex: _selectedIndex,
       onSelect: _onSelectTab,
       icons: _dockIcons,
       labels: _dockLabels,
-      pages: _pages,
+      // Defer the schedule and discovery requests until the first visit,
+      // then keep each tab's filters and scroll position alive.
+      pages: [
+        for (var i = 0; i < _pages.length; i++)
+          _visited.contains(i)
+              ? SafeArea(bottom: false, child: _pages[i])
+              : const SizedBox.shrink(),
+      ],
     );
   }
 }

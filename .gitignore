@@ -46,3 +46,6 @@ app.*.map.json
 
 # Local release outputs
 /dist/
+
+# Local package development
+/pubspec_overrides.yaml

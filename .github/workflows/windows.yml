@@ -24,7 +24,7 @@ jobs:
       - name: Compile and check the desktop bundle
         run: |
           flutter config --no-analytics --enable-windows-desktop
-          flutter pub get
+          flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           flutter build windows --release --no-pub
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -32,7 +32,11 @@ jobs:
           foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
             if (!(Test-Path "$bundle\$file")) { throw "Missing $file" }
           }
-          (Get-Item "$bundle\shiori.exe").VersionInfo | Format-List
+          $version = ((Select-String -Path pubspec.yaml -Pattern '^version:').Line -split '\s+')[1]
+          $info = (Get-Item "$bundle\shiori.exe").VersionInfo
+          $info | Format-List
+          if ($info.ProductVersion -ne $version) { throw "Unexpected executable version" }
+          if ($version.Contains('-') -and !$info.IsPreRelease) { throw "Missing pre-release flag" }
           Compress-Archive -Path "$bundle\*" -DestinationPath Shiori-windows-x64.zip
           Get-FileHash Shiori-windows-x64.zip
       - uses: actions/upload-artifact@v4

@@ -13,26 +13,20 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.onNavigateTab,
+    this.onSearch,
   });
 
   final AppController controller;
   final VoidCallback? onNavigateTab;
+  final VoidCallback? onSearch;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final PageController _heroController = PageController();
-  int _heroPage = 0;
   String _freshFilter = 'ALL';
   bool _topWeek = true;
-
-  @override
-  void dispose() {
-    _heroController.dispose();
-    super.dispose();
-  }
 
   void _openDetail(AnimeCardItem item) {
     Navigator.of(context).push(
@@ -88,11 +82,41 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  int _columnsForWidth(double width) {
-    if (width < 520) return 2;
-    if (width < 820) return 3;
-    if (width < 1120) return 4;
-    return 5;
+  Widget _header(BuildContext context, double hPad) {
+    final showBrand =
+        MediaQuery.sizeOf(context).width < NouveauAdaptiveShell.railBreakpoint;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        hPad,
+        MediaQuery.paddingOf(context).top + (showBrand ? 12 : 24),
+        hPad,
+        showBrand ? 14 : 0,
+      ),
+      child: showBrand
+          ? Row(
+              children: [
+                const Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ShioriWordmark(),
+                  ),
+                ),
+                if (widget.onNavigateTab != null)
+                  IconButton(
+                    tooltip: '观看历史',
+                    onPressed: widget.onNavigateTab,
+                    icon: const Icon(Icons.history_rounded),
+                  ),
+                if (widget.onSearch != null)
+                  IconButton.filledTonal(
+                    tooltip: '搜索番剧',
+                    onPressed: widget.onSearch,
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+              ],
+            )
+          : null,
+    );
   }
 
   @override
@@ -108,7 +132,14 @@ class _HomeScreenState extends State<HomeScreen> {
         final lang = controller.titleLanguage;
 
         if (feed == null && controller.homeLoading) {
-          return const NouveauHomeSkeleton();
+          return LayoutBuilder(
+            builder: (context, constraints) => NouveauHomeSkeleton(
+              header: _header(
+                context,
+                NouveauPosterLayout.inset(constraints.maxWidth),
+              ),
+            ),
+          );
         }
 
         if (feed == null || feed.isEmpty) {
@@ -121,8 +152,9 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         final freshItems = _filteredFresh(feed.fresh);
-        final topItems =
-            (_topWeek ? feed.topWeek : feed.topAll).take(10).toList();
+        final topItems = (_topWeek ? feed.topWeek : feed.topAll)
+            .take(10)
+            .toList();
 
         return RefreshIndicator(
           color: palette.scheme.primary,
@@ -131,30 +163,30 @@ class _HomeScreenState extends State<HomeScreen> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final viewportWidth = constraints.maxWidth;
-              final hPad = viewportWidth > 1208
-                  ? (viewportWidth - 1160) / 2
-                  : (viewportWidth >= 820 ? 24.0 : 16.0);
-              final gridWidth = math.max(200.0, viewportWidth - hPad * 2);
-              final cols = _columnsForWidth(gridWidth);
-              const spacing = 14.0;
-              final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
-              final tileHeight = (tileWidth / 0.67) + 52.0;
+              final layout = NouveauPosterLayout.of(context, viewportWidth);
+              final hPad = layout.padding;
+              final gridWidth = viewportWidth - hPad * 2;
+              final resumeCols = (gridWidth / 236).floor().clamp(2, 5);
+              final resumeWidth = gridWidth < 470
+                  ? math.min(228.0, gridWidth * .74)
+                  : (gridWidth - (resumeCols - 1) * 16) / resumeCols;
+              final resumeHeight =
+                  resumeWidth * 9 / 16 +
+                  MediaQuery.textScalerOf(context).scale(15) * 1.28 +
+                  12;
 
               return CustomScrollView(
                 physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
                 slivers: [
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: MediaQuery.paddingOf(context).top + 12,
-                    ),
-                  ),
+                  SliverToBoxAdapter(child: _header(context, hPad)),
                   if (feed.featured.isNotEmpty)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: hPad),
                         child: NouveauHeroSpotlightCarousel(
+                          key: const PageStorageKey('home-spotlight'),
                           slides: feed.featured.map((item) {
                             final countParts = <String>[
                               if (item.subCount > 0) 'SUB ${item.subCount}',
@@ -163,26 +195,25 @@ class _HomeScreenState extends State<HomeScreen> {
                             final badgeText = countParts.isNotEmpty
                                 ? '精选推荐 · ${countParts.join(' / ')}'
                                 : item.latestEp.trim().isNotEmpty
-                                    ? '精选推荐 · ${item.latestEp.trim()}'
-                                    : '精选推荐';
+                                ? '精选推荐 · ${item.latestEp.trim()}'
+                                : '精选推荐';
                             return NouveauHeroSlide(
+                              subtitle:
+                                  item.jpTitle.isEmpty ||
+                                      item.jpTitle == item.enTitle
+                                  ? null
+                                  : lang == TitleLanguage.jp
+                                  ? item.enTitle
+                                  : item.jpTitle,
                               title: item.titleFor(lang),
                               backdropUrl: item.backdropUrl,
                               posterUrl: item.posterUrl,
                               badgeText: badgeText,
                             );
                           }).toList(),
-                          controller: _heroController,
-                          currentPage: _heroPage.clamp(
-                            0,
-                            feed.featured.length - 1,
+                          height: NouveauPosterLayout.spotlightHeight(
+                            gridWidth,
                           ),
-                          height: viewportWidth >= 820 ? 360 : 348,
-                          onPageChanged: (index) {
-                            if (_heroPage != index) {
-                              setState(() => _heroPage = index);
-                            }
-                          },
                           onWatch: (index) => _watchHero(feed.featured[index]),
                           onDetail: (index) =>
                               _openDetail(feed.featured[index]),
@@ -199,7 +230,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           badge: '${resumeList.length}',
                           trailing: widget.onNavigateTab != null
                               ? NouveauSectionLinkPill(
-                                  label: '全部 →',
+                                  label: '全部记录',
                                   onTap: widget.onNavigateTab!,
                                 )
                               : null,
@@ -208,42 +239,36 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     SliverToBoxAdapter(
                       child: SizedBox(
-                        height: 182,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          padding: EdgeInsets.symmetric(horizontal: hPad),
-                          itemCount: resumeList.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(width: 14),
-                          itemBuilder: (context, index) {
-                            final progress = resumeList[index];
-                            return ResumeBackdropCard(
-                              title: progress.titleFor(lang),
-                              backdropUrl: progress.backdropUrl,
-                              posterUrl: progress.posterUrl,
-                              statusLabel:
-                                  '续播 · EP ${progress.episodeNumber} · ${progress.formattedPosition}',
-                              progressRatio: progress.progressRatio,
-                              onTap: () => _openResume(progress),
-                            );
-                          },
+                        height: resumeHeight,
+                        child: NouveauDragScroll(
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            padding: EdgeInsets.symmetric(horizontal: hPad),
+                            itemCount: resumeList.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 16),
+                            itemBuilder: (context, index) {
+                              final progress = resumeList[index];
+                              return ResumeBackdropCard(
+                                width: resumeWidth,
+                                title: progress.titleFor(lang),
+                                backdropUrl: progress.backdropUrl,
+                                posterUrl: progress.posterUrl,
+                                statusLabel:
+                                    'EP ${progress.episodeNumber} · ${progress.formattedPosition}',
+                                progressRatio: progress.progressRatio,
+                                onTap: () => _openResume(progress),
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
                   ],
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: hPad,
-                        vertical: 16,
-                      ),
-                      child: const NouveauWaveDivider(blossom: true),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 14),
+                      padding: EdgeInsets.fromLTRB(hPad, 24, hPad, 14),
                       child: PrismSectionHeader(
                         title: '最新更新',
                         icon: Icons.bolt_rounded,
@@ -266,28 +291,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: hPad),
                       sliver: SliverGrid(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final item = freshItems[index];
-                            return NouveauPosterCard(
-                              title: item.titleFor(lang),
-                              posterUrl: item.posterUrl,
-                              fallbackUrl: item.backdropUrl,
-                              subCount: item.subCount,
-                              dubCount: item.dubCount,
-                              badgeFallback: item.latestEp,
-                              onTap: () => _openDetail(item),
-                            );
-                          },
-                          childCount: freshItems.length,
-                        ),
-                        gridDelegate:
-                            SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
-                          crossAxisSpacing: spacing,
-                          mainAxisSpacing: 16,
-                          mainAxisExtent: tileHeight,
-                        ),
+                        delegate: SliverChildBuilderDelegate((context, index) {
+                          final item = freshItems[index];
+                          return NouveauPosterCard(
+                            title: item.titleFor(lang),
+                            posterUrl: item.posterUrl,
+                            fallbackUrl: item.backdropUrl,
+                            subCount: item.subCount,
+                            dubCount: item.dubCount,
+                            badgeFallback: item.latestEp,
+                            onTap: () => _openDetail(item),
+                          );
+                        }, childCount: freshItems.length),
+                        gridDelegate: layout.grid,
                       ),
                     )
                   else

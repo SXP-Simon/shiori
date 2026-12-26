@@ -38,7 +38,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       _error = null;
     });
     try {
-      final fetched = await widget.controller.client.fetchDetail(widget.infoUrl);
+      final fetched = await widget.controller.client.fetchDetail(
+        widget.infoUrl,
+      );
       if (!mounted) return;
       setState(() {
         _detail = fetched;
@@ -108,9 +110,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         final isBookmarked = widget.controller.isBookmarked(slug);
         final progress = widget.controller.progressFor(slug);
 
-        final title = detail?.titleFor(lang) ??
-            initial?.titleFor(lang) ??
-            '';
+        final title = detail?.titleFor(lang) ?? initial?.titleFor(lang) ?? '';
         final posterUrl = (detail?.posterUrl.isNotEmpty ?? false)
             ? detail!.posterUrl
             : (initial?.posterUrl ?? '');
@@ -119,7 +119,11 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             : (initial?.bestArtworkUrl ?? posterUrl);
 
         final episodes = detail?.episodes ?? const <EpisodeItem>[];
-        final primaryAction = _resolvePrimaryAction(episodes, progress, initial);
+        final primaryAction = _resolvePrimaryAction(
+          episodes,
+          progress,
+          initial,
+        );
 
         return Scaffold(
           backgroundColor: scheme.surface,
@@ -128,6 +132,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               final viewportWidth = constraints.maxWidth;
               final hPad = viewportWidth > 1100
                   ? (viewportWidth - 1100) / 2 + 20.0
+                  : viewportWidth < 520
+                  ? 16.0
                   : 20.0;
 
               return CustomScrollView(
@@ -141,16 +147,18 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       backdropUrl: backdropUrl,
                       posterUrl: posterUrl,
                       horizontalPadding: hPad,
+                      backdropHeight: viewportWidth < 620 ? 228 : 306,
                       factChips: _buildFactChips(detail, initial),
                       primaryActionLabel: primaryAction.label,
                       onPrimaryAction: primaryAction.watchUrl.isEmpty
                           ? null
                           : () => _openTheater(
-                                watchUrl: primaryAction.watchUrl,
-                                initialProgress: progress,
-                                initialAudio: progress?.audio ??
-                                    widget.controller.preferredAudio,
-                              ),
+                              watchUrl: primaryAction.watchUrl,
+                              initialProgress: progress,
+                              initialAudio:
+                                  progress?.audio ??
+                                  widget.controller.preferredAudio,
+                            ),
                       actionTrailing: PrismSegmentedPill<TitleLanguage>(
                         compact: true,
                         selected: widget.controller.titleLanguage,
@@ -283,7 +291,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             _openTheater(
                               watchUrl: ep.watchUrl,
                               initialProgress: progress,
-                              initialAudio: progress?.audio ??
+                              initialAudio:
+                                  progress?.audio ??
                                   widget.controller.preferredAudio,
                             );
                           },
@@ -309,32 +318,36 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     ),
                     SliverToBoxAdapter(
                       child: SizedBox(
-                        height: 242,
-                        child: ListView.separated(
-                          padding: EdgeInsets.symmetric(horizontal: hPad),
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          itemCount: detail.similar.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(width: 14),
-                          itemBuilder: (context, index) {
-                            final item = detail.similar[index];
-                            return SizedBox(
-                              width: 124,
-                              child: NouveauPosterCard(
-                                title: item.titleFor(lang),
-                                posterUrl: item.posterUrl,
-                                fallbackUrl: item.backdropUrl,
-                                subCount: item.subCount,
-                                dubCount: item.dubCount,
-                                badgeFallback: item.latestEp,
-                                onTap: () => _openDetail(
-                                  item.infoUrl,
-                                  initialItem: item,
+                        height:
+                            124 / .67 +
+                            NouveauPosterLayout.captionHeight(context),
+                        child: NouveauDragScroll(
+                          child: ListView.separated(
+                            padding: EdgeInsets.symmetric(horizontal: hPad),
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            itemCount: detail.similar.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 14),
+                            itemBuilder: (context, index) {
+                              final item = detail.similar[index];
+                              return SizedBox(
+                                width: 124,
+                                child: NouveauPosterCard(
+                                  title: item.titleFor(lang),
+                                  posterUrl: item.posterUrl,
+                                  fallbackUrl: item.backdropUrl,
+                                  subCount: item.subCount,
+                                  dubCount: item.dubCount,
+                                  badgeFallback: item.latestEp,
+                                  onTap: () => _openDetail(
+                                    item.infoUrl,
+                                    initialItem: item,
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
@@ -380,8 +393,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       var targetUrl = progress.episodeWatchUrl;
       if (targetUrl.isEmpty && episodes.isNotEmpty) {
         final match = episodes.where((e) => e.number == progress.episodeNumber);
-        targetUrl =
-            match.isNotEmpty ? match.first.watchUrl : episodes.first.watchUrl;
+        targetUrl = match.isNotEmpty
+            ? match.first.watchUrl
+            : episodes.first.watchUrl;
       }
       return (
         label: '继续观看 · EP ${progress.episodeNumber}',

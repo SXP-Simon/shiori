@@ -78,6 +78,8 @@ VS_VERSION_INFO VERSIONINFO
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 #ifdef _DEBUG
  FILEFLAGS VS_FF_DEBUG
+#elif defined(SHIORI_PRERELEASE)
+ FILEFLAGS VS_FF_PRERELEASE
 #else
  FILEFLAGS 0x0L
 #endif
@@ -90,12 +92,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "io.shiori.nouveau" "\0"
-            VALUE "FileDescription", "shiori" "\0"
+            VALUE "FileDescription", "Shiori" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "shiori" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 io.shiori.nouveau. All rights reserved." "\0"
             VALUE "OriginalFilename", "shiori.exe" "\0"
-            VALUE "ProductName", "shiori" "\0"
+            VALUE "ProductName", "Shiori" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

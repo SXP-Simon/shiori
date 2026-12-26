@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -13,15 +15,11 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 << 20;
 
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      systemNavigationBarColor: Colors.transparent,
-    ),
-  );
 
   final controller = AppController();
-  await controller.bootstrap(fetchRemote: true);
+  // Paint the cached feed or placeholders while the network request runs.
+  await controller.bootstrap(fetchRemote: false);
+  unawaited(controller.refreshHome());
 
   runApp(ShioriApp(controller: controller));
 }
@@ -44,6 +42,19 @@ class ShioriApp extends StatelessWidget {
           themeMode: controller.themeMode,
           themeAnimationDuration: NouveauMotion.organic,
           themeAnimationCurve: NouveauMotion.ease,
+          builder: (context, child) {
+            final dark = Theme.of(context).brightness == Brightness.dark;
+            final bars = dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark;
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: bars.copyWith(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+              ),
+              child: child!,
+            );
+          },
           home: RootShell(controller: controller),
         );
       },
