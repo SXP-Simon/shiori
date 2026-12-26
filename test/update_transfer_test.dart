@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/services/updates/update_host.dart';
@@ -126,6 +127,8 @@ class _Host extends NativeUpdateHost {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   // Large enough to require several bounded input blocks and output writes.
   final random = Random(12);
   final apk = Uint8List(512 * 1024);
@@ -169,6 +172,102 @@ void main() {
 
   Future<String> download(VerifiedPackage candidate) =>
       host.download(candidate, DownloadCancellation(), (_, _) {});
+
+  test('desktop rejects an altered download before opening it', () async {
+    final desktop = NativeUpdateHost(
+      clientFactory: () => http,
+      cacheRoot: () async => cache,
+      operatingSystem: 'linux',
+    );
+    final deb = _asset('Shiori-$_tag-linux-x64.deb', apk.length);
+    http.responses.add(_Response([apk]));
+    final path = await desktop.download(
+      VerifiedPackage(deb, sha256: apkHash),
+      DownloadCancellation(),
+      (_, _) {},
+    );
+    await File(path).writeAsBytes(Uint8List.fromList(apk)..[0] ^= 1);
+    final controller = UpdateController(repository: repository, host: desktop)
+      ..phase = UpdatePhase.ready
+      ..downloadedPath = path;
+    addTearDown(controller.dispose);
+
+    await controller.open();
+
+    expect(controller.problem, UpdateProblem.verification);
+    expect(controller.downloadedPath, isNull);
+    expect(controller.phase, UpdatePhase.failed);
+  });
+
+  test(
+    'iOS only hands off a verified IPA and allows export retry after cancel',
+    () async {
+      final ios = NativeUpdateHost(operatingSystem: 'ios');
+      final file = await File(
+        '${cache.path}/Shiori-$_tag-ios-unsigned.ipa',
+      ).writeAsBytes(apk);
+      const channel = MethodChannel('io.shiori.nouveau.shiori/updates');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (calls.length) {
+          1 => false,
+          2 => true,
+          3 => null,
+          _ => throw PlatformException(code: 'exportFailed'),
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final target = const UpdateTarget('ios', 'arm64');
+      final ipa = _asset('Shiori-$_tag-ios-unsigned.ipa', apk.length);
+      final manifest = '$apkHash  ${ipa.name}\n';
+      final sums = _asset('SHA256SUMS.txt', manifest.length);
+      final controller =
+          UpdateController(
+              repository: repository,
+              host: NativeUpdateHost(
+                operatingSystem: 'ios',
+                clientFactory: () => http,
+                cacheRoot: () async => cache,
+              ),
+            )
+            ..installed = InstalledApp('0.0.4', target)
+            ..release = _release([ipa, sums]);
+      addTearDown(controller.dispose);
+
+      await expectLater(ios.open(file.path), verification);
+      await expectLater(ios.open(file.path, sha256: '0' * 64), verification);
+      expect(calls, isEmpty);
+
+      http.responses.addAll([
+        _Response([utf8.encode(manifest)]),
+        _Response([apk]),
+      ]);
+      await controller.downloadAndOpen();
+      expect(controller.phase, UpdatePhase.ready);
+      expect(controller.problem, isNull);
+      expect(controller.opening, isFalse);
+      final downloaded = controller.downloadedPath!;
+
+      await controller.open();
+      expect(controller.problem, isNull);
+      expect(calls.map((call) => call.method), ['export', 'export']);
+      expect(calls.last.arguments, {'path': downloaded});
+
+      await controller.open();
+      expect(controller.problem, UpdateProblem.openFailed);
+      await controller.open();
+      expect(controller.problem, UpdateProblem.openFailed);
+
+      await File(downloaded).writeAsBytes(Uint8List.fromList(apk)..[0] ^= 1);
+      await controller.open();
+      expect(controller.problem, UpdateProblem.verification);
+      expect(calls, hasLength(4));
+    },
+  );
 
   test('metadata binds each filename to the advertised tag', () {
     AppRelease? parse(String name, Uri url) => parseReleaseJson({

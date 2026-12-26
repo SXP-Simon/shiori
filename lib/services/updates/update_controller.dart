@@ -324,7 +324,14 @@ class UpdateController extends ChangeNotifier {
     try {
       await host.open(path, sha256: _verifiedPackage?.sha256);
     } on UpdateException catch (e) {
-      problem = e.problem;
+      if (e.problem == UpdateProblem.verification) {
+        downloadedPath = null;
+        _verifiedPackage = null;
+        phase = UpdatePhase.failed;
+      }
+      if (e.problem != UpdateProblem.cancelled) {
+        problem = e.problem;
+      }
     } catch (_) {
       problem = UpdateProblem.openFailed;
     } finally {

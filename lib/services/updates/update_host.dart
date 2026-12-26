@@ -3,7 +3,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:math' show min;
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -15,24 +15,27 @@ class NativeUpdateHost implements UpdateHost {
   NativeUpdateHost({
     HttpClient Function()? clientFactory,
     Future<Directory> Function()? cacheRoot,
+    String? operatingSystem,
   }) : _clientFactory = clientFactory ?? HttpClient.new,
-       _cacheRoot = cacheRoot ?? _defaultCacheRoot;
+       _cacheRoot = cacheRoot ?? _defaultCacheRoot,
+       _operatingSystem = operatingSystem ?? Platform.operatingSystem;
 
   final HttpClient Function() _clientFactory;
   final Future<Directory> Function() _cacheRoot;
+  final String _operatingSystem;
 
   static const MethodChannel _channel = MethodChannel(
     'io.shiori.nouveau.shiori/updates',
   );
 
-  final Map<String, String?> _verifiedHashes = <String, String?>{};
+  final _verifiedHashes = <String, String>{};
 
   @override
   Future<InstalledApp> installed() async {
     final info = await PackageInfo.fromPlatform();
     final buildNum = int.tryParse(info.buildNumber) ?? 0;
 
-    if (Platform.isAndroid) {
+    if (_operatingSystem == 'android') {
       List<String> abis = const [];
       try {
         abis =
@@ -58,10 +61,11 @@ class NativeUpdateHost implements UpdateHost {
     // for semantic ordering so an eventual stable build is still offered.
     const releaseVersion = String.fromEnvironment('SHIORI_VERSION');
     return InstalledApp(
-      (Platform.isIOS || Platform.isMacOS) && releaseVersion.isNotEmpty
+      (_operatingSystem == 'ios' || _operatingSystem == 'macos') &&
+              releaseVersion.isNotEmpty
           ? releaseVersion
           : info.version,
-      UpdateTarget(Platform.operatingSystem, arch),
+      UpdateTarget(_operatingSystem, arch),
       buildNumber: buildNum,
     );
   }
@@ -216,30 +220,49 @@ class NativeUpdateHost implements UpdateHost {
   Future<void> open(String path, {String? sha256}) async {
     try {
       final file = File(path);
-      if (!file.existsSync()) {
+      if (!await file.exists()) {
         throw const UpdateException(UpdateProblem.storage);
       }
       final expected = sha256 ?? _verifiedHashes[path];
-      if (Platform.isAndroid) {
+      if (_operatingSystem == 'android') {
         await _channel.invokeMethod<void>('install', <String, dynamic>{
           'path': path,
           'sha256': expected,
         });
-      } else if (Platform.isIOS) {
-        // The Files picker hands off a verified IPA only. Provisioning and
-        // signing remain with the user and their chosen sideloading tool.
-        await _channel.invokeMethod<bool>('export', {'path': path});
-      } else {
-        final opened = await launchUrl(
-          Uri.file(path),
-          mode: LaunchMode.externalApplication,
-        );
-        if (!opened) {
+        return;
+      }
+
+      // A package may have changed after download or between open attempts.
+      if (expected == null ||
+          (await crypto.sha256.bind(file.openRead()).first).toString() !=
+              expected) {
+        throw const UpdateException(UpdateProblem.verification);
+      }
+
+      if (_operatingSystem == 'ios') {
+        final exported = await _channel.invokeMethod<bool>('export', {
+          'path': path,
+        });
+        if (exported == false) {
+          throw const UpdateException(UpdateProblem.cancelled);
+        }
+        if (exported == null) {
           throw const UpdateException(UpdateProblem.openFailed);
         }
+        return;
+      }
+
+      final opened = await launchUrl(
+        Uri.file(path),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) {
+        throw const UpdateException(UpdateProblem.openFailed);
       }
     } on UpdateException {
       rethrow;
+    } on FileSystemException {
+      throw const UpdateException(UpdateProblem.storage);
     } catch (_) {
       throw const UpdateException(UpdateProblem.openFailed);
     }
@@ -372,8 +395,8 @@ Iterable<List<int>> _inflate(RawZLibFilter inflater, Uint8List? input) sync* {
   }
 }
 
-class _Checksum implements Sink<Digest> {
-  late final bytes = sha256.startChunkedConversion(this);
+class _Checksum implements Sink<crypto.Digest> {
+  late final bytes = crypto.sha256.startChunkedConversion(this);
   late final String _value;
 
   String finish() {
@@ -382,7 +405,7 @@ class _Checksum implements Sink<Digest> {
   }
 
   @override
-  void add(Digest data) => _value = data.toString();
+  void add(crypto.Digest data) => _value = data.toString();
 
   @override
   void close() {}
