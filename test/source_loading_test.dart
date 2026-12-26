@@ -59,8 +59,12 @@ ScheduleEntry _airing(String title) => ScheduleEntry(
   posterUrl: '',
 );
 
-Widget _page(Widget body) => MaterialApp(
+Widget _page(Widget body, {bool disableAnimations = false}) => MaterialApp(
   theme: buildNouveauTheme(BotanicalPalette.iris, Brightness.light),
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: disableAnimations),
+    child: child!,
+  ),
   home: Scaffold(body: body),
 );
 
@@ -98,7 +102,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Beta');
       await tester.pump();
       expect(find.text('Previous card'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(NouveauStreamingShimmer), findsOneWidget);
       expect(source.searches, hasLength(2));
       stale.complete([_item('Late card')]);
 
@@ -109,9 +113,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('New card'), findsOneWidget);
       expect(find.text('Previous card'), findsNothing);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(NouveauStreamingShimmer), findsNothing);
     },
   );
+
+  testWidgets('Discover announces a static refresh with reduced motion', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _page(
+        DiscoverScreen(controller: controller, initialQuery: 'Alpha'),
+        disableAnimations: true,
+      ),
+    );
+    source.searches.single.$3.complete([_item('Previous card')]);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Beta');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 1),
+    );
+
+    final status = find.bySemanticsLabel('Updating search results');
+    expect(source.searches.last.$1, 'Beta');
+    expect(find.text('Previous card'), findsOneWidget);
+    expect(status, findsOneWidget);
+    expect(
+      tester
+          .getSemantics(status)
+          .getSemanticsData()
+          .flagsCollection
+          .isLiveRegion,
+      isTrue,
+    );
+    expect(tester.binding.transientCallbackCount, 0);
+
+    source.searches.last.$3.complete([_item('New card')]);
+    await tester.pumpAndSettle();
+    expect(find.text('New card'), findsOneWidget);
+    expect(status, findsNothing);
+  });
 
   testWidgets('Discover retry retains results after a failed refresh', (
     tester,

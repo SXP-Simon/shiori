@@ -632,11 +632,24 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     children: [
                       _buildGridArea(context, lang),
                       if (_loading && _results.isNotEmpty)
-                        const Positioned(
+                        Positioned(
                           left: 0,
                           right: 0,
                           top: 0,
-                          child: LinearProgressIndicator(minHeight: 2),
+                          child: Semantics(
+                            container: true,
+                            liveRegion: true,
+                            label: context.tr(
+                              '正在更新搜索结果',
+                              'Updating search results',
+                            ),
+                            child: const RepaintBoundary(
+                              child: NouveauStreamingShimmer(
+                                height: 2,
+                                emphasized: true,
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),
