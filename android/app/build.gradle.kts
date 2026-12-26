@@ -1,4 +1,7 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -102,4 +105,93 @@ dependencies {
 
 flutter {
     source = "../.."
+}
+
+// Do this in the staging tasks, before AGP aligns and signs the APK. Never
+// change the Flutter SDK, the pub cache or the input files of another task.
+abstract class ReleaseTools @Inject constructor(
+    val workers: WorkerExecutor,
+    val processes: ExecOperations,
+)
+
+val releaseTools = objects.newInstance<ReleaseTools>()
+val toolDir = rootProject.file("../tool/android")
+val filterAssets = toolDir.resolve("filter_assets.dart")
+val packLibraries = toolDir.resolve("pack_libraries.dart")
+val flutterRoot = Properties().apply {
+    rootProject.file("local.properties").inputStream().use { load(it) }
+}.getProperty("flutter.sdk")
+val executableSuffix = if (File.separatorChar == '\\') ".exe" else ""
+val dart = File(flutterRoot, "bin/cache/dart-sdk/bin/dart$executableSuffix")
+val toolsVersion = android.buildToolsVersion
+val zipalign = androidComponents.sdkComponents.sdkDirectory.map {
+    it.file("build-tools/$toolsVersion/zipalign$executableSuffix")
+}
+val patchedMpv = providers.gradleProperty("shioriX64Mpv").orNull?.let { file(it) }
+val supportsPackedRelocations = (android.defaultConfig.minSdk ?: 1) >= 23
+
+tasks.withType<Copy>().configureEach {
+    if (name == "copyFlutterAssetsRelease") {
+        inputs.file(filterAssets)
+        doLast {
+            val assets = destinationDir.resolve("flutter_assets")
+            releaseTools.processes.exec {
+                commandLine(dart, filterAssets, assets)
+            }
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "stripReleaseDebugSymbols" && supportsPackedRelocations) {
+        inputs.file(packLibraries)
+        if (patchedMpv != null) inputs.file(patchedMpv)
+        doLast {
+            releaseTools.workers.await()
+            val libraries = outputs.files.asFileTree.matching {
+                for (abi in listOf("arm64-v8a", "x86_64")) {
+                    include(
+                        "**/$abi/libflutter.so",
+                        "**/$abi/libmpv.so",
+                        "**/$abi/libmediakitandroidhelper.so",
+                    )
+                }
+            }
+            releaseTools.processes.exec {
+                commandLine(dart, packLibraries)
+                if (patchedMpv != null) args("--mpv-x64=${patchedMpv.absolutePath}")
+                args(libraries.files)
+            }
+        }
+    }
+
+    // Each compressed asset is a one-entry ZIP. Zopfli produces ordinary
+    // Deflate streams, so the runtime and installed asset layout stay the same.
+    if (name == "compressReleaseAssets") {
+        inputs.file(zipalign)
+        doLast {
+            releaseTools.workers.await()
+            val fonts = outputs.files.asFileTree.matching {
+                include("**/packages/shiori_ui/assets/fonts/*.ttf.jar")
+            }
+            for (font in fonts) {
+                val optimized = temporaryDir.resolve(font.name)
+                releaseTools.processes.exec {
+                    commandLine(zipalign.get().asFile, "-f", "-z", "4", font, optimized)
+                }
+                if (optimized.length() >= font.length()) continue
+                ZipFile(font).use { before ->
+                    ZipFile(optimized).use { after ->
+                        val a = before.entries().toList().single()
+                        val b = after.entries().toList().single()
+                        check(a.name == b.name && a.method == b.method && a.size == b.size)
+                        val original = before.getInputStream(a).use { it.readBytes() }
+                        val result = after.getInputStream(b).use { it.readBytes() }
+                        check(original.contentEquals(result)) { "Recompression changed ${a.name}" }
+                    }
+                }
+                Files.move(optimized.toPath(), font.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
 }

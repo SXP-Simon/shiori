@@ -7,6 +7,10 @@ on:
         description: Release tag (e.g. v0.0.3 or v0.0.3-pre.2)
         required: false
         type: string
+      compare_run:
+        description: Optional baseline Release run ID for installed APK comparisons on branches
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -16,7 +20,7 @@ permissions:
 
 jobs:
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +51,19 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           flutter config --no-analytics
           flutter pub get --enforce-lockfile
+
+      - name: Prepare the x86_64 EGL fallback and matching player sources
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'ndk;25.2.9519653'
+          cache="$RUNNER_TEMP/mpv-inputs"
+          output="$RUNNER_TEMP/shiori-mpv"
+          python3 tool/android/build_mpv_x64.py "$output" --cache "$cache" --jobs 2
+          python3 tool/android/collect_native_sources.py \
+            "dist/Shiori-$TAG-android-player-sources.zip" --cache "$cache"
+          echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/fallback.so" >> "$GITHUB_ENV"
 
       - name: Decode shared Android release keystore
         env:
@@ -126,6 +143,28 @@ jobs:
             echo "Verified $apk with certificate $digest"
           done
 
+          # The APKs must contain the same libraries that were checked before
+          # signing, regardless of single-ABI vs universal ZIP compression.
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            for lib in libflutter libapp libmpv libmediakitandroidhelper libdartjni libdatastore_shared_counter; do
+              entry="lib/$abi/$lib.so"
+              unzip -p "dist/Shiori-$TAG-$abi.apk" "$entry" > "$RUNNER_TEMP/checked.so"
+              unzip -p "dist/Shiori-$TAG-universal.apk" "$entry" | cmp - "$RUNNER_TEMP/checked.so"
+              # Also catch an AGP task rename that skips both transformations.
+              if [[ "$abi/$lib" == x86_64/libmpv ]]; then
+                expected=c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a
+                echo "$expected  $RUNNER_TEMP/checked.so" | sha256sum -c -
+              fi
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shiori-android-player-sources
+          path: dist/*-android-player-sources.zip
+          if-no-files-found: error
+          compression-level: 0
+
       - uses: actions/upload-artifact@v4
         with:
           name: Shiori-android-apks
@@ -140,6 +179,91 @@ jobs:
           name: symbols-android-${{ github.sha }}
           path: ${{ runner.temp }}/shiori-symbols/android/*.symbols
           if-no-files-found: error
+
+  compare-android:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.compare_run != ''
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 30
+            image: google_apis
+            abi: arm64-v8a
+          - api: 30
+            image: google_apis
+            abi: armeabi-v7a
+          - api: 35
+            image: default
+            abi: x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Shiori-android-apks
+          run-id: ${{ inputs.compare_run }}
+          github-token: ${{ github.token }}
+          path: before
+      - uses: actions/download-artifact@v4
+        with:
+          name: Shiori-android-apks
+          path: after
+      - name: Compare cold starts and memory on a fresh emulator
+        env:
+          ABI: ${{ matrix.abi }}
+          IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
+          CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-pil
+          sdkmanager 'emulator' 'platform-tools' 'build-tools;36.0.0' "$IMAGE"
+          # Install only signed Shiori builds, including the earlier run's APKs.
+          apks=(before/*-universal.apk before/*-"$ABI.apk" after/*-"$ABI.apk")
+          for apk in "${apks[@]}"; do
+            certs=$(apksigner verify --print-certs "$apk")
+            digest=$(awk '/Signer.*certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs" | sort -u)
+            test "$digest" = "$CERT_SHA256"
+          done
+          /usr/bin/python3 tool/android/apk_sizes.py "${apks[1]}" "${apks[2]}" "apk-sizes/$ABI"
+          # Reverse one pair to expose order effects. Android accepts both
+          # directions only at the same versionCode. Never force a downgrade.
+          version_code() {
+            aapt dump badging "$1" | awk -F"'" '/^package:/ {print $4}'
+          }
+          old_code=$(version_code "${apks[1]}")
+          if [[ -n "$old_code" && "$old_code" = "$(version_code "${apks[2]}")" ]]; then
+            apks+=("${apks[2]}" "${apks[1]}" "${apks[1]}" "${apks[2]}")
+          fi
+          sudo chown "$USER" /dev/kvm
+          echo no | avdmanager create avd -n shiori -k "$IMAGE" -d 'Nexus 4'
+          emulator -avd shiori -port 5554 -accel on -gpu swiftshader -feature -Vulkan \
+            -memory 3072 -no-metrics -camera-back none -camera-front none \
+            -no-window -no-audio -no-boot-anim -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          timeout 300 adb -s emulator-5554 wait-for-device
+          timeout 300 adb -s emulator-5554 shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+          # The two scratch SDK images are userdebug builds. This lets du
+          # include extracted libraries and ART's files under /data/app.
+          adb -s emulator-5554 root
+          timeout 60 adb -s emulator-5554 wait-for-device
+          /usr/bin/python3 tool/android/compare_releases.py --playback emulator-5554 "$ABI" measurements "${apks[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-${{ matrix.api }}-${{ matrix.abi }}-measurements
+          path: |
+            apk-sizes/
+            measurements/
+            ${{ runner.temp }}/emulator.log
 
   windows:
     runs-on: windows-2022
@@ -205,6 +329,30 @@ jobs:
           name: symbols-windows-${{ github.sha }}
           path: ${{ runner.temp }}/shiori-symbols/windows/*.symbols
           if-no-files-found: error
+
+      - name: Check first frame from the extracted Windows archive
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.compare_run != ''
+        timeout-minutes: 3
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'shiori-extracted'
+          Expand-Archive -Path 'dist\*-windows-x64.zip' -DestinationPath $folder
+          $app = Start-Process -FilePath "$folder\shiori.exe" -WorkingDirectory $folder -PassThru
+          try {
+            # FlutterWindow shows its window from the first-frame callback.
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+              Start-Sleep -Milliseconds 200
+              $app.Refresh()
+              if ($app.HasExited) { throw "Shiori exited with $($app.ExitCode)" }
+              if ($timer.Elapsed.TotalSeconds -gt 60) { throw 'Window did not appear' }
+            } until ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq 'Shiori')
+            Write-Host "Shiori window visible within $($timer.ElapsedMilliseconds) ms"
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited -or !$app.Responding) { throw 'Window stopped responding' }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')

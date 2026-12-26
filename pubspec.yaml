@@ -14,6 +14,7 @@ dependencies:
   crypto: ^3.0.6
   dio: ^5.7.0
   html: ^0.15.5
+  intl: ^0.20.2
   markdown: ^7.3.1
   package_info_plus: ^10.2.2
   path_provider: ^2.1.5
@@ -31,12 +32,13 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: b4783bb7c3b4b077565279d7d50e6c64384d7a54
+      ref: 1feef9496548b4ab7e51daf31954fd630b53b06d
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  standard_message_codec: ^0.0.1+4
 
 flutter:
   uses-material-design: true

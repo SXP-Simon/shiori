@@ -1,0 +1,124 @@
+"""Measure signed Shiori builds on one new, disposable Android emulator."""
+
+import argparse
+import csv
+import re
+import subprocess
+import time
+from pathlib import Path
+from statistics import median
+
+PACKAGE = "io.shiori.nouveau.shiori"
+
+
+def run(*args, **kwargs):
+    return subprocess.check_output(args, text=True, timeout=300, **kwargs).strip()
+
+
+def field(pattern, text):
+    match = re.search(pattern, text)
+    if match is None:
+        raise ValueError(f"Missing {pattern!r} in {text[:600]!r}")
+    return match.group(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("serial", help="Serial of a fresh emulator")
+    parser.add_argument("abi", choices=["arm64-v8a", "x86_64", "armeabi-v7a"])
+    parser.add_argument("output", type=Path)
+    parser.add_argument("packages", type=Path, nargs="+", help="APKs in upgrade order")
+    parser.add_argument("--rounds", type=int, default=7)
+    parser.add_argument("--settle", type=int, default=6, help="Seconds after each start")
+    parser.add_argument(
+        "--playback",
+        action="store_true",
+        help="Test offline HLS on the final APK (fresh userdebug AVD)",
+    )
+    args = parser.parse_args()
+    if not re.fullmatch(r"emulator-\d+", args.serial) or args.rounds < 1 or args.settle < 1:
+        parser.error("Expected an emulator, a positive number of rounds and a positive settle time")
+    adb = ("adb", "-s", args.serial)
+
+    def shell(*cmd):
+        return run(*adb, "shell", *cmd)
+
+    if shell("getprop", "ro.kernel.qemu") != "1" or shell("getprop", "sys.boot_completed") != "1":
+        parser.error("A booted emulator is required")
+    if f"package:{PACKAGE}" in shell("pm", "list", "packages").splitlines():
+        parser.error("Use a fresh emulator with no Shiori data")
+    if args.abi not in shell("getprop", "ro.product.cpu.abilist").split(","):
+        parser.error(f"Emulator does not support {args.abi}")
+    args.output.mkdir(parents=True, exist_ok=False)
+    print("Android", shell("getprop", "ro.build.fingerprint"), args.abi, flush=True)
+
+    # Keep the disposable AVD awake and network activity out of the comparison.
+    shell("settings", "put", "system", "screen_off_timeout", "1800000")
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+    shell("cmd", "connectivity", "airplane-mode", "enable")
+    shell("svc", "wifi", "disable")
+    if shell("settings", "get", "global", "airplane_mode_on") != "1":
+        raise RuntimeError("Could not put emulator in airplane mode")
+    for number, apk in enumerate(args.packages, start=1):
+        label = f"{number}-{apk.stem}"
+        out = args.output / label
+        out.mkdir()
+        print("Installing", apk, apk.stat().st_size, "bytes", flush=True)
+        # Each subsequent install must be accepted as an upgrade, without
+        # clearing app data or bypassing Android's signature / version checks.
+        result = run(*adb, "install", "-r", "--abi", args.abi, str(apk))
+        if "Success" not in result:
+            raise RuntimeError(result)
+        info = shell("dumpsys", "package", PACKAGE)
+        if field(r"primaryCpuAbi=(\S+)", info) != args.abi:
+            raise RuntimeError("Unexpected installed ABI")
+        path = field(r"package:(/data/app/[\w./+=~-]+/base\.apk)", shell("pm", "path", PACKAGE))
+        storage = shell("du", "-ak", path.removesuffix("/base.apk"))
+        (out / "storage-kib.txt").write_text(storage + "\n")
+        print(storage, flush=True)
+        rows = []
+        for index in range(args.rounds + 1):
+            start = shell(
+                "am",
+                "start",
+                "-W",
+                "-S",
+                "-n",
+                f"{PACKAGE}/.MainActivity",
+                "-a",
+                "android.intent.action.MAIN",
+                "-c",
+                "android.intent.category.LAUNCHER",
+            )
+            (out / f"start-{index}.txt").write_text(start + "\n")
+            if "Status: ok" not in start or "LaunchState: COLD" not in start:
+                raise RuntimeError(start)
+            time.sleep(args.settle)
+            pss = shell("dumpsys", "meminfo", PACKAGE)
+            (out / f"memory-{index}.txt").write_text(pss + "\n")
+            row = (
+                index,
+                int(field(r"TotalTime:\s*(\d+)", start)),
+                int(field(r"(?m)^\s*TOTAL(?: PSS:)?\s+(\d+)", pss)),
+            )
+            print(*row, flush=True)
+            rows.append(row)
+            if index in (0, args.rounds):
+                data = subprocess.check_output((*adb, "exec-out", "screencap", "-p"), timeout=120)
+                (out / f"home-{index}.png").write_bytes(data)
+        with (out / "cold.csv").open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["round_0_is_warmup", "total_time_ms", "pss_kib"])
+            writer.writerows(rows)
+        _, times, memory = zip(*rows[1:])
+        print(label, "medians", median(times), "ms", median(memory), "KiB", flush=True)
+
+    if args.playback:
+        from offline_playback import check_playback
+
+        check_playback(args.serial, args.output / "playback")
+
+
+if __name__ == "__main__":
+    main()

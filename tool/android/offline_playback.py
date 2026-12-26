@@ -1,0 +1,327 @@
+"""Optional final step of compare_releases.py on its fresh, offline SDK emulator."""
+
+import io
+import json
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from contextlib import ExitStack, suppress
+from pathlib import Path
+from typing import NamedTuple
+
+from PIL import Image, ImageOps
+
+PACKAGE = "io.shiori.nouveau.shiori"
+DATA = f"/data/user/0/{PACKAGE}"
+PREFS = f"{DATA}/shared_prefs/FlutterSharedPreferences.xml"
+
+
+class Clip(NamedTuple):
+    name: str
+    encoder: str
+    seconds: int
+    cmy: bool = False
+    audio: str = "sub"
+
+    @property
+    def hls(self):
+        return self.name in ("H264", "HEVC")
+
+    def slug(self, token):
+        # Sub and Dub are the two offline variants of one episode.
+        return token if self.hls else f"{token}-{self.name}"
+
+
+CLIPS = (
+    Clip("H264", "libx264 -sc_threshold 0", 24),
+    Clip(
+        "HEVC",
+        "libx265 -preset ultrafast -x265-params "
+        "pools=none:frame-threads=1:log-level=error:scenecut=0:open-gop=0",
+        36,
+        cmy=True,
+        audio="dub",
+    ),
+    Clip("VP9", "libvpx-vp9 -deadline realtime -cpu-used 6", 16),
+    Clip("AV1", "libaom-av1 -usage realtime -cpu-used 8", 20, cmy=True),
+)
+
+
+def _record(folder, slug, remote, clip):
+    # Alternating RGB and CMY avoids counting the previous texture during a switch.
+    folder.mkdir()
+    a, b, c = ("cyan", "magenta", "yellow") if clip.cmy else ("red", "0x00ff00", "blue")
+    pattern = (
+        f"color={c}:s=288x162:r=10,"
+        f"drawbox=x=0:y=0:w=96:h=162:color={a}:t=fill,"
+        f"drawbox=x=96:y=0:w=96:h=162:color={b}:t=fill,scroll=h=0.013"
+    )
+    audio = "-f lavfi -i anullsrc=r=44100:cl=mono" if clip.hls else ""
+    filename = "index.m3u8" if clip.hls else "video.webm"
+    options = "-c:a aac -b:a 32k -f hls -hls_time 4 -hls_playlist_type vod" if clip.hls else ""
+    if clip.audio == "dub":
+        options += " -hls_segment_type fmp4"
+    command = (
+        f"ffmpeg -nostdin -v error -f lavfi -i {pattern} {audio} -t {clip.seconds} "
+        f"-c:v {clip.encoder} -threads 1 -g 40 -pix_fmt yuv420p {options} {filename}"
+    )
+    subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
+    (folder / "en.vtt").write_text(
+        "WEBVTT\n\n00:00:00.500 --> 00:00:15.000\nShiori · 字幕 · テスト\n"
+    )
+    count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
+    return {
+        "id": f"{slug}|1|{clip.audio}",
+        "animeSlug": slug,
+        "enTitle": clip.name,
+        "jpTitle": clip.name,
+        "episodeNumber": 1,
+        "watchUrl": f"https://example.invalid/{slug}/1",
+        "audio": clip.audio,
+        "status": "completed",
+        "progress": 1,
+        # Keep the three directly opened rows visible on the small emulator.
+        "updatedAtMs": {"H264": 4, "VP9": 3, "AV1": 2, "HEVC": 1}[clip.name],
+        "totalSegments": count,
+        "downloadedSegments": count,
+        "bytesDownloaded": sum(p.stat().st_size for p in folder.iterdir()),
+        "localDirPath": remote,
+        "localPlaylistPath": f"{remote}/{filename}",
+        "subtitles": [{"label": "English", "lang": "en", "localPath": f"{remote}/en.vtt"}],
+    }
+
+
+def _fixture(folder, token, remote):
+    tasks = [_record(folder / c.name, c.slug(token), f"{remote}/{c.name}", c) for c in CLIPS]
+    prefs = ET.Element("map")
+    ET.SubElement(prefs, "string", name="flutter.shiori_downloads_v1").text = json.dumps(tasks)
+    ET.ElementTree(prefs).write(folder / "task.xml", encoding="utf-8", xml_declaration=True)
+
+
+def _target(xml, labels):
+    # Flutter may expose the label on a text child or its clickable parent.
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return None
+    for node in root.iter("node"):
+        if node.get("package") != PACKAGE or node.get("enabled") != "true":
+            continue
+        text = node.get("text", "") + "\n" + node.get("content-desc", "")
+        if any(line.strip() in labels for line in text.splitlines()):
+            bounds = re.findall(r"-?\d+", node.get("bounds", ""))
+            if len(bounds) != 4:
+                continue
+            left, top, right, bottom = map(int, bounds)
+            if right > left >= 0 and bottom > top >= 0:
+                return (left + right) // 2, (top + bottom) // 2
+    return None
+
+
+def _stripes(png, cmy):
+    """Find wide color bars and vote per column, ignoring dim controls and subtitles."""
+    with Image.open(io.BytesIO(png)) as image:
+        width, height = image.size
+        sample = image.convert("RGB").resize((72, 72))
+        pixels = (ImageOps.invert(sample) if cmy else sample).load()
+    rows = {}
+    for y in range(72):
+        row = []
+        for x in range(72):
+            rgb = pixels[x, y]
+            _, middle, high = sorted(rgb)
+            row.append(rgb.index(high) if high >= 110 and high - middle >= 70 else -1)
+        if min(row.count(c) for c in range(3)) >= 6:
+            rows[y] = row
+    if len(rows) >= 4:
+        bars = [max(set(col), key=col.count) for col in zip(*rows.values())]
+        return bars, width, int((list(rows)[len(rows) // 2] + 0.5) * height / 72)
+    return None, width, None
+
+
+def _watch(adb, shell, output, clip, slug, start, minimum):
+    output.mkdir()
+    first = None
+    stats = {}
+    while time.monotonic() - start < 75:
+        png = adb("exec-out", "screencap", "-p")
+        # Host-side upper bound from the tap through polling and screenshot transfer.
+        elapsed = round((time.monotonic() - start) * 1000)
+        bars, width, y = _stripes(png, clip.cmy)
+        if bars and first is None:
+            first = bars
+            stats["first_detected_ms"] = elapsed
+            (output / "first.png").write_bytes(png)
+        elif bars and "motion_ms" not in stats and elapsed - stats["first_detected_ms"] >= 500:
+            changes = sum(a != b and min(a, b) >= 0 for a, b in zip(first, bars))
+            if changes >= 10:
+                stats["motion_ms"] = elapsed
+                stats["changed_columns"] = changes
+                (output / "motion.png").write_bytes(png)
+
+        # TheaterScreen periodically commits a checkpoint through LocalShelfStore.
+        if elapsed >= 4000:
+            try:
+                prefs = ET.fromstring(shell(f"cat {PREFS}"))
+                raw = prefs.findtext("string[@name='flutter.shiori_progress_v1']", "{}")
+                entry = json.loads(raw).get(slug, {})
+                stats["audio"] = entry.get("audio")
+                stats["position_seconds"] = entry.get("positionSeconds", 0)
+                stats["duration_seconds"] = entry.get("durationSeconds", 0)
+            except (ET.ParseError, subprocess.CalledProcessError):
+                # Android atomically replaces the preferences file while writing.
+                pass
+        (output / "result.json").write_text(json.dumps(stats, indent=2) + "\n")
+        if (
+            "motion_ms" in stats
+            and bars
+            and stats.get("audio") == clip.audio
+            and stats["position_seconds"] > minimum
+            and abs(stats["duration_seconds"] - clip.seconds) <= 1
+        ):
+            if clip.audio == "dub":
+                # Exercise the actual horizontal seek gesture inside the video.
+                # A later checkpoint must exceed ordinary playback by > 2 s.
+                if "swipe_ms" not in stats:
+                    (output / "before-swipe.png").write_bytes(png)
+                    stats["swipe_ms"] = elapsed
+                    stats["swipe_from_seconds"] = stats["position_seconds"]
+                    shell(f"input swipe {width // 8} {y} {width * 7 // 8} {y} 600")
+                    continue
+                jump = stats["position_seconds"] - stats["swipe_from_seconds"]
+                if 1000 * jump <= elapsed - stats["swipe_ms"] + 2000:
+                    continue
+                stats["swipe_check_ms"] = elapsed
+                (output / "result.json").write_text(json.dumps(stats, indent=2) + "\n")
+            (output / "progress.png").write_bytes(png)
+            print("Offline video", clip.name, stats, flush=True)
+            return stats["position_seconds"]
+        time.sleep(0.4)
+    raise RuntimeError(f"{clip.name} motion or progress check failed: {stats}")
+
+
+def check_playback(serial: str, output: Path):
+    """Called only after compare_releases verifies a new AVD and installs the APKs."""
+    if not re.fullmatch(r"emulator-\d+", serial):
+        raise ValueError("A disposable emulator is required")
+
+    def adb(*args):
+        return subprocess.check_output(["adb", "-s", serial, *args], timeout=120)
+
+    def shell(command):
+        return adb("shell", command).decode().strip()
+
+    if (
+        shell("getprop ro.kernel.qemu") != "1"
+        or shell("getprop sys.boot_completed") != "1"
+        or shell("am get-current-user") != "0"
+    ):
+        raise RuntimeError("Expected the primary user on an Android SDK emulator")
+    output.mkdir(parents=True, exist_ok=False)
+    token = "shiori-test-" + secrets.token_hex(6)
+    remote = f"{DATA}/app_flutter/shiori_downloads/{token}"
+    dump = f"/data/local/tmp/{token}.xml"
+
+    def tap(stage, *labels):
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            xml = shell(
+                f"rm -f {dump}; uiautomator dump {dump} >/dev/null 2>&1; "
+                f"if [ -s {dump} ]; then cat {dump}; fi"
+            )
+            if xml.startswith("<"):
+                (output / f"{stage}.xml").write_text(xml + "\n")
+                point = _target(xml, labels)
+                if point:
+                    start = time.monotonic()
+                    shell(f"input tap {point[0]} {point[1]}")
+                    return start
+            time.sleep(0.5)
+        raise RuntimeError(f"Missing {labels} on {stage}")
+
+    def restore_adb():
+        adb("unroot")
+        adb("wait-for-device")
+
+    def cleanup():
+        # Only files in our new directory and preferences bearing our random token.
+        shell(f"am force-stop {PACKAGE}")
+        shell(f"""
+            for p in {PREFS} {PREFS}.bak; do
+                if grep -qF {token} "$p" 2>/dev/null; then rm "$p"; fi
+            done
+            rm -f {dump} {remote}/task.xml
+            for d in {remote}/*; do
+                if [ -d "$d" ] && [ ! -L "$d" ]; then
+                    rm -f "$d"/en.vtt "$d"/index.m3u8 "$d"/index*.ts "$d"/index*.m4s "$d"/init.mp4 "$d"/video.webm
+                    rmdir "$d"
+                fi
+            done
+            rmdir {remote}
+        """)
+
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+        folder = Path(temp)
+        _fixture(folder, token, remote)
+        if shell("id -u") != "0":
+            adb("root")
+            stack.callback(restore_adb)
+            adb("wait-for-device")
+        if shell("id -u") != "0":
+            raise RuntimeError("Use a rootable AOSP or Google APIs emulator")
+        shell(f"am force-stop {PACKAGE}")
+        # Never replace preferences, follow links or reuse an existing download.
+        shell(f"""
+            set -e
+            cd {DATA}
+            uid=$(stat -c %u .)
+            test "$uid" -ge 10000
+            for d in shared_prefs app_flutter app_flutter/shiori_downloads; do
+                test ! -L "$d"
+                if [ ! -d "$d" ]; then
+                    mkdir "$d"
+                    chown "$uid:$uid" "$d"
+                    restorecon -D "{DATA}/$d"
+                fi
+            done
+            for p in {PREFS} {PREFS}.bak; do test ! -e "$p"; test ! -L "$p"; done
+            test -z "$(ls -A app_flutter/shiori_downloads)"
+            mkdir {remote}
+        """)
+        stack.callback(cleanup)
+        try:
+            adb("push", *map(str, sorted(folder.iterdir())), remote + "/")
+            shell(f"""
+                set -e
+                uid=$(stat -c %u {DATA})
+                chown -R "$uid:$uid" {remote}
+                restorecon -DRF {remote}
+                ln {remote}/task.xml {PREFS}
+            """)
+            shell(f"am start -W -n {PACKAGE}/.MainActivity")
+            tap("home", "Library", "书签匣")
+            tap("library", "Offline", "离线缓存")
+            position = 0
+            for clip in CLIPS:
+                if clip.audio == "dub":
+                    # The app seeks to the previous position when switching tracks.
+                    start = tap("theater", "Dub", "DUB", "DUB 配音")
+                else:
+                    if not clip.hls:
+                        shell("input keyevent KEYCODE_BACK")
+                    start = tap(f"offline-{clip.name}", clip.name)
+                    position = 0
+                position = _watch(
+                    adb, shell, output / clip.name, clip, clip.slug(token), start, position
+                )
+        except Exception:
+            with suppress(subprocess.SubprocessError):
+                (output / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))
+                log = shell(
+                    "logcat -d -t 400 | grep -iE 'shiori|flutter|mpv|egl|AndroidRuntime' || true"
+                )
+                (output / "logcat.txt").write_text(log + "\n")
+            raise

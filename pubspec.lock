@@ -230,7 +230,7 @@ packages:
     source: hosted
     version: "4.14.0"
   intl:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: intl
       sha256: "3df61194eb431efc39c4ceba583b95633a403f46c9fd341e550ce0bfa50e9aa5"
@@ -593,8 +593,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "b4783bb7c3b4b077565279d7d50e6c64384d7a54"
-      resolved-ref: "b4783bb7c3b4b077565279d7d50e6c64384d7a54"
+      ref: "1feef9496548b4ab7e51daf31954fd630b53b06d"
+      resolved-ref: "1feef9496548b4ab7e51daf31954fd630b53b06d"
       url: "https://github.com/SXP-Simon/shiori-ui.git"
     source: git
     version: "0.3.0-pre.1"
@@ -619,6 +619,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.12.1"
+  standard_message_codec:
+    dependency: "direct dev"
+    description:
+      name: standard_message_codec
+      sha256: fc7dd712d191b7e33196a0ecf354c4573492bb95995e7166cb6f73b047f9cae0
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.0.1+4"
   stream_channel:
     dependency: transitive
     description:

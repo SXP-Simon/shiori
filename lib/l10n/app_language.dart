@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'framework_localizations.dart';
 
 /// The application language is independent of title transliteration and audio.
 /// Always use English for a fresh installation, regardless of the host locale.
@@ -14,8 +15,8 @@ enum AppLanguage {
   bool get isChinese => this == AppLanguage.zh;
   String tr(String chinese, String english) => isChinese ? chinese : english;
 
-  static const localizationsDelegates = GlobalMaterialLocalizations.delegates;
-  static const supportedLocales = [Locale('en'), Locale('zh')];
+  static final localizationsDelegates = createFrameworkDelegates();
+  static const supportedLocales = frameworkLocales;
 
   static AppLanguage fromCode(Object? code) => code == zh.name ? zh : en;
 }
