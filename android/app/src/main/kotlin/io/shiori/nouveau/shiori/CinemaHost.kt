@@ -1,0 +1,248 @@
+package io.shiori.nouveau.shiori
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Rational
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Host-only parts of the native player. No broad storage access is needed. */
+class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
+    companion object {
+        const val CREATE_PNG = 42092
+        private const val CONTROL = "io.shiori.nouveau.shiori.PIP_CONTROL"
+    }
+
+    private val channel = MethodChannel(messenger, "io.shiori.nouveau.shiori/cinema")
+    private val directory = File(activity.cacheDir, "cinema")
+    private val writer = Executors.newSingleThreadExecutor()
+    private var pending: Pair<File, MethodChannel.Result>? = null
+    private var registered = false
+    private var chinese = false
+    private var playing = false
+    private var ratio = Rational(16, 9)
+    private val controls =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == CONTROL && inPip()) {
+                    channel.invokeMethod("control", intent.getStringExtra("button"))
+                }
+            }
+        }
+
+    init {
+        channel.setMethodCallHandler(::handle)
+    }
+
+    private fun inPip(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity.isInPictureInPictureMode
+
+    private fun supported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun handle(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "directory" -> result.success(directory.absolutePath)
+                "save" -> save(File(requireNotNull(call.argument<String>("path"))), result)
+                "supported" -> result.success(supported())
+                "enter" -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !supported()) {
+                        result.success(false)
+                        return
+                    }
+                    val aspect = call.argument<Double>("aspect") ?: (16.0 / 9.0)
+                    ratio = Rational((aspect.coerceIn(0.42, 2.38) * 1000).toInt(), 1000)
+                    chinese = call.argument<Boolean>("chinese") == true
+                    playing = call.argument<Boolean>("playing") == true
+                    if (!registered) {
+                        ContextCompat.registerReceiver(
+                            activity,
+                            controls,
+                            IntentFilter(CONTROL),
+                            ContextCompat.RECEIVER_NOT_EXPORTED,
+                        )
+                        registered = true
+                    }
+                    val entered = activity.enterPictureInPictureMode(params())
+                    if (!entered) unregisterControls()
+                    result.success(entered)
+                }
+                "playing" -> {
+                    playing = call.arguments == true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && inPip()) {
+                        activity.setPictureInPictureParams(params())
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        } catch (_: Exception) {
+            if (call.method == "enter") unregisterControls()
+            result.error("cinema_unavailable", "Player action unavailable", null)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun params(): PictureInPictureParams {
+        fun action(code: Int, button: String, label: String, drawable: Int): RemoteAction {
+            val intent = Intent(CONTROL).setPackage(activity.packageName).putExtra("button", button)
+            val token =
+                PendingIntent.getBroadcast(
+                    activity,
+                    code,
+                    intent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            return RemoteAction(Icon.createWithResource(activity, drawable), label, label, token)
+        }
+
+        val toggle =
+            if (playing) {
+                action(
+                    1,
+                    "pause",
+                    if (chinese) "暂停" else "Pause",
+                    android.R.drawable.ic_media_pause,
+                )
+            } else {
+                action(1, "play", if (chinese) "播放" else "Play", android.R.drawable.ic_media_play)
+            }
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(ratio)
+            .setActions(
+                listOf(
+                    action(
+                        0,
+                        "back",
+                        if (chinese) "后退 10 秒" else "Back 10s",
+                        android.R.drawable.ic_media_rew,
+                    ),
+                    toggle,
+                    action(
+                        2,
+                        "forward",
+                        if (chinese) "前进 10 秒" else "Forward 10s",
+                        android.R.drawable.ic_media_ff,
+                    ),
+                )
+            )
+            .build()
+    }
+
+    fun modeChanged(active: Boolean) {
+        channel.invokeMethod("mode", active)
+        if (!active) unregisterControls()
+    }
+
+    private fun unregisterControls() {
+        if (!registered) return
+        activity.unregisterReceiver(controls)
+        registered = false
+    }
+
+    private fun save(input: File, result: MethodChannel.Result) {
+        // Only forward files produced by a single capture in our private cache.
+        val file = input.canonicalFile
+        require(
+            file.parentFile?.parentFile == directory.canonicalFile &&
+                file.parentFile?.name?.startsWith("frame-") == true &&
+                file.isFile &&
+                file.name.matches(Regex("Shiori-[0-9-]+(-cc)?\\.png"))
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            write(file, null, result)
+        } else if (pending != null) {
+            result.error("busy", "A save dialog is already open", null)
+        } else {
+            val create =
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/png")
+                    .putExtra(Intent.EXTRA_TITLE, file.name)
+            activity.startActivityForResult(create, CREATE_PNG)
+            pending = file to result
+        }
+    }
+
+    fun documentSelected(uri: Uri?) {
+        val (file, result) = pending ?: return
+        pending = null
+        if (uri == null) {
+            result.success(false)
+        } else {
+            write(file, uri, result)
+        }
+    }
+
+    private fun write(file: File, document: Uri?, result: MethodChannel.Result) {
+        val resolver = activity.contentResolver
+        writer.execute {
+            var inserted: Uri? = null
+            try {
+                val uri =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && document == null) {
+                        val values =
+                            ContentValues().apply {
+                                put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                put(
+                                    MediaStore.Images.Media.RELATIVE_PATH,
+                                    "${Environment.DIRECTORY_PICTURES}/Shiori",
+                                )
+                                put(MediaStore.Images.Media.IS_PENDING, 1)
+                            }
+                        requireNotNull(
+                                resolver.insert(
+                                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                    values,
+                                )
+                            )
+                            .also { inserted = it }
+                    } else {
+                        requireNotNull(document)
+                    }
+                require(uri.scheme == "content")
+                requireNotNull(resolver.openOutputStream(uri, "w")).use { output ->
+                    file.inputStream().use { it.copyTo(output) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && inserted != null) {
+                    val values =
+                        ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                    check(resolver.update(uri, values, null, null) == 1)
+                }
+                result.success(true)
+            } catch (_: Exception) {
+                inserted?.let { runCatching { resolver.delete(it, null, null) } }
+                result.error("save_failed", "Could not save screenshot", null)
+            }
+        }
+    }
+
+    fun detach() {
+        unregisterControls()
+        channel.setMethodCallHandler(null)
+        pending?.second?.success(false)
+        pending = null
+        writer.shutdown()
+    }
+}

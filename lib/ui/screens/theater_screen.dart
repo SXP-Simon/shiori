@@ -16,9 +16,14 @@ import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/cinema_host.dart';
+import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
+import 'package:shiori/ui/player/caption_controls.dart';
+import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori/ui/player/frame_dialog.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
@@ -262,6 +267,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
 })();
 ''';
 
+  final _window = CinemaWindow();
+  final _stageKey = GlobalKey();
+  late final ValueNotifier<NouveauCaptionStyle> _captionStyle;
+  bool _capturing = false;
+  int _subtitleRequest = 0;
   late final Player _player;
   late final VideoController _videoController;
   final List<StreamSubscription<Object?>> _subs = [];
@@ -329,6 +339,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     // Initialize the Dart playback backend immediately before its first use.
     MediaKit.ensureInitialized();
+    _captionStyle = ValueNotifier(readCaptionStyle(widget.controller.store));
+    unawaited(_window.initialize());
     _player = Player();
     _videoController = VideoController(_player);
     _bindPlayerStreams();
@@ -434,6 +446,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     for (final sub in _subs) {
       sub.cancel();
     }
+    _window.dispose();
+    _captionStyle.dispose();
     _rateNotifier.dispose();
     _subIndexNotifier.dispose();
     _subListNotifier.dispose();
@@ -496,6 +510,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     _subs.add(
       _player.stream.playing.listen((playing) {
+        unawaited(_window.syncPlaying(playing));
         if (playing && !_webViewActive && _position > Duration.zero) {
           _cancelProbeTimer();
         }
@@ -683,6 +698,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _resolveAndPlay({int? preservePositionSeconds}) async {
     final token = ++_resolveToken;
+    _subtitleRequest++;
     _cancelProbeTimer();
     _failedOptionKeys.clear();
     setState(() {
@@ -905,6 +921,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (index < 0 || index >= _options.length) return;
     _cancelProbeTimer();
     final option = _options[index];
+    _subtitleRequest++;
     setState(() {
       _selectedOptionIndex = index;
       _altOriginIndex = 0;
@@ -982,6 +999,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _applyPrimarySubtitle(List<SubtitleItem> subtitles) async {
+    _subtitleRequest++;
     final list = List<SubtitleItem>.from(subtitles);
     _availableSubtitles = list;
     _subListNotifier.value = List<SubtitleItem>.unmodifiable(list);
@@ -1013,6 +1031,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _selectSubtitleTrack(int index) async {
+    final request = ++_subtitleRequest;
+    bool current() => mounted && request == _subtitleRequest;
     if (index < 0 || index >= _availableSubtitles.length) {
       _subtitlesEnabled = false;
       _selectedSubtitleIndex = -1;
@@ -1028,8 +1048,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
     var target = _availableSubtitles[index];
     var vtt = target.vttData;
     if (vtt == null || vtt.trim().isEmpty) {
-      vtt = await widget.controller.resolver.fetchSubtitleVtt(target.url);
-      if (vtt != null && index < _availableSubtitles.length) {
+      // A previous episode can have a subtitle at the same index. Never put
+      // late text into the new episode's menu, player or screenshot.
+      try {
+        vtt = await widget.controller.resolver.fetchSubtitleVtt(target.url);
+      } catch (_) {
+        vtt = null;
+      }
+      if (!current()) return;
+      if (vtt != null && vtt.trim().isNotEmpty) {
         target = target.copyWith(vttData: vtt);
         _availableSubtitles[index] = target;
         _subListNotifier.value = List<SubtitleItem>.unmodifiable(
@@ -1038,12 +1065,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
     }
 
-    if (!mounted || _selectedSubtitleIndex != index) return;
+    if (!current() || _selectedSubtitleIndex != index) return;
     if (vtt != null && vtt.trim().isNotEmpty) {
       await _player.setSubtitleTrack(
         SubtitleTrack.data(vtt, title: target.label, language: target.lang),
       );
     } else {
+      _selectedSubtitleIndex = -1;
+      _subIndexNotifier.value = -1;
       await _player.setSubtitleTrack(SubtitleTrack.no());
     }
   }
@@ -1410,30 +1439,123 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   // ── Shared Cinema HUD Buttons for media_kit_video ──────────────────────────
 
-  List<Widget> _buildCinemaTopBar() {
-    return [
-      Expanded(
-        child: Builder(
-          builder: (ctx) => ValueListenableBuilder<String>(
-            valueListenable: _headerTitleNotifier,
-            builder: (_, headerTitle, _) => NouveauCinemaTopBar(
-              title: headerTitle,
-              onBack: () {
-                if (isFullscreen(ctx)) {
-                  exitFullscreen(ctx);
-                } else {
-                  Navigator.of(ctx).maybePop();
-                }
-              },
-            ),
-          ),
-        ),
-      ),
-    ];
+  Future<void> _editCaptions(BuildContext host) async {
+    if (!mounted || !host.mounted) return;
+    await showNouveauGlassBottomSheet<void>(
+      context: host,
+      title: host.tr('字幕样式', 'Caption style'),
+      titleIcon: Icons.text_fields_rounded,
+      child: CaptionControls(style: _captionStyle),
+    );
+    if (!mounted) return;
+    final style = _captionStyle.value;
+    try {
+      await widget.controller.store.saveCaptionStyle(
+        size: style.size.name,
+        systemFont: style.systemFont,
+        backdrop: style.backdrop,
+      );
+    } catch (_) {
+      if (mounted) {
+        _notice(
+          context.tr('字幕样式仅在本次播放生效', 'Style applied to this playback only.'),
+        );
+      }
+    }
   }
 
-  Widget _buildSkipIntroButton() {
-    return NouveauCinemaSkipButton(onTap: () => _seekBy(85));
+  void _notice(String message) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool get _hasFrame =>
+      !_webViewActive &&
+      !_resolving &&
+      _resolveError == null &&
+      (_player.state.width ?? 0) > 1 &&
+      (_player.state.height ?? 0) > 1;
+
+  Future<void> _enterSmallWindow(BuildContext host) async {
+    if (!_hasFrame || _capturing) {
+      _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
+      return;
+    }
+    final state = _player.state;
+    final ok = await _window.enter(
+      aspect: state.width! / state.height!,
+      playing: state.playing,
+      chinese: host.isChinese,
+      control: (button) {
+        if (!mounted || _webViewActive) return;
+        switch (button) {
+          case 'play':
+            unawaited(_player.play());
+          case 'pause':
+            unawaited(_player.pause());
+          case 'back':
+            _seekBy(-10);
+          case 'forward':
+            _seekBy(10);
+        }
+      },
+    );
+    if (!ok && mounted) {
+      _notice(
+        context.tr('无法打开小窗，请检查画中画权限', 'Check picture-in-picture permission.'),
+      );
+    }
+  }
+
+  Future<void> _capture(BuildContext host) async {
+    if (_capturing) return;
+    if (!_hasFrame) {
+      _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
+      return;
+    }
+    final token = _resolveToken;
+    final option = _selectedOptionIndex;
+    final resume = _player.state.playing;
+    bool current() =>
+        mounted &&
+        token == _resolveToken &&
+        option == _selectedOptionIndex &&
+        !_webViewActive;
+    _capturing = true;
+    try {
+      if (resume) await _player.pause();
+      if (!current() || !host.mounted) return;
+      final cue = visibleCue(_player.state.subtitle);
+      final style = _captionStyle.value;
+      final locale = Localizations.localeOf(host);
+      final direction = Directionality.of(host);
+      await showDialog<void>(
+        context: host,
+        builder: (_) => FrameDialog(
+          position: _player.state.position,
+          capture: () => VideoFrame.capture(
+            player: _player,
+            cue: cue,
+            style: style,
+            locale: locale,
+            direction: direction,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) _notice(context.tr('暂时无法截图', 'Could not capture a frame.'));
+    } finally {
+      _capturing = false;
+      if (resume &&
+          current() &&
+          host.mounted &&
+          ModalRoute.of(host)?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          !_player.state.completed) {
+        await _player.play();
+      }
+    }
   }
 
   Widget _buildSpeedPopupButton() {
@@ -1447,7 +1569,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  Widget _buildSubtitlePopupButton() {
+  Widget _buildSubtitlePopupButton(BuildContext host) {
     return ValueListenableBuilder<List<SubtitleItem>>(
       valueListenable: _subListNotifier,
       builder: (_, subList, _) => ValueListenableBuilder<int>(
@@ -1460,6 +1582,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
               .toList(),
           activeIndex: activeIndex,
           onSelected: _selectSubtitleTrack,
+          onStyle: () => _editCaptions(host),
         ),
       ),
     );
@@ -1477,58 +1600,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  MaterialDesktopVideoControlsThemeData _buildDesktopControlsTheme() {
-    return MaterialDesktopVideoControlsThemeData(
-      playAndPauseOnTap: true,
-      toggleFullscreenOnDoublePress: true,
-      modifyVolumeOnScroll: true,
-      hideMouseOnControlsRemoval: true,
-      shiftSubtitlesOnControlsVisibilityChange: true,
-      seekBarPositionColor: NouveauColors.cinemaGold,
-      seekBarThumbColor: NouveauColors.cinemaGold,
-      seekBarColor: const Color(0x4DFFFFFF),
-      seekBarBufferColor: const Color(0x66FFFFFF),
-      seekBarHeight: 3.0,
-      seekBarHoverHeight: 5.0,
-      topButtonBar: _buildCinemaTopBar(),
-      bottomButtonBar: [
-        const MaterialDesktopPlayOrPauseButton(),
-        const MaterialDesktopVolumeButton(),
-        const MaterialDesktopPositionIndicator(),
-        const Spacer(),
-        _buildSkipIntroButton(),
-        _buildSpeedPopupButton(),
-        _buildSubtitlePopupButton(),
-        _buildNextEpisodeHudButton(),
-        const MaterialDesktopFullscreenButton(),
-      ],
-    );
-  }
-
-  MaterialVideoControlsThemeData _buildMobileControlsTheme() {
-    return MaterialVideoControlsThemeData(
-      volumeGesture: true,
-      brightnessGesture: true,
-      seekGesture: true,
-      seekOnDoubleTap: true,
-      speedUpOnLongPress: true,
-      speedUpFactor: 2.0,
-      shiftSubtitlesOnControlsVisibilityChange: true,
-      backdropColor: const Color(0x66000000),
-      seekBarPositionColor: NouveauColors.cinemaGold,
-      seekBarThumbColor: NouveauColors.cinemaGold,
-      topButtonBar: _buildCinemaTopBar(),
-      bottomButtonBar: [
-        const MaterialPositionIndicator(),
-        const Spacer(),
-        _buildSkipIntroButton(),
-        _buildSpeedPopupButton(),
-        _buildSubtitlePopupButton(),
-        _buildNextEpisodeHudButton(),
-        const MaterialFullscreenButton(),
-      ],
-    );
-  }
+  Widget _nativeControls(VideoState state) => Builder(
+    builder: (host) => CinemaControls(
+      video: state,
+      player: _player,
+      window: _window,
+      style: _captionStyle,
+      title: _headerTitleNotifier,
+      speed: _buildSpeedPopupButton(),
+      subtitles: _buildSubtitlePopupButton(host),
+      next: _buildNextEpisodeHudButton(),
+      seek: _seekBy,
+      capture: _capture,
+      float: _enterSmallWindow,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1540,7 +1626,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         }
       },
       child: ListenableBuilder(
-        listenable: widget.controller,
+        listenable: Listenable.merge([widget.controller, _window]),
         builder: (context, _) {
           _syncControlNotifiers();
 
@@ -1555,6 +1641,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
               ? _buildWebViewStage(context)
               : _buildNativeCinemaStage(context);
 
+          if (_window.value == CinemaMode.floating) {
+            return SizedBox.expand(child: stage);
+          }
           return NouveauTheaterWorkbench(
             stage: stage,
             sidebarOpen: _sidebarOpen,
@@ -1568,42 +1657,23 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildNativeCinemaStage(BuildContext context) {
-    final desktopTheme = _buildDesktopControlsTheme();
-    final mobileTheme = _buildMobileControlsTheme();
-
     return ColoredBox(
+      key: _stageKey,
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          MaterialDesktopVideoControlsTheme(
-            normal: desktopTheme,
-            fullscreen: desktopTheme,
-            child: MaterialVideoControlsTheme(
-              normal: mobileTheme,
-              fullscreen: mobileTheme,
-              child: Video(
-                controller: _videoController,
-                controls: AdaptiveVideoControls,
-                fill: Colors.black,
-                onEnterFullscreen: defaultEnterNativeFullscreen,
-                onExitFullscreen: defaultExitNativeFullscreen,
-                subtitleViewConfiguration: const SubtitleViewConfiguration(
-                  style: TextStyle(
-                    height: 1.38,
-                    fontSize: 38.0,
-                    color: Color(0xFFFFFFFF),
-                    backgroundColor: Color(0xAA000000),
-                    fontWeight: FontWeight.w600,
-                    fontFamilyFallback: kNouveauCjkFallback,
-                    shadows: [Shadow(blurRadius: 4, color: Colors.black)],
-                  ),
-                  padding: EdgeInsets.fromLTRB(32, 0, 32, 28),
-                ),
-              ),
+          Video(
+            controller: _videoController,
+            controls: _nativeControls,
+            fill: Colors.black,
+            onEnterFullscreen: defaultEnterNativeFullscreen,
+            onExitFullscreen: defaultExitNativeFullscreen,
+            // The same scalable layer handles inline, fullscreen and PiP.
+            subtitleViewConfiguration: const SubtitleViewConfiguration(
+              visible: false,
             ),
           ),
-
           // Initial stream resolution indicator
           if (_resolving) const NouveauCinemaLoadingOverlay(),
 

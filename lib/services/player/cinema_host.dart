@@ -1,0 +1,120 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+const _channel = MethodChannel('io.shiori.nouveau.shiori/cinema');
+
+enum CinemaMode { unavailable, inline, floating }
+
+/// The activity owns a single system window. Only its current video may
+/// receive controls, even if another theater is below it in the route stack.
+class CinemaWindow extends ValueNotifier<CinemaMode> {
+  CinemaWindow() : super(CinemaMode.unavailable);
+
+  static CinemaWindow? _owner;
+  bool _disposed = false;
+
+  Future<void> initialize() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final supported = await _channel.invokeMethod<bool>('supported');
+      if (!_disposed && supported == true) value = CinemaMode.inline;
+    } on PlatformException {
+      // An OEM may disable picture-in-picture.
+    } on MissingPluginException {
+      // Leave native-only controls hidden.
+    }
+  }
+
+  Future<bool> enter({
+    required double aspect,
+    required bool playing,
+    required bool chinese,
+    required void Function(String) control,
+  }) async {
+    if (_disposed || value != CinemaMode.inline || _owner != null) return false;
+    _owner = this;
+    _channel.setMethodCallHandler((call) async {
+      if (_disposed || _owner != this) return;
+      if (call.method == 'mode') {
+        if (call.arguments == true) {
+          value = CinemaMode.floating;
+        } else {
+          value = CinemaMode.inline;
+          _release();
+        }
+      } else if (call.method == 'control' && value == CinemaMode.floating) {
+        control(call.arguments as String);
+      }
+    });
+    try {
+      final entered = await _channel.invokeMethod<bool>('enter', {
+        'aspect': aspect,
+        'playing': playing,
+        'chinese': chinese,
+      });
+      if (entered == true) return true;
+    } on PlatformException {
+      // The user can revoke PiP permission after the capability check.
+    }
+    _release();
+    return false;
+  }
+
+  Future<void> syncPlaying(bool playing) async {
+    if (_disposed || _owner != this || value != CinemaMode.floating) return;
+    try {
+      await _channel.invokeMethod<void>('playing', playing);
+    } on PlatformException {
+      // Closing the window can race the last playback event.
+    }
+  }
+
+  void _release() {
+    if (_owner != this) return;
+    _owner = null;
+    _channel.setMethodCallHandler(null);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _release();
+    super.dispose();
+  }
+}
+
+Future<Directory> captureDirectory() async {
+  if (Platform.isAndroid) {
+    final path = await _channel.invokeMethod<String>('directory');
+    if (path == null) throw const FileSystemException();
+    return Directory(path);
+  }
+  final temp = await getTemporaryDirectory();
+  return Directory('${temp.path}/cinema');
+}
+
+/// Android 10+ writes a pending MediaStore entry. Older Android versions
+/// present the platform document picker. Windows uses Downloads/Shiori.
+Future<bool> saveFrame(File file) async {
+  if (Platform.isAndroid) {
+    return await _channel.invokeMethod<bool>('save', {'path': file.path}) ??
+        false;
+  }
+  final parent = await getDownloadsDirectory();
+  if (parent == null) throw const FileSystemException();
+  final folder = await Directory(
+    '${parent.path}/Shiori',
+  ).create(recursive: true);
+  final destination = File('${folder.path}/${file.uri.pathSegments.last}');
+  await destination.create(exclusive: true);
+  try {
+    await file.copy(destination.path);
+  } catch (_) {
+    if (await destination.exists()) await destination.delete();
+    rethrow;
+  }
+  return true;
+}

@@ -21,6 +21,7 @@ class LocalShelfStore {
   static const String _kThemeModeIndex = 'shiori_theme_mode_index_v1';
   static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
+  static const String _kCaptionStyle = 'shiori_caption_style_v1';
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
   static const String _kPreferredSources = 'shiori_preferred_sources_v1';
   static const String _kDownloads = 'shiori_downloads_v1';
@@ -213,6 +214,28 @@ class LocalShelfStore {
 
   Future<void> saveTitleLanguage(TitleLanguage lang) async {
     await _store.setString(_kTitleLanguage, lang.name);
+  }
+
+  ({String size, bool systemFont, bool backdrop}) loadCaptionStyle() {
+    final values =
+        _read<List>(_kCaptionStyle)?.whereType<String>() ?? const <String>[];
+    return (
+      size: values.firstOrNull ?? 'standard',
+      systemFont: values.contains('system'),
+      backdrop: !values.contains('outline'),
+    );
+  }
+
+  Future<void> saveCaptionStyle({
+    required String size,
+    required bool systemFont,
+    required bool backdrop,
+  }) async {
+    await _store.setStringList(_kCaptionStyle, [
+      size,
+      if (systemFont) 'system',
+      if (!backdrop) 'outline',
+    ]);
   }
 
   AudioTrack loadPreferredAudio() {

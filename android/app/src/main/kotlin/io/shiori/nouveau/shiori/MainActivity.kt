@@ -1,6 +1,7 @@
 package io.shiori.nouveau.shiori
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ class MainActivity : FlutterActivity() {
         val expectedSha256: String?,
     )
 
+    private var cinema: CinemaHost? = null
     private var aniListCredentials: AniListCredentials? = null
     private var updatesChannel: MethodChannel? = null
     private var pendingInstall: InstallRequest? = null
@@ -54,6 +56,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         aniListCredentials?.detach()
         aniListCredentials = AniListCredentials(flutterEngine.dartExecutor.binaryMessenger)
+        cinema?.detach()
+        cinema = CinemaHost(this, flutterEngine.dartExecutor.binaryMessenger)
         verifyExecutor = Executors.newSingleThreadExecutor()
         val channel =
             MethodChannel(
@@ -90,6 +94,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         aniListCredentials?.detach()
         aniListCredentials = null
+        cinema?.detach()
+        cinema = null
         updatesChannel?.setMethodCallHandler(null)
         updatesChannel = null
         verifyExecutor?.shutdownNow()
@@ -204,8 +210,16 @@ class MainActivity : FlutterActivity() {
     }
 
     @Deprecated("Android activity permission flow delivers this callback")
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        cinema?.modeChanged(isInPictureInPictureMode)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CinemaHost.CREATE_PNG) {
+            cinema?.documentSelected(if (resultCode == RESULT_OK) data?.data else null)
+        }
         if (requestCode == REQ_UNKNOWN_SOURCES && pendingInstall != null) {
             verifyAndInstall(allowPermissionRequest = false)
         }
