@@ -264,6 +264,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   final ValueNotifier<String> _headerTitleNotifier = ValueNotifier<String>('');
 
   WebViewController? _webController;
+  GlobalKey _webViewGlobalKey = GlobalKey();
+  Widget? _webCustomFullscreenView;
+  OnHideCustomWidgetCallback? _webCustomHideCallback;
   bool _webViewActive = false;
   bool _webFullscreen = false;
   String? _sniffedM3u8;
@@ -583,6 +586,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _resolveError = null;
       _webViewActive = false;
       _webFullscreen = false;
+      _webCustomFullscreenView = null;
+      _webCustomHideCallback = null;
       _sniffedM3u8 = null;
       _altOriginIndex = 0;
       _position = Duration.zero;
@@ -1046,6 +1051,41 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (platform is AndroidWebViewController) {
       try {
         await platform.setMediaPlaybackRequiresUserGesture(false);
+        await platform.setCustomWidgetCallbacks(
+          onShowCustomWidget: (
+            Widget customWidget,
+            OnHideCustomWidgetCallback onHideCallback,
+          ) {
+            if (!mounted) {
+              onHideCallback();
+              return;
+            }
+            controller.runJavaScript(r'''
+(function() {
+  try {
+    var v = document.querySelector('video');
+    window.__shioriWasPlaying = !!(v && !v.paused && !v.ended);
+  } catch (_) {}
+})();
+''').catchError((_) {});
+            setState(() {
+              _webCustomFullscreenView = customWidget;
+              _webCustomHideCallback = onHideCallback;
+              _webFullscreen = true;
+            });
+            _applyWebFullscreenChrome(true);
+          },
+          onHideCustomWidget: () {
+            if (!mounted) return;
+            setState(() {
+              _webCustomFullscreenView = null;
+              _webCustomHideCallback = null;
+              _webFullscreen = false;
+            });
+            _applyWebFullscreenChrome(false);
+            _recoverWebVideoAfterResize();
+          },
+        );
       } catch (_) {}
     }
 
@@ -1060,6 +1100,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (!mounted) return;
     setState(() {
       _webController = controller;
+      _webViewGlobalKey = GlobalKey();
+      _webCustomFullscreenView = null;
+      _webCustomHideCallback = null;
       _webViewActive = true;
       _resolveError = null;
     });
@@ -1086,11 +1129,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     await _openNativeSource(sniffedSource);
   }
 
-  void _toggleWebFullscreen() {
-    final next = !_webFullscreen;
-    setState(() => _webFullscreen = next);
-    if (Platform.isAndroid) {
-      if (next) {
+  void _applyWebFullscreenChrome(bool fullscreen) {
+    if (!Platform.isAndroid) return;
+    try {
+      if (fullscreen) {
         SystemChrome.setPreferredOrientations(const [
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
@@ -1100,7 +1142,76 @@ class _TheaterScreenState extends State<TheaterScreen> {
         SystemChrome.setPreferredOrientations(DeviceOrientation.values);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       }
+    } catch (_) {}
+  }
+
+  /// Gently recovers an HTML5 `<video>` element if Android WebView surface
+  /// resize / orientation change paused or froze its MediaCodec output surface.
+  /// Only acts when the video was actively playing right before toggling.
+  void _recoverWebVideoAfterResize() {
+    final ctrl = _webController;
+    if (ctrl == null || !_webViewActive) return;
+    Future<void>.delayed(const Duration(milliseconds: 340), () {
+      if (!mounted || _webController != ctrl || !_webViewActive) return;
+      ctrl.runJavaScript(r'''
+(function() {
+  try {
+    var v = document.querySelector('video');
+    if (!v || v.ended) return;
+    if (window.__shioriWasPlaying) {
+      var prevTime = v.currentTime || 0;
+      if (v.paused) {
+        var p = v.play();
+        if (p && p.catch) p.catch(function(){});
+      }
+      setTimeout(function() {
+        try {
+          if (!v || v.ended || !window.__shioriWasPlaying) return;
+          if (v.paused) {
+            var p2 = v.play();
+            if (p2 && p2.catch) p2.catch(function(){});
+          } else if (v.readyState >= 2 && Math.abs((v.currentTime || 0) - prevTime) < 0.01) {
+            v.currentTime = prevTime + 0.001;
+          }
+        } catch (_) {}
+      }, 650);
     }
+  } catch (_) {}
+})();
+''').catchError((_) {});
+    });
+  }
+
+  void _toggleWebFullscreen() {
+    // If inside an HTML5 custom fullscreen view (e.g. web player's own ⛶ icon),
+    // ask WebView to exit it cleanly so both DOM and Flutter state stay in sync.
+    if (_webFullscreen && _webCustomHideCallback != null) {
+      final cb = _webCustomHideCallback;
+      _webCustomHideCallback = null;
+      setState(() {
+        _webCustomFullscreenView = null;
+        _webFullscreen = false;
+      });
+      _applyWebFullscreenChrome(false);
+      cb?.call();
+      _recoverWebVideoAfterResize();
+      return;
+    }
+
+    // Snapshot whether <video> is currently playing before rotating/resizing.
+    _webController?.runJavaScript(r'''
+(function() {
+  try {
+    var v = document.querySelector('video');
+    window.__shioriWasPlaying = !!(v && !v.paused && !v.ended);
+  } catch (_) {}
+})();
+''').catchError((_) {});
+
+    final next = !_webFullscreen;
+    setState(() => _webFullscreen = next);
+    _applyWebFullscreenChrome(next);
+    _recoverWebVideoAfterResize();
   }
 
   void _switchAudio(AudioTrack track) {
@@ -1382,6 +1493,29 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  Widget _buildWebViewSurface() {
+    final ctrl = _webController;
+    if (ctrl == null) return const SizedBox.shrink();
+    if (Platform.isAndroid && ctrl.platform is AndroidWebViewController) {
+      // Hybrid Composition avoids SurfaceTexture video freezes during Android
+      // orientation/fullscreen transitions, and GlobalKey keeps the same
+      // PlatformView alive when switching between normal & fullscreen layouts.
+      return KeyedSubtree(
+        key: _webViewGlobalKey,
+        child: WebViewWidget.fromPlatformCreationParams(
+          params: AndroidWebViewWidgetCreationParams(
+            controller: ctrl.platform,
+            displayWithHybridComposition: true,
+          ),
+        ),
+      );
+    }
+    return KeyedSubtree(
+      key: _webViewGlobalKey,
+      child: WebViewWidget(controller: ctrl),
+    );
+  }
+
   Widget _buildWebViewStage(BuildContext context) {
     // Pure unobstructed WebView surface—never permanently overlap the web player's
     // own title bar, back button, or fullscreen controls.
@@ -1392,11 +1526,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_webController != null)
-            KeyedSubtree(
-              key: ObjectKey(_webController),
-              child: WebViewWidget(controller: _webController!),
-            ),
+          if (_webController != null) _buildWebViewSurface(),
+          if (_webCustomFullscreenView != null)
+            Positioned.fill(child: _webCustomFullscreenView!),
           if (_webFullscreen)
             NouveauWebFullscreenExitButton(onTap: _toggleWebFullscreen),
         ],
