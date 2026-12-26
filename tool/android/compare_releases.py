@@ -2,6 +2,8 @@
 
 import argparse
 import csv
+import hashlib
+import io
 import re
 import subprocess
 import time
@@ -21,6 +23,30 @@ def field(pattern, text):
     if match is None:
         raise ValueError(f"Missing {pattern!r} in {text[:600]!r}")
     return match.group(1)
+
+
+def sample_home(adb, out, started, settle):
+    """Sample only the discarded warmup, so measured cold starts are undisturbed."""
+    from PIL import Image
+
+    samples = []
+    end = time.monotonic() + settle
+    while True:
+        png = subprocess.check_output((*adb, "exec-out", "screencap", "-p"), timeout=120)
+        now = time.monotonic()
+        with Image.open(io.BytesIO(png)) as frame:
+            # Ignore changing status and navigation bars on the disposable AVD.
+            w, h = frame.size
+            body = frame.crop((0, h // 10, w, h * 94 // 100)).convert("RGB")
+            digest = hashlib.sha256(body.tobytes()).hexdigest()
+        samples.append((round((now - started) * 1000), digest))
+        if now >= end:
+            break
+        time.sleep(min(0.25, end - now))
+    with (out / "home-warmup.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["since_start_command_ms", "body_rgb_sha256"])
+        writer.writerows(samples)
 
 
 def main():
@@ -48,8 +74,9 @@ def main():
         parser.error("A booted emulator is required")
     if f"package:{PACKAGE}" in shell("pm", "list", "packages").splitlines():
         parser.error("Use a fresh emulator with no Shiori data")
-    if args.abi not in shell("getprop", "ro.product.cpu.abilist").split(","):
-        parser.error(f"Emulator does not support {args.abi}")
+    supported = shell("getprop", "ro.product.cpu.abilist")
+    if args.abi not in supported.split(","):
+        parser.error(f"Emulator reports {supported}, missing {args.abi}")
     args.output.mkdir(parents=True, exist_ok=False)
     print("Android", shell("getprop", "ro.build.fingerprint"), args.abi, flush=True)
 
@@ -80,6 +107,7 @@ def main():
         print(storage, flush=True)
         rows = []
         for index in range(args.rounds + 1):
+            started = time.monotonic()
             start = shell(
                 "am",
                 "start",
@@ -107,7 +135,10 @@ def main():
                     )
                     (out / "startup.txt").write_text(log + "\n")
                 raise RuntimeError(start)
-            time.sleep(args.settle)
+            if args.playback and index == 0:
+                sample_home(adb, out, started, args.settle)
+            else:
+                time.sleep(args.settle)
             pss = shell("dumpsys", "meminfo", PACKAGE)
             (out / f"memory-{index}.txt").write_text(pss + "\n")
             row = (

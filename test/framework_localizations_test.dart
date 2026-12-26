@@ -36,6 +36,11 @@ void main() {
   test(
     'every selectable language uses the stock Flutter translations',
     () async {
+      // Exercise a host locale with different digits and no bundled dates.
+      final previousLocale = Intl.defaultLocale;
+      addTearDown(() => Intl.defaultLocale = previousLocale);
+      Intl.defaultLocale = 'ar_EG';
+
       final app = AppLanguage.localizationsDelegates;
       const stock = GlobalMaterialLocalizations.delegates;
       final locales = AppLanguage.values.map((value) => value.locale);

@@ -70,6 +70,15 @@ jobs:
             "dist/Shiori-$TAG-android-player-sources.zip" --cache "$cache"
           echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/fallback.so" >> "$GITHUB_ENV"
 
+          # The packing pass preserves all code addresses. Keep the original
+          # ARM64 debug information for private FFmpeg frames outside the APK.
+          tools="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          unzip -p "$cache/debug-symbols-default.zip" prefix/arm64-v8a/lib/libmpv.so > "$output/arm64.so"
+          "$tools/llvm-strip" --strip-all "$output/arm64.so" -o "$output/stripped.so"
+          echo "adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1  $output/stripped.so" | sha256sum -c -
+          "$tools/llvm-objcopy" --only-keep-debug "$output/arm64.so" "$output/libmpv.arm64.debug"
+          "$tools/llvm-addr2line" -e "$output/libmpv.arm64.debug" -f 0x95f388 | grep -Fx ff_mov_read_stsd_entries
+
       - name: Decode shared Android release keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -100,6 +109,7 @@ jobs:
           done
           flutter build apk --release --no-pub --split-debug-info="$symbols"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-$TAG-universal.apk"
+          cp "$RUNNER_TEMP/shiori-mpv/libmpv.arm64.debug" "$symbols/"
 
       - name: Clean up keystore
         if: always()
@@ -156,10 +166,12 @@ jobs:
               unzip -p "dist/Shiori-$TAG-$abi.apk" "$entry" > "$RUNNER_TEMP/checked.so"
               unzip -p "dist/Shiori-$TAG-universal.apk" "$entry" | cmp - "$RUNNER_TEMP/checked.so"
               # Also catch an AGP task rename that skips both transformations.
-              if [[ "$abi/$lib" == x86_64/libmpv ]]; then
-                expected=c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a
-                echo "$expected  $RUNNER_TEMP/checked.so" | sha256sum -c -
-              fi
+              case "$abi/$lib" in
+                x86_64/libmpv) expected=c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a ;;
+                arm64-v8a/libmpv) expected=e8c502e3bf0bb8a13634bf6ea247c05c0522c974d996ed4cedfcb7adb3573ee8 ;;
+                *) continue ;;
+              esac
+              echo "$expected  $RUNNER_TEMP/checked.so" | sha256sum -c -
             done
           done
 
@@ -182,7 +194,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: symbols-android-${{ github.sha }}
-          path: ${{ runner.temp }}/shiori-symbols/android/*.symbols
+          path: |
+            ${{ runner.temp }}/shiori-symbols/android/*.symbols
+            ${{ runner.temp }}/shiori-symbols/android/*.debug
           if-no-files-found: error
 
   compare-android:
@@ -200,7 +214,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api: 30
+          # The API 30 ARM64 translator raises SIGILL while executing Flutter
+          # in the unmodified release. Use the newer bridge for this ABI.
+          - api: 35
             image: google_apis
             abi: arm64-v8a
           - api: 30
@@ -279,11 +295,19 @@ jobs:
             fi
             sleep 2
           done
-          # The two scratch SDK images are userdebug builds. This lets du
+          # The scratch SDK images are userdebug builds. This lets du
           # include extracted libraries and ART's files under /data/app.
           adb -s emulator-5554 root
           timeout 60 adb -s emulator-5554 wait-for-device
-          /usr/bin/python3 tool/android/compare_releases.py --playback emulator-5554 "$ABI" measurements "${apks[@]}"
+          # Keep device diagnostics even if the host renderer exits with the AVD.
+          adb -s emulator-5554 logcat -T 1 -s flutter:I mpv:I AndroidRuntime:E libc:F DEBUG:F \
+            > "$RUNNER_TEMP/device.log" 2>&1 &
+          /usr/bin/python3 tool/android/compare_releases.py --playback emulator-5554 "$ABI" measurements "${apks[@]}" || {
+            if ! kill -0 "$pid" 2>/dev/null; then
+              wait "$pid" || echo "Emulator process exited with status $?"
+            fi
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -292,6 +316,7 @@ jobs:
             apk-sizes/
             measurements/
             ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/device.log
 
   windows:
     if: github.ref_type != 'branch' || inputs.compare_run == '' || inputs.candidate_run == ''
@@ -404,7 +429,9 @@ jobs:
           cd release-assets
           sha256sum Shiori-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          FLAGS=(--title "Shiori ${TAG}" --generate-notes)
+          player="Shiori for Android uses libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later)."
+          sources="See Shiori-$TAG-android-player-sources.zip for player sources, notices and relinking instructions. Use the app source from this tag."
+          FLAGS=(--title "Shiori ${TAG}" --generate-notes --notes "$player $sources")
           if [[ "$TAG" == *-* ]]; then
             FLAGS+=(--prerelease)
           fi

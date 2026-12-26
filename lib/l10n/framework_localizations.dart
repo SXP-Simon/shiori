@@ -10,6 +10,8 @@ const frameworkLocales = [Locale('en'), Locale('zh')];
 
 /// Use Flutter's original translations and formatters, while allowing AOT
 /// to discard language bundles outside MaterialApp.supportedLocales.
+/// Pass the selected app language to DateFormat. The device locale may
+/// need date symbols that the app does not register.
 List<LocalizationsDelegate<dynamic>> createFrameworkDelegates() {
   registerAppDates();
   return List.unmodifiable([

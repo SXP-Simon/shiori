@@ -21,12 +21,20 @@ Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROI
 
 - 分架构 APK 直接映射原生库。通用版沿用压缩和安装时仅解压设备架构的方式。Gradle 在 Release 暂存目录中完成处理，最后由 Android Gradle Plugin 负责对齐和签名。升级 Flutter 或 AGP 时，复核 `copyFlutterAssetsRelease`、`compressReleaseAssets`、`stripReleaseDebugSymbols` 的任务名和输出结构。
 - `filter_assets.dart` 从 Android 副本和 `AssetManifest.bin` 同时移除 media_kit 的 Web HLS 脚本。Android 播放和离线下载仍使用原生播放器和应用自己的下载器。
-- 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/SXP-Simon/shiori-ui/blob/1feef9496548b4ab7e51daf31954fd630b53b06d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对字体重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
+- 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/SXP-Simon/shiori-ui/blob/f95ba0d3b666bb8b93149b59d5f9f6205c98164d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对字体重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
 - 本地化委托使用 Flutter 提供的中英文实现。更新 intl 或新增界面语言时，检查 `lib/l10n/framework_localizations.dart` 和 `tool/generate_date_formats.dart`，运行 `dart tool/generate_date_formats.dart`，再用 `flutter test test/framework_localizations_test.dart` 对照 Flutter 的默认实现。
 
 Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit/libmpv-android-video-build/tree/fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/buildscripts)。Android Release 可对已验证的 ARM64 和 x86_64 库采用 APS2 动态重定位表。原生库在 APK 对齐和签名前处理。
 
-`pack_libraries.dart` 对已知 ELF64 库保留 GNU 哈希，移除冗余的 SysV 哈希表，并按原顺序写入 [Android 6.0 起支持的 APS2](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)。不改代码、数据的虚拟地址或公开符号。首个 LOAD 段的虚拟起点会上移。手工符号化时使用系统 tombstone 的相对 PC 或按 `dlpi_addr` 计算，直接减去 `dli_fbase` 会漏掉首段偏移。
+`pack_libraries.dart` 对已知 ELF64 库保留 GNU 哈希，移除冗余的 SysV 哈希表，并按原顺序写入 [Android 6.0 起支持的 APS2](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)。ARM64 的 `libmpv.so` 还从动态符号表移除 2,960 个 [FFmpeg n6.0 的库内私有定义](https://github.com/FFmpeg/FFmpeg/blob/ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2/doc/developer.texi#L196-L222)（`ff_` 前缀）。保留代码、数据的虚拟地址、公开接口、导入索引和异常展开信息。
+
+现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对原始播放器，从同一份上游 ELF 生成 `libmpv.arm64.debug`，与 Dart 符号一起单独归档。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。
+
+```bash
+llvm-symbolizer --obj=libmpv.arm64.debug --inlines 0x95f384
+```
+
+上例的地址来自 Android tombstone 的相对 PC。也可用运行时 PC 减 `dlpi_addr` 得到相对 PC。若日志提供的是 PC 减 `dli_fbase`，需加回首个 LOAD 段的虚拟地址。用 `llvm-readelf -lW` 查看对应包内的库。本版 ARM64 的 mpv、Flutter、media_kit helper 依次为 `0x9c000`、`0xa0000`、`0x8000`。
 
 只有已核对的输入和输出 SHA-256 可以通过处理。未知库原样保留。显式指定 x86_64 替换库时，上游或本地库摘要不匹配会终止构建。升级依赖时，先在隔离构建中对照解码后的全部重定位三元组、动态符号、段对齐、代码和展开表，再用最低 API 和 16 KiB 页设备测试加载、回溯与播放，最后更新摘要。不要只复制一次构建打印出的哈希。
 
@@ -38,11 +46,13 @@ Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit
 python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 ```
 
-在工作分支手动运行 Release 工作流，将同仓库旧版 Release 工作流的运行 ID 填入 `compare_run`。该运行需保有 `Shiori-android-apks` 产物。留空可跳过对比。手动运行工作分支不会发布版本。
+在工作分支手动运行 Release 工作流，将同仓库旧版 Release 工作流的运行 ID 填入 `compare_run`。留空可跳过对比。若另填 `candidate_run`，则复用该次运行的候选包，只执行设备对比，跳过两端构建和签名。引用的运行需保有 `Shiori-android-apks` 产物。手动运行工作分支不会发布版本。
 
-工作流会为每个 ABI 新建一台 SDK 模拟器，依次安装同签名的旧通用包、旧分架构包和新分架构包。若两个分包版本码相同，追加新旧、旧新两轮，观察顺序的影响。Android 11 使用系统的 ARM64 和 ARM32 指令翻译，Android 15 使用 x86_64。每次安装后记录目录占用、八次进程冷启动、首屏截图和进程内存，首轮单列。`am start -W` 的 TotalTime 反映系统启动计时，首页是否可用需要另看截图。模拟器结果仅适合在同一环境中比较。
+工作流会为每个 ABI 新建一台 SDK 模拟器，依次安装同签名的旧通用包、旧分架构包和新分架构包。若两个分包版本码相同，追加新旧、旧新两轮，观察顺序的影响。Android 11 和 Android 15 的 Google APIs 镜像分别使用 ARM32 和 ARM64 指令翻译，Android 15 的 AOSP 镜像直接执行 x86_64。每次安装后记录目录占用、八次进程冷启动、首屏截图和进程内存，首轮单列。`am start -W` 的 TotalTime 反映系统启动计时，首页是否可用需要另看截图。模拟器结果仅适合在同一环境中比较。
 
-使用 `--playback` 时，`compare_releases.py` 会在最后一个 APK 上检查离线播放。仅在一次性、支持 `adb root` 的空白 SDK 模拟器中运行。脚本会关闭网络，用 FFmpeg 生成运动色条和静音测试流，写入临时下载记录，通过正式界面打开剧场。
+启用 `--playback` 时还会采集每个安装批次首轮启动的 `home-warmup.csv`。它记录从宿主发出启动命令到截屏返回的时间和画面中部的 RGB 摘要。对照最后一次首页截图，可得到首页首次匹配时间的上界。此时间包含强制结束进程、ADB 及截屏延迟。其余七次计入冷启动的轮次不做连续截屏。
+
+`compare_releases.py --playback` 会在最后一个 APK 上检查离线播放。仅在一次性、支持 `adb root` 的空白 SDK 模拟器中运行。脚本会关闭网络，用 FFmpeg 生成运动色条和静音测试流，写入临时下载记录，通过正式界面打开剧场。
 
 - 用 H.264/AAC 的 TS 播放列表测试 Sub。切换到 Dub 后，验证 HEVC/AAC 的 fMP4 播放列表、不同的色条、片长和音轨记录，并在画面内横向拖动检查跳转。另用 WebM 文件验证 VP9 和 AV1 解码。
 - Pillow 检查截屏中的运动。测试还要求应用写回正数进度与片长。首次检出时间包含轮询和截图延迟。测试工具与样片不进入 APK。音轨切换检查针对同一集的两个本地版本，不涉及实际扬声器输出。
@@ -80,6 +90,6 @@ export ORG_GRADLE_PROJECT_shioriX64Mpv="$work/mpv/fallback.so"
 python3 tool/android/collect_native_sources.py /tmp/shiori-native-sources.zip
 ```
 
-1. 使用对应版本的 Shiori 代码和源包内 `sources` 目录。media-kit 构建仓库中的 `buildscripts/patches` 含 mpv 的 JavaVM 补丁，以及 FFmpeg 的 HLS 分片定位和 DASH 基地址补丁。`buildscripts/flavors/default.sh`、`include/depinfo.sh` 和 `scripts` 记录了编译参数及依赖顺序。
+1. 使用对应版本的 Shiori 代码和源包内 `sources` 目录。在仓库外的全新临时目录解压源码。不要直接调用上游 `patch.sh` 和 `bundle_default.sh`，它们会重置 Git 工作树或清空构建目录。手工应用 `buildscripts/patches` 中 mpv 的 JavaVM 补丁以及 FFmpeg 的 HLS 分片定位和 DASH 基地址补丁。`buildscripts/flavors/default.sh`、`include/depinfo.sh` 和 `scripts` 记录了编译参数及依赖顺序。
 2. 替换或修改库时，在自己的构建副本中应用源码改动，按上述脚本重新编译目标 ABI 的静态依赖与共享库，保留 `libmpv.so` 的公开接口和 `mpv_lavc_set_java_vm`。若仅修改 x86_64 的 mpv，可复用上述 Python 脚本中的编译与链接步骤，按改动更新本地校验值。
 3. 在自己的 Shiori 构建副本中，将 `media_kit_libs_android_video` 指向本地插件副本。插件 Android 构建脚本可改用包含替换库的本地 JAR，保留原有 `lib/<ABI>/libmediakitandroidhelper.so` 和其他 ABI。取消 `shioriX64Mpv` 并在副本中停用针对预置文件摘要的打包处理，即可直接打包自行编译的库。用自己的密钥签名并在独立设备安装。官方签名的已安装应用无法直接升级为不同密钥签名的构建。
