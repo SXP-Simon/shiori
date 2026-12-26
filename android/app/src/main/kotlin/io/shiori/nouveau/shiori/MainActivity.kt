@@ -35,14 +35,9 @@ class MainActivity : FlutterActivity() {
     // only an AniList URL to Flutter, never the full shared text.
     private fun prepareAniListLink(incoming: Intent) {
         if (incoming.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
-        val text = incoming.getStringExtra(Intent.EXTRA_TEXT)?.take(8192).orEmpty()
-        val url = Regex("""https?://(?:www\.)?anilist\.co/[^\s<>"']+""", RegexOption.IGNORE_CASE)
-            .find(text)?.value?.trimEnd('.', ',', ')', ']', '。', '，')
-        val uri = url?.let { Uri.parse(it) }
-        incoming.data = if (uri?.pathSegments?.firstOrNull() in setOf(
-            "anime", "manga", "character", "staff", "studio", "user", "review",
-            "reviews", "activity", "forum", "social", "search", "recommendations", "home", "notifications",
-        )) uri else Uri.parse("shiori://anilist/search/anime")
+        val shared = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
+        val link = AniListShareLink.extract(shared) ?: "shiori://anilist/search/anime"
+        incoming.data = Uri.parse(link)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,10 +55,11 @@ class MainActivity : FlutterActivity() {
         aniListCredentials?.detach()
         aniListCredentials = AniListCredentials(flutterEngine.dartExecutor.binaryMessenger)
         verifyExecutor = Executors.newSingleThreadExecutor()
-        val channel = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            UPDATES_CHANNEL,
-        )
+        val channel =
+            MethodChannel(
+                flutterEngine.dartExecutor.binaryMessenger,
+                UPDATES_CHANNEL,
+            )
         updatesChannel = channel
         channel.setMethodCallHandler { call, result ->
             if (updatesChannel !== channel) {
@@ -77,11 +73,12 @@ class MainActivity : FlutterActivity() {
                     if (pendingInstall != null) {
                         result.error("busy", "An installation request is already open", null)
                     } else {
-                        pendingInstall = InstallRequest(
-                            result = result,
-                            path = call.argument<String>("path"),
-                            expectedSha256 = call.argument<String>("sha256"),
-                        )
+                        pendingInstall =
+                            InstallRequest(
+                                result = result,
+                                path = call.argument<String>("path"),
+                                expectedSha256 = call.argument<String>("sha256"),
+                            )
                         verifyAndInstall(allowPermissionRequest = true)
                     }
                 }
@@ -112,7 +109,9 @@ class MainActivity : FlutterActivity() {
                 file.parentFile?.name?.startsWith("download-") == true &&
                 file.isFile &&
                 file.extension.equals("apk", ignoreCase = true)
-        ) { "Invalid update APK path" }
+        ) {
+            "Invalid update APK path"
+        }
 
         val expectedHash = request.expectedSha256?.trim()?.lowercase()
         if (!expectedHash.isNullOrEmpty()) {
@@ -132,8 +131,8 @@ class MainActivity : FlutterActivity() {
             require(actualHash == expectedHash) { "APK SHA-256 verification failed" }
         }
 
-        val archive = packageManager.getPackageArchiveInfo(file.path, 0)
-            ?: error("Cannot read APK metadata")
+        val archive =
+            packageManager.getPackageArchiveInfo(file.path, 0) ?: error("Cannot read APK metadata")
         require(archive.packageName == packageName) { "APK package name mismatch" }
         return file
     }
@@ -150,17 +149,21 @@ class MainActivity : FlutterActivity() {
                 val validated = validateApk(request)
                 runOnUiThread {
                     if (pendingInstall !== request) return@runOnUiThread
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                        !packageManager.canRequestPackageInstalls()
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !packageManager.canRequestPackageInstalls()
                     ) {
                         if (!allowPermissionRequest) {
-                            failInstall(IllegalStateException("Installation permission was not granted"))
+                            failInstall(
+                                IllegalStateException("Installation permission was not granted")
+                            )
                             return@runOnUiThread
                         }
-                        val permIntent = Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:$packageName"),
-                        )
+                        val permIntent =
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName"),
+                            )
                         @Suppress("DEPRECATION")
                         startActivityForResult(permIntent, REQ_UNKNOWN_SOURCES)
                     } else {
@@ -180,10 +183,11 @@ class MainActivity : FlutterActivity() {
     private fun launchInstaller(file: File) {
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            val intent =
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             startActivity(intent)
             val result = pendingInstall?.result
             pendingInstall = null

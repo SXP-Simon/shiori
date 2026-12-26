@@ -30,26 +30,28 @@ internal class AniListCredentials(messenger: BinaryMessenger) : MethodChannel.Me
             val existing = store.getKey(KEY_ALIAS, null)
             if (existing != null) return existing as SecretKey
             check(create && !store.containsAlias(KEY_ALIAS))
-            val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-            )
-                .setKeySize(256)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .build()
+            val spec =
+                KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                    .setKeySize(256)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build()
             return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
                 .apply { init(spec) }
                 .generateKey()
         }
     }
 
-    private val channel = MethodChannel(
-        messenger,
-        CHANNEL,
-        StandardMethodCodec.INSTANCE,
-        messenger.makeBackgroundTaskQueue(),
-    )
+    private val channel =
+        MethodChannel(
+            messenger,
+            CHANNEL,
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        )
 
     @Volatile private var attached = true
 
@@ -64,18 +66,19 @@ internal class AniListCredentials(messenger: BinaryMessenger) : MethodChannel.Me
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val input = call.arguments as? ByteArray
-        val output = try {
-            require(attached && input != null)
-            when (call.method) {
-                "protect" -> protect(input)
-                "unprotect" -> unprotect(input)
-                else -> return result.notImplemented()
+        val output =
+            try {
+                require(attached && input != null)
+                when (call.method) {
+                    "protect" -> protect(input)
+                    "unprotect" -> unprotect(input)
+                    else -> return result.notImplemented()
+                }
+            } catch (_: Exception) {
+                null
+            } finally {
+                input?.fill(0)
             }
-        } catch (_: Exception) {
-            null
-        } finally {
-            input?.fill(0)
-        }
         try {
             if (attached && output != null) {
                 result.success(output)
