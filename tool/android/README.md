@@ -21,7 +21,7 @@ Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROI
 
 - 分架构 APK 直接映射原生库。通用版沿用压缩和安装时仅解压设备架构的方式。Gradle 在 Release 暂存目录中完成处理，最后由 Android Gradle Plugin 负责对齐和签名。升级 Flutter 或 AGP 时，复核 `copyFlutterAssetsRelease`、`compressReleaseAssets`、`stripReleaseDebugSymbols` 的任务名和输出结构。
 - `filter_assets.dart` 从 Android 副本和 `AssetManifest.bin` 同时移除 media_kit 的 Web HLS 脚本。Android 播放和离线下载仍使用原生播放器和应用自己的下载器。
-- 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/SXP-Simon/shiori-ui/blob/f95ba0d3b666bb8b93149b59d5f9f6205c98164d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对字体重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
+- 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/SXP-Simon/shiori-ui/blob/f95ba0d3b666bb8b93149b59d5f9f6205c98164d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对 Flutter 资源（包括字体、图标和着色器）重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
 - 本地化委托使用 Flutter 提供的中英文实现。更新 intl 或新增界面语言时，检查 `lib/l10n/framework_localizations.dart` 和 `tool/generate_date_formats.dart`，运行 `dart tool/generate_date_formats.dart`，再用 `flutter test test/framework_localizations_test.dart` 对照 Flutter 的默认实现。
 
 Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit/libmpv-android-video-build/tree/fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/buildscripts)。Android Release 可对已验证的 ARM64 和 x86_64 库采用 APS2 动态重定位表。原生库在 APK 对齐和签名前处理。
@@ -55,13 +55,15 @@ python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 | 基准运行 ID | 候选运行 ID | 复用两组签名 APK 执行设备对比 |
 | 留空 | 候选运行 ID | 只测已有候选包的启动和离线播放，每台设备预热一次并测量一次 |
 
-工作流会为每个 ABI 新建一台 SDK 模拟器，依次安装同签名的旧通用包、旧分架构包和新分架构包。若两个分包版本码相同，追加新旧、旧新两轮，观察顺序的影响。Android 11 和 Android 15 的 Google APIs 镜像分别使用 ARM32 和 ARM64 指令翻译，Android 15 的 AOSP 镜像直接执行 x86_64。每次安装后记录目录占用、八次进程冷启动、首屏截图和进程内存，首轮单列。`am start -W` 的 TotalTime 反映系统启动计时，首页是否可用需要另看截图。模拟器结果仅适合在同一环境中比较。
+若要单独比较同一分包的原生库压缩方式，在工作分支上勾选 `compare_packaging`，两个运行 ID 均留空。工作流会用运行器的临时调试密钥生成两套 Release 分包，跳过正式签名、Windows 和发布。对照包仅保存一天。构建任务会在临时 Gradle 初始化脚本中设置 `useLegacyPackaging`。先核对两包除清单外所有条目的内容、每个原生库的压缩方式和直接映射的 16 KiB 对齐，再按压缩、映射、映射、压缩、压缩、映射顺序实装。只有直接映射组的最后一轮会运行播放检查。可用 `python3 tool/android/apk_sizes.py compressed.apk mapped.apk build/size/control --check-packaging` 复核两份分包。
+
+常规设备对比会为每个 ABI 新建一台 SDK 模拟器，依次安装同签名的旧通用包、旧分架构包和新分架构包。若两个分包版本码相同，追加新旧、旧新两轮，观察顺序的影响。Android 11 和 Android 15 的 Google APIs 镜像分别使用 ARM32 和 ARM64 指令翻译，Android 15 的 AOSP 镜像直接执行 x86_64。每次安装后记录目录占用、八次进程冷启动、首屏截图和进程内存，首轮单列。`am start -W` 的 TotalTime 反映系统启动计时，首页是否可用需要另看截图。模拟器结果仅适合在同一环境中比较。
 
 启用 `--playback` 时还会采集每个安装批次首轮启动的 `home-warmup.csv`。它记录从宿主发出启动命令到截屏返回的时间和画面中部的 RGB 摘要。对照最后一次首页截图，可得到首页首次匹配时间的上界。此时间包含强制结束进程、ADB 及截屏延迟。其余七次计入冷启动的轮次不做连续截屏。
 
 `compare_releases.py --playback` 会在最后一个 APK 上检查离线播放。仅在一次性、支持 `adb root` 的空白 SDK 模拟器中运行。脚本会关闭网络，用 FFmpeg 生成运动色条和静音测试流，写入临时下载记录，通过正式界面打开剧场。
 
-- 用 H.264/AAC 的 TS 播放列表测试 Sub。切换到 Dub 后，验证 HEVC/AAC 的 fMP4 播放列表、不同的色条、片长和音轨记录，并在画面内横向拖动检查跳转。另用 WebM 文件验证 VP9 和 AV1 解码。
+- 用 H.264/AAC 的 TS 播放列表测试 Sub，同时检查外置 WebVTT 中日混排字幕的语义和画面像素。切换到 Dub 后，验证 HEVC/AAC 的 fMP4 播放列表、不同的色条、片长和音轨记录，并在画面内横向拖动检查跳转。跳转进度需要显著超过截图间隔和两条播放记录的时间差，防止误将定期存盘计作跳转。另用 WebM 文件验证 VP9 和 AV1 解码。
 - Pillow 检查截屏中的运动。测试还要求应用写回正数进度与片长。首次检出时间包含轮询和截图延迟。测试工具与样片不进入 APK。音轨切换检查针对同一集的两个本地版本，不涉及实际扬声器输出。
 - Windows 作业在启用对比时使用系统工具展开 ZIP，检查首次绘制后窗口可见且能响应。
 

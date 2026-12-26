@@ -176,16 +176,16 @@ tasks.configureEach {
         inputs.file(zipalign)
         doLast {
             releaseTools.workers.await()
-            val fonts = outputs.files.asFileTree.matching {
-                include("**/packages/shiori_ui/assets/fonts/*.ttf.jar")
+            val assets = outputs.files.asFileTree.matching {
+                include("**/flutter_assets/**/*.jar")
             }
-            for (font in fonts) {
-                val optimized = temporaryDir.resolve(font.name)
+            for (asset in assets) {
+                val optimized = temporaryDir.resolve(asset.name)
                 releaseTools.processes.exec {
-                    commandLine(zipalign.get().asFile, "-f", "-z", "4", font, optimized)
+                    commandLine(zipalign.get().asFile, "-f", "-z", "4", asset, optimized)
                 }
-                if (optimized.length() >= font.length()) continue
-                ZipFile(font).use { before ->
+                if (optimized.length() >= asset.length()) continue
+                ZipFile(asset).use { before ->
                     ZipFile(optimized).use { after ->
                         val a = before.entries().toList().single()
                         val b = after.entries().toList().single()
@@ -195,7 +195,7 @@ tasks.configureEach {
                         check(original.contentEquals(result)) { "Recompression changed ${a.name}" }
                     }
                 }
-                Files.move(optimized.toPath(), font.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(optimized.toPath(), asset.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         }
     }

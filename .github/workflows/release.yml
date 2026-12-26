@@ -15,6 +15,10 @@ on:
         description: Test existing signed APKs only. Omit compare_run for a quick playback check.
         required: false
         type: string
+      compare_packaging:
+        description: Compare compressed and mapped libraries on a branch. Leave both run IDs empty.
+        type: boolean
+        default: false
       emulator_gpu:
         description: Software renderer for optional SDK emulator checks
         type: choice
@@ -31,7 +35,11 @@ permissions:
 
 jobs:
   android:
-    if: inputs.candidate_run == '' && (github.ref_type == 'branch' || inputs.compare_run == '')
+    if: >-
+      inputs.candidate_run == '' && (github.ref_type == 'branch' ||
+      (inputs.compare_run == '' && !inputs.compare_packaging))
+    outputs:
+      control_certificate: ${{ steps.controls.outputs.certificate }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -87,7 +95,55 @@ jobs:
           python3 tool/android/collect_native_sources.py \
             "dist/Shiori-$TAG-android-player-sources.zip" --cache "$cache"
 
+      # Use the default, ephemeral debug key for both controls. The init
+      # script is removed before this step exits and never runs on a tag.
+      - name: Build the two packaging controls without release credentials
+        id: controls
+        if: inputs.compare_packaging
+        run: |
+          set -euo pipefail
+          test ! -e android/key.properties
+          options=(--release --no-pub --split-per-abi "--split-debug-info=$RUNNER_TEMP/controls-symbols")
+          build_controls() {
+            flutter build apk "${options[@]}"
+            mkdir -p "controls/$1"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "controls/$1/Shiori-$1-$abi.apk"
+            done
+          }
+          build_controls mapped
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          script=$(mktemp --suffix=.gradle "$init_dir/shiori-XXXXXX")
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'GRADLE'
+          gradle.beforeProject { project ->
+              project.pluginManager.withPlugin("com.android.application") {
+                  def components = project.extensions.getByName("androidComponents")
+                  components.onVariants(components.selector().withBuildType("release")) { variant ->
+                      variant.packaging.jniLibs.useLegacyPackaging.set(true)
+                  }
+              }
+          }
+          GRADLE
+          build_controls compressed
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          certs=$("$signer" verify --print-certs controls/mapped/Shiori-mapped-arm64-v8a.apk)
+          digest=$(awk '/Signer.*certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs" | sort -u)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "certificate=$digest" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.compare_packaging
+        with:
+          name: packaging-controls
+          path: controls/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Decode shared Android release keystore
+        if: ${{ !inputs.compare_packaging }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -98,6 +154,7 @@ jobs:
           test -s "$RUNNER_TEMP/shiori-release.jks"
 
       - name: Build signed Android APKs
+        if: ${{ !inputs.compare_packaging }}
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/shiori-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -124,6 +181,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/shiori-release.jks"
 
       - name: Check signing, architecture, alignment and version of all APKs
+        if: ${{ !inputs.compare_packaging }}
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
@@ -149,6 +207,8 @@ jobs:
               exit 1
             fi
             manifest=$("$(dirname "$signer")/aapt" dump badging "$apk")
+            grep -F "package: name='io.shiori.nouveau.shiori'" <<< "$manifest"
+            grep -Fx "sdkVersion:'24'" <<< "$manifest"
             grep -F "versionName='${TAG#v}'" <<< "$manifest"
             code=$(awk -F"'" '/^package:/ {print $4}' <<< "$manifest")
             (( code >= base && code < base + 10000 ))
@@ -184,6 +244,7 @@ jobs:
           done
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.compare_packaging }}
         with:
           name: Shiori-android-player-sources
           path: dist/*-android-player-sources.zip
@@ -191,6 +252,7 @@ jobs:
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.compare_packaging }}
         with:
           name: Shiori-android-apks
           path: |
@@ -200,6 +262,7 @@ jobs:
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.compare_packaging }}
         with:
           name: symbols-android-${{ github.sha }}
           path: |
@@ -210,8 +273,8 @@ jobs:
   compare-android:
     if: >-
       !cancelled() && github.event_name == 'workflow_dispatch' &&
-      github.ref_type == 'branch' && (inputs.candidate_run != '' ||
-      (inputs.compare_run != '' && needs.android.result == 'success'))
+      github.ref_type == 'branch' && ((!inputs.compare_packaging && inputs.candidate_run != '') ||
+      ((inputs.compare_run != '' || inputs.compare_packaging) && needs.android.result == 'success'))
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -238,13 +301,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: inputs.compare_run != ''
+        if: inputs.compare_run != '' && !inputs.compare_packaging
         with:
           name: Shiori-android-apks
           run-id: ${{ inputs.compare_run }}
           github-token: ${{ github.token }}
           path: before
       - uses: actions/download-artifact@v4
+        if: inputs.compare_packaging
+        with:
+          name: packaging-controls
+          path: controls
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.compare_packaging }}
         with:
           name: Shiori-android-apks
           run-id: ${{ inputs.candidate_run || github.run_id }}
@@ -254,6 +323,8 @@ jobs:
         env:
           ABI: ${{ matrix.abi }}
           COMPARE_RUN: ${{ inputs.compare_run }}
+          PACKAGING: ${{ inputs.compare_packaging }}
+          CONTROL_CERT: ${{ needs.android.outputs.control_certificate }}
           RENDERER: ${{ inputs.emulator_gpu || 'llvmpipe' }}
           IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
           CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
@@ -263,10 +334,18 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-pil xvfb mesa-utils libgl1-mesa-dri
           sdkmanager 'emulator' 'platform-tools' 'build-tools;36.0.0' "$IMAGE"
-          # Install only signed Shiori builds, including the earlier run's APKs.
+          # Pin release APKs to the official certificate. For packaging
+          # controls, accept only this run's two debug-signed Release builds.
           apks=(after/*-"$ABI.apk")
           options=(--playback)
-          if [[ -n "$COMPARE_RUN" ]]; then
+          if [[ "$PACKAGING" == true ]]; then
+            [[ "$CONTROL_CERT" =~ ^[0-9a-f]{64}$ && "$CONTROL_CERT" != "$CERT_SHA256" ]]
+            CERT_SHA256="$CONTROL_CERT"
+            a="controls/compressed/Shiori-compressed-$ABI.apk"
+            b="controls/mapped/Shiori-mapped-$ABI.apk"
+            /usr/bin/python3 tool/android/apk_sizes.py "$a" "$b" "apk-sizes/$ABI" --check-packaging
+            apks=("$a" "$b" "$b" "$a" "$a" "$b")
+          elif [[ -n "$COMPARE_RUN" ]]; then
             apks=(before/*-universal.apk before/*-"$ABI.apk" "${apks[@]}")
           else
             options+=(--rounds 1)
@@ -281,7 +360,7 @@ jobs:
           version_code() {
             aapt dump badging "$1" | awk -F"'" '/^package:/ {print $4}'
           }
-          if [[ -n "$COMPARE_RUN" ]]; then
+          if [[ -n "$COMPARE_RUN" && "$PACKAGING" != true ]]; then
             /usr/bin/python3 tool/android/apk_sizes.py "${apks[1]}" "${apks[2]}" "apk-sizes/$ABI"
             old_code=$(version_code "${apks[1]}")
             if [[ -n "$old_code" && "$old_code" = "$(version_code "${apks[2]}")" ]]; then
@@ -356,7 +435,9 @@ jobs:
             ${{ runner.temp }}/device.log
 
   windows:
-    if: inputs.candidate_run == '' && (github.ref_type == 'branch' || inputs.compare_run == '')
+    if: >-
+      inputs.candidate_run == '' && !inputs.compare_packaging &&
+      (github.ref_type == 'branch' || inputs.compare_run == '')
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
@@ -447,7 +528,9 @@ jobs:
 
   publish:
     # Test inputs must never publish, even on a manually selected tag.
-    if: startsWith(github.ref, 'refs/tags/v') && inputs.candidate_run == '' && inputs.compare_run == ''
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') && !inputs.compare_packaging &&
+      inputs.candidate_run == '' && inputs.compare_run == ''
     needs: [android, windows]
     runs-on: ubuntu-latest
     permissions:

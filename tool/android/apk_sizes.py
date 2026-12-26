@@ -70,9 +70,28 @@ def inventory(apk: Path):
     return sizes, entries
 
 
-def compare(before: Path, after: Path, prefix: Path):
+def check_packaging(compressed: dict[str, Entry], mapped: dict[str, Entry]):
+    """Only the extractNativeLibs policy may change in the control build."""
+    if compressed.keys() != mapped.keys():
+        raise ValueError("Different file lists in packaging comparison")
+    libs = {name for name in mapped if name.startswith("lib/") and name.endswith(".so")}
+    if not libs:
+        raise ValueError("Missing native libraries")
+    for name in libs:
+        if compressed[name].method != "deflate" or mapped[name].method != "store":
+            raise ValueError(f"Unexpected packaging for {name}")
+        if mapped[name].data_offset is None or mapped[name].data_offset % 16384:
+            raise ValueError(f"Unaligned library: {name}")
+    changed = {name for name in mapped if compressed[name].sha256 != mapped[name].sha256}
+    if changed != {"AndroidManifest.xml"}:
+        raise ValueError(f"Unexpected changes in packaging controls: {sorted(changed)}")
+
+
+def compare(before: Path, after: Path, prefix: Path, packaging: bool = False):
     old, a = inventory(before)
     new, b = inventory(after)
+    if packaging:
+        check_packaging(a, b)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     with Path(f"{prefix}-groups.csv").open("w", newline="", encoding="utf-8") as out:
         writer = csv.writer(out)
@@ -101,5 +120,10 @@ if __name__ == "__main__":
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("prefix", type=Path, help="Output path without -groups.csv or -files.csv")
+    parser.add_argument(
+        "--check-packaging",
+        action="store_true",
+        help="Require a compressed split and a mapped split with identical payloads",
+    )
     args = parser.parse_args()
-    compare(args.before, args.after, args.prefix)
+    compare(args.before, args.after, args.prefix, args.check_packaging)

@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 from PIL import Image, ImageOps
 
+SUBTITLE = "Shiori · 字幕 · テスト"
 PACKAGE = "io.shiori.nouveau.shiori"
 DATA = f"/data/user/0/{PACKAGE}"
 PREFS = f"{DATA}/shared_prefs/FlutterSharedPreferences.xml"
@@ -70,7 +71,7 @@ def _record(folder, slug, remote, clip):
     )
     subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
     (folder / "en.vtt").write_text(
-        "WEBVTT\n\n00:00:00.500 --> 00:00:15.000\nShiori · 字幕 · テスト\n"
+        f"WEBVTT\n\n00:00:00.500 --> 00:00:15.000\n{SUBTITLE}\n", encoding="utf-8"
     )
     count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
     return {
@@ -101,7 +102,7 @@ def _fixture(folder, token, remote):
     ET.ElementTree(prefs).write(folder / "task.xml", encoding="utf-8", xml_declaration=True)
 
 
-def _target(xml, labels):
+def _bounds(xml, labels):
     # Flutter may expose the label on a text child or its clickable parent.
     try:
         root = ET.fromstring(xml)
@@ -117,8 +118,22 @@ def _target(xml, labels):
                 continue
             left, top, right, bottom = map(int, bounds)
             if right > left >= 0 and bottom > top >= 0:
-                return (left + right) // 2, (top + bottom) // 2
+                return left, top, right, bottom
     return None
+
+
+def _check_subtitle(xml, screenshot):
+    # Require the exact external VTT cue and white text on its dark background.
+    # The H.264 test pattern itself contains only red, green and blue.
+    bounds = _bounds(xml, (SUBTITLE,))
+    with Image.open(screenshot) as frame:
+        if not bounds or bounds[2] > frame.width or bounds[3] > frame.height:
+            raise RuntimeError("Missing visible WebVTT cue in the theater")
+        levels = frame.crop(bounds).convert("L").histogram()
+    area = sum(levels)
+    if sum(levels[:90]) < area // 2 or sum(levels[220:]) < max(8, area // 200):
+        raise RuntimeError("Missing subtitle pixels in H264/progress.png")
+    print("Offline WebVTT", SUBTITLE, bounds, flush=True)
 
 
 def _stripes(png, cmy):
@@ -169,6 +184,7 @@ def _watch(adb, shell, output, clip, slug, start, minimum):
                 raw = prefs.findtext("string[@name='flutter.shiori_progress_v1']", "{}")
                 entry = json.loads(raw).get(slug, {})
                 stats["audio"] = entry.get("audio")
+                stats["checkpoint_ms"] = entry.get("updatedAtMs", 0)
                 stats["position_seconds"] = entry.get("positionSeconds", 0)
                 stats["duration_seconds"] = entry.get("durationSeconds", 0)
             except (ET.ParseError, subprocess.CalledProcessError):
@@ -184,15 +200,20 @@ def _watch(adb, shell, output, clip, slug, start, minimum):
         ):
             if clip.audio == "dub":
                 # Exercise the actual horizontal seek gesture inside the video.
-                # A later checkpoint must exceed ordinary playback by > 2 s.
+                # Progress saves run every 5 s. A stale read before the swipe
+                # can exaggerate the jump, so also compare device timestamps.
+                if stats["checkpoint_ms"] <= 0:
+                    raise RuntimeError("Missing watch progress timestamp")
                 if "swipe_ms" not in stats:
                     (output / "before-swipe.png").write_bytes(png)
                     stats["swipe_ms"] = elapsed
+                    stats["swipe_checkpoint_ms"] = stats["checkpoint_ms"]
                     stats["swipe_from_seconds"] = stats["position_seconds"]
                     shell(f"input swipe {width // 8} {y} {width * 7 // 8} {y} 600")
                     continue
                 jump = stats["position_seconds"] - stats["swipe_from_seconds"]
-                if 1000 * jump <= elapsed - stats["swipe_ms"] + 2000:
+                delta = stats["checkpoint_ms"] - stats["swipe_checkpoint_ms"]
+                if delta <= 0 or 1000 * jump <= max(delta, elapsed - stats["swipe_ms"]) + 2000:
                     continue
                 stats["swipe_check_ms"] = elapsed
                 (output / "result.json").write_text(json.dumps(stats, indent=2) + "\n")
@@ -234,10 +255,13 @@ def check_playback(serial: str, output: Path):
             )
             if xml.startswith("<"):
                 (output / f"{stage}.xml").write_text(xml + "\n")
-                point = _target(xml, labels)
-                if point:
+                bounds = _bounds(xml, labels)
+                if bounds:
+                    if stage == "theater":
+                        _check_subtitle(xml, output / "H264/progress.png")
+                    left, top, right, bottom = bounds
                     start = time.monotonic()
-                    shell(f"input tap {point[0]} {point[1]}")
+                    shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
                     return start
             time.sleep(0.5)
         raise RuntimeError(f"Missing {labels} on {stage}")
