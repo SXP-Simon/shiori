@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
   const AnimeDetailScreen({
@@ -23,6 +27,7 @@ class AnimeDetailScreen extends StatefulWidget {
 
 class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   AnimeDetail? _detail;
+  AniListMediaInfo? _anilistMedia;
   bool _loading = true;
   String? _error;
 
@@ -46,6 +51,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         _detail = fetched;
         _loading = false;
       });
+      _loadAniListInfo(fetched);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -53,6 +59,91 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _loadAniListInfo(AnimeDetail detail) async {
+    try {
+      final token = widget.controller.anilistToken;
+      final media = await widget.controller.anilist.fetchMedia(
+        id: detail.anilistId,
+        malId: detail.malId,
+        search: (detail.anilistId == null && detail.malId == null)
+            ? detail.enTitle
+            : null,
+        token: token.isNotEmpty ? token : null,
+      );
+      if (!mounted || media == null) return;
+      setState(() => _anilistMedia = media);
+    } catch (_) {}
+  }
+
+  Future<void> _openAniListAction(WatchProgress? progress) async {
+    if (!widget.controller.isAniListAuthenticated) {
+      await showAniListConnectSheet(context, widget.controller);
+      if (mounted && _detail != null && widget.controller.isAniListAuthenticated) {
+        await _loadAniListInfo(_detail!);
+      }
+      return;
+    }
+    var media = _anilistMedia;
+    if (media == null && _detail != null) {
+      await _loadAniListInfo(_detail!);
+      media = _anilistMedia;
+    }
+    if (!mounted) return;
+    if (media == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('暂未在 AniList 匹配到该作品'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final updated = await showAniListEntrySheet(
+      context,
+      widget.controller,
+      media,
+      localEpisodeProgress: progress?.episodeNumber,
+    );
+    if (mounted && updated != null) {
+      setState(() => _anilistMedia = updated);
+    }
+  }
+
+  Future<void> _openShare(AnimeDetail? detail, String title) async {
+    final alUrl = (detail?.anilistUrl.isNotEmpty ?? false)
+        ? detail!.anilistUrl
+        : (_anilistMedia?.siteUrl ?? '');
+    final malUrl = detail?.malUrl ?? '';
+    await ShioriShare.showShareSheet(
+      context,
+      title: title,
+      primaryUrl: detail?.infoUrl ?? widget.infoUrl,
+      score: detail?.score,
+      season: detail?.season,
+      anilistUrl: alUrl.isNotEmpty ? alUrl : null,
+      malUrl: malUrl.isNotEmpty ? malUrl : null,
+      onPostToAniList: widget.controller.isAniListAuthenticated
+          ? () async {
+              final posted = await showAniListPostActivitySheet(
+                context,
+                widget.controller,
+                defaultText: alUrl.isNotEmpty
+                    ? 'Watching [$title]($alUrl)'
+                    : 'Watching $title',
+              );
+              if (posted == true && mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(
+                    content: Text('已发布到 AniList 公开动态'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
+            }
+          : null,
+    );
   }
 
   String get _effectiveSlug =>
@@ -178,6 +269,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       },
                     ),
                   ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 2),
+                      child: _buildEcosystemActionRow(
+                        context,
+                        detail: detail,
+                        title: title,
+                        progress: progress,
+                      ),
+                    ),
+                  ),
                   if (detail != null && detail.watchOrder.length > 1) ...[
                     SliverToBoxAdapter(
                       child: Padding(
@@ -229,6 +331,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                     ),
                   ],
+                  if (detail != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(hPad, 18, hPad, 4),
+                        child: _buildMetadataArchive(
+                          context,
+                          detail: detail,
+                          anilist: _anilistMedia,
+                        ),
+                      ),
+                    ),
                   if (_error != null && detail == null)
                     SliverToBoxAdapter(
                       child: Padding(
@@ -369,10 +482,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   List<String> _buildFactChips(AnimeDetail? detail, AnimeCardItem? initial) {
     final chips = <String>[];
     if (detail != null) {
+      if (detail.type.trim().isNotEmpty) chips.add(detail.type.trim());
       if (detail.year.trim().isNotEmpty) chips.add(detail.year.trim());
       if (detail.score.trim().isNotEmpty) {
         chips.add('★ ${detail.score.trim()}');
       }
+      if (detail.rated.trim().isNotEmpty) chips.add(detail.rated.trim());
       if (detail.subCount > 0) chips.add('SUB ${detail.subCount}');
       if (detail.dubCount > 0) chips.add('DUB ${detail.dubCount}');
       if (detail.status.trim().isNotEmpty) chips.add(detail.status.trim());
@@ -382,6 +497,285 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       if (initial.meta.trim().isNotEmpty) chips.add(initial.meta.trim());
     }
     return chips;
+  }
+
+  Widget _buildEcosystemActionRow(
+    BuildContext context, {
+    required AnimeDetail? detail,
+    required String title,
+    required WatchProgress? progress,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final cachedCount = detail == null
+        ? 0
+        : widget.controller.downloads
+            .cachedEpisodesFor(detail.slug, widget.controller.preferredAudio)
+            .length;
+
+    final entry = _anilistMedia?.mediaListEntry;
+    final alLabel = entry != null
+        ? 'AniList · ${entry.status.labelZh} ${entry.progress}'
+        : widget.controller.isAniListAuthenticated
+            ? '同步 AniList'
+            : 'AniList';
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (detail != null && detail.episodes.isNotEmpty)
+          NouveauTheaterRoutePill(
+            icon: Icons.download_for_offline_rounded,
+            iconColor: scheme.primary,
+            label: cachedCount > 0 ? '离线缓存 ($cachedCount)' : '离线缓存',
+            onTap: () => showEpisodeDownloadSheet(
+              context,
+              controller: widget.controller,
+              detail: detail,
+            ),
+          ),
+        NouveauTheaterRoutePill(
+          icon: entry != null
+              ? Icons.cloud_done_rounded
+              : Icons.sync_rounded,
+          iconColor: entry != null ? NouveauColors.gold : scheme.primary,
+          goldAccent: entry != null,
+          label: alLabel,
+          onTap: () => _openAniListAction(progress),
+        ),
+        NouveauTheaterRoutePill(
+          icon: Icons.share_rounded,
+          iconColor: scheme.primary,
+          label: '分享',
+          onTap: () => _openShare(detail, title),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMetadataArchive(
+    BuildContext context, {
+    required AnimeDetail detail,
+    required AniListMediaInfo? anilist,
+  }) {
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    final studios = detail.studios.isNotEmpty
+        ? detail.studios
+        : (anilist?.studios ?? const <String>[]);
+    final genres = detail.genres.isNotEmpty
+        ? detail.genres
+        : (anilist?.genres ?? const <String>[]);
+
+    final durationText = detail.duration.isNotEmpty
+        ? detail.duration
+        : (anilist?.duration != null ? '${anilist!.duration} min' : '');
+
+    final scoreText = [
+      if (detail.score.isNotEmpty) '${detail.score} / 10',
+      if (anilist?.averageScore != null) 'AniList ${anilist!.averageScore}%',
+    ].join(' · ');
+
+    final rawEpisodesCount = detail.episodesCount.isNotEmpty
+        ? detail.episodesCount
+        : (detail.episodes.isNotEmpty
+            ? '${detail.episodes.length}'
+            : (anilist?.episodes?.toString() ?? ''));
+    final episodesText = rawEpisodesCount.isEmpty
+        ? ''
+        : RegExp(r'^\d+$').hasMatch(rawEpisodesCount.trim())
+            ? '${rawEpisodesCount.trim()} 集'
+            : rawEpisodesCount;
+
+    final seasonText = detail.season.isNotEmpty
+        ? detail.season
+        : (anilist != null && anilist.season.isNotEmpty
+            ? '${anilist.season} ${anilist.seasonYear ?? ''}'.trim()
+            : '');
+
+    final jpName = detail.displayJapaneseName.isNotEmpty
+        ? detail.displayJapaneseName
+        : [
+            if (anilist?.romajiTitle.isNotEmpty ?? false) anilist!.romajiTitle,
+            if (anilist?.nativeTitle.isNotEmpty ?? false) anilist!.nativeTitle,
+          ].join(' · ');
+
+    final rows = <({String label, String value})>[
+      if (detail.aired.isNotEmpty) (label: '播出日期', value: detail.aired),
+      if (seasonText.isNotEmpty) (label: '播出季度', value: seasonText),
+      if (episodesText.isNotEmpty) (label: '总集数', value: episodesText),
+      if (detail.status.isNotEmpty) (label: '状态', value: detail.status),
+      if (scoreText.isNotEmpty) (label: '评分', value: scoreText),
+      if (detail.rated.isNotEmpty) (label: '分级', value: detail.rated),
+      if (durationText.isNotEmpty) (label: '单集时长', value: durationText),
+      if (anilist?.source.isNotEmpty ?? false)
+        (label: '原作来源', value: anilist!.source.replaceAll('_', ' ')),
+      if (anilist?.popularity != null)
+        (label: 'AniList 人气', value: '${anilist!.popularity}'),
+      if (anilist?.favourites != null)
+        (label: 'AniList 收藏', value: '${anilist!.favourites}'),
+      for (final entry in detail.extraFacts.entries)
+        (label: entry.key, value: entry.value),
+    ];
+
+    final alUrl = detail.anilistUrl.isNotEmpty
+        ? detail.anilistUrl
+        : (anilist?.siteUrl ?? '');
+    final malUrl = detail.malUrl.isNotEmpty
+        ? detail.malUrl
+        : (anilist?.idMal != null
+            ? 'https://myanimelist.net/anime/${anilist!.idMal}'
+            : '');
+    final trailerUrl = anilist?.trailerUrl ?? '';
+
+    if (rows.isEmpty &&
+        studios.isEmpty &&
+        genres.isEmpty &&
+        jpName.isEmpty &&
+        alUrl.isEmpty &&
+        malUrl.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return PrismGroupedCard(
+      header: PrismSectionHeader(
+        title: '番剧档案',
+        icon: Icons.info_outline_rounded,
+        badge: studios.isNotEmpty ? studios.first : null,
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (rows.isNotEmpty)
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final cols = c.maxWidth >= 680 ? 3 : 2;
+                    const gap = 12.0;
+                    final itemW = (c.maxWidth - (cols - 1) * gap) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: 12,
+                      children: [
+                        for (final r in rows)
+                          SizedBox(
+                            width: itemW,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.label,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  r.value,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              if (studios.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  '制作公司',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final s in studios) NouveauFactPill(label: s),
+                  ],
+                ),
+              ],
+              if (genres.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '题材与类型',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final g in genres) NouveauFactPill(label: g),
+                  ],
+                ),
+              ],
+              if (jpName.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '日文原名',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                SelectableText(
+                  jpName,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurface,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+              if (alUrl.isNotEmpty ||
+                  malUrl.isNotEmpty ||
+                  trailerUrl.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (alUrl.isNotEmpty)
+                      NouveauTheaterRoutePill(
+                        icon: Icons.open_in_new_rounded,
+                        iconColor: palette.brassInk,
+                        goldAccent: true,
+                        label: 'AniList',
+                        onTap: () => ShioriShare.openExternalUrl(alUrl),
+                      ),
+                    if (malUrl.isNotEmpty)
+                      NouveauTheaterRoutePill(
+                        icon: Icons.open_in_new_rounded,
+                        iconColor: scheme.primary,
+                        label: 'MyAnimeList',
+                        onTap: () => ShioriShare.openExternalUrl(malUrl),
+                      ),
+                    if (trailerUrl.isNotEmpty)
+                      NouveauTheaterRoutePill(
+                        icon: Icons.play_circle_outline_rounded,
+                        iconColor: scheme.primary,
+                        label: 'PV 预告',
+                        onTap: () => ShioriShare.openExternalUrl(trailerUrl),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   ({String label, String watchUrl}) _resolvePrimaryAction(

@@ -240,9 +240,22 @@ class NineAnimeParser {
     // Meta tags (.ix-meta .ix-tag)
     String type = '';
     String year = '';
+    String aired = '';
+    String season = '';
+    String episodesCount = '';
     String score = '';
     String status = '';
+    String rated = '';
     String duration = '';
+    String romajiTitle = '';
+    String nativeTitle = '';
+    final studios = <String>[];
+    final seenStudios = <String>{};
+    String malUrl = '';
+    int? malId;
+    String anilistUrl = '';
+    int? anilistId;
+    final extraFacts = <String, String>{};
     int subCount = 0;
     int dubCount = 0;
 
@@ -256,12 +269,19 @@ class NineAnimeParser {
         dubCount = _parseInt(text);
       } else if (RegExp(r'^\d{4}$').hasMatch(text)) {
         year = text;
+      } else if (text.toLowerCase().startsWith('score ')) {
+        final s = text.substring(6).trim();
+        if (s.isNotEmpty && score.isEmpty) score = s;
       } else if (RegExp(r'^\d+(\.\d+)?$').hasMatch(text) && score.isEmpty) {
         score = text;
       } else if (type.isEmpty &&
-          const {'TV', 'MOVIE', 'OVA', 'ONA', 'SPECIAL', 'MUSIC'}
+          const {'SERIES', 'TV', 'MOVIE', 'OVA', 'ONA', 'SPECIAL', 'MUSIC'}
               .contains(text.toUpperCase())) {
-        type = text.toUpperCase();
+        type = text;
+      } else if (status.isEmpty &&
+          const {'COMPLETE', 'COMPLETED', 'AIRING', 'ONGOING', 'UPCOMING'}
+              .contains(text.toUpperCase())) {
+        status = text;
       }
     }
 
@@ -273,26 +293,94 @@ class NineAnimeParser {
       final dds = factsDl.querySelectorAll('dd');
       final count = dts.length < dds.length ? dts.length : dds.length;
       for (var i = 0; i < count; i++) {
-        final key = _cleanText(dts[i].text).toLowerCase();
-        final val = _cleanText(dds[i].text);
+        final rawKey = _cleanText(dts[i].text);
+        final key = rawKey.toLowerCase();
+        final dd = dds[i];
+        final val = _cleanText(dd.text);
         if (val.isEmpty) continue;
+
         if (key.contains('type') || key.contains('format')) {
           if (type.isEmpty) type = val;
         } else if (key.contains('status')) {
-          if (status.isEmpty) status = val;
+          status = val;
         } else if (key.contains('duration') || key.contains('runtime')) {
           if (duration.isEmpty) duration = val;
-        } else if (key.contains('score') || key.contains('rating')) {
-          if (score.isEmpty) score = val;
-        } else if (key.contains('aired') ||
-            key.contains('premiered') ||
-            key.contains('year') ||
-            key.contains('released')) {
+        } else if (key.contains('score')) {
+          final numMatch = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(val);
+          score = numMatch?.group(1) ?? val;
+        } else if (key == 'rated' || key.contains('rating')) {
+          rated = val;
+        } else if (key.contains('aired') || key.contains('released')) {
+          aired = val;
           if (year.isEmpty) {
             final ym = RegExp(r'\b(19|20)\d{2}\b').firstMatch(val);
-            year = ym?.group(0) ?? val;
+            if (ym != null) year = ym.group(0)!;
           }
+        } else if (key.contains('season') || key.contains('premiered')) {
+          season = val;
+          if (year.isEmpty) {
+            final ym = RegExp(r'\b(19|20)\d{2}\b').firstMatch(val);
+            if (ym != null) year = ym.group(0)!;
+          }
+        } else if (key == 'episodes' || key.contains('episode')) {
+          episodesCount = val;
+        } else if (key.contains('studio')) {
+          final links = dd.querySelectorAll('a');
+          if (links.isNotEmpty) {
+            for (final a in links) {
+              final s = _cleanText(a.text);
+              if (s.isNotEmpty && seenStudios.add(s.toLowerCase())) {
+                studios.add(s);
+              }
+            }
+          } else if (seenStudios.add(val.toLowerCase())) {
+            studios.add(val);
+          }
+        } else if (key.contains('japanese')) {
+          final romajiLink = dd.querySelector('a');
+          final muteSpan = dd.querySelector('.ix-mute');
+          final r = _cleanText(romajiLink?.text);
+          final n = _cleanText(muteSpan?.text);
+          if (r.isNotEmpty) romajiTitle = r;
+          if (n.isNotEmpty) nativeTitle = n;
+          if (romajiTitle.isEmpty && nativeTitle.isEmpty) {
+            nativeTitle = val;
+          }
+        } else if (key.contains('elsewhere') || key.contains('links')) {
+          for (final a in dd.querySelectorAll('a[href]')) {
+            final href = resolveUrl(a.attributes['href'] ?? '');
+            final lower = href.toLowerCase();
+            if (lower.contains('myanimelist.net/anime/')) {
+              malUrl = href;
+              final m = RegExp(r'/anime/(\d+)').firstMatch(href);
+              if (m != null) malId = int.tryParse(m.group(1)!);
+            } else if (lower.contains('anilist.co/anime/')) {
+              anilistUrl = href;
+              final m = RegExp(r'/anime/(\d+)').firstMatch(href);
+              if (m != null) anilistId = int.tryParse(m.group(1)!);
+            }
+          }
+        } else if (!key.contains('genre')) {
+          extraFacts[rawKey] = val;
         }
+      }
+    }
+
+    // Fallback: scan entire page for external MAL / AniList links if Elsewhere missed
+    if (anilistUrl.isEmpty) {
+      final alLink = doc.querySelector('a[href*="anilist.co/anime/"]');
+      if (alLink != null) {
+        anilistUrl = resolveUrl(alLink.attributes['href'] ?? '');
+        final m = RegExp(r'/anime/(\d+)').firstMatch(anilistUrl);
+        if (m != null) anilistId = int.tryParse(m.group(1)!);
+      }
+    }
+    if (malUrl.isEmpty) {
+      final malLink = doc.querySelector('a[href*="myanimelist.net/anime/"]');
+      if (malLink != null) {
+        malUrl = resolveUrl(malLink.attributes['href'] ?? '');
+        final m = RegExp(r'/anime/(\d+)').firstMatch(malUrl);
+        if (m != null) malId = int.tryParse(m.group(1)!);
       }
     }
 
@@ -423,14 +511,26 @@ class NineAnimeParser {
       enTitle: titles.en,
       jpTitle: titles.jp,
       altTitle: altTitle,
+      nativeTitle: nativeTitle,
+      romajiTitle: romajiTitle,
       posterUrl: posterUrl,
       backdropUrl: backdropUrl,
       synopsis: synopsis,
       type: type,
       year: year,
+      aired: aired,
+      season: season,
+      episodesCount: episodesCount,
       score: score,
       status: status,
+      rated: rated,
       duration: duration,
+      studios: studios,
+      malUrl: malUrl,
+      malId: malId,
+      anilistUrl: anilistUrl,
+      anilistId: anilistId,
+      extraFacts: extraFacts,
       subCount: subCount,
       dubCount: dubCount,
       genres: genres,

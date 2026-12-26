@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,11 +10,14 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
-enum _PlaybackMode { nativeHls, sniffer, webView }
+enum _PlaybackMode { localFile, nativeHls, sniffer, webView }
 
 /// Reorders playback options so the anime's remembered [preferredKey] is tried
 /// first while keeping the relative fallback order of every remaining option.
@@ -42,6 +45,7 @@ class _ServerOption {
     required this.mode,
     this.nativeIndex,
     this.embedUrl,
+    this.cachedTask,
   });
 
   final String id;
@@ -50,6 +54,7 @@ class _ServerOption {
   final _PlaybackMode mode;
   final int? nativeIndex;
   final String? embedUrl;
+  final DownloadTaskRecord? cachedTask;
 }
 
 class TheaterScreen extends StatefulWidget {
@@ -288,6 +293,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Timer? _probeTimer;
   int _probeToken = 0;
   final Set<String> _failedOptionKeys = <String>{};
+  final Set<int> _syncedAniListEpisodes = <int>{};
 
   // Episode list state
   bool _sidebarOpen = true;
@@ -410,6 +416,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         if (pos > Duration.zero && !_webViewActive) {
           _cancelProbeTimer();
         }
+        _maybeAutoSyncAniList();
       }),
     );
 
@@ -439,6 +446,32 @@ class _TheaterScreenState extends State<TheaterScreen> {
         if (!mounted || _webViewActive) return;
         _handleNativeFailover();
       }),
+    );
+  }
+
+  void _maybeAutoSyncAniList() {
+    if (!widget.controller.isAniListAuthenticated ||
+        !widget.controller.anilistAutoSync) {
+      return;
+    }
+    final durSec = _duration.inSeconds;
+    final posSec = _position.inSeconds;
+    if (durSec < 60 || posSec <= 0) return;
+    if (posSec / durSec < 0.8) return;
+
+    final epNum = _currentEpisodeNumber;
+    final mediaId = _session?.anilistId ?? _detail?.anilistId;
+    if (mediaId == null || mediaId <= 0 || epNum <= 0) return;
+    if (!_syncedAniListEpisodes.add(epNum)) return;
+
+    unawaited(
+      widget.controller
+          .syncAniListProgress(
+            mediaId: mediaId,
+            episodeNumber: epNum,
+            totalEpisodes: _detail?.episodes.length,
+          )
+          .catchError((_) => null),
     );
   }
 
@@ -564,6 +597,42 @@ class _TheaterScreenState extends State<TheaterScreen> {
     try {
       await _player.stop();
     } catch (_) {}
+
+    // Instant offline playback when the episode is already cached locally.
+    final cachedTask = widget.controller.downloads.completedTaskFor(
+      slug: _effectiveSlug,
+      episodeNumber: _currentEpisodeNumber,
+      audio: _currentAudio,
+      watchUrl: _currentWatchUrl,
+    );
+    if (cachedTask != null) {
+      final localOption = _ServerOption(
+        id: 'local_${cachedTask.id}',
+        prefKey: 'local_cache',
+        label: '离线缓存',
+        mode: _PlaybackMode.localFile,
+        cachedTask: cachedTask,
+      );
+      int? resumeSec = preservePositionSeconds;
+      if (resumeSec == null) {
+        final saved = widget.controller.progressFor(_effectiveSlug) ??
+            widget.initialProgress;
+        if (saved != null &&
+            saved.episodeNumber == cachedTask.episodeNumber &&
+            saved.positionSeconds > 5) {
+          resumeSec = saved.positionSeconds;
+        }
+      }
+      setState(() {
+        _options = [localOption];
+        _selectedOptionIndex = 0;
+        _pendingSeekSeconds = resumeSec;
+        _resolving = false;
+      });
+      _syncControlNotifiers();
+      await _activateOption(0);
+      return;
+    }
 
     try {
       final session = await widget.controller.resolver.resolveWatch(
@@ -700,6 +769,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   String _modeDescription(_PlaybackMode mode) {
     switch (mode) {
+      case _PlaybackMode.localFile:
+        return '本地离线播放';
       case _PlaybackMode.nativeHls:
         return '原生 HLS 直连';
       case _PlaybackMode.sniffer:
@@ -720,6 +791,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     });
 
     switch (option.mode) {
+      case _PlaybackMode.localFile:
+        final task = option.cachedTask;
+        if (task == null || task.localPlaylistPath.isEmpty) return;
+        await _openLocalCachedTask(task);
       case _PlaybackMode.nativeHls:
         final srcIdx = option.nativeIndex ?? 0;
         final sources = _session?.nativeSources ?? const [];
@@ -744,6 +819,35 @@ class _TheaterScreenState extends State<TheaterScreen> {
           autoSwitchOnSniff: false,
         );
     }
+  }
+
+  Future<void> _openLocalCachedTask(DownloadTaskRecord task) async {
+    setState(() {
+      _webViewActive = false;
+      _webFullscreen = false;
+      _resolveError = null;
+    });
+    await _player.open(Media(task.localPlaylistPath), play: true);
+    await _player.setRate(_playbackRate);
+
+    final localSubs = <SubtitleItem>[];
+    for (final s in task.subtitles) {
+      try {
+        final f = File(s.localPath);
+        if (f.existsSync()) {
+          final vtt = await f.readAsString();
+          localSubs.add(
+            SubtitleItem(
+              label: s.label,
+              lang: s.lang,
+              url: s.localPath,
+              vttData: vtt,
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+    await _applyPrimarySubtitle(localSubs);
   }
 
   Future<void> _openNativeSource(
@@ -1032,11 +1136,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
       selectedValue: _selectedOptionIndex,
       options: List<NouveauSelectOption<int>>.generate(_options.length, (index) {
         final opt = _options[index];
-        final iconData = opt.mode == _PlaybackMode.nativeHls
-            ? Icons.hd_rounded
-            : opt.mode == _PlaybackMode.sniffer
-                ? Icons.radar_rounded
-                : Icons.public_rounded;
+        final iconData = opt.mode == _PlaybackMode.localFile
+            ? Icons.offline_pin_rounded
+            : opt.mode == _PlaybackMode.nativeHls
+                ? Icons.hd_rounded
+                : opt.mode == _PlaybackMode.sniffer
+                    ? Icons.radar_rounded
+                    : Icons.public_rounded;
         final isPreferred =
             preferredKey != null && opt.prefKey == preferredKey;
         final tag = isPreferred
@@ -1365,6 +1471,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final progress = widget.controller.progressFor(_effectiveSlug) ??
         widget.initialProgress;
     final watchedSet = progress?.watchedEpisodes ?? const <int>{};
+    final currentDownload = _effectiveSlug.isEmpty
+        ? null
+        : widget.controller.downloads
+            .taskFor(_effectiveSlug, epNum, _currentAudio);
+    final cacheLabel = currentDownload == null
+        ? '缓存本集'
+        : currentDownload.isCompleted
+            ? '已缓存'
+            : currentDownload.isActive
+                ? '缓存 ${(currentDownload.progress * 100).round()}%'
+                : '重试缓存';
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -1446,6 +1563,83 @@ class _TheaterScreenState extends State<TheaterScreen> {
                         label: '全屏',
                         onTap: _toggleWebFullscreen,
                       ),
+                    if (_effectiveSlug.isNotEmpty)
+                      NouveauTheaterRoutePill(
+                        icon: currentDownload?.isCompleted == true
+                            ? Icons.offline_pin_rounded
+                            : Icons.download_rounded,
+                        goldAccent: currentDownload?.isCompleted == true,
+                        label: cacheLabel,
+                        onTap: (currentDownload?.isCompleted == true ||
+                                currentDownload?.isActive == true)
+                            ? null
+                            : () {
+                                final prev = widget.controller
+                                        .progressFor(_effectiveSlug) ??
+                                    widget.initialProgress;
+                                widget.controller.downloads.enqueueEpisode(
+                                  animeSlug: _effectiveSlug,
+                                  infoUrl: _detail?.infoUrl ??
+                                      widget.infoUrl ??
+                                      prev?.infoUrl ??
+                                      '',
+                                  enTitle: _session?.enTitle ??
+                                      _detail?.enTitle ??
+                                      prev?.enTitle ??
+                                      showTitle,
+                                  jpTitle: _session?.jpTitle ??
+                                      _detail?.jpTitle ??
+                                      prev?.jpTitle ??
+                                      showTitle,
+                                  posterUrl: _detail?.posterUrl ??
+                                      prev?.posterUrl ??
+                                      '',
+                                  backdropUrl: _detail?.backdropUrl ??
+                                      prev?.backdropUrl ??
+                                      '',
+                                  episode: EpisodeItem(
+                                    number: epNum,
+                                    title: epTitle.isNotEmpty
+                                        ? epTitle
+                                        : 'Episode $epNum',
+                                    watchUrl: _currentWatchUrl,
+                                  ),
+                                  audio: _currentAudio,
+                                );
+                              },
+                      ),
+                    NouveauTheaterRoutePill(
+                      icon: Icons.share_rounded,
+                      label: '分享',
+                      onTap: () {
+                        final alId = _session?.anilistId ?? _detail?.anilistId;
+                        final alUrl = alId != null && alId > 0
+                            ? 'https://anilist.co/anime/$alId'
+                            : (_detail?.anilistUrl ?? '');
+                        ShioriShare.showShareSheet(
+                          context,
+                          title: showTitle.isNotEmpty ? showTitle : 'Shiori',
+                          episodeLabel: '第 $epNum 集',
+                          primaryUrl: _detail?.infoUrl ??
+                              widget.infoUrl ??
+                              _currentWatchUrl,
+                          anilistUrl: alUrl.isNotEmpty ? alUrl : null,
+                          malUrl: (_detail?.malUrl.isNotEmpty ?? false)
+                              ? _detail!.malUrl
+                              : null,
+                          onPostToAniList:
+                              widget.controller.isAniListAuthenticated
+                                  ? () => showAniListPostActivitySheet(
+                                        context,
+                                        widget.controller,
+                                        defaultText: alUrl.isNotEmpty
+                                            ? 'Watching [$showTitle]($alUrl) — EP $epNum'
+                                            : 'Watching $showTitle — EP $epNum',
+                                      )
+                                  : null,
+                        );
+                      },
+                    ),
                     if (nextUrl.isNotEmpty)
                       NouveauTheaterPrimaryPill(
                         label: '下一集',

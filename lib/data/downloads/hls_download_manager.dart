@@ -1,0 +1,638 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/models/anime_models.dart';
+
+/// Pure Dart HLS offline cache & download manager.
+///
+/// Resolves an episode's HLS playlist, downloads encryption keys / init maps /
+/// media segments in bounded parallel batches, rewrites a local `index.m3u8`
+/// referencing relative local files, and downloads `.vtt` subtitles alongside
+/// it so [TheaterScreen] can play cached episodes completely offline.
+class HlsDownloadManager extends ChangeNotifier {
+  HlsDownloadManager({
+    required StreamResolver resolver,
+    required LocalShelfStore store,
+    Dio? dio,
+    Future<Directory> Function()? rootDirProvider,
+  })  : _resolver = resolver,
+        _store = store,
+        _dio = dio ??
+            Dio(
+              BaseOptions(
+                connectTimeout: const Duration(seconds: 15),
+                receiveTimeout: const Duration(seconds: 30),
+                followRedirects: true,
+              ),
+            ),
+        _rootDirProvider = rootDirProvider;
+
+  final StreamResolver _resolver;
+  final LocalShelfStore _store;
+  final Dio _dio;
+  final Future<Directory> Function()? _rootDirProvider;
+
+  final Map<String, DownloadTaskRecord> _tasks = <String, DownloadTaskRecord>{};
+  final Queue<String> _queue = Queue<String>();
+  final Map<String, CancelToken> _cancelTokens = <String, CancelToken>{};
+  bool _runningWorker = false;
+
+  List<DownloadTaskRecord> get allTasks {
+    final list = _tasks.values.toList()
+      ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+    return list;
+  }
+
+  List<DownloadTaskRecord> get activeTasks =>
+      allTasks.where((t) => t.isActive).toList();
+
+  List<DownloadTaskRecord> get completedTasks =>
+      allTasks.where((t) => t.isCompleted).toList();
+
+  int get totalCachedBytes => completedTasks.fold<int>(
+        0,
+        (sum, item) => sum + item.bytesDownloaded,
+      );
+
+  String get formattedTotalSize {
+    final bytes = totalCachedBytes;
+    if (bytes <= 0) return '0 MB';
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(2)} GB';
+    return '${mb.toStringAsFixed(1)} MB';
+  }
+
+  DownloadTaskRecord? taskFor(String slug, int episodeNumber, AudioTrack audio) {
+    final id = DownloadTaskRecord.taskId(slug, episodeNumber, audio);
+    return _tasks[id];
+  }
+
+  DownloadTaskRecord? completedTaskFor({
+    required String slug,
+    required int episodeNumber,
+    required AudioTrack audio,
+    String? watchUrl,
+  }) {
+    final exact = taskFor(slug, episodeNumber, audio);
+    if (exact != null && _isPlaylistReady(exact)) {
+      return exact;
+    }
+    if (watchUrl != null && watchUrl.isNotEmpty) {
+      for (final t in _tasks.values) {
+        if (t.watchUrl == watchUrl &&
+            t.audio == audio &&
+            _isPlaylistReady(t)) {
+          return t;
+        }
+      }
+    }
+    return null;
+  }
+
+  bool isEpisodeCached(String slug, int episodeNumber, AudioTrack audio) =>
+      completedTaskFor(
+        slug: slug,
+        episodeNumber: episodeNumber,
+        audio: audio,
+      ) !=
+      null;
+
+  Set<int> cachedEpisodesFor(String slug, AudioTrack audio) {
+    final out = <int>{};
+    for (final t in _tasks.values) {
+      if (t.animeSlug == slug && t.audio == audio && _isPlaylistReady(t)) {
+        out.add(t.episodeNumber);
+      }
+    }
+    return out;
+  }
+
+  bool _isPlaylistReady(DownloadTaskRecord record) {
+    if (!record.isCompleted) return false;
+    try {
+      return File(record.localPlaylistPath).existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void loadPersisted() {
+    _tasks.clear();
+    final loaded = _store.loadDownloads();
+    for (final record in loaded) {
+      if (record.isActive) {
+        // Interrupted downloads from a previous app session become retryable.
+        _tasks[record.id] = record.copyWith(
+          status: DownloadStatus.failed,
+          errorMessage: '应用退出导致中断，可点击重试',
+        );
+      } else if (record.status == DownloadStatus.completed &&
+          !_isPlaylistReady(record)) {
+        continue;
+      } else {
+        _tasks[record.id] = record;
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<DownloadTaskRecord> enqueueEpisode({
+    required String animeSlug,
+    required String infoUrl,
+    required String enTitle,
+    required String jpTitle,
+    required String posterUrl,
+    String backdropUrl = '',
+    required EpisodeItem episode,
+    required AudioTrack audio,
+  }) async {
+    final id = DownloadTaskRecord.taskId(animeSlug, episode.number, audio);
+    final existing = _tasks[id];
+    if (existing != null && (existing.isActive || _isPlaylistReady(existing))) {
+      return existing;
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final record = DownloadTaskRecord(
+      id: id,
+      animeSlug: animeSlug,
+      infoUrl: infoUrl,
+      enTitle: enTitle,
+      jpTitle: jpTitle,
+      posterUrl: posterUrl,
+      backdropUrl: backdropUrl,
+      episodeNumber: episode.number,
+      episodeTitle: episode.title,
+      watchUrl: episode.watchUrl,
+      audio: audio,
+      status: DownloadStatus.queued,
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
+    _tasks[id] = record;
+    if (!_queue.contains(id)) {
+      _queue.add(id);
+    }
+    await _persist();
+    notifyListeners();
+    unawaited(_pumpQueue());
+    return record;
+  }
+
+  Future<void> retryTask(String id) async {
+    final existing = _tasks[id];
+    if (existing == null || existing.isActive) return;
+    _tasks[id] = existing.copyWith(
+      status: DownloadStatus.queued,
+      progress: 0,
+      downloadedSegments: 0,
+      totalSegments: 0,
+      errorMessage: '',
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (!_queue.contains(id)) {
+      _queue.add(id);
+    }
+    await _persist();
+    notifyListeners();
+    unawaited(_pumpQueue());
+  }
+
+  Future<void> cancelTask(String id) async {
+    _queue.remove(id);
+    final token = _cancelTokens.remove(id);
+    token?.cancel('用户取消下载');
+    final existing = _tasks[id];
+    if (existing != null && existing.isActive) {
+      _tasks[id] = existing.copyWith(
+        status: DownloadStatus.canceled,
+        errorMessage: '已取消',
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      await _persist();
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteTask(String id) async {
+    await cancelTask(id);
+    final removed = _tasks.remove(id);
+    if (removed != null && removed.localDirPath.isNotEmpty) {
+      try {
+        final dir = Directory(removed.localDirPath);
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      } catch (_) {}
+    }
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> clearAllDownloads() async {
+    final ids = _tasks.keys.toList();
+    for (final id in ids) {
+      await deleteTask(id);
+    }
+  }
+
+  Future<void> _pumpQueue() async {
+    if (_runningWorker) return;
+    _runningWorker = true;
+    try {
+      while (_queue.isNotEmpty) {
+        final id = _queue.removeFirst();
+        final task = _tasks[id];
+        if (task == null || task.status != DownloadStatus.queued) continue;
+        await _executeDownload(task);
+      }
+    } finally {
+      _runningWorker = false;
+    }
+  }
+
+  Future<Directory> _resolveStorageRoot() async {
+    if (_rootDirProvider != null) {
+      return _rootDirProvider();
+    }
+    final base = await getApplicationDocumentsDirectory();
+    final dir = Directory('${base.path}${Platform.pathSeparator}shiori_downloads');
+    if (!dir.existsSync()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<void> _executeDownload(DownloadTaskRecord initial) async {
+    final cancelToken = CancelToken();
+    _cancelTokens[initial.id] = cancelToken;
+
+    void update(DownloadTaskRecord next, {bool persist = false}) {
+      _tasks[next.id] = next.copyWith(
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      notifyListeners();
+      if (persist) {
+        unawaited(_persist());
+      }
+    }
+
+    try {
+      update(initial.copyWith(status: DownloadStatus.resolving));
+
+      final session = await _resolver.resolveWatch(
+        initial.watchUrl,
+        lang: initial.audio,
+        animeSlug: initial.animeSlug,
+      );
+      if (cancelToken.isCancelled) return;
+      if (session.nativeSources.isEmpty) {
+        throw StateError('该集暂无可缓存的原生 HLS 直连流');
+      }
+
+      // Pick first native HLS source that yields a readable playlist.
+      HlsStreamSource? chosenSource;
+      String? mediaPlaylistUrl;
+      String? mediaPlaylistBody;
+
+      for (final src in session.nativeSources) {
+        final candidates = <String>[
+          src.m3u8Url,
+          for (var i = 0; i < src.altOrigins.length; i++)
+            if (src.alternateUrl(i) != null) src.alternateUrl(i)!,
+        ];
+        for (final url in candidates) {
+          try {
+            final resolved = await _fetchMediaPlaylist(
+              url,
+              headers: src.headers,
+              cancelToken: cancelToken,
+            );
+            chosenSource = src;
+            mediaPlaylistUrl = resolved.playlistUrl;
+            mediaPlaylistBody = resolved.body;
+            break;
+          } catch (_) {
+            if (cancelToken.isCancelled) return;
+          }
+        }
+        if (chosenSource != null) break;
+      }
+
+      if (chosenSource == null ||
+          mediaPlaylistUrl == null ||
+          mediaPlaylistBody == null) {
+        throw StateError('无法拉取该集的 HLS 播放列表');
+      }
+
+      final root = await _resolveStorageRoot();
+      final safeSlug = initial.animeSlug.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final taskDir = Directory(
+        '${root.path}${Platform.pathSeparator}${safeSlug}_ep${initial.episodeNumber}_${initial.audio.name}',
+      );
+      if (taskDir.existsSync()) {
+        await taskDir.delete(recursive: true);
+      }
+      await taskDir.create(recursive: true);
+
+      final parsed = parseHlsMediaPlaylist(
+        mediaPlaylistBody,
+        Uri.parse(mediaPlaylistUrl),
+      );
+      if (parsed.segments.isEmpty) {
+        throw StateError('HLS 列表未包含视频分片');
+      }
+
+      var current = initial.copyWith(
+        status: DownloadStatus.downloading,
+        localDirPath: taskDir.path,
+        totalSegments: parsed.segments.length,
+        downloadedSegments: 0,
+        progress: 0,
+      );
+      update(current, persist: true);
+
+      final headers = chosenSource.headers;
+
+      // 1. Download auxiliary assets (encryption keys & init maps)
+      for (final aux in parsed.auxFiles) {
+        if (cancelToken.isCancelled) return;
+        final dest = '${taskDir.path}${Platform.pathSeparator}${aux.localName}';
+        await _downloadFile(
+          aux.remoteUrl,
+          dest,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+      }
+
+      // 2. Download segments with bounded concurrency (4 workers)
+      var doneCount = 0;
+      var totalBytes = 0;
+      var cursor = 0;
+      const concurrency = 4;
+
+      Future<void> worker() async {
+        while (true) {
+          if (cancelToken.isCancelled) return;
+          final idx = cursor++;
+          if (idx >= parsed.segments.length) return;
+          final seg = parsed.segments[idx];
+          final dest = '${taskDir.path}${Platform.pathSeparator}${seg.localName}';
+          final size = await _downloadFile(
+            seg.remoteUrl,
+            dest,
+            headers: headers,
+            cancelToken: cancelToken,
+          );
+          doneCount++;
+          totalBytes += size;
+          if (doneCount == parsed.segments.length || doneCount % 3 == 0) {
+            current = current.copyWith(
+              downloadedSegments: doneCount,
+              bytesDownloaded: totalBytes,
+              progress: (doneCount / parsed.segments.length).clamp(0.0, 0.99),
+            );
+            update(current);
+          }
+        }
+      }
+
+      await Future.wait(List.generate(concurrency, (_) => worker()));
+      if (cancelToken.isCancelled) return;
+
+      // 3. Write rewritten local index.m3u8
+      final localPlaylistPath =
+          '${taskDir.path}${Platform.pathSeparator}index.m3u8';
+      await File(localPlaylistPath).writeAsString(parsed.rewrittenPlaylist);
+
+      // 4. Download WebVTT subtitles locally
+      final cachedSubs = <CachedSubtitle>[];
+      for (var i = 0; i < chosenSource.subtitles.length; i++) {
+        final sub = chosenSource.subtitles[i];
+        try {
+          final vtt = sub.vttData ?? await _resolver.fetchSubtitleVtt(sub.url);
+          if (vtt != null && vtt.trim().isNotEmpty) {
+            final subPath =
+                '${taskDir.path}${Platform.pathSeparator}sub_$i.vtt';
+            await File(subPath).writeAsString(vtt);
+            cachedSubs.add(
+              CachedSubtitle(
+                label: sub.label,
+                lang: sub.lang,
+                localPath: subPath,
+              ),
+            );
+          }
+        } catch (_) {}
+      }
+
+      current = current.copyWith(
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedSegments: parsed.segments.length,
+        bytesDownloaded: totalBytes,
+        localPlaylistPath: localPlaylistPath,
+        subtitles: cachedSubs,
+        errorMessage: '',
+      );
+      update(current, persist: true);
+    } catch (e) {
+      if (cancelToken.isCancelled) return;
+      final latest = _tasks[initial.id] ?? initial;
+      update(
+        latest.copyWith(
+          status: DownloadStatus.failed,
+          errorMessage: e.toString().replaceFirst('Bad state: ', ''),
+        ),
+        persist: true,
+      );
+    } finally {
+      _cancelTokens.remove(initial.id);
+    }
+  }
+
+  Future<({String playlistUrl, String body})> _fetchMediaPlaylist(
+    String url, {
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+  }) async {
+    final res = await _dio.get<String>(
+      url,
+      cancelToken: cancelToken,
+      options: Options(
+        headers: headers,
+        responseType: ResponseType.plain,
+      ),
+    );
+    final body = res.data ?? '';
+    if (!body.contains('#EXTM3U')) {
+      throw StateError('Invalid HLS playlist');
+    }
+
+    // If this is a master playlist, select the highest-bandwidth stream variant.
+    if (body.contains('#EXT-X-STREAM-INF')) {
+      final variantUrl = selectBestHlsVariant(body, Uri.parse(url));
+      if (variantUrl != null) {
+        return _fetchMediaPlaylist(
+          variantUrl,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+      }
+    }
+    return (playlistUrl: url, body: body);
+  }
+
+  Future<int> _downloadFile(
+    String url,
+    String savePath, {
+    required Map<String, String> headers,
+    required CancelToken cancelToken,
+  }) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (cancelToken.isCancelled) return 0;
+      try {
+        await _dio.download(
+          url,
+          savePath,
+          cancelToken: cancelToken,
+          options: Options(headers: headers),
+        );
+        final file = File(savePath);
+        return file.existsSync() ? file.lengthSync() : 0;
+      } catch (e) {
+        lastError = e;
+        if (cancelToken.isCancelled) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+      }
+    }
+    throw lastError ?? StateError('Download failed: $url');
+  }
+
+  Future<void> _persist() async {
+    await _store.saveDownloads(allTasks);
+  }
+}
+
+class HlsFileRef {
+  const HlsFileRef({required this.remoteUrl, required this.localName});
+
+  final String remoteUrl;
+  final String localName;
+}
+
+class ParsedHlsMediaPlaylist {
+  const ParsedHlsMediaPlaylist({
+    required this.rewrittenPlaylist,
+    required this.segments,
+    required this.auxFiles,
+  });
+
+  final String rewrittenPlaylist;
+  final List<HlsFileRef> segments;
+  final List<HlsFileRef> auxFiles;
+}
+
+/// Picks the highest-bandwidth variant URI from an HLS master playlist.
+String? selectBestHlsVariant(String masterPlaylist, Uri baseUri) {
+  final lines = masterPlaylist
+      .split(RegExp(r'\r?\n'))
+      .map((l) => l.trim())
+      .toList();
+
+  int bestBw = -1;
+  String? bestUrl;
+
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+    final bwMatch = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
+    final bw = bwMatch != null ? (int.tryParse(bwMatch.group(1)!) ?? 0) : 0;
+    for (var j = i + 1; j < lines.length; j++) {
+      final candidate = lines[j];
+      if (candidate.isEmpty) continue;
+      if (candidate.startsWith('#')) break;
+      final resolved = baseUri.resolve(candidate).toString();
+      if (bw >= bestBw) {
+        bestBw = bw;
+        bestUrl = resolved;
+      }
+      break;
+    }
+  }
+  return bestUrl;
+}
+
+/// Parses an HLS media playlist, resolving all relative URIs and rewriting it
+/// to reference local relative files (`seg_00001.ts`, `key_0.bin`, `map_0.mp4`).
+ParsedHlsMediaPlaylist parseHlsMediaPlaylist(String body, Uri baseUri) {
+  final lines = body.split(RegExp(r'\r?\n'));
+  final rewritten = <String>[];
+  final segments = <HlsFileRef>[];
+  final auxFiles = <HlsFileRef>[];
+  final auxByUrl = <String, String>{};
+  final uriAttrRe = RegExp(r'URI="([^"]+)"');
+
+  for (final rawLine in lines) {
+    final trimmed = rawLine.trim();
+    if (trimmed.isEmpty) {
+      rewritten.add(rawLine);
+      continue;
+    }
+
+    if (trimmed.startsWith('#EXT-X-KEY:') ||
+        trimmed.startsWith('#EXT-X-MAP:')) {
+      final match = uriAttrRe.firstMatch(trimmed);
+      if (match != null) {
+        final rawUri = match.group(1)!;
+        final absUrl = baseUri.resolve(rawUri).toString();
+        final isMap = trimmed.startsWith('#EXT-X-MAP:');
+        final localName = auxByUrl.putIfAbsent(absUrl, () {
+          final name = isMap
+              ? 'map_${auxFiles.length}.mp4'
+              : 'key_${auxFiles.length}.bin';
+          auxFiles.add(HlsFileRef(remoteUrl: absUrl, localName: name));
+          return name;
+        });
+        rewritten.add(trimmed.replaceFirst(match.group(0)!, 'URI="$localName"'));
+      } else {
+        rewritten.add(trimmed);
+      }
+      continue;
+    }
+
+    if (trimmed.startsWith('#')) {
+      rewritten.add(trimmed);
+      continue;
+    }
+
+    // Media segment URI line
+    final absUrl = baseUri.resolve(trimmed).toString();
+    final idx = segments.length;
+    final uriPath = Uri.tryParse(absUrl)?.path.toLowerCase() ?? '';
+    final ext = uriPath.endsWith('.m4s')
+        ? '.m4s'
+        : uriPath.endsWith('.mp4')
+            ? '.mp4'
+            : '.ts';
+    final localName = 'seg_${idx.toString().padLeft(5, '0')}$ext';
+    segments.add(HlsFileRef(remoteUrl: absUrl, localName: localName));
+    rewritten.add(localName);
+  }
+
+  return ParsedHlsMediaPlaylist(
+    rewrittenPlaylist: rewritten.join('\n'),
+    segments: segments,
+    auxFiles: auxFiles,
+  );
+}

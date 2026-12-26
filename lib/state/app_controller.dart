@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/core/rules/xpath_rule_engine.dart';
+import 'package:shiori/data/anilist/anilist_client.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/downloads/hls_download_manager.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
@@ -17,15 +20,27 @@ class AppController extends ChangeNotifier {
     StreamResolver? resolver,
     XPathRuleEngine? ruleEngine,
     LocalShelfStore? store,
+    AniListClient? anilist,
+    HlsDownloadManager? downloads,
   })  : client = client ?? NineAnimeClient(),
         resolver = resolver ?? StreamResolver(),
         ruleEngine = ruleEngine ?? XPathRuleEngine(),
-        store = store ?? LocalShelfStore();
+        store = store ?? LocalShelfStore(),
+        anilist = anilist ?? AniListClient() {
+    this.downloads = downloads ??
+        HlsDownloadManager(
+          resolver: this.resolver,
+          store: this.store,
+        );
+    this.downloads.addListener(notifyListeners);
+  }
 
   final NineAnimeClient client;
   final StreamResolver resolver;
   final XPathRuleEngine ruleEngine;
   final LocalShelfStore store;
+  final AniListClient anilist;
+  late final HlsDownloadManager downloads;
 
   BotanicalPalette _palette = BotanicalPalette.celadon;
   ThemeMode _themeMode = ThemeMode.system;
@@ -41,6 +56,12 @@ class AppController extends ChangeNotifier {
   final Map<String, String> _preferredSources = <String, String>{};
   final List<KazumiRule> _rules = <KazumiRule>[];
   int _activeRuleIndex = 0;
+
+  String _anilistToken = '';
+  String _anilistClientId = '';
+  AniListUser? _anilistUser;
+  bool _anilistAutoSync = true;
+  bool _anilistPublicUpdates = true;
 
   BotanicalPalette get palette => _palette;
   ThemeMode get themeMode => _themeMode;
@@ -74,6 +95,20 @@ class AppController extends ChangeNotifier {
     return _preferredSources[key];
   }
 
+  String get anilistToken => _anilistToken;
+  String get anilistClientId => _anilistClientId;
+  AniListUser? get anilistUser => _anilistUser;
+  bool get anilistAutoSync => _anilistAutoSync;
+  bool get anilistPublicUpdates => _anilistPublicUpdates;
+  bool get isAniListAuthenticated => _anilistToken.isNotEmpty;
+  bool get hasAniListProfile => _anilistUser != null;
+
+  @override
+  void dispose() {
+    downloads.removeListener(notifyListeners);
+    super.dispose();
+  }
+
   Future<void> bootstrap({bool fetchRemote = true}) async {
     await store.init();
 
@@ -97,6 +132,12 @@ class AppController extends ChangeNotifier {
     _preferredSources
       ..clear()
       ..addAll(store.loadPreferredSources());
+    _anilistToken = store.loadAniListToken();
+    _anilistClientId = store.loadAniListClientId();
+    _anilistUser = store.loadAniListUser();
+    _anilistAutoSync = store.loadAniListAutoSync();
+    _anilistPublicUpdates = store.loadAniListPublicUpdates();
+    downloads.loadPersisted();
 
     _homeFeed = store.loadCachedHome();
 
@@ -192,6 +233,118 @@ class AppController extends ChangeNotifier {
     _preferredSources[cleanSlug] = cleanKey;
     notifyListeners();
     await store.savePreferredSources(_preferredSources);
+  }
+
+  Future<void> setAniListClientId(String clientId) async {
+    final clean = clientId.trim();
+    if (_anilistClientId == clean) return;
+    _anilistClientId = clean;
+    notifyListeners();
+    await store.saveAniListClientId(clean);
+  }
+
+  Future<AniListUser> connectAniListWithToken(String token) async {
+    final clean = token.trim();
+    if (clean.isEmpty) {
+      throw ArgumentError('Access Token 不能为空');
+    }
+    final user = await anilist.fetchViewer(clean);
+    _anilistToken = clean;
+    _anilistUser = user;
+    notifyListeners();
+    await store.saveAniListToken(clean);
+    await store.saveAniListUser(user);
+    return user;
+  }
+
+  Future<AniListUser> bindPublicAniListUser(String username) async {
+    final clean = username.trim();
+    if (clean.isEmpty) {
+      throw ArgumentError('用户名不能为空');
+    }
+    final user = await anilist.fetchPublicUser(clean);
+    _anilistToken = '';
+    _anilistUser = user;
+    notifyListeners();
+    await store.saveAniListToken('');
+    await store.saveAniListUser(user);
+    return user;
+  }
+
+  Future<AniListUser?> refreshAniListProfile() async {
+    if (_anilistToken.isNotEmpty) {
+      final user = await anilist.fetchViewer(_anilistToken);
+      _anilistUser = user;
+      notifyListeners();
+      await store.saveAniListUser(user);
+      return user;
+    }
+    if (_anilistUser != null && _anilistUser!.name.isNotEmpty) {
+      final user = await anilist.fetchPublicUser(_anilistUser!.name);
+      _anilistUser = user;
+      notifyListeners();
+      await store.saveAniListUser(user);
+      return user;
+    }
+    return null;
+  }
+
+  Future<void> disconnectAniList() async {
+    _anilistToken = '';
+    _anilistUser = null;
+    notifyListeners();
+    await store.saveAniListToken('');
+    await store.saveAniListUser(null);
+  }
+
+  Future<void> setAniListAutoSync(bool value) async {
+    if (_anilistAutoSync == value) return;
+    _anilistAutoSync = value;
+    notifyListeners();
+    await store.saveAniListAutoSync(value);
+  }
+
+  Future<void> setAniListPublicUpdates(bool value) async {
+    if (_anilistPublicUpdates == value) return;
+    _anilistPublicUpdates = value;
+    notifyListeners();
+    await store.saveAniListPublicUpdates(value);
+  }
+
+  Future<AniListMediaListEntry?> syncAniListProgress({
+    required int mediaId,
+    required int episodeNumber,
+    int? totalEpisodes,
+    AniListMediaStatus? status,
+    double? score,
+    String? notes,
+  }) async {
+    if (!isAniListAuthenticated || mediaId <= 0) return null;
+    final resolvedStatus = status ??
+        ((totalEpisodes != null &&
+                totalEpisodes > 0 &&
+                episodeNumber >= totalEpisodes)
+            ? AniListMediaStatus.completed
+            : AniListMediaStatus.current);
+    return anilist.saveMediaListEntry(
+      token: _anilistToken,
+      mediaId: mediaId,
+      status: resolvedStatus,
+      progress: episodeNumber,
+      score: score,
+      isPrivate: !_anilistPublicUpdates,
+      notes: notes,
+    );
+  }
+
+  Future<bool?> toggleAniListFavourite(int mediaId) async {
+    if (!isAniListAuthenticated || mediaId <= 0) return null;
+    return anilist.toggleFavourite(token: _anilistToken, animeId: mediaId);
+  }
+
+  Future<AniListActivityItem?> postAniListActivity(String text) async {
+    if (!isAniListAuthenticated || text.trim().isEmpty) return null;
+    return anilist.postTextActivity(token: _anilistToken, text: text.trim());
   }
 
   Future<void> toggleBookmark(AnimeCardItem item) async {

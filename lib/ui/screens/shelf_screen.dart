@@ -6,10 +6,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
+import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -36,7 +39,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   @override
   void initState() {
     super.initState();
-    _pane = widget.paneNotifier?.value.clamp(0, 1) ?? 0;
+    _pane = widget.paneNotifier?.value.clamp(0, 2) ?? 0;
     widget.paneNotifier?.addListener(_onExternalPaneChanged);
   }
 
@@ -58,7 +61,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   void _onExternalPaneChanged() {
     final target = widget.paneNotifier?.value;
     if (target != null && target != _pane && mounted) {
-      setState(() => _pane = target.clamp(0, 1));
+      setState(() => _pane = target.clamp(0, 2));
     }
   }
 
@@ -133,7 +136,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     large: true,
                     trailing: PrismSegmentedPill<int>(
                       compact: compact,
-                      selected: _pane.clamp(0, 1),
+                      selected: _pane.clamp(0, 2),
                       onChanged: _setPane,
                       options: const [
                         PillOption(
@@ -146,6 +149,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           icon: Icons.history_rounded,
                           label: '观看历史',
                         ),
+                        PillOption(
+                          value: 2,
+                          icon: Icons.download_done_rounded,
+                          label: '离线缓存',
+                        ),
                       ],
                     ),
                   ),
@@ -154,10 +162,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
             ),
             Expanded(
               child: IndexedStack(
-                index: _pane.clamp(0, 1),
+                index: _pane.clamp(0, 2),
                 children: [
                   _buildBookmarksPane(context),
                   _buildHistoryPane(context),
+                  _buildDownloadsPane(context),
                 ],
               ),
             ),
@@ -264,6 +273,103 @@ class _ShelfScreenState extends State<ShelfScreen> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildDownloadsPane(BuildContext context) {
+    final tasks = widget.controller.downloads.allTasks;
+    final lang = widget.controller.titleLanguage;
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    if (tasks.isEmpty) {
+      return const NouveauCrestEmptyState(
+        title: '暂无离线缓存',
+        subtitle: '在番剧详情页或播放控制台点击「离线缓存」即可下载剧集',
+        bottomPadding: 112,
+      );
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 860),
+        child: ListView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 112),
+          children: [
+            PrismGroupedCard(
+              header: PrismSectionHeader(
+                title: '已缓存与下载队列',
+                icon: Icons.download_for_offline_rounded,
+                badge:
+                    '${widget.controller.downloads.completedTasks.length} 集 · ${widget.controller.downloads.formattedTotalSize}',
+              ),
+              children: [
+                for (final task in tasks)
+                  _DownloadTaskRow(
+                    task: task,
+                    title: task.titleFor(lang),
+                    onPlay: task.isCompleted
+                        ? () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => TheaterScreen(
+                                  controller: widget.controller,
+                                  watchUrl: task.watchUrl,
+                                  infoUrl: task.infoUrl,
+                                  initialAudio: task.audio,
+                                  initialProgress: WatchProgress(
+                                    slug: task.animeSlug,
+                                    infoUrl: task.infoUrl,
+                                    enTitle: task.enTitle,
+                                    jpTitle: task.jpTitle,
+                                    posterUrl: task.posterUrl,
+                                    backdropUrl: task.backdropUrl,
+                                    episodeNumber: task.episodeNumber,
+                                    episodeWatchUrl: task.watchUrl,
+                                    positionSeconds: 0,
+                                    durationSeconds: 0,
+                                    audio: task.audio,
+                                    updatedAtMs: task.updatedAtMs,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+                        : null,
+                    onCancel: task.isActive
+                        ? () => widget.controller.downloads.cancelTask(task.id)
+                        : null,
+                    onRetry: (task.status == DownloadStatus.failed ||
+                            task.status == DownloadStatus.canceled)
+                        ? () => widget.controller.downloads.retryTask(task.id)
+                        : null,
+                    onDelete: () =>
+                        widget.controller.downloads.deleteTask(task.id),
+                  ),
+              ],
+            ),
+            if (widget.controller.downloads.completedTasks.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: widget.controller.downloads.clearAllDownloads,
+                  icon: Icon(
+                    Icons.delete_sweep_rounded,
+                    size: 18,
+                    color: scheme.error,
+                  ),
+                  label: Text(
+                    '清空全部离线缓存',
+                    style: textTheme.labelMedium?.copyWith(color: scheme.error),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -377,6 +483,138 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     ],
                   ),
                 ),
+                PrismListRow(
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.download_for_offline_rounded,
+                  ),
+                  title: '离线缓存空间',
+                  subtitle:
+                      '已缓存 ${controller.downloads.completedTasks.length} 集 · ${controller.downloads.formattedTotalSize}',
+                  trailing: controller.downloads.allTasks.isEmpty
+                      ? null
+                      : TextButton(
+                          onPressed: controller.downloads.clearAllDownloads,
+                          child: Text(
+                            '清空',
+                            style: TextStyle(color: scheme.error),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            PrismGroupedCard(
+              header: PrismSectionHeader(
+                title: 'AniList 生态与同步',
+                icon: Icons.sync_rounded,
+                iconColor: NouveauColors.gold,
+                badge: controller.isAniListAuthenticated
+                    ? '已授权'
+                    : controller.hasAniListProfile
+                        ? '公开主页'
+                        : null,
+              ),
+              children: [
+                if (controller.anilistUser != null) ...[
+                  PrismListRow(
+                    onTap: () => showAniListHubSheet(context, controller),
+                    leading: controller.anilistUser!.avatarUrl.isNotEmpty
+                        ? ClipOval(
+                            child: SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: NouveauNetworkImage(
+                                url: controller.anilistUser!.avatarUrl,
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                            ),
+                          )
+                        : const PrismGlyphBadge(
+                            icon: Icons.person_rounded,
+                            color: NouveauColors.gold,
+                          ),
+                    title: controller.anilistUser!.name,
+                    subtitle:
+                        '已看 ${controller.anilistUser!.animeCount} 部 · ${controller.anilistUser!.episodesWatched} 集 · 均分 ${controller.anilistUser!.meanScore.toStringAsFixed(0)}',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (controller.anilistUser!.siteUrl.isNotEmpty)
+                          IconButton(
+                            tooltip: '打开 AniList 主页',
+                            onPressed: () => ShioriShare.openExternalUrl(
+                              controller.anilistUser!.siteUrl,
+                            ),
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 18,
+                            ),
+                          ),
+                        const Icon(Icons.chevron_right_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                  if (controller.isAniListAuthenticated) ...[
+                    PrismListRow(
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.auto_mode_rounded,
+                      ),
+                      title: '播放自动同步进度',
+                      subtitle: '观看超过 80% 时自动更新 AniList 集数',
+                      trailing: Switch.adaptive(
+                        value: controller.anilistAutoSync,
+                        onChanged: controller.setAniListAutoSync,
+                      ),
+                    ),
+                    PrismListRow(
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.public_rounded,
+                      ),
+                      title: '同步时公开到动态流',
+                      subtitle: '关闭后仅更新列表，不公开展示观看动态',
+                      trailing: Switch.adaptive(
+                        value: controller.anilistPublicUpdates,
+                        onChanged: controller.setAniListPublicUpdates,
+                      ),
+                    ),
+                  ],
+                  PrismListRow(
+                    leading: const PrismGlyphBadge(
+                      icon: Icons.logout_rounded,
+                    ),
+                    title: '切换或断开 AniList',
+                    subtitle: controller.isAniListAuthenticated
+                        ? '清除本地 Access Token'
+                        : '绑定授权 Token 以启用进度与动态同步',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () =>
+                              showAniListConnectSheet(context, controller),
+                          child: const Text('重新连接'),
+                        ),
+                        TextButton(
+                          onPressed: controller.disconnectAniList,
+                          child: Text(
+                            '断开',
+                            style: TextStyle(color: scheme.error),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else
+                  PrismListRow(
+                    onTap: () => showAniListConnectSheet(context, controller),
+                    leading: const PrismGlyphBadge(
+                      icon: Icons.link_rounded,
+                      color: NouveauColors.gold,
+                    ),
+                    title: '连接 AniList 账号',
+                    subtitle: '同步追番列表、公布观看记录与动态',
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                  ),
               ],
             ),
             const SizedBox(height: 20),
@@ -818,6 +1056,120 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _DownloadTaskRow extends StatelessWidget {
+  const _DownloadTaskRow({
+    required this.task,
+    required this.title,
+    this.onPlay,
+    this.onCancel,
+    this.onRetry,
+    required this.onDelete,
+  });
+
+  final DownloadTaskRecord task;
+  final String title;
+  final VoidCallback? onPlay;
+  final VoidCallback? onCancel;
+  final VoidCallback? onRetry;
+  final VoidCallback onDelete;
+
+  String get _statusLine {
+    final audioTag = task.audio.name.toUpperCase();
+    switch (task.status) {
+      case DownloadStatus.queued:
+        return 'EP ${task.episodeNumber} · $audioTag · 排队中';
+      case DownloadStatus.resolving:
+        return 'EP ${task.episodeNumber} · $audioTag · 解析播放源…';
+      case DownloadStatus.downloading:
+        final pct = (task.progress * 100).round();
+        return 'EP ${task.episodeNumber} · $audioTag · $pct% (${task.downloadedSegments}/${task.totalSegments})';
+      case DownloadStatus.completed:
+        return 'EP ${task.episodeNumber} · $audioTag · 已缓存 · ${task.formattedSize}';
+      case DownloadStatus.failed:
+        final err = task.errorMessage.isNotEmpty ? ' · ${task.errorMessage}' : '';
+        return 'EP ${task.episodeNumber} · $audioTag · 下载失败$err';
+      case DownloadStatus.canceled:
+        return 'EP ${task.episodeNumber} · $audioTag · 已取消';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PrismListRow(
+          onTap: onPlay,
+          leading: SizedBox(
+            width: 36,
+            height: 48,
+            child: NouveauNetworkImage(
+              url: task.posterUrl,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          title: title,
+          subtitle: _statusLine,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (onPlay != null)
+                IconButton(
+                  tooltip: '离线播放',
+                  onPressed: onPlay,
+                  icon: Icon(
+                    Icons.play_circle_filled_rounded,
+                    color: scheme.primary,
+                    size: 22,
+                  ),
+                ),
+              if (onCancel != null)
+                IconButton(
+                  tooltip: '取消下载',
+                  onPressed: onCancel,
+                  icon: const Icon(Icons.stop_circle_outlined, size: 20),
+                ),
+              if (onRetry != null)
+                IconButton(
+                  tooltip: '重试下载',
+                  onPressed: onRetry,
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    color: scheme.primary,
+                    size: 20,
+                  ),
+                ),
+              IconButton(
+                tooltip: '删除缓存',
+                onPressed: onDelete,
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  color: scheme.error,
+                  size: 20,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (task.isActive)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: task.status == DownloadStatus.downloading
+                    ? task.progress.clamp(0.0, 1.0)
+                    : null,
+                minHeight: 3,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

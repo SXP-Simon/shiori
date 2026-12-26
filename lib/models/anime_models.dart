@@ -259,14 +259,26 @@ class AnimeDetail {
     required this.enTitle,
     required this.jpTitle,
     this.altTitle = '',
+    this.nativeTitle = '',
+    this.romajiTitle = '',
     required this.posterUrl,
     this.backdropUrl = '',
     this.synopsis = '',
     this.type = '',
     this.year = '',
+    this.aired = '',
+    this.season = '',
+    this.episodesCount = '',
     this.score = '',
     this.status = '',
+    this.rated = '',
     this.duration = '',
+    this.studios = const [],
+    this.malUrl = '',
+    this.malId,
+    this.anilistUrl = '',
+    this.anilistId,
+    this.extraFacts = const <String, String>{},
     this.subCount = 0,
     this.dubCount = 0,
     this.genres = const [],
@@ -280,20 +292,42 @@ class AnimeDetail {
   final String enTitle;
   final String jpTitle;
   final String altTitle;
+  final String nativeTitle;
+  final String romajiTitle;
   final String posterUrl;
   final String backdropUrl;
   final String synopsis;
   final String type;
   final String year;
+  final String aired;
+  final String season;
+  final String episodesCount;
   final String score;
   final String status;
+  final String rated;
   final String duration;
+  final List<String> studios;
+  final String malUrl;
+  final int? malId;
+  final String anilistUrl;
+  final int? anilistId;
+  final Map<String, String> extraFacts;
   final int subCount;
   final int dubCount;
   final List<String> genres;
   final List<EpisodeItem> episodes;
   final List<SeasonOrderItem> watchOrder;
   final List<AnimeCardItem> similar;
+
+  String get displayJapaneseName {
+    final parts = <String>[
+      if (romajiTitle.isNotEmpty) romajiTitle,
+      if (nativeTitle.isNotEmpty && nativeTitle != romajiTitle) nativeTitle,
+    ];
+    if (parts.isNotEmpty) return parts.join(' · ');
+    if (altTitle.isNotEmpty) return altTitle;
+    return '';
+  }
 
   String titleFor(TitleLanguage lang) =>
       lang == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
