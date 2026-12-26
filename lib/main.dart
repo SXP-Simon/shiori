@@ -53,7 +53,7 @@ class ShioriApp extends StatefulWidget {
   State<ShioriApp> createState() => _ShioriAppState();
 }
 
-class _ShioriAppState extends State<ShioriApp> {
+class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   final _phase = ValueNotifier(_StartupPhase.loading);
   BotanicalPalette? _palette;
   late ThemeData _lightTheme;
@@ -62,6 +62,7 @@ class _ShioriAppState extends State<ShioriApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.initialize) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -100,8 +101,20 @@ class _ShioriAppState extends State<ShioriApp> {
     unawaited(controller.updates.initialize());
   }
 
+  // iOS registers the whole shiori scheme. WidgetsApp drops the authority
+  // before onGenerateRoute, so consume other hosts first. Relative routes
+  // and valid links still go through the regular Flutter Navigator.
+  @override
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
+    final uri = routeInformation.uri;
+    return (uri.hasScheme || uri.hasAuthority) && !isAniListOrigin(uri);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _phase.dispose();
     super.dispose();
   }

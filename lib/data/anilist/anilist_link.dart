@@ -25,7 +25,8 @@ bool _hasCredentials(String text) {
   return _credentials.hasMatch(decoded);
 }
 
-bool _isAniListUri(Uri uri) =>
+/// Checks the incoming authority before the platform reduces a URL to its path.
+bool isAniListOrigin(Uri uri) =>
     uri.userInfo.isEmpty &&
     !uri.hasPort &&
     (((uri.isScheme('https') || uri.isScheme('http')) &&
@@ -82,7 +83,7 @@ class AniListSearchInput {
     if (_bareHost.hasMatch(url)) url = 'https://$url';
     if (url.startsWith('//')) url = 'https:$url';
     final uri = Uri.tryParse(url);
-    if (uri == null || !_isAniListUri(uri) || url.contains(r'\')) {
+    if (uri == null || !isAniListOrigin(uri) || url.contains(r'\')) {
       return const AniListSearchInput._(issue: AniListSearchIssue.external);
     }
     if (_authPath.hasMatch(uri.path)) return auth;
@@ -134,7 +135,7 @@ class AniListLink {
     if (uri == null) return null;
     final local =
         relative && !uri.hasScheme && !uri.hasAuthority && text.startsWith('/');
-    if (!_isAniListUri(uri) && !local) return null;
+    if (!isAniListOrigin(uri) && !local) return null;
     try {
       final parts = uri.pathSegments.where((s) => s.isNotEmpty).toList();
       if (parts.isEmpty ||

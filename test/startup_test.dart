@@ -237,6 +237,33 @@ void main() {
   });
 
   testWidgets(
+    'a custom URL from a different host cannot open an AniList route',
+    (t) async {
+      prepare();
+      await launch(t);
+      store.opening.complete();
+      home.response.complete(_cached);
+      await t.pumpAndSettle();
+      for (final location in [
+        'shiori://elsewhere/character/45',
+        'shiori://guest@anilist/staff/45',
+        'shiori://anilist:8080/character/45',
+      ]) {
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.navigation.name,
+          const JSONMethodCodec().encodeMethodCall(
+            MethodCall('pushRouteInformation', {'location': location}),
+          ),
+          null,
+        );
+        await t.pumpAndSettle();
+        expect(find.text('On the shelf'), findsOneWidget);
+        expect(api.calls, isEmpty);
+      }
+    },
+  );
+
+  testWidgets(
     'Cold link and a second Android intent both wait for the same store',
     (t) async {
       prepare();
