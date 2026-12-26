@@ -19,6 +19,10 @@ on:
         description: Compare compressed and mapped libraries on a branch. Leave both run IDs empty.
         type: boolean
         default: false
+      trace_player:
+        description: Instrument only the ephemeral packaging controls for offline playback diagnosis
+        type: boolean
+        default: false
       emulator_gpu:
         description: Software renderer for optional SDK emulator checks
         type: choice
@@ -99,6 +103,8 @@ jobs:
       # script is removed before this step exits and never runs on a tag.
       - name: Build the two packaging controls without release credentials
         id: controls
+        env:
+          TRACE_PLAYER: ${{ inputs.trace_player }}
         if: inputs.compare_packaging
         run: |
           set -euo pipefail
@@ -111,6 +117,7 @@ jobs:
               cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "controls/$1/Shiori-$1-$abi.apk"
             done
           }
+          if [[ "$TRACE_PLAYER" == true ]]; then python3 tool/android/trace_player.py app; fi
           build_controls mapped
           init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
           mkdir -p "$init_dir"
@@ -323,6 +330,7 @@ jobs:
         env:
           ABI: ${{ matrix.abi }}
           COMPARE_RUN: ${{ inputs.compare_run }}
+          TRACE_PLAYER: ${{ inputs.trace_player }}
           PACKAGING: ${{ inputs.compare_packaging }}
           CONTROL_CERT: ${{ needs.android.outputs.control_certificate }}
           RENDERER: ${{ inputs.emulator_gpu || 'llvmpipe' }}
@@ -345,6 +353,11 @@ jobs:
             b="controls/mapped/Shiori-mapped-$ABI.apk"
             /usr/bin/python3 tool/android/apk_sizes.py "$a" "$b" "apk-sizes/$ABI" --check-packaging
             apks=("$a" "$b" "$b" "$a" "$a" "$b")
+            if [[ "$TRACE_PLAYER" == true ]]; then
+              /usr/bin/python3 tool/android/trace_player.py device
+              apks=("$b")
+              options+=(--rounds 1)
+            fi
           elif [[ -n "$COMPARE_RUN" ]]; then
             apks=(before/*-universal.apk before/*-"$ABI.apk" "${apks[@]}")
           else
