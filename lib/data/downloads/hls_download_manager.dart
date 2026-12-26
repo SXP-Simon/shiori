@@ -40,6 +40,10 @@ class HlsDownloadManager extends ChangeNotifier {
   final LocalShelfStore _store;
   final Dio _dio;
   final Future<Directory> Function()? _rootDirProvider;
+  final _usesRelativePaths = defaultTargetPlatform == TargetPlatform.iOS;
+
+  static const _playlistName = 'index.m3u8';
+  static final _subtitleName = RegExp(r'^sub_[0-9]+\.vtt$');
 
   final Map<String, DownloadTaskRecord> _tasks = <String, DownloadTaskRecord>{};
   final Queue<String> _queue = Queue<String>();
@@ -191,11 +195,22 @@ class HlsDownloadManager extends ChangeNotifier {
         if (task.isActive || _deletions.containsKey(task.id)) task.id,
     };
     final loaded = _store.loadDownloads();
+    Directory? storageRoot;
+    if (_usesRelativePaths &&
+        loaded.any((task) => task.localDirPath.isNotEmpty)) {
+      try {
+        storageRoot = await _resolveStorageRoot(create: false);
+      } on Exception {
+        // Offline storage can be unavailable without preventing startup.
+      }
+    }
     final restored = <String, DownloadTaskRecord>{};
     const batchSize = 8;
     for (var i = 0; i < loaded.length; i += batchSize) {
       final batch = loaded.skip(i).take(batchSize);
-      for (final task in await Future.wait(batch.map(_checkRestoredTask))) {
+      for (final task in await Future.wait(
+        batch.map((task) => _checkRestoredTask(task, storageRoot)),
+      )) {
         restored[task.id] = task;
       }
     }
@@ -217,7 +232,13 @@ class HlsDownloadManager extends ChangeNotifier {
     _publish();
   }
 
-  Future<DownloadTaskRecord> _checkRestoredTask(DownloadTaskRecord task) async {
+  Future<DownloadTaskRecord> _checkRestoredTask(
+    DownloadTaskRecord task,
+    Directory? storageRoot,
+  ) async {
+    if (_usesRelativePaths) {
+      task = await _restoreRelativePaths(task, storageRoot);
+    }
     if (task.isActive) {
       return task.copyWith(
         status: DownloadStatus.failed,
@@ -226,7 +247,9 @@ class HlsDownloadManager extends ChangeNotifier {
     }
     if (task.status != DownloadStatus.completed) return task;
     try {
-      if (task.isCompleted && await File(task.localPlaylistPath).exists()) {
+      // The iOS restore has already verified the file in its current container.
+      if (task.isCompleted &&
+          (_usesRelativePaths || await File(task.localPlaylistPath).exists())) {
         return task;
       }
     } on FileSystemException {
@@ -238,6 +261,92 @@ class HlsDownloadManager extends ChangeNotifier {
       status: DownloadStatus.failed,
       errorMessage: '本地播放列表已丢失，可点击重试',
     );
+  }
+
+  // The iOS container can move on update or restore. Accept the relative
+  // layout and the matching suffix of old absolute paths, without opening
+  // those old paths. Slug, episode and audio determine the owned directory.
+  DownloadTaskRecord _relativePaths(DownloadTaskRecord task) {
+    final directory = _episodeDirectoryName(task);
+    final subtitles = <CachedSubtitle>[];
+    for (final subtitle in task.subtitles) {
+      final name = subtitle.localPath.split('/').last;
+      if (!_subtitleName.hasMatch(name)) continue;
+      final path = _relativePath(subtitle.localPath, '$directory/$name');
+      if (path.isNotEmpty) {
+        subtitles.add(
+          CachedSubtitle(
+            label: subtitle.label,
+            lang: subtitle.lang,
+            localPath: path,
+          ),
+        );
+      }
+    }
+    return task.copyWith(
+      localDirPath: _relativePath(task.localDirPath, directory),
+      localPlaylistPath: _relativePath(
+        task.localPlaylistPath,
+        '$directory/$_playlistName',
+      ),
+      subtitles: subtitles,
+    );
+  }
+
+  String _relativePath(String path, String expected) =>
+      path == expected || (path.startsWith('/') && path.endsWith('/$expected'))
+      ? expected
+      : '';
+
+  Future<DownloadTaskRecord> _restoreRelativePaths(
+    DownloadTaskRecord task,
+    Directory? root,
+  ) async {
+    final relative = _relativePaths(task);
+    final unavailable = relative.copyWith(
+      localPlaylistPath: '',
+      subtitles: const [],
+    );
+    if (root == null || relative.localDirPath.isEmpty) return unavailable;
+
+    try {
+      final directory = _episodeDirectory(root, task);
+      if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+          FileSystemEntityType.directory) {
+        return unavailable;
+      }
+
+      Future<String> existingFile(String path) async {
+        if (path.isEmpty) return '';
+        final file = File.fromUri(root.uri.resolve(path));
+        return await FileSystemEntity.type(file.path, followLinks: false) ==
+                FileSystemEntityType.file
+            ? file.path
+            : '';
+      }
+
+      final playlist = await existingFile(relative.localPlaylistPath);
+      final subtitles = <CachedSubtitle>[];
+      for (final subtitle in relative.subtitles) {
+        final path = await existingFile(subtitle.localPath);
+        if (path.isNotEmpty) {
+          subtitles.add(
+            CachedSubtitle(
+              label: subtitle.label,
+              lang: subtitle.lang,
+              localPath: path,
+            ),
+          );
+        }
+      }
+      return task.copyWith(
+        localDirPath: directory.path,
+        localPlaylistPath: playlist,
+        subtitles: subtitles,
+      );
+    } on Exception {
+      return unavailable;
+    }
   }
 
   Future<DownloadTaskRecord> enqueueEpisode({
@@ -356,8 +465,14 @@ class HlsDownloadManager extends ChangeNotifier {
       // root. A stored path may have gone stale when moving the app.
       final expected = _episodeDirectory(await _resolveStorageRoot(), record);
       if (_tasks[id] != record) return;
-      if (expected.absolute.uri ==
-              Directory(record.localDirPath).absolute.uri &&
+      final ownsDirectory = _usesRelativePaths
+          ? _relativePath(
+              record.localDirPath,
+              _episodeDirectoryName(record),
+            ).isNotEmpty
+          : expected.absolute.uri ==
+                Directory(record.localDirPath).absolute.uri;
+      if (ownsDirectory &&
           FileSystemEntity.typeSync(expected.path, followLinks: false) ==
               FileSystemEntityType.directory) {
         // On failure leave the row in place so that deletion can be retried.
@@ -374,9 +489,12 @@ class HlsDownloadManager extends ChangeNotifier {
         FileSystemEntityType.link) {
       throw FileSystemException('离线缓存根目录不能是链接', root.path);
     }
-    final slug = item.animeSlug.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final name = '${slug}_ep${item.episodeNumber}_${item.audio.name}';
-    return Directory.fromUri(root.uri.resolve(name));
+    return Directory.fromUri(root.uri.resolve(_episodeDirectoryName(item)));
+  }
+
+  String _episodeDirectoryName(DownloadTaskRecord task) {
+    final slug = task.animeSlug.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return '${slug}_ep${task.episodeNumber}_${task.audio.name}';
   }
 
   Future<void> clearAllDownloads() async {
@@ -402,7 +520,7 @@ class HlsDownloadManager extends ChangeNotifier {
     }
   }
 
-  Future<Directory> _resolveStorageRoot() async {
+  Future<Directory> _resolveStorageRoot({bool create = true}) async {
     if (_rootDirProvider != null) {
       return _rootDirProvider();
     }
@@ -410,7 +528,7 @@ class HlsDownloadManager extends ChangeNotifier {
     final dir = Directory(
       '${base.path}${Platform.pathSeparator}shiori_downloads',
     );
-    if (!dir.existsSync()) {
+    if (create && !dir.existsSync()) {
       await dir.create(recursive: true);
     }
     return dir;
@@ -578,7 +696,7 @@ class HlsDownloadManager extends ChangeNotifier {
 
       // 3. Write rewritten local index.m3u8
       final localPlaylistPath =
-          '${taskDir.path}${Platform.pathSeparator}index.m3u8';
+          '${taskDir.path}${Platform.pathSeparator}$_playlistName';
       await File(localPlaylistPath).writeAsString(parsed.rewrittenPlaylist);
 
       // 4. Download WebVTT subtitles locally
@@ -703,7 +821,10 @@ class HlsDownloadManager extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    await _store.saveDownloads(allTasks);
+    final tasks = allTasks;
+    await _store.saveDownloads(
+      _usesRelativePaths ? tasks.map(_relativePaths).toList() : tasks,
+    );
   }
 }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -270,6 +271,119 @@ void main() {
       expect(store.loadDownloads(), isEmpty);
     },
   );
+
+  test('iOS restores legacy cache paths after the app container moves', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final cache = await _temporaryCache();
+    final segment = await _segment(cache, 1);
+    final episode = segment.parent;
+    const manifest =
+        '#EXTM3U\n'
+        '#EXT-X-KEY:METHOD=AES-128,URI="key_0.bin"\n'
+        '#EXT-X-MAP:URI="map_1.mp4"\n'
+        '#EXTINF:2,\nseg_00000.ts\n#EXT-X-ENDLIST\n';
+    final playlist = await File.fromUri(
+      episode.uri.resolve('index.m3u8'),
+    ).writeAsString(manifest);
+    final subtitle = await File.fromUri(
+      episode.uri.resolve('sub_0.vtt'),
+    ).writeAsString('WEBVTT');
+    for (final name in ['key_0.bin', 'map_1.mp4']) {
+      await File.fromUri(episode.uri.resolve(name)).writeAsString(name);
+    }
+    final partial = await _segment(cache, 2);
+    const oldRoot =
+        '/var/mobile/Containers/Data/Application/old/Documents/shiori_downloads';
+    const oldEpisode = '$oldRoot/fixture_ep1_sub';
+    final other = await File.fromUri(
+      cache.parent.uri.resolve('unrelated.m3u8'),
+    ).writeAsString(manifest);
+    await Link.fromUri(episode.uri.resolve('sub_1.vtt')).create(other.path);
+
+    final store = LocalShelfStore();
+    await store.init();
+    await store.saveDownloads([
+      _task(1, dir: oldEpisode, playlist: '$oldEpisode/index.m3u8').copyWith(
+        subtitles: const [
+          CachedSubtitle(
+            label: 'English',
+            lang: 'en',
+            localPath: '$oldEpisode/sub_0.vtt',
+          ),
+          CachedSubtitle(
+            label: 'Linked',
+            lang: 'ja',
+            localPath: '$oldEpisode/sub_1.vtt',
+          ),
+          CachedSubtitle(
+            label: 'Other episode',
+            lang: 'zh',
+            localPath: '$oldRoot/fixture_ep2_sub/sub_0.vtt',
+          ),
+        ],
+      ),
+      _task(2, dir: '$oldRoot/fixture_ep2_sub'),
+      _task(3, dir: other.parent.path, playlist: other.path),
+    ]);
+    final downloads = HlsDownloadManager(
+      store: store,
+      resolver: _Resolver(),
+      rootDirProvider: () async => cache,
+    );
+    await downloads.loadPersisted();
+
+    final recovered = downloads.completedTasks.single;
+    expect(recovered.localDirPath, episode.path);
+    expect(recovered.localPlaylistPath, playlist.path);
+    expect(recovered.subtitles.single.localPath, subtitle.path);
+    expect(recovered.subtitles.single.label, 'English');
+    expect(await File(recovered.localPlaylistPath).readAsString(), manifest);
+    expect(
+      downloads.taskFor('fixture', 3, AudioTrack.sub)?.status,
+      DownloadStatus.failed,
+    );
+
+    await downloads.deleteTask(_task(2).id);
+    expect(await partial.exists(), isFalse);
+    expect(await other.exists(), isTrue);
+    final persisted = store.loadDownloads().singleWhere(
+      (task) => task.id == recovered.id,
+    );
+    expect(persisted.localDirPath, 'fixture_ep1_sub');
+    expect(persisted.localPlaylistPath, 'fixture_ep1_sub/index.m3u8');
+    expect(persisted.subtitles.single.localPath, 'fixture_ep1_sub/sub_0.vtt');
+
+    final moved = await cache.rename(
+      Directory.fromUri(cache.parent.uri.resolve('moved/')).path,
+    );
+    final reinstalled = HlsDownloadManager(
+      store: store,
+      resolver: _Resolver(),
+      rootDirProvider: () async => moved,
+    );
+    await reinstalled.loadPersisted();
+    final movedTask = reinstalled.completedTasks.single;
+    final movedPlaylist = File.fromUri(
+      moved.uri.resolve(persisted.localPlaylistPath),
+    );
+    expect(movedTask.localPlaylistPath, movedPlaylist.path);
+    expect(await movedPlaylist.readAsString(), manifest);
+    for (final name in ['key_0.bin', 'map_1.mp4', 'seg_00000.ts']) {
+      expect(
+        await File.fromUri(movedPlaylist.uri.resolve(name)).exists(),
+        isTrue,
+      );
+    }
+    expect(
+      await File(movedTask.subtitles.single.localPath).readAsString(),
+      'WEBVTT',
+    );
+    await reinstalled.clearAllDownloads();
+    expect(await movedPlaylist.exists(), isFalse);
+    expect(await other.exists(), isTrue);
+  });
 
   test(
     'Clearing cancels pending work without a late result restoring the queue',
