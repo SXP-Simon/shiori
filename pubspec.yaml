@@ -1,7 +1,7 @@
 name: shiori
 description: Shiori (栞) — Art Nouveau third-party Android and Windows client for 9anime.ms.
 publish_to: 'none'
-version: 0.0.4+5
+version: 0.0.5-pre.1+6
 
 environment:
   sdk: ^3.10.0

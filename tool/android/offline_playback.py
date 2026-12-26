@@ -12,7 +12,7 @@ from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import NamedTuple
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 
 SUBTITLE = "Shiori · 字幕 · テスト"
 PACKAGE = "io.shiori.nouveau.shiori"
@@ -47,7 +47,7 @@ CLIPS = (
         audio="dub",
     ),
     Clip("VP9", "libvpx-vp9 -deadline realtime -cpu-used 6", 16),
-    Clip("AV1", "libaom-av1 -usage realtime -cpu-used 8", 20, cmy=True),
+    Clip("AV1", "libaom-av1 -usage realtime -cpu-used 8", 45, cmy=True),
 )
 
 
@@ -71,7 +71,7 @@ def _record(folder, slug, remote, clip):
     )
     subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
     (folder / "en.vtt").write_text(
-        f"WEBVTT\n\n00:00:00.500 --> 00:00:15.000\n{SUBTITLE}\n", encoding="utf-8"
+        f"WEBVTT\n\n00:00:00.500 --> 00:00:{clip.seconds:02d}.000\n{SUBTITLE}\n", encoding="utf-8"
     )
     count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
     return {
@@ -224,6 +224,99 @@ def _watch(adb, shell, output, clip, slug, start, minimum):
     raise RuntimeError(f"{clip.name} motion or progress check failed: {stats}")
 
 
+def _check_exports(original, captioned):
+    """Compare saved PNGs, independent of the density and letterboxing of the AVD."""
+    with Image.open(original) as raw, Image.open(captioned) as cc:
+        if (
+            raw.format != "PNG"
+            or cc.format != "PNG"
+            or raw.size != (288, 162)
+            or cc.size != raw.size
+        ):
+            raise RuntimeError("The screenshot must preserve the source resolution")
+        a, b = raw.convert("RGB"), cc.convert("RGB")
+    if not _stripes(original.read_bytes(), cmy=True)[0]:
+        raise RuntimeError("Missing video pixels in clean frame")
+    diff = ImageChops.difference(a, b).getbbox()
+    if not diff or diff[1] < 128 or diff[3] > 160:
+        raise RuntimeError(f"Unexpected caption bounds {diff}")
+    # A clean CMY frame contains no neutral white pixels. Only the second
+    # export should have the bright foreground and dark backing of the cue.
+    if any(min(rgb) >= 200 for rgb in a.getdata()):
+        raise RuntimeError("Unexpected text or controls in original")
+    changed = b.crop(diff)
+    if (
+        sum(min(rgb) >= 200 for rgb in changed.getdata()) < 5
+        or sum(max(rgb) < 105 for rgb in changed.getdata()) < 25
+    ):
+        raise RuntimeError("No visible subtitle in captioned PNG")
+    print("Saved original and captioned PNGs", a.size, "difference", diff, flush=True)
+
+
+def _check_player_actions(adb, shell, tap, output, stack):
+    # Use the actual video rectangle, including the device's status-bar
+    # inset. The HUD auto-hides faster than an accessibility dump on ARM.
+    png = (output / "AV1/progress.png").read_bytes()
+    bars, width, y = _stripes(png, cmy=True)
+    if not bars:
+        raise RuntimeError("No AV1 picture for player action tests")
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
+    top = round(y - width * 9 / 32 + 22 * density)
+
+    def press_action(offset):
+        x = width - round(offset * density)
+        shell(f"input tap {width // 2} {y}; sleep 0.65; input tap {x} {top}")
+
+    folder = "/sdcard/Pictures/Shiori"
+    if shell(f"test ! -e {folder} && echo empty") != "empty":
+        raise RuntimeError("Expected no previous screenshot directory on a clean AVD")
+    press_action(30)
+    tap("capture", "Save image", required=("With subtitles",), snapshot=True)
+    tap("capture-saved", "Original", required=("Screenshot saved",))
+    tap("capture-clean", "Save image", snapshot=True)
+    tap("capture-complete", "Close", required=("Screenshot saved",))
+    names = shell(f"ls -1 {folder}").splitlines()
+    raw = next((n for n in names if re.fullmatch(r"Shiori-\d+\.png", n)), None)
+    if not raw or raw[:-4] + "-cc.png" not in names:
+        raise RuntimeError("Both exports must come from the same preview")
+    for name, artifact in [(raw, "original.png"), (raw[:-4] + "-cc.png", "captioned.png")]:
+        path = f"{folder}/{name}"
+        stack.callback(shell, f"rm -f {path}")
+        (output / artifact).write_bytes(adb("exec-out", "cat", path))
+    _check_exports(output / "original.png", output / "captioned.png")
+
+    # A previously playing video must resume after dismissing the preview.
+    deadline = time.monotonic() + 18
+    first = None
+    while time.monotonic() < deadline:
+        time.sleep(0.6)
+        png = adb("exec-out", "screencap", "-p")
+        columns, _, _ = _stripes(png, cmy=True)
+        if not columns:
+            continue
+        if first and sum(a != b and min(a, b) >= 0 for a, b in zip(first, columns)) >= 10:
+            (output / "resumed.png").write_bytes(png)
+            break
+        first = first or columns
+    else:
+        raise RuntimeError("Playback did not resume after capture")
+    if "feature:android.software.picture_in_picture" not in shell("pm list features").splitlines():
+        print("PiP unavailable on this AVD", flush=True)
+        return
+    press_action(74)
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        tasks = shell("dumpsys activity activities")
+        if re.search(r"(?:mode|windowingMode)=pinned", tasks, re.IGNORECASE):
+            (output / "pip.txt").write_text(tasks + "\n")
+            time.sleep(1.5)
+            (output / "pip.png").write_bytes(adb("exec-out", "screencap", "-p"))
+            print("Entered system picture-in-picture", flush=True)
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Failed to enter system picture-in-picture")
+
+
 def check_playback(serial: str, output: Path):
     """Called only after compare_releases verifies a new AVD and installs the APKs."""
     if not re.fullmatch(r"emulator-\d+", serial):
@@ -246,7 +339,7 @@ def check_playback(serial: str, output: Path):
     remote = f"{DATA}/app_flutter/shiori_downloads/{token}"
     dump = f"/data/local/tmp/{token}.xml"
 
-    def tap(stage, *labels, required=(), dark=None):
+    def tap(stage, *labels, required=(), dark=None, snapshot=False):
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             xml = shell(
@@ -266,6 +359,8 @@ def check_playback(serial: str, output: Path):
                         if (sum(pixels[:128]) > sum(pixels[128:])) != dark:
                             continue
                         (output / f"{stage}.png").write_bytes(png)
+                    if snapshot:
+                        (output / f"{stage}.png").write_bytes(adb("exec-out", "screencap", "-p"))
                     if stage == "theater":
                         _check_subtitle(xml, output / "H264/progress.png")
                     left, top, right, bottom = bounds
@@ -350,6 +445,13 @@ def check_playback(serial: str, output: Path):
                 position = _watch(
                     adb, shell, output / clip.name, clip, clip.slug(token), start, position
                 )
+
+            # The workflow also accepts archived APKs without these actions.
+            version = re.search(r"versionCode=(\d+)", shell(f"dumpsys package {PACKAGE}"))
+            if not version:
+                raise RuntimeError("Unknown installed version code")
+            if int(version.group(1)) >= 60000:
+                _check_player_actions(adb, shell, tap, output, stack)
 
             # Use the same release UI, including persistence across process death.
             # Keep these preference changes out of all cold-start measurements.
