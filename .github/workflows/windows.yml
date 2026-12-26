@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          run-id: '51951674326'
+          run-id: '51958589844'
           name: Shiori-windows-x64
           github-token: ${{ github.token }}
           path: controls
@@ -36,12 +36,19 @@ jobs:
         timeout-minutes: 2
         run: |
           $zip = 'controls/Shiori-v0.0.3-windows-x64.zip'
-          if ((Get-FileHash $zip).Hash -ne 'e57c9c7aa33be5b6d1035141bd63f0a9486761479d9f78af74a1419d88081579') {
+          if ((Get-FileHash $zip).Hash -ne '1bad6ca978d703a72fd3c7b87424aa908576a0e87a9203d47e624acfabc5e8f2') {
             throw 'Unexpected Windows archive'
           }
           $folder = Join-Path $env:RUNNER_TEMP 'shiori-extracted'
           Expand-Archive -Path $zip -DestinationPath $folder
           python -I -B tool/windows_mpv_smoke.py $folder
+      - name: Check playback on the extracted Windows app
+        timeout-minutes: 2
+        env:
+          SHIORI_RUNNER: ${{ runner.environment }}
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'shiori-extracted'
+          python -I -B tool/windows_offline.py $folder
 
   windows:
     if: ${{ !inputs.check_renderer }}
