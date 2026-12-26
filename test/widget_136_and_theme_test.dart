@@ -541,6 +541,27 @@ void main() {
     },
   );
 
+  testWidgets('Settings shows a plain version number for stable builds', (
+    tester,
+  ) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Shiori',
+      packageName: 'io.shiori.nouveau.shiori',
+      version: '0.0.3',
+      buildNumber: '4',
+      buildSignature: '',
+    );
+    final controller = await _buildTestController(tester);
+    await tester.pumpWidget(ShioriApp(controller: controller));
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.tap(find.text('设置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 650));
+
+    expect(find.text('v0.0.3'), findsOneWidget);
+    expect(find.textContaining('预发布'), findsNothing);
+  });
+
   testWidgets(
     'ShelfScreen settings tab renders NouveauBotanicalOrb and opens NouveauGlassBottomSheet',
     (WidgetTester tester) async {

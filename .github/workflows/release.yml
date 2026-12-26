@@ -33,58 +33,72 @@ jobs:
           git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
+      - name: Resolve version tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          VERSION=$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+          TAG=${INPUT_TAG:-v$VERSION}
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$TAG" ]] || [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Release tag must match v$VERSION from pubspec.yaml"
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+
       - name: Decode shared Android release keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret"
-            exit 1
-          fi
-          mkdir -p android/app
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shiori-release.jks"
-          cp "$RUNNER_TEMP/shiori-release.jks" android/app/shiori-release.jks
-
-      - name: Resolve version tag
-        id: meta
-        run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            TAG="${{ inputs.tag }}"
-          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          else
-            VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-            TAG="v${VER}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing ANDROID_KEYSTORE_BASE64}"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/shiori-release.jks"
+          test -s "$RUNNER_TEMP/shiori-release.jks"
 
       - name: Build signed Android APKs
         env:
-          ANDROID_KEYSTORE_PATH: app/shiori-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/shiori-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          flutter config --no-analytics
-          flutter pub get
-          flutter build apk --release --split-per-abi --no-pub
-          flutter build apk --release --no-pub
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/Shiori-${{ steps.meta.outputs.tag }}-arm64-v8a.apk"
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-${{ steps.meta.outputs.tag }}-universal.apk"
-          ls -lh dist/
-
-      - name: Verify APK signing fingerprint
-        run: |
-          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "dist/Shiori-${{ steps.meta.outputs.tag }}-arm64-v8a.apk"
-          fi
+          flutter build apk --release --split-per-abi --no-pub
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/Shiori-$TAG-arm64-v8a.apk"
+          flutter build apk --release --no-pub
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-$TAG-universal.apk"
 
       - name: Clean up keystore
         if: always()
+        run: rm -f "$RUNNER_TEMP/shiori-release.jks"
+
+      - name: Check both APKs against the Shiori release certificate and version
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
         run: |
-          rm -f android/app/shiori-release.jks "$RUNNER_TEMP/shiori-release.jks"
+          set -euo pipefail
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          test -x "$signer"
+          for apk in "dist/Shiori-$TAG-arm64-v8a.apk" "dist/Shiori-$TAG-universal.apk"; do
+            certs=$("$signer" verify --print-certs "$apk")
+            digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs")
+            if [[ "$digest" != "$CERT_SHA256" ]]; then
+              echo "::error::Unexpected signing certificate for $apk"
+              exit 1
+            fi
+            manifest=$("$(dirname "$signer")/aapt" dump badging "$apk")
+            grep -F "versionName='${TAG#v}'" <<< "$manifest"
+            echo "Verified $apk with certificate $digest"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -108,22 +122,24 @@ jobs:
 
       - name: Resolve version tag
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          $inputTag = "${{ inputs.tag }}"
-          if ($inputTag) {
-            $tag = $inputTag
-          } elseif ($env:GITHUB_REF -like 'refs/tags/*') {
-            $tag = $env:GITHUB_REF_NAME
-          } else {
-            $ver = (((Select-String -Path pubspec.yaml -Pattern '^version:').Line -split '\s+')[1] -split '\+')[0]
-            $tag = "v$ver"
+          $version = ((Select-String -Path pubspec.yaml -Pattern '^version:').Line -split '\s+')[1]
+          $tag = 'v' + ($version -split '\+')[0]
+          if (($env:INPUT_TAG -and $env:INPUT_TAG -cne $tag) -or ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag)) {
+            throw "Release tag must match $tag from pubspec.yaml"
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Compile and package Windows x64 bundle
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           flutter config --no-analytics --enable-windows-desktop
-          flutter pub get
+          flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           flutter build windows --release --no-pub
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -131,8 +147,12 @@ jobs:
           foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
             if (!(Test-Path "$bundle\$file")) { throw "Missing $file" }
           }
+          $info = (Get-Item "$bundle\shiori.exe").VersionInfo
+          if ($info.ProductVersion -ne $env:APP_VERSION -or $info.IsPreRelease -ne $env:TAG.Contains('-')) {
+            throw "Windows version or release flag does not match $env:TAG"
+          }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $zipName = "dist\Shiori-${{ steps.meta.outputs.tag }}-windows-x64.zip"
+          $zipName = "dist\Shiori-$env:TAG-windows-x64.zip"
           Compress-Archive -Path "$bundle\*" -DestinationPath $zipName -Force
           Get-FileHash $zipName
 

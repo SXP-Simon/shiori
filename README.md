@@ -1,21 +1,18 @@
 # Shiori（栞）
 
-一个自用的跨平台英文番剧客户端，支持 Android 与 Windows。
+Shiori 是一款支持 Android 和 Windows 的英文番剧客户端，可以按日期追番、搜索片名并从上次停下的位置继续播放。
 
 ## 下载
 
-[下载最新正式版](https://github.com/SXP-Simon/shiori/releases/latest) · [试用 v0.0.3-pre.1](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.3-pre.1)
+[下载最新版](https://github.com/SXP-Simon/shiori/releases/latest) · [v0.0.3 发行说明](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.3) · [SHA-256 校验文件](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/SHA256SUMS.txt)
 
-> [!WARNING]
-> **Android 预发布版需要重新安装。** 本次 APK 使用当前构建环境的调试签名，与 v0.0.2 不同。无法直接覆盖安装。卸载旧版会清除本机追番、观看记录、偏好和自定义规则，请先另行保存重要信息。需要保留这些数据时，请继续使用原版或在另一台设备上试用。
-
-| 平台 | 预发布安装包 | 安装方式 |
+| 平台 | 安装包 | 适用设备与安装方式 |
 | --- | --- | --- |
-| Android ARM64 | [arm64-v8a.apk](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3-pre.1/Shiori-v0.0.3-pre.1-arm64-v8a.apk) | 适合大多数近年的安卓手机 |
-| Android 通用版 | [universal.apk](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3-pre.1/Shiori-v0.0.3-pre.1-universal.apk) | 不确定设备架构时选用 |
-| Windows x64 | [windows-x64.zip](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3-pre.1/Shiori-v0.0.3-pre.1-windows-x64.zip) | 完整解压后运行 `shiori.exe` |
+| Android ARM64 | [arm64-v8a.apk](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/Shiori-v0.0.3-arm64-v8a.apk) | 适合大多数近年的安卓手机 |
+| Android 通用版 | [universal.apk](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/Shiori-v0.0.3-universal.apk) | 支持 ARM64、ARMv7 和 x86_64，不确定设备架构时选用 |
+| Windows x64 | [windows-x64.zip](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/Shiori-v0.0.3-windows-x64.zip) | 完整解压后运行 `shiori.exe` |
 
-## 界面预览
+## 界面截图
 
 ![宽屏首页，左侧为导航栏，右侧为推荐、续播和更新列表](docs/preview/desktop.png)
 
@@ -27,16 +24,17 @@
 
 ## 功能
 
-- **番剧浏览与搜索**：支持首页推荐、最新更新、热度榜单、按关键词搜索、条件筛选与随机漫游。
-- **每日放送表**：按日期查看播出时间表，支持东京时间（JST）与本地时间切换。
-- **播放与续播**：基于 `media_kit` 原生播放，支持桌面端单击暂停、双击全屏、移动端横屏全屏与手势调节、倍速/字幕选择菜单、跳过片头及本地观看进度自动保存。
-- **追番与历史**：本地收藏追番、记录观看历史，支持单条移除。
-- **多主题与字体**：内置浅色/深色/跟随系统与四套配色切换，支持英文名/日文罗马音标题切换，内置霞鹜文楷与 Playfair Display 字体。
-- **自定义规则**：内置兼容 `KazumiRules` 格式的 XPath 规则解析器，可在应用内导入与测试自定义规则。
+- **发现番剧**　浏览首页推荐、最新更新和热度榜单，按片名搜索或按题材、类型和音轨筛选。也可以点击骰子随机选片。
+- **每日放送表**　按日期查看播出安排，在东京时间（JST）与本地时间之间切换。
+- **播放与续播**　使用 `media_kit` 原生播放，自动保存播放进度，支持倍速、字幕和跳过片头。桌面端可单击暂停、双击全屏，手机上可横屏播放并使用手势调节。
+- **播放线路**　每部番剧分别记住手动选择的线路。Android 端的 Web 播放菜单适配竖屏小窗。
+- **追番与历史**　在本地收藏番剧、查看观看历史，也可以单独移除某条记录。
+- **外观与语言**　四套配色均支持浅色、深色和跟随系统。标题可切换英文名与日文罗马音，内置霞鹜文楷与 Playfair Display 字体。
+- **自定义规则**　支持导入和测试兼容 `KazumiRules` 格式的 XPath 规则。
 
 ## 本地构建
 
-此预览版使用 Flutter `3.44.8`，并在锁文件中固定了 [shiori_ui 的提交](https://github.com/SXP-Simon/shiori-ui/commit/b262cdf71504653012d2116483aeb8a181d51d2e)。请在 Windows 上构建桌面端。
+项目使用 Flutter `3.44.8`，并在锁文件中固定了 [shiori_ui 的提交](https://github.com/SXP-Simon/shiori-ui/commit/b262cdf71504653012d2116483aeb8a181d51d2e)。请在 Windows 上构建桌面端。
 
 ```powershell
 flutter pub get --enforce-lockfile
