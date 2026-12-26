@@ -391,6 +391,43 @@ void main() {
     },
   );
 
+  testWidgets(
+    'desktop users can select the verified path if the installer is unavailable',
+    (tester) async {
+      const saved =
+          '/home/user/.local/share/shiori/updates/download-test/Shiori-v0.0.5-linux-x64.deb';
+      final update = UpdateController()
+        ..installed = const InstalledApp('0.0.4', UpdateTarget('linux', 'x64'))
+        ..phase = UpdatePhase.ready
+        ..downloadedPath = saved
+        ..problem = UpdateProblem.openFailed
+        ..release = _releaseWithFiles('v0.0.5', [
+          'Shiori-v0.0.5-linux-x64.deb',
+        ]);
+      addTearDown(update.dispose);
+      Widget page() => MaterialApp(
+        theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
+        home: Scaffold(
+          body: SingleChildScrollView(child: AppUpdateCard(controller: update)),
+        ),
+      );
+      await tester.pumpWidget(page());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('sudo apt install'), findsOneWidget);
+      expect(find.text(saved), findsOneWidget);
+      expect(find.textContaining('Android'), findsNothing);
+      update.installed = const InstalledApp(
+        '0.0.4',
+        UpdateTarget('ios', 'arm64'),
+      );
+      await tester.pumpWidget(page());
+      await tester.pumpAndSettle();
+      expect(find.text(saved), findsNothing);
+      expect(find.textContaining('export the IPA'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final language in AppLanguage.values) {
     final tr = language.tr;
     testWidgets(

@@ -37,7 +37,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
         final fullNotes = release != null
             ? formatFullReleaseNotes(release.notes)
             : '';
-        final problemText = updateProblemLabel(context, c.problem);
+        final problemText = updateProblemLabel(
+          context,
+          c.problem,
+          platform: c.installed?.target.os,
+        );
 
         return PrismGroupedCard(
           header: PrismSectionHeader(
@@ -195,6 +199,8 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                       ),
                     ),
                   ],
+                  if (c.phase == UpdatePhase.ready)
+                    UpdatePackageLocation(controller: c),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
@@ -403,10 +409,41 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
   }
 }
 
+/// Some Linux desktops have no handler for DEBs. Keep the verified
+/// package accessible even if the system reports a successful hand-off.
+class UpdatePackageLocation extends StatelessWidget {
+  const UpdatePackageLocation({super.key, required this.controller});
+
+  final UpdateController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = controller.downloadedPath;
+    final platform = controller.installed?.target.os;
+    if (path == null ||
+        path.isEmpty ||
+        !const {'linux', 'macos', 'windows'}.contains(platform)) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SelectableText(
+        path,
+        textDirection: TextDirection.ltr,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
 String? updateProblemLabel(
   BuildContext context,
-  UpdateProblem? problem,
-) => switch (problem) {
+  UpdateProblem? problem, {
+  String? platform,
+}) => switch (problem) {
   null => null,
   UpdateProblem.network => context.tr(
     '网络连接失败，请稍后重试',
@@ -441,10 +478,24 @@ String? updateProblemLabel(
     '本地存储写入失败，请检查可用空间',
     'Could not save the update. Check the available storage.',
   ),
-  UpdateProblem.openFailed => context.tr(
-    '无法拉起安装程序，请确认安装未知应用权限',
-    'Could not open the package. On Android, check whether Shiori can install apps.',
-  ),
+  UpdateProblem.openFailed => switch (platform) {
+    'android' => context.tr(
+      '无法打开安装程序，请检查是否允许 Shiori 安装未知应用',
+      'Could not open the installer. Check whether Shiori can install apps.',
+    ),
+    'ios' => context.tr(
+      '无法导出 IPA，请重试并选择「文件」中的可写目录',
+      'Could not export the IPA. Try saving it to another folder in Files.',
+    ),
+    'linux' => context.tr(
+      '无法打开软件包安装器。请在终端输入 sudo apt install，添一个空格后粘贴下方的 DEB 完整路径。',
+      'Could not open the installer. Run sudo apt install with the full DEB path below.',
+    ),
+    _ => context.tr(
+      '无法自动打开压缩包，请手动解压下方文件',
+      'Could not open the archive. Extract the file below manually.',
+    ),
+  },
 };
 
 String formatDownloadProgress(BuildContext context, int received, int total) {

@@ -53,7 +53,11 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
         final highlights = summarizeReleaseNotes(release.notes);
         final fullNotes = formatFullReleaseNotes(release.notes);
         final dateStr = formatReleaseDate(context, release.publishedAt);
-        final problemText = updateProblemLabel(context, c.problem);
+        final problemText = updateProblemLabel(
+          context,
+          c.problem,
+          platform: c.installed?.target.os,
+        );
         final bytes = c.transferSize;
 
         return NouveauGlassBottomSheet(
@@ -188,6 +192,8 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                   style: textTheme.labelSmall?.copyWith(color: scheme.error),
                 ),
               ],
+              if (c.phase == UpdatePhase.ready)
+                UpdatePackageLocation(controller: c),
               const SizedBox(height: 12),
               if (c.phase == UpdatePhase.downloading)
                 SizedBox(
