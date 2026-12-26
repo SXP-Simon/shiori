@@ -71,6 +71,7 @@ void main() {
   });
 
   for (final (abi, flag) in [
+    ('armeabi-v7a', '--mpv-arm'),
     ('x86_64', '--mpv-x64'),
     ('arm64-v8a', '--mpv-arm64'),
   ]) {

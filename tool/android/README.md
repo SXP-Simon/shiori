@@ -1,6 +1,6 @@
 # Android Release 构建与验证
 
-在项目根目录使用 Flutter 3.44.8、JDK 17 和 Android SDK 36。复现 CI 的 arm64-v8a、x86_64 或通用包时，先按下文的 EGL 修复步骤准备播放器。构建 armeabi-v7a 无需该步骤。
+在项目根目录使用 Flutter 3.44.8、JDK 17 和 Android SDK 36。复现 CI 的分架构 APK 或通用包时，先按下文的[播放器构建步骤](#android-播放器构建)准备相应架构的动态库。
 
 ```bash
 flutter pub get --enforce-lockfile
@@ -28,13 +28,13 @@ Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit
 
 `pack_libraries.dart` 对已知 ELF64 库保留 GNU 哈希，移除冗余的 SysV 哈希表，并按原顺序写入 [Android 6.0 起支持的 APS2](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)。ARM64 的 `libmpv.so` 还从动态符号表移除 2,960 个 [FFmpeg n6.0 的库内私有定义](https://github.com/FFmpeg/FFmpeg/blob/ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2/doc/developer.texi#L196-L222)（`ff_` 前缀）。保留代码、数据的虚拟地址、公开接口、导入索引和异常展开信息。
 
-现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对播放器，并从此次链接的 ELF 生成 `libmpv.arm64-v8a.debug` 和 `libmpv.x86_64.debug`，与 Dart 符号一起单独归档。EGL 修复可能改变原库中的函数地址，请勿混用上游调试文件。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。
+现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对播放器，并从此次链接的 ELF 为各架构生成 `libmpv.<ABI>.debug`，与 Dart 符号一起单独归档。播放器修复可能改变原库中的函数地址，请勿混用上游调试文件。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。
 
 ```bash
-llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x95f384
+llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x95f40c
 ```
 
-上例的地址来自 Android tombstone 的相对 PC。也可用运行时 PC 减 `dlpi_addr` 得到相对 PC。若日志提供的是 PC 减 `dli_fbase`，需加回首个 LOAD 段的虚拟地址。用 `llvm-readelf -lW` 查看对应包内的库。本版 ARM64 的 mpv、Flutter、media_kit helper 依次为 `0x9c000`、`0xa0000`、`0x8000`。
+上例使用的是本版 `ff_mov_read_stsd_entries` 的相对地址。排查崩溃时，请替换成 Android tombstone 中的相对 PC。也可用运行时 PC 减 `dlpi_addr` 得到相对 PC。若日志提供的是 PC 减 `dli_fbase`，需加回首个 LOAD 段的虚拟地址。用 `llvm-readelf -lW` 查看对应包内的库。本版 ARM64 的 mpv、Flutter、media_kit helper 依次为 `0x9c000`、`0xa0000`、`0x8000`。
 
 只有已核对的输入和输出 SHA-256 可以通过处理。未知库原样保留。显式指定替换库时，上游或本地库摘要不匹配会终止构建。升级依赖时，先在隔离构建中对照解码后的全部重定位三元组、动态符号、段对齐、代码和展开表，再用最低 API 和 16 KiB 页设备测试加载、回溯与播放，最后更新摘要。不要只复制一次构建打印出的哈希。
 
@@ -68,33 +68,42 @@ python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 - 视频验证结束后，使用应用界面切换简体中文和深色主题。检查设置、放送表、AniList、书签匣、首页的页面语义和截图，并重启进程核对偏好是否保留。
 - Windows 作业在启用对比时使用系统工具展开 ZIP，检查首次绘制后窗口可见且能响应。
 
-## ARM64 和 x86_64 的 EGL 修复
+## Android 播放器构建
 
-部分 Android 模拟器拒绝值为零的 `EGL_CONTEXT_FLAGS_KHR`。上游 [mpv 6b8bd807](https://github.com/mpv-player/mpv/commit/6b8bd8072fc2abcc14183f91e31f5823481e5614) 在首次创建上下文失败后，去掉该属性再试一次。修复保留 GPU 渲染和原有解码配置。CI 为 arm64-v8a 和 x86_64 指定重建库。armeabi-v7a 和 Windows 不受影响。本地未指定时使用插件自带的库，部分 Android 15 模拟器上可能只有声音或进度而无视频。
+部分 Android 模拟器拒绝值为零的 `EGL_CONTEXT_FLAGS_KHR`。上游 [mpv 6b8bd807](https://github.com/mpv-player/mpv/commit/6b8bd8072fc2abcc14183f91e31f5823481e5614) 在首次创建上下文失败后，去掉该属性再试一次。修复保留 GPU 渲染和原有解码配置。
 
-在 Linux x86_64 上从仓库根目录运行。使用 Python 3.12、Ninja、pkg-config、GNU tar、patch、curl、unzip、系统 C 编译器和 Android SDK 命令行工具。NDK r25c 只用于复建该播放器，应用本身仍使用 Flutter 指定的 NDK。
+Android 切换到视频输出时，mpv 可能从首帧前一秒开始重新读流。原版 FFmpeg n6.0 的 HLS 解复用器可能拒绝早于首段的时间，造成暂停在零秒。fMP4 切换或拖动时，过期的片段索引还可能使播放直接结束。[FFmpeg 补丁](ffmpeg-hls.patch)回移了上游的起点处理、关键帧时间修正和 MOV 分片索引重置及释放逻辑。它不修改解码器、画面输出方式或应用的播放状态。
+
+CI 为 arm64-v8a、armeabi-v7a 和 x86_64 指定重建库。ARMv7 保留原库的 ELF32 重定位格式。Windows 使用原来的播放器。本地未指定重建库时仍使用插件自带的播放器，可能在部分设备上遇到上述问题。
+
+在 Linux x86_64 上从仓库根目录运行。使用 Python 3.12、Make、Ninja、pkg-config、GNU tar、patch、curl、unzip、系统 C 编译器和 Android SDK 命令行工具。NDK r25c 只用于复建该播放器，应用本身仍使用 Flutter 指定的 NDK。
 
 ```bash
 sdkmanager 'ndk;25.2.9519653'
 work="$(mktemp -d)"
-for abi in arm64-v8a x86_64; do
+for abi in arm64-v8a armeabi-v7a x86_64; do
   python3 tool/android/build_mpv.py "$work/$abi" --abi "$abi" \
     --cache "$work/inputs" --jobs 2 --unstripped
 done
+export ORG_GRADLE_PROJECT_shioriArmMpv="$work/armeabi-v7a/fallback.so"
 export ORG_GRADLE_PROJECT_shioriArm64Mpv="$work/arm64-v8a/fallback.so"
 export ORG_GRADLE_PROJECT_shioriX64Mpv="$work/x86_64/fallback.so"
 ```
 
 保持环境变量并按常规流程构建 Release APK。取消变量后恢复随包提供的播放器。macOS 和 Windows 主机可在 Linux x86_64 容器或 WSL 中生成对应文件，再把变量设为主机构建可以访问的绝对路径。脚本使用独立临时目录，输出目录必须尚不存在。可通过 `--cache` 指定下载缓存，所有输入均校验 SHA-256。
 
-脚本从 [mpv 78d4374](https://github.com/mpv-player/mpv/tree/78d43740f52db817d98bcf24fb30a76ab6fa13ff) 编译，复用官方 `debug-symbols-default.zip` 内的静态依赖，应用 media-kit 源码中的 JavaVM 补丁，保留原始构建的版本、时间和配置文本供逐字节比对。加入 `--verify-control` 可额外生成 `upstream.so` 和未回移 EGL 补丁的 `rebuilt.so`。脚本校验对照库与官方库的 SHA-256 完全一致。下列摘要对应 APS2 处理之前的文件。
+脚本从 [mpv 78d4374](https://github.com/mpv-player/mpv/tree/78d43740f52db817d98bcf24fb30a76ab6fa13ff) 编译，复用官方 `debug-symbols-default.zip` 内的静态依赖，应用 media-kit 源码中的 JavaVM 补丁，保留原始构建的版本、时间和配置文本供逐字节比对。
+
+构建时只重编 FFmpeg 的 `libavformat/hls.o` 与 `libavformat/mov.o`。脚本先应用 media-kit 的原始补丁，校验这两个目标文件剥离调试信息后与官方静态库里的文件逐字节相同，再应用 Shiori 的补丁并替换这两个成员。其余成员及解码器、协议、格式注册表均沿用原版。加入 `--verify-control` 可额外生成 `upstream.so` 和未回移 EGL、HLS 修复的 `rebuilt.so`。脚本校验对照库与官方库的 SHA-256 完全一致。下列摘要对应 APS2 处理之前的文件。
 
 | libmpv | 字节 | SHA-256 |
 | --- | ---: | --- |
+| ARMv7 官方与对照 | 11,746,532 | `8aa2b23d16d941a8d685b8eb995b1cb31677ed3e28c55c776954eb1618ab1a2e` |
+| ARMv7 修复版 | 11,747,268 | `4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3` |
 | ARM64 官方与对照 | 12,369,680 | `adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1` |
-| ARM64 EGL 修复 | 12,369,680 | `74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2` |
+| ARM64 修复版 | 12,370,080 | `83c252a50302a94b3cfa5de0e50598d40c27caaa397fe7921c161d68b79ae69b` |
 | x86_64 官方与对照 | 15,816,336 | `f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5` |
-| x86_64 EGL 修复 | 15,816,368 | `16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f` |
+| x86_64 修复版 | 15,816,816 | `60fa5842a05284b35a7b4963750145e012729dd1dcf6164a14568ddc683d4016` |
 
 ## 对应源码与重新链接
 
@@ -128,7 +137,8 @@ for dep in ffmpeg mpv; do
     patch --batch --fuzz=0 -p1 -d "deps/$dep" < "$diff"
   done
 done
-# 生成带上游 EGL 回移的 ARM64 版本时执行下一行。重建官方未回移版本时跳过。
+# 下列两行使用 Shiori 的播放器修复。重建上游原版时跳过。
+patch --batch --fuzz=0 -p1 -d deps/ffmpeg < "$src/../tool/android/ffmpeg-hls.patch"
 patch --batch --fuzz=0 -p1 -d deps/mpv < "$src/egl.diff"
 cp flavors/default.sh scripts/ffmpeg.sh
 sed -i 's/sudo chmod/chmod/' build.sh
@@ -157,4 +167,4 @@ printf '%s\n' "$work/libmpv.so"
        path: /absolute/path/to/media_kit_libs_android_video
    ```
 
-3. 取消上文的两个 `ORG_GRADLE_PROJECT_shiori…Mpv` 变量，执行 `flutter clean` 和 `flutter pub get`，然后运行文首的 APK 构建命令。构建工具会原样保留未知摘要的播放器，无需改动白名单。解包检查各架构库及版本，使用自己的密钥签名并在独立设备安装。官方签名的应用无法直接升级为不同密钥签名的构建。
+3. 取消上文的三个 `ORG_GRADLE_PROJECT_shiori…Mpv` 变量，执行 `flutter clean` 和 `flutter pub get`，然后运行文首的 APK 构建命令。构建工具会原样保留未知摘要的播放器，无需改动白名单。解包检查各架构库及版本，使用自己的密钥签名并在独立设备安装。官方签名的应用无法直接升级为不同密钥签名的构建。

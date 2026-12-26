@@ -88,7 +88,8 @@ androidComponents {
         val split = providers.gradleProperty("split-per-abi").orNull.toBoolean()
         val targets = providers.gradleProperty("target-platform").orNull?.split(',')
         if (!split && targets != null && targets.size >= 3) {
-            variant.packaging.jniLibs.useLegacyPackaging.set(true)
+            variant.packaging.jniLibs.useLegacyPackaging
+                .set(true)
         }
     }
 }
@@ -109,26 +110,35 @@ flutter {
 
 // Do this in the staging tasks, before AGP aligns and signs the APK. Never
 // change the Flutter SDK, the pub cache or the input files of another task.
-abstract class ReleaseTools @Inject constructor(
-    val workers: WorkerExecutor,
-    val processes: ExecOperations,
-)
+abstract class ReleaseTools
+    @Inject
+    constructor(
+        val workers: WorkerExecutor,
+        val processes: ExecOperations,
+    )
 
 val releaseTools = objects.newInstance<ReleaseTools>()
 val toolDir = rootProject.file("../tool/android")
 val filterAssets = toolDir.resolve("filter_assets.dart")
 val packLibraries = toolDir.resolve("pack_libraries.dart")
-val flutterRoot = Properties().apply {
-    rootProject.file("local.properties").inputStream().use { load(it) }
-}.getProperty("flutter.sdk")
+val flutterRoot =
+    Properties()
+        .apply {
+            rootProject.file("local.properties").inputStream().use { load(it) }
+        }.getProperty("flutter.sdk")
 val executableSuffix = if (File.separatorChar == '\\') ".exe" else ""
 val dart = File(flutterRoot, "bin/cache/dart-sdk/bin/dart$executableSuffix")
 val toolsVersion = android.buildToolsVersion
-val zipalign = androidComponents.sdkComponents.sdkDirectory.map {
-    it.file("build-tools/$toolsVersion/zipalign$executableSuffix")
-}
-val patchedMpv = listOf("arm64" to "shioriArm64Mpv", "x64" to "shioriX64Mpv")
-    .mapNotNull { (target, key) ->
+val zipalign =
+    androidComponents.sdkComponents.sdkDirectory.map {
+        it.file("build-tools/$toolsVersion/zipalign$executableSuffix")
+    }
+val patchedMpv =
+    listOf(
+        "arm" to "shioriArmMpv",
+        "arm64" to "shioriArm64Mpv",
+        "x64" to "shioriX64Mpv",
+    ).mapNotNull { (target, key) ->
         providers.gradleProperty(key).orNull?.let { target to file(it) }
     }
 val supportsPackedRelocations = (android.defaultConfig.minSdk ?: 1) >= 23
@@ -151,15 +161,17 @@ tasks.configureEach {
         patchedMpv.forEach { (target, library) -> inputs.file(library).withPropertyName("mpv-$target") }
         doLast {
             releaseTools.workers.await()
-            val libraries = outputs.files.asFileTree.matching {
-                for (abi in listOf("arm64-v8a", "x86_64")) {
-                    include(
-                        "**/$abi/libflutter.so",
-                        "**/$abi/libmpv.so",
-                        "**/$abi/libmediakitandroidhelper.so",
-                    )
+            val libraries =
+                outputs.files.asFileTree.matching {
+                    if (patchedMpv.any { it.first == "arm" }) include("**/armeabi-v7a/libmpv.so")
+                    for (abi in listOf("arm64-v8a", "x86_64")) {
+                        include(
+                            "**/$abi/libflutter.so",
+                            "**/$abi/libmpv.so",
+                            "**/$abi/libmediakitandroidhelper.so",
+                        )
+                    }
                 }
-            }
             releaseTools.processes.exec {
                 commandLine(dart, packLibraries)
                 patchedMpv.forEach { (target, library) ->
@@ -176,9 +188,10 @@ tasks.configureEach {
         inputs.file(zipalign)
         doLast {
             releaseTools.workers.await()
-            val assets = outputs.files.asFileTree.matching {
-                include("**/flutter_assets/**/*.jar")
-            }
+            val assets =
+                outputs.files.asFileTree.matching {
+                    include("**/flutter_assets/**/*.jar")
+                }
             for (asset in assets) {
                 val optimized = temporaryDir.resolve(asset.name)
                 releaseTools.processes.exec {

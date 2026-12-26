@@ -1,4 +1,4 @@
-"""Backport mpv 6b8bd807 for media-kit v1.1.7 default on ARM64 and x86_64."""
+"""Rebuild media-kit v1.1.7 default with the upstream EGL and HLS fixes."""
 
 import argparse
 import hashlib
@@ -17,21 +17,34 @@ class Target(NamedTuple):
     stock: str
     patched: str
 
+    @property
+    def compiler(self):
+        if self.cpu == "arm":
+            return "armv7a-linux-androideabi21-clang"
+        return f"{self.cpu}-linux-android21-clang"
+
 
 TARGETS = {
+    "armeabi-v7a": Target(
+        "arm",
+        "Oct  4 2025 13:03:24",
+        "8aa2b23d16d941a8d685b8eb995b1cb31677ed3e28c55c776954eb1618ab1a2e",
+        "4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3",
+    ),
     "arm64-v8a": Target(
         "aarch64",
         "Oct  4 2025 13:05:44",
         "adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1",
-        "74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2",
+        "83c252a50302a94b3cfa5de0e50598d40c27caaa397fe7921c161d68b79ae69b",
     ),
     "x86_64": Target(
         "x86_64",
         "Oct  4 2025 13:11:32",
         "f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5",
-        "16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f",
+        "60fa5842a05284b35a7b4963750145e012729dd1dcf6164a14568ddc683d4016",
     ),
 }
+HLS_PATCH = Path(__file__).resolve().with_name("ffmpeg-hls.patch")
 NDK = "25.2.9519653"
 REVISION = "78d43740f52db817d98bcf24fb30a76ab6fa13ff"
 MEDIA_KIT = "fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768"
@@ -121,17 +134,15 @@ def prepare(cache: Path, prefix: Path, target: Target):
     include = prefix / "include"
     untar(f"mpv-{REVISION}.tar.gz", Path("mpv"))
     untar(f"libmpv-android-video-build-{MEDIA_KIT}.tar.gz", Path("kit"))
-    untar(f"FFmpeg-{FFMPEG}.tar.gz", include, "*/libav*/*.h", "*/libsw*/*.h")
+    untar(f"FFmpeg-{FFMPEG}.tar.gz", Path("ffmpeg"))
+    for patch in sorted(Path("kit/buildscripts/patches/ffmpeg").glob("*.patch")):
+        apply(patch, "ffmpeg")
     untar(
         f"libass-{LIBASS}.tar.gz",
         include / "ass",
         "*/libass/ass.h",
         "*/libass/ass_types.h",
         strip=2,
-    )
-    # FFmpeg sets these public ABI flags identically on both targets.
-    (include / "libavutil/avconfig.h").write_text(
-        "#pragma once\n#define AV_HAVE_BIGENDIAN 0\n#define AV_HAVE_FAST_UNALIGNED 1\n"
     )
     run("unzip", "-q", cache / "debug-symbols-default.zip", f"prefix/{prefix.name}/lib/*")
     run("unzip", "-q", cache / MESON, "-d", "tools")
@@ -145,9 +156,75 @@ def prepare(cache: Path, prefix: Path, target: Target):
     apply(Path("kit/buildscripts/patches/mpv/mpv_lavc_set_java_vm.patch"))
 
 
-def apply(patch: Path):
+def apply(patch: Path, directory="mpv"):
     with patch.open("rb") as stream:
-        run("patch", "--batch", "--fuzz=0", "-p1", cwd="mpv", stdin=stream)
+        run("patch", "--batch", "--fuzz=0", "-p1", cwd=directory, stdin=stream)
+
+
+def prepare_demuxers(prefix: Path, target: Target, jobs: int):
+    # Compile just these two translation units. Their original machine code
+    # and relocations must match the upstream .a before applying our patch.
+    # The original codec, protocol and format registries stay in the link.
+    build = Path("ffmpeg/_build")
+    build.mkdir()
+    cpu = {"arm": "armv7-a", "aarch64": "armv8-a", "x86_64": "generic"}[target.cpu]
+    triple = f"{target.cpu}-linux-android"
+    extra = []
+    if target.cpu == "arm":
+        triple += "eabi"
+        extra.append("--extra-cflags=-mfpu=neon -mcpu=cortex-a8")
+    flags = (
+        "--target-os=android --enable-cross-compile --ar=llvm-ar --nm=llvm-nm "
+        "--ranlib=llvm-ranlib --pkg-config=pkg-config --disable-x86asm "
+        "--disable-autodetect --disable-gpl --disable-nonfree --enable-version3 "
+        "--enable-static --disable-shared --disable-stripping --disable-everything "
+        "--disable-doc --disable-avdevice --disable-postproc --disable-programs "
+        "--disable-gray --disable-swscale-alpha --enable-small --enable-optimizations "
+        "--enable-runtime-cpudetect --enable-decoder=h263,mpeg4 --enable-zlib "
+        "--enable-jni --enable-mediacodec --enable-demuxer=mov,hls --enable-protocol=http "
+        "--enable-hwaccels --enable-bsfs --enable-network"
+    )
+    run(
+        "../configure",
+        f"--cross-prefix={triple}-",
+        f"--cc={target.compiler}",
+        *extra,
+        f"--arch={target.cpu}",
+        f"--cpu={cpu}",
+        *flags.split(),
+        cwd=build,
+    )
+    include = prefix / "include"
+    for directory in (
+        "libavcodec",
+        "libavfilter",
+        "libavformat",
+        "libavutil",
+        "libswresample",
+        "libswscale",
+    ):
+        dest = include / directory
+        dest.mkdir()
+        for header in Path("ffmpeg", directory).glob("*.h"):
+            shutil.copyfile(header, dest / header.name)
+    shutil.copyfile(build / "libavutil/avconfig.h", include / "libavutil/avconfig.h")
+    archive = prefix / "lib/libavformat.a"
+    objects = [Path("libavformat/hls.o"), Path("libavformat/mov.o")]
+
+    def rebuild(*, verify=False):
+        run("make", "-j", str(jobs), *objects, cwd=build)
+        if verify:
+            for obj in objects:
+                with Path("upstream.o").open("wb") as out:
+                    run("llvm-ar", "p", archive, obj.name, stdout=out)
+                run("llvm-strip", "--strip-debug", "upstream.o", "-o", "original.o")
+                run("llvm-strip", "--strip-debug", build / obj, "-o", "rebuilt.o")
+                if Path("original.o").read_bytes() != Path("rebuilt.o").read_bytes():
+                    raise ValueError(f"Upstream object mismatch: {obj}")
+        run("llvm-ar", "r", archive, *objects, cwd=build)
+
+    rebuild(verify=True)
+    return rebuild
 
 
 def configure(prefix: Path, target: Target):
@@ -172,8 +249,8 @@ buildtype = 'release'
 wrap_mode = 'nodownload'
 c_link_args = ['-Wl,-O1,--icf=safe', '-Wl,-z,max-page-size=16384', '-Wl,--threads=1']
 [binaries]
-c = '{target.cpu}-linux-android21-clang'
-cpp = '{target.cpu}-linux-android21-clang++'
+c = '{target.compiler}'
+cpp = '{target.compiler}++'
 ar = 'llvm-ar'
 nm = 'llvm-nm'
 strip = 'llvm-strip'
@@ -181,7 +258,7 @@ pkg-config = 'pkg-config'
 [host_machine]
 system = 'android'
 cpu_family = '{target.cpu}'
-cpu = '{target.cpu}'
+cpu = '{"armv7a" if target.cpu == "arm" else target.cpu}'
 endian = 'little'
 """)
     flags = (
@@ -239,7 +316,7 @@ def main():
     tools = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
     if f"Pkg.Revision = {NDK}" not in (ndk / "source.properties").read_text().splitlines():
         parser.error(f"Expected NDK {NDK} in {ndk}")
-    if not (tools / f"{target.cpu}-linux-android21-clang").is_file():
+    if not (tools / target.compiler).is_file():
         parser.error(f"Missing Linux x86_64 NDK binaries in {tools}")
     with tempfile.TemporaryDirectory(prefix="shiori-mpv-") as work:
         root = Path(work).resolve()
@@ -272,6 +349,7 @@ def main():
         )
         os.chdir(root)
         prepare(cache, prefix, target)
+        rebuild_demuxers = prepare_demuxers(prefix, target, args.jobs)
         configure(prefix, target)
 
         artifacts = []
@@ -292,6 +370,8 @@ def main():
         if args.verify_control:
             artifacts.append(Path("upstream.so"))
             build("rebuilt", target.stock)
+        apply(HLS_PATCH, "ffmpeg")
+        rebuild_demuxers()
         apply(cache / "egl.diff")
         build("fallback", target.patched)
         output.mkdir(parents=True)

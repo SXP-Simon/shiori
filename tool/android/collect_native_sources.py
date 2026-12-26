@@ -72,6 +72,7 @@ def main():
     files = {
         "NOTICES": notices,
         "tool/android/README.md": guide,
+        "tool/android/ffmpeg-hls.patch": here / "ffmpeg-hls.patch",
         "tool/android/build_mpv.py": here / "build_mpv.py",
         "tool/android/collect_native_sources.py": Path(__file__).resolve(),
     }

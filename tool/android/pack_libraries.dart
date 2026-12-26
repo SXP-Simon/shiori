@@ -7,25 +7,29 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
-// Only process the exact stripped ELF64 inputs that we have verified. A Flutter,
-// NDK or media_kit update builds with the stock libraries until revalidated.
-// Each original SHA-256 maps to its independently checked APS2 result.
+// Only replace players whose stripped inputs and rebuilds we have verified.
+// ARMv7 takes the playback fixes without the ELF64 relocation transformation.
+const _stockArm =
+    '8aa2b23d16d941a8d685b8eb995b1cb31677ed3e28c55c776954eb1618ab1a2e';
+const _fixedArm =
+    '4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3';
 const _stockArm64 =
     'adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1';
 const _fixedArm64 =
-    '74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2';
+    '83c252a50302a94b3cfa5de0e50598d40c27caaa397fe7921c161d68b79ae69b';
 const _stockX64 =
     'f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5';
 const _fixedX64 =
-    '16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f';
+    '60fa5842a05284b35a7b4963750145e012729dd1dcf6164a14568ddc683d4016';
 
+// Each original ELF64 SHA-256 maps to its independently checked APS2 result.
 const _verified = {
   // Flutter 3.44.8, NDK 28.2.13676358 and media_kit_libs_android_video 1.3.8.
   // arm64-v8a: libflutter, libmpv, libmediakitandroidhelper.
   'ac977ad375350cf07a9cb88b60530f2e035423eb22932af48c60426d5010ac20':
       '87aff410a049705d942ccac4f501dc7590d09637382ed746ff1415cf6bf0a799',
   _fixedArm64:
-      '5142c2f2be6742b85a2d67a1f56c874e0118df664350cff82fb5bcb4b6d2c917',
+      '5e38fae41eaa3d924915234014dd680f23b209bc097009b9fd4f57b85384a027',
   _stockArm64:
       'e8c502e3bf0bb8a13634bf6ea247c05c0522c974d996ed4cedfcb7adb3573ee8',
   'ab55b1d34665dba8fa7a451e82c466ee71b9698e7da6c9a3cb68a7c0ee7610d4':
@@ -34,12 +38,12 @@ const _verified = {
   'f8de979f11c4d2c4d4d3a54b5cfdb793273c280e1a3b12592774bacce7dae56b':
       '03b9ae377d4361003739ec3c3ff0428250b226dc2a26ae2f4cbd7c9df71e63a0',
   _stockX64: '19b378fd7199c5949579a50d928372502f3a625556f935cc13b15a4fa26b5d65',
-  _fixedX64: 'c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a',
+  _fixedX64: '35ca25a73b7a7823a53260205b28fe0bfa8084fe5680cb2d7073680622473bb8',
   '6ca2d827a892b8ddd60df64fab81456ad6fd05180dd6c4a0974549858025abc9':
       '1ac7981e0a15ca52ac498ea917f04e470f3cc2567d2a9785453c6986fa384e0a',
 };
 
-/// Optionally apply mpv's upstream EGL fallback. Verify both the previously
+/// Optionally apply upstream EGL and HLS fixes. Verify both the previously
 /// packaged input and the locally compiled replacement for the selected ABI.
 void main(List<String> arguments) {
   final replacements = <String, File>{};
@@ -50,6 +54,7 @@ void main(List<String> arguments) {
         throw ArgumentError('Missing player path: $path');
       }
       final abi = switch (path.substring(0, separator)) {
+        '--mpv-arm' => 'armeabi-v7a',
         '--mpv-arm64' => 'arm64-v8a',
         '--mpv-x64' => 'x86_64',
         _ => throw ArgumentError('Unknown player option: $path'),
@@ -64,10 +69,13 @@ void main(List<String> arguments) {
     final abi = segments.length < 2 ? '' : segments[segments.length - 2];
     final patched = segments.last == 'libmpv.so' ? replacements[abi] : null;
     if (patched != null) {
-      final (stock, fixed) = abi == 'arm64-v8a'
-          ? (_stockArm64, _fixedArm64)
-          : (_stockX64, _fixedX64);
-      final alreadyFixed = digest == _verified[fixed];
+      final (stock, fixed) = switch (abi) {
+        'armeabi-v7a' => (_stockArm, _fixedArm),
+        'arm64-v8a' => (_stockArm64, _fixedArm64),
+        'x86_64' => (_stockX64, _fixedX64),
+        _ => throw ArgumentError('Unknown player ABI: $abi'),
+      };
+      final alreadyFixed = digest == (_verified[fixed] ?? fixed);
       if (!alreadyFixed && digest != stock && digest != _verified[stock]) {
         throw StateError(
           'Revalidate the $abi mpv source before replacing $path',
@@ -78,6 +86,10 @@ void main(List<String> arguments) {
         throw StateError('Unexpected $abi mpv build');
       }
       if (alreadyFixed) continue;
+      if (abi == 'armeabi-v7a') {
+        _replace(file, replacement);
+        continue;
+      }
       input = replacement;
       digest = fixed;
     }
@@ -95,12 +107,16 @@ void main(List<String> arguments) {
     if (sha256.convert(result).toString() != expected) {
       throw StateError('Unexpected APS2 output for $path');
     }
-    // Never rewrite a hard-linked input or leave a half-written library.
-    final tmp = File('$path.packed');
-    tmp.writeAsBytesSync(result);
-    tmp.renameSync(path);
+    _replace(file, result);
     stdout.writeln('APS2 $path saved ${input.length - result.length} bytes');
   }
+}
+
+// Never rewrite a hard-linked input or leave a half-written library.
+void _replace(File file, Uint8List contents) {
+  final tmp = File('${file.path}.packed');
+  tmp.writeAsBytesSync(contents);
+  tmp.renameSync(file.path);
 }
 
 extension on ByteData {

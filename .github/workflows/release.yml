@@ -76,26 +76,25 @@ jobs:
           flutter config --no-analytics
           flutter pub get --enforce-lockfile
 
-      - name: Rebuild ARM64 and x86_64 mpv with the upstream EGL fallback
+      - name: Rebuild Android players with upstream EGL and HLS fixes
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          TRACE_PLAYER: ${{ inputs.trace_player && inputs.compare_packaging }}
         run: |
           set -euo pipefail
-          if [[ "$TRACE_PLAYER" == true ]]; then python3 tool/android/trace_player.py native; fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;25.2.9519653'
           cache="$RUNNER_TEMP/mpv-inputs"
           output="$RUNNER_TEMP/shiori-mpv"
           tools="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          for abi in arm64-v8a x86_64; do
+          for abi in arm64-v8a armeabi-v7a x86_64; do
             python3 tool/android/build_mpv.py "$output/$abi" --abi "$abi" \
               --cache "$cache" --jobs 2 --unstripped
-            # Preserve symbols from this exact link. Even a small EGL change
+            # Preserve symbols from this exact link. Even a small source change
             # can move FFmpeg frames relative to media-kit's debug archive.
             "$tools/llvm-objcopy" --only-keep-debug "$output/$abi/fallback-unstripped.so" \
               "$output/libmpv.$abi.debug"
           done
-          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -fi 0x95f388 | grep -Fx ff_mov_read_stsd_entries
+          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -fi 0x95f40c | grep -Fx ff_mov_read_stsd_entries
+          echo "ORG_GRADLE_PROJECT_shioriArmMpv=$output/armeabi-v7a/fallback.so" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_shioriArm64Mpv=$output/arm64-v8a/fallback.so" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/x86_64/fallback.so" >> "$GITHUB_ENV"
           python3 tool/android/collect_native_sources.py \
@@ -244,8 +243,9 @@ jobs:
               unzip -p "dist/Shiori-$TAG-universal.apk" "$entry" | cmp - "$RUNNER_TEMP/checked.so"
               # Also catch an AGP task rename that skips both transformations.
               case "$abi/$lib" in
-                x86_64/libmpv) expected=c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a ;;
-                arm64-v8a/libmpv) expected=5142c2f2be6742b85a2d67a1f56c874e0118df664350cff82fb5bcb4b6d2c917 ;;
+                armeabi-v7a/libmpv) expected=4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3 ;;
+                x86_64/libmpv) expected=35ca25a73b7a7823a53260205b28fe0bfa8084fe5680cb2d7073680622473bb8 ;;
+                arm64-v8a/libmpv) expected=5e38fae41eaa3d924915234014dd680f23b209bc097009b9fd4f57b85384a027 ;;
                 *) continue ;;
               esac
               echo "$expected  $RUNNER_TEMP/checked.so" | sha256sum -c -

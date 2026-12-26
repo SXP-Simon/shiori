@@ -26,10 +26,13 @@ Shiori build changes, 2026-12-26
 Selected Android release libraries use Android packed ELF relocations (APS2).
 Libraries with both symbol lookup tables keep the GNU hash index.
 On ARM64, the dynamic symbol table omits FFmpeg's private ff_ definitions.
-The optional ARM64 and x86_64 builds backport mpv's EGL context fallback, by sfan5,
+The optional Android player builds backport mpv's EGL context fallback, by sfan5,
 from https://github.com/mpv-player/mpv/commit/6b8bd8072fc2abcc14183f91e31f5823481e5614
 It retries without EGL_CONTEXT_FLAGS_KHR after a context creation failure.
-Other architectures retain their original mpv source.
+These builds also backport FFmpeg HLS playlist start and keyframe handling,
+and MOV fragment reset and cleanup. See tool/android/ffmpeg-hls.patch for
+the changes, their authors and the upstream commits. The changes retain
+the FFmpeg license above.
 
 For source, build options, replacement and relinking instructions see the
 tool/android/README.md in the corresponding Shiori source revision at

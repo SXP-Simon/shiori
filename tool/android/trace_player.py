@@ -13,36 +13,6 @@ def edit(file, *edits):
     path.write_text(source)
 
 
-def native():
-    hashes = (
-        (
-            "74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2",
-            "677106a8a2f9ec95f22a979559694608e3d4f2f8bf0fb1099ffc6c94789662e1",
-        ),
-        (
-            "16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f",
-            "caf33cf4053b403031b76f50428b743c039ffd419b5220141d966a2bc5962673",
-        ),
-        (
-            "5142c2f2be6742b85a2d67a1f56c874e0118df664350cff82fb5bcb4b6d2c917",
-            "4dd1b67dced5493a2361b2cadb7502bcd6821341a49a8e6ddecc3986fc523bca",
-        ),
-        (
-            "c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a",
-            "db12fce03a197141b4f2aae5342359f6061d9b70ee88731c9c06bb6c40194d46",
-        ),
-    )
-    edit(
-        "tool/android/build_mpv.py",
-        *hashes[:2],
-        (
-            '        apply(cache / "egl.diff")',
-            '        apply(cache / "egl.diff")\n        apply(Path(__file__).resolve().with_name("hls-preroll.patch"))',
-        ),
-    )
-    edit("tool/android/pack_libraries.dart", *hashes)
-
-
 def app():
     edit(
         "lib/ui/screens/theater_screen.dart",
@@ -128,4 +98,4 @@ def device():
 
 
 if __name__ == "__main__":
-    {"app": app, "device": device, "native": native}[sys.argv[1]]()
+    {"app": app, "device": device}[sys.argv[1]]()
