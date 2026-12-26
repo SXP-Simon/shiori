@@ -205,8 +205,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     if (item.dubCount > 0)
                                       'DUB ${item.dubCount}',
                                   ];
-                                  final badgeText = countParts.isNotEmpty
-                                      ? '$featured · ${countParts.join(' / ')}'
+                                  final counts = countParts.join(' / ');
+                                  final badgeText = counts.isNotEmpty
+                                      ? '$featured · $counts'
                                       : item.latestEp.trim().isNotEmpty
                                       ? '$featured · ${item.latestEp.trim()}'
                                       : featured;
@@ -222,6 +223,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     backdropUrl: item.backdropUrl,
                                     posterUrl: item.posterUrl,
                                     badgeText: badgeText,
+                                    compactBadgeText: counts,
                                   );
                                 }).toList(),
                                 height: NouveauPosterLayout.spotlightHeight(
