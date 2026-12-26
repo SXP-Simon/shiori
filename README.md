@@ -1,54 +1,77 @@
-# Shiori（栞）
+# Shiori 栞
 
-Shiori 是一款支持 Android 和 Windows 的英文番剧客户端，可以按日期追番、搜索片名并从上次停下的位置继续播放。
+**English** · [简体中文](README.zh-CN.md) · [Download for Android and Windows](https://github.com/SXP-Simon/shiori/releases/latest)
 
-## 下载
+Shiori is an anime app for Android and Windows. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
-[下载最新版](https://github.com/SXP-Simon/shiori/releases/latest) · [v0.0.3 发行说明](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.3) · [SHA-256 校验文件](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/SHA256SUMS.txt)
+![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop.png)
 
-| 平台 | 安装包 | 适用设备与安装方式 |
-| --- | --- | --- |
-| Android ARM64 | [arm64-v8a.apk](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/Shiori-v0.0.3-arm64-v8a.apk) | 适合大多数近年的安卓手机 |
-| Android 通用版 | [universal.apk](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/Shiori-v0.0.3-universal.apk) | 支持 ARM64、ARMv7 和 x86_64，不确定设备架构时选用 |
-| Windows x64 | [windows-x64.zip](https://github.com/SXP-Simon/shiori/releases/download/v0.0.3/Shiori-v0.0.3-windows-x64.zip) | 完整解压后运行 `shiori.exe` |
+## Get started
 
-## 界面截图
+Choose a package from the [latest release](https://github.com/SXP-Simon/shiori/releases/latest).
 
-![宽屏首页，左侧为导航栏，右侧为推荐、续播和更新列表](docs/preview/desktop.png)
+- **Android** — Choose the ARM64 APK for most phones or the universal APK if you’re unsure.
+- **Windows** — Extract the entire x64 ZIP and run `shiori.exe`.
 
-| 手机首页 | 深色筛选面板 | 偏好设置 |
+Shiori starts in English. Switch to Simplified Chinese in **Settings → Language**. You can choose English or romaji titles and set your preferred audio separately.
+
+| Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
-| ![青瓷森林主题的首页和续播进度](docs/preview/home.png) | ![紫藤鸢尾主题的筛选面板](docs/preview/discover.png) | ![外观、语言和规则源设置](docs/preview/settings.png) |
+| ![Featured anime and the latest episodes](docs/preview/home.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/discover.png) | ![Azure theme, language and appearance controls](docs/preview/settings.png) |
 
-截图由 Flutter 界面测试渲染，续播记录为示例数据。手机首页可直接打开搜索和历史。桌面上可用鼠标拖动横向列表，聚焦推荐区后可用方向键翻页。
+## Watching in Shiori
 
-## 功能
+- **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
+- **Keep your place.** Save shows to your library and resume from your watch history. Shiori remembers the playback source you chose for each series.
+- **Watch offline.** Select episodes and an audio track on the series page. Manage supported downloads under **Library → Offline**.
+- **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
 
-- **发现番剧**　浏览首页推荐、最新更新和热度榜单，按片名搜索或按题材、类型和音轨筛选。也可以点击骰子随机选片。
-- **每日放送表**　按日期查看播出安排，在东京时间（JST）与本地时间之间切换。
-- **播放与续播**　使用 `media_kit` 原生播放，自动保存播放进度，支持倍速、字幕和跳过片头。桌面端可单击暂停、双击全屏，手机上可横屏播放并使用手势调节。
-- **播放线路**　每部番剧分别记住手动选择的线路。Android 端的 Web 播放菜单适配竖屏小窗。
-- **追番与历史**　在本地收藏番剧、查看观看历史，也可以单独移除某条记录。
-- **外观与语言**　四套配色均支持浅色、深色和跟随系统。标题可切换英文名与日文罗马音，内置霞鹜文楷与 Playfair Display 字体。
-- **自定义规则**　支持导入和测试兼容 `KazumiRules` 格式的 XPath 规则。
+## AniList in Shiori
 
-## 本地构建
+Paste an AniList link into search to open a title, character, staff member, studio, profile or discussion. On Android, you can also share the link to Shiori. Select **Find in Shiori** on an anime page to look for a matching playback source.
 
-项目使用 Flutter `3.44.8`，并在锁文件中固定了 [shiori_ui 的提交](https://github.com/SXP-Simon/shiori-ui/commit/b262cdf71504653012d2116483aeb8a181d51d2e)。请在 Windows 上构建桌面端。
+### Cast and voice actors
 
-```powershell
+Open a matched series and scroll past the episodes. Tap a portrait to see the character’s appearances, or tap the actor’s name to explore their voice roles and production credits. Choose **All** to filter the cast by role and language.
+
+| Episodes and cast | Character | Voice actor |
+| :---: | :---: | :---: |
+| ![Cast between the episode list and watch order](docs/preview/cast.png) | ![Miyu Suzuki’s profile with appearances and voice actors](docs/preview/character.png) | ![Sayumi Suzushiro’s voice roles and staff credits](docs/preview/voice-actor.png) |
+
+### Lists and recommendations
+
+Browse public pages without signing in, or enter a username for a read-only view. Connect your own account in **AniList → Sync** to edit anime and manga lists, rate titles, save favorites and optionally sync watch progress.
+
+**You might also like** appears below series details and in the player. Community picks come first. If a title has no votes, Shiori can suggest anime with similar themes and labels them separately.
+
+| AniList title | Watch progress | Community picks |
+| :---: | :---: | :---: |
+| ![Anime details with the source search, favorite and trailer buttons](docs/preview/anilist-media.png) | ![Edit status, episode progress, score, notes and privacy](docs/preview/tracking.png) | ![Recommend a title or vote on an existing recommendation](docs/preview/recommendations.png) |
+
+### Activity and discussions
+
+Read posts with inline images, reveal spoilers when you’re ready and follow nested replies. Open an image to zoom in, or jump straight to a linked comment. With a connected account you can reply, quote, like, subscribe, write reviews and manage your own posts.
+
+| Activity | Forum thread | Title statistics |
+| :---: | :---: | :---: |
+| ![A post with an image, a hidden spoiler and replies](docs/preview/activity.png) | ![A thread with a collapsible reply and quote controls](docs/preview/thread.png) | ![Watch status and score distributions for an anime](docs/preview/stats.png) |
+
+*Screenshots show the English interface in the Azure theme. They were rendered from the app’s Flutter screens with sample posts and viewing progress.*
+
+## Build from source
+
+Install Flutter and the toolchain for your target platform. Build the Windows app on Windows. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
+
+```sh
 flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 
 # Android
-flutter build apk --release --split-per-abi
 flutter build apk --release
 
 # Windows
 flutter build windows --release
 ```
 
-## 声明
-
-本项目仅用于个人学习与交流，不提供或托管任何受版权保护的音视频内容。
+Shiori is an independent client. It does not host video content. Availability and offline support depend on the source you use.
