@@ -41,6 +41,8 @@ Version? parseAppVersion(String value) {
   }
 }
 
+const _androidApkAbis = {'arm64-v8a', 'armeabi-v7a', 'x86_64'};
+
 class UpdateTarget {
   const UpdateTarget(this.os, this.arch);
 
@@ -50,24 +52,20 @@ class UpdateTarget {
   String get platform => '$os-$arch';
 
   /// Ordered asset suffix candidates for this platform (most specific first).
-  List<String> get preferredSuffixes => switch ('$os-$arch') {
-    'android-arm64-v8a' => const ['arm64-v8a.apk', 'universal.apk'],
-    'android-armeabi-v7a' => const ['universal.apk'],
-    'android-x86_64' => const ['universal.apk'],
-    'android-unknown' => const ['universal.apk'],
-    'windows-x64' => const ['windows-x64.zip'],
+  List<String> get preferredSuffixes => switch (os) {
+    'android' => [
+      if (_androidApkAbis.contains(arch)) '$arch.apk',
+      'universal.apk',
+    ],
+    'windows' when arch == 'x64' => const ['windows-x64.zip'],
     _ => const [],
   };
 }
 
 UpdateTarget androidUpdateTarget(List<String> abis) {
+  // Build.SUPPORTED_ABIS already ranks native and translated architectures.
   for (final abi in abis) {
-    if (abi == 'arm64-v8a') return const UpdateTarget('android', 'arm64-v8a');
-  }
-  for (final abi in abis) {
-    if (abi == 'armeabi-v7a' || abi == 'x86_64') {
-      return UpdateTarget('android', abi);
-    }
+    if (_androidApkAbis.contains(abi)) return UpdateTarget('android', abi);
   }
   return const UpdateTarget('android', 'unknown');
 }
@@ -86,6 +84,24 @@ class ReleaseAsset {
   final String name;
   final Uri url;
   final int size;
+
+  bool get isDownloadable =>
+      isReleaseAssetUrl(url) &&
+      url.pathSegments.last == name &&
+      RegExp(r'^Shiori-[\w.\-]+$').hasMatch(name) &&
+      size > 0 &&
+      size <= 1024 * 1024 * 1024;
+
+  /// A gzip transport is useful only for a single-ABI APK. Keep the signed
+  /// APK as the package to install, even when downloading its compressed copy.
+  bool acceptsGzip(ReleaseAsset compressed) =>
+      isDownloadable &&
+      _androidApkAbis.any((abi) => name.endsWith('-$abi.apk')) &&
+      compressed.isDownloadable &&
+      compressed.name == '$name.gz' &&
+      compressed.url == url.resolve(compressed.name) &&
+      size - compressed.size >= 256 * 1024 &&
+      compressed.size * 100 <= size * 95;
 }
 
 class AppRelease {
@@ -127,15 +143,37 @@ class AppRelease {
     }
     return null;
   }
+
+  /// Metadata-only candidate. Downloading it also requires both checksums.
+  ReleaseAsset? gzipFor(UpdateTarget target, ReleaseAsset package) {
+    if (target.os != 'android' ||
+        !package.name.endsWith('-${target.arch}.apk') ||
+        asset('SHA256SUMS.txt') == null) {
+      return null;
+    }
+    final gzip = asset('${package.name}.gz');
+    return gzip != null && package.acceptsGzip(gzip) ? gzip : null;
+  }
 }
 
 class VerifiedPackage {
-  const VerifiedPackage(this.asset, {this.sha256});
+  const VerifiedPackage(
+    this.asset, {
+    this.sha256,
+    this.gzipAsset,
+    this.gzipSha256,
+  });
 
   final ReleaseAsset asset;
 
   /// Lowercase 64-char SHA-256 hex digest from `SHA256SUMS.txt` when available.
   final String? sha256;
+
+  final ReleaseAsset? gzipAsset;
+  final String? gzipSha256;
+
+  ReleaseAsset get transferAsset => gzipAsset ?? asset;
+  int get transferSize => transferAsset.size;
 }
 
 bool isReleaseAssetUrl(Uri uri) =>
@@ -143,6 +181,7 @@ bool isReleaseAssetUrl(Uri uri) =>
     uri.host == 'github.com' &&
     !uri.hasPort &&
     uri.userInfo.isEmpty &&
+    uri.pathSegments.length == 6 &&
     uri.path.startsWith('/$shioriReleaseRepository/releases/download/');
 
 class DownloadCancellation {

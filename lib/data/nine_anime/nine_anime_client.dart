@@ -1,4 +1,7 @@
+import 'dart:isolate' show IsolateSpawnException;
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'package:shiori/data/nine_anime/nine_anime_parser.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -8,7 +11,7 @@ import 'package:shiori/models/anime_models.dart';
 class NineAnimeClient {
   NineAnimeClient({Dio? dio, NineAnimeParser? parser})
     : _dio = dio ?? _createDefaultDio(),
-      _parser = parser ?? const NineAnimeParser();
+      _customParser = parser;
 
   static const String baseUrl = NineAnimeParser.baseUrl;
 
@@ -17,7 +20,8 @@ class NineAnimeClient {
       '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
   final Dio _dio;
-  final NineAnimeParser _parser;
+  final NineAnimeParser? _customParser;
+  NineAnimeParser get _parser => _customParser ?? const NineAnimeParser();
 
   static Dio _createDefaultDio() {
     return Dio(
@@ -40,8 +44,22 @@ class NineAnimeClient {
 
   Future<HomeFeed> fetchHome() async {
     final response = await _getWithRetry('$baseUrl/home');
-    return _parser.parseHomeHtml(response.data ?? '');
+    final html = response.data ?? '';
+    // Avoid spawning an isolate for small responses. Injected parsers can
+    // depend on state that must remain on the caller's isolate.
+    if (_customParser != null || kIsWeb || html.length < 16 * 1024) {
+      return _parser.parseHomeHtml(html);
+    }
+    try {
+      return await compute(_parseHome, html, debugLabel: 'Shiori.parseHome');
+    } on IsolateSpawnException {
+      return _parser.parseHomeHtml(html);
+    }
   }
+
+  // Send only the HTML to the worker. Keep Dio and its native resources here.
+  static HomeFeed _parseHome(String html) =>
+      const NineAnimeParser().parseHomeHtml(html);
 
   Future<List<ScheduleEntry>> fetchSchedule(DateTime jstDate) async {
     final dateJst = _formatDate(jstDate);

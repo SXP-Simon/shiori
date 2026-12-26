@@ -10,7 +10,7 @@ Shiori is an anime app for Android and Windows. Check what airs today, pick up a
 
 Choose a package from the [latest release](https://github.com/SXP-Simon/shiori/releases/latest).
 
-- **Android** — Choose the ARM64 APK for most phones or the universal APK if you’re unsure.
+- **Android** — Choose `arm64-v8a` for most phones, `armeabi-v7a` for 32-bit ARM devices or `x86_64` for 64-bit x86 devices and emulators. If you’re unsure, the `universal` APK covers all three. For manual installation, download a file ending in `.apk`. Shiori uses the smaller `.apk.gz` files for in-app updates.
 - **Windows** — Extract the entire x64 ZIP and run `shiori.exe`.
 
 Shiori starts in English. Switch to Simplified Chinese in **Settings → Language**. You can choose English or romaji titles and set your preferred audio separately.

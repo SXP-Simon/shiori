@@ -34,12 +34,12 @@ class AppController extends ChangeNotifier {
        store = store ?? LocalShelfStore(),
        anilist = anilist ?? AniListClient() {
     this.anilist.onUnauthorized = _verifyAniListSession;
+    // Progress is local to download and update controls. Rebuilding the entire
+    // app for each segment also interrupts work on unrelated screens.
     this.downloads =
         downloads ??
         HlsDownloadManager(resolver: this.resolver, store: this.store);
-    this.downloads.addListener(notifyListeners);
     this.updates = updates ?? UpdateController();
-    this.updates.addListener(notifyListeners);
   }
 
   final NineAnimeClient client;
@@ -63,6 +63,7 @@ class AppController extends ChangeNotifier {
 
   final List<AnimeCardItem> _bookmarks = <AnimeCardItem>[];
   final Map<String, WatchProgress> _progressMap = <String, WatchProgress>{};
+  WatchProgress? _lastStoredProgress;
   final Map<String, String> _preferredSources = <String, String>{};
   final List<KazumiRule> _rules = <KazumiRule>[];
   int _activeRuleIndex = 0;
@@ -125,8 +126,6 @@ class AppController extends ChangeNotifier {
     if (anilist.onUnauthorized == _verifyAniListSession) {
       anilist.onUnauthorized = null;
     }
-    downloads.removeListener(notifyListeners);
-    updates.removeListener(notifyListeners);
     updates.dispose();
     _accountRequest++;
     aniListSession.dispose();
@@ -134,6 +133,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> bootstrap({bool fetchRemote = true}) async {
+    final builtIn = _builtInRule();
     await store.init();
 
     final pIdx = store.loadPaletteIndex();
@@ -162,11 +162,13 @@ class AppController extends ChangeNotifier {
     _anilistUser = store.loadAniListUser();
     _anilistAutoSync = store.loadAniListAutoSync();
     _anilistPublicUpdates = store.loadAniListPublicUpdates();
-    downloads.loadPersisted();
-
     _homeFeed = store.loadCachedHome();
+    await downloads.loadPersisted();
 
-    await _loadRules();
+    _rules
+      ..clear()
+      ..add(await builtIn)
+      ..addAll(store.loadCustomRules());
     notifyListeners();
 
     if (fetchRemote) {
@@ -174,35 +176,31 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadRules() async {
-    _rules.clear();
+  Future<KazumiRule> _builtInRule() async {
     try {
       final raw = await rootBundle.loadString('assets/rules/9anime_ms.json');
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
-        _rules.add(KazumiRule.fromJson(decoded, builtIn: true));
+        return KazumiRule.fromJson(decoded, builtIn: true);
       }
     } catch (_) {
-      // Fallback built-in rule if asset bundle is unavailable in isolated unit tests.
-      _rules.add(
-        const KazumiRule(
-          api: '5',
-          type: 'anime',
-          name: '9anime.ms',
-          version: '1.0',
-          baseURL: 'https://9anime.ms/',
-          searchURL: 'https://9anime.ms/search?q=@keyword',
-          searchList: "//article[@class='ix-card']",
-          searchName: './/h3/a',
-          searchResult: './/h3/a',
-          searchCover: './/img',
-          chapterRoads: '//div[@data-ix-eplist]',
-          chapterResult: ".//a[@class='ix-ep']",
-          builtIn: true,
-        ),
-      );
+      // Fall back to the bundled source defaults if the asset cannot be read.
     }
-    _rules.addAll(store.loadCustomRules());
+    return const KazumiRule(
+      api: '5',
+      type: 'anime',
+      name: '9anime.ms',
+      version: '1.0',
+      baseURL: 'https://9anime.ms/',
+      searchURL: 'https://9anime.ms/search?q=@keyword',
+      searchList: "//article[@class='ix-card']",
+      searchName: './/h3/a',
+      searchResult: './/h3/a',
+      searchCover: './/img',
+      chapterRoads: '//div[@data-ix-eplist]',
+      chapterResult: ".//a[@class='ix-ep']",
+      builtIn: true,
+    );
   }
 
   Future<void> refreshHome() async {
@@ -212,7 +210,14 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       final feed = await client.fetchHome();
+      // A challenge page or an incomplete response can parse as an empty feed.
+      // Preserve the last usable home both in memory and on disk.
+      if (feed.isEmpty) {
+        _homeError = 'Empty home feed';
+        return;
+      }
       _homeFeed = feed;
+      notifyListeners();
       await store.saveCachedHome(feed);
     } catch (e) {
       _homeError = e.toString();
@@ -535,19 +540,42 @@ class AppController extends ChangeNotifier {
     await store.saveBookmarks(_bookmarks);
   }
 
-  Future<void> saveProgress(WatchProgress progress) async {
+  Future<void> saveProgress(
+    WatchProgress progress, {
+    bool periodic = false,
+  }) async {
     final existing = _progressMap[progress.slug];
+    // A paused player still ticks. Skip only an unchanged checkpoint whose
+    // write succeeded. Navigation, seeks and metadata changes still save.
+    if (periodic &&
+        existing != null &&
+        identical(existing, _lastStoredProgress) &&
+        existing.episodeNumber == progress.episodeNumber &&
+        existing.episodeWatchUrl == progress.episodeWatchUrl &&
+        existing.positionSeconds == progress.positionSeconds &&
+        existing.durationSeconds == progress.durationSeconds &&
+        existing.audio == progress.audio &&
+        existing.infoUrl == progress.infoUrl &&
+        existing.enTitle == progress.enTitle &&
+        existing.jpTitle == progress.jpTitle &&
+        existing.posterUrl == progress.posterUrl &&
+        existing.backdropUrl == progress.backdropUrl &&
+        existing.watchedEpisodes.containsAll(progress.watchedEpisodes)) {
+      return;
+    }
     final mergedWatched = <int>{
       ...?existing?.watchedEpisodes,
       ...progress.watchedEpisodes,
       progress.episodeNumber,
     };
-    _progressMap[progress.slug] = progress.copyWith(
+    final next = progress.copyWith(
       watchedEpisodes: mergedWatched,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
+    _progressMap[progress.slug] = next;
     notifyListeners();
     await store.saveProgressMap(_progressMap);
+    _lastStoredProgress = next;
   }
 
   Future<void> removeProgress(String slug) async {

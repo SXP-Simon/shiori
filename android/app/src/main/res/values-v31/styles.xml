@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="ShioriBaseTheme">
+        <item name="android:windowSplashScreenBackground">@color/shiori_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/animated_launch_bookmark</item>
+        <item name="android:windowSplashScreenAnimationDuration">720</item>
+    </style>
+</resources>

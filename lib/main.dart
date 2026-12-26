@@ -2,55 +2,135 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
+import 'package:shiori/ui/widgets/startup_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-Future<void> main(List<String> arguments) async {
+void main(List<String> arguments) {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
-
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 << 20;
-
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-
-  final controller = AppController();
-  // Paint the cached feed or placeholders while the network request runs.
-  await controller.bootstrap(fetchRemote: false);
-  unawaited(controller.refreshHome());
-  unawaited(controller.updates.initialize());
-
+  unawaited(_configureSystemBars());
   final link = arguments
       .where((arg) => AniListLink.parse(arg) != null)
       .firstOrNull;
-  runApp(ShioriApp(controller: controller, initialLink: link));
+  runApp(
+    ShioriApp(controller: AppController(), initialLink: link, initialize: true),
+  );
 }
 
-class ShioriApp extends StatelessWidget {
-  const ShioriApp({super.key, required this.controller, this.initialLink});
+Future<void> _configureSystemBars() async {
+  try {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  } on PlatformException {
+    // The platform's default bars are fine when edge-to-edge is unavailable.
+  } on MissingPluginException {
+    // Desktop hosts need no system bar configuration.
+  }
+}
 
+enum _StartupPhase { loading, failed, ready }
+
+class ShioriApp extends StatefulWidget {
+  const ShioriApp({
+    super.key,
+    required this.controller,
+    this.initialLink,
+    this.initialize = false,
+  });
+
+  /// Hosts that provide an already prepared controller can skip startup.
+  final bool initialize;
   final String? initialLink;
-
   final AppController controller;
 
   @override
+  State<ShioriApp> createState() => _ShioriAppState();
+}
+
+class _ShioriAppState extends State<ShioriApp> {
+  final _phase = ValueNotifier(_StartupPhase.loading);
+  BotanicalPalette? _palette;
+  late ThemeData _lightTheme;
+  late ThemeData _darkTheme;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialize) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_start());
+      });
+    }
+  }
+
+  Future<void> _start() async {
+    _phase.value = _StartupPhase.loading;
+    final controller = widget.controller;
+    try {
+      await controller.bootstrap(fetchRemote: false);
+    } catch (_) {
+      if (mounted) _phase.value = _StartupPhase.failed;
+      return;
+    }
+    if (!mounted) return;
+    // Set homeLoading before revealing Home so a fresh install goes straight
+    // to its skeleton. Neither network request gates a restored page.
+    unawaited(controller.refreshHome());
+    _phase.value = _StartupPhase.ready;
+    unawaited(controller.updates.initialize());
+  }
+
+  @override
+  void dispose() {
+    _phase.dispose();
+    super.dispose();
+  }
+
+  // Keep one Navigator alive from the first frame. A new Android intent can
+  // arrive while local storage is opening, including on top of a cold link.
+  WidgetBuilder _page(WidgetBuilder buildPage) {
+    if (!widget.initialize) return buildPage;
+    return (context) => ValueListenableBuilder(
+      valueListenable: _phase,
+      builder: (context, phase, _) => switch (phase) {
+        _StartupPhase.ready => buildPage(context),
+        _StartupPhase.loading => const StartupScreen(),
+        _StartupPhase.failed => StartupScreen(
+          onRetry: () {
+            if (_phase.value == _StartupPhase.failed) unawaited(_start());
+          },
+        ),
+      },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final home = _page((_) => RootShell(controller: controller));
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        // Boot, home refresh and download progress all signal this controller.
+        // Only an accent change needs a new pair of themes.
+        if (_palette != controller.palette) {
+          _palette = controller.palette;
+          _lightTheme = buildNouveauTheme(controller.palette, Brightness.light);
+          _darkTheme = buildNouveauTheme(controller.palette, Brightness.dark);
+        }
         return MaterialApp(
           title: 'Shiori',
           locale: controller.appLanguage.locale,
           supportedLocales: AppLanguage.supportedLocales,
           localizationsDelegates: AppLanguage.localizationsDelegates,
           debugShowCheckedModeBanner: false,
-          theme: buildNouveauTheme(controller.palette, Brightness.light),
-          darkTheme: buildNouveauTheme(controller.palette, Brightness.dark),
+          theme: _lightTheme,
+          darkTheme: _darkTheme,
           themeMode: controller.themeMode,
           themeAnimationDuration: NouveauMotion.organic,
           themeAnimationCurve: NouveauMotion.ease,
@@ -67,8 +147,8 @@ class ShioriApp extends StatelessWidget {
               child: child!,
             );
           },
-          routes: {'/': (_) => RootShell(controller: controller)},
-          initialRoute: initialLink,
+          routes: {'/': home},
+          initialRoute: widget.initialLink,
           // Flutter passes the full URI at cold start and a relative route
           // for subsequent Android intents. Keep Home below the first link.
           onGenerateInitialRoutes: (name) {
@@ -76,12 +156,12 @@ class ShioriApp extends StatelessWidget {
             return [
               MaterialPageRoute<void>(
                 settings: const RouteSettings(name: '/'),
-                builder: (_) => RootShell(controller: controller),
+                builder: home,
               ),
               if (link != null)
                 MaterialPageRoute<void>(
                   settings: RouteSettings(name: name),
-                  builder: (_) => aniListLinkPage(controller, link),
+                  builder: _page((_) => aniListLinkPage(controller, link)),
                 ),
             ];
           },
@@ -89,18 +169,20 @@ class ShioriApp extends StatelessWidget {
             final link = AniListLink.parse(settings.name ?? '', relative: true);
             return MaterialPageRoute<void>(
               settings: settings,
-              builder: (context) => link != null
-                  ? aniListLinkPage(controller, link)
-                  : Scaffold(
-                      appBar: AppBar(title: const Text('AniList')),
-                      body: NouveauCrestEmptyState(
-                        title: context.tr('暂不支持这个链接', 'Unsupported link'),
-                        subtitle: context.tr(
-                          '可以前往 AniList 发现页搜索作品或人物。',
-                          'Try searching for the title or person in AniList Discover.',
+              builder: _page(
+                (context) => link != null
+                    ? aniListLinkPage(controller, link)
+                    : Scaffold(
+                        appBar: AppBar(title: const Text('AniList')),
+                        body: NouveauCrestEmptyState(
+                          title: context.tr('暂不支持这个链接', 'Unsupported link'),
+                          subtitle: context.tr(
+                            '可以前往 AniList 发现页搜索作品或人物。',
+                            'Try searching for the title or person in AniList Discover.',
+                          ),
                         ),
                       ),
-                    ),
+              ),
             );
           },
         );

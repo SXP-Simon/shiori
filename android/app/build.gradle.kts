@@ -71,6 +71,25 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        // GitHub distributes standalone APKs. Flutter normally offsets each
+        // split by up to 4000, making a later universal APK a downgrade.
+        // Reserve the last four digits for Flutter's architecture offsets.
+        val releaseCode = Math.multiplyExact(flutter.versionCode, 10_000)
+        variant.outputs.forEach { it.versionCode.set(releaseCode) }
+
+        // A universal APK carries all three engines. Android extracts only
+        // the device ABI on install. Keep per-ABI APKs directly mappable:
+        // compressing those would make the installed application larger.
+        val split = providers.gradleProperty("split-per-abi").orNull.toBoolean()
+        val targets = providers.gradleProperty("target-platform").orNull?.split(',')
+        if (!split && targets != null && targets.size >= 3) {
+            variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

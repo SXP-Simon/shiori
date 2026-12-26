@@ -17,11 +17,14 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([
+        controller,
+        controller.downloads.libraryChanges,
+      ]),
       builder: (context, _) {
         final scheme = Theme.of(context).colorScheme;
-        final complete = controller.downloads.completedTasks.length;
-        final active = controller.downloads.activeTasks.length;
+        final complete = controller.downloads.completedCount;
+        final active = controller.downloads.activeCount;
         final size = controller.downloads.formattedTotalSize;
         return Scaffold(
           backgroundColor: scheme.surface,
@@ -106,7 +109,7 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                           '$complete 集已完成 · $active 集进行中 · 共 $size',
                           '$complete saved · $active in progress · $size',
                         ),
-                        trailing: controller.downloads.allTasks.isEmpty
+                        trailing: controller.downloads.totalCount == 0
                             ? null
                             : TextButton(
                                 onPressed: () =>

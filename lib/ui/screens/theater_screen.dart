@@ -327,6 +327,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         widget.initialProgress?.audio ??
         widget.controller.preferredAudio;
 
+    // Initialize the Dart playback backend immediately before its first use.
+    MediaKit.ensureInitialized();
     _player = Player();
     _videoController = VideoController(_player);
     _bindPlayerStreams();
@@ -590,7 +592,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _startProgressTimer() {
     _saveTimer?.cancel();
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      _persistProgressNow();
+      _persistProgressNow(periodic: true);
     });
   }
 
@@ -608,7 +610,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     return '';
   }
 
-  void _persistProgressNow() {
+  void _persistProgressNow({bool periodic = false}) {
     if (_webViewActive) return;
     final slug = _effectiveSlug;
     if (slug.isEmpty) return;
@@ -645,7 +647,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       watchedEpisodes: {...?prev?.watchedEpisodes, epNum},
     );
 
-    widget.controller.saveProgress(progress);
+    widget.controller.saveProgress(progress, periodic: periodic);
   }
 
   int get _currentEpisodeNumber {
@@ -1761,6 +1763,68 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _downloadCurrentEpisode(int epNum, String epTitle, String showTitle) {
+    final prev =
+        widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
+    widget.controller.downloads.enqueueEpisode(
+      animeSlug: _effectiveSlug,
+      infoUrl: _detail?.infoUrl ?? widget.infoUrl ?? prev?.infoUrl ?? '',
+      enTitle:
+          _session?.enTitle ?? _detail?.enTitle ?? prev?.enTitle ?? showTitle,
+      jpTitle:
+          _session?.jpTitle ?? _detail?.jpTitle ?? prev?.jpTitle ?? showTitle,
+      posterUrl: _detail?.posterUrl ?? prev?.posterUrl ?? '',
+      backdropUrl: _detail?.backdropUrl ?? prev?.backdropUrl ?? '',
+      episode: EpisodeItem(
+        number: epNum,
+        title: epTitle.isNotEmpty ? epTitle : 'Episode $epNum',
+        watchUrl: _currentWatchUrl,
+      ),
+      audio: _currentAudio,
+    );
+  }
+
+  Widget _buildDownloadPill(int epNum, String epTitle, String showTitle) {
+    final downloads = widget.controller.downloads;
+    return ListenableBuilder(
+      listenable: downloads,
+      builder: (context, _) {
+        final scheme = context.nouveau.scheme;
+        final currentDownload = downloads.taskFor(
+          _effectiveSlug,
+          epNum,
+          _currentAudio,
+        );
+        final cacheLabel = currentDownload == null
+            ? context.tr('缓存本集', 'Download')
+            : currentDownload.isCompleted
+            ? context.tr('已缓存', 'Downloaded')
+            : currentDownload.isActive
+            ? (context.isChinese
+                  ? '取消 ${(currentDownload.progress * 100).round()}%'
+                  : 'Cancel ${(currentDownload.progress * 100).round()}%')
+            : context.tr('重试缓存', 'Retry download');
+
+        return NouveauTheaterRoutePill(
+          icon: currentDownload?.isCompleted == true
+              ? Icons.offline_pin_rounded
+              : currentDownload?.isActive == true
+              ? Icons.close_rounded
+              : Icons.download_rounded,
+          iconColor: currentDownload?.isActive == true
+              ? scheme.error
+              : scheme.primary,
+          label: cacheLabel,
+          onTap: currentDownload?.isCompleted == true
+              ? null
+              : currentDownload?.isActive == true
+              ? () => downloads.cancelTask(currentDownload!.id)
+              : () => _downloadCurrentEpisode(epNum, epTitle, showTitle),
+        );
+      },
+    );
+  }
+
   Widget _buildBelowStage(BuildContext context, {bool showTitleHeader = true}) {
     final scheme = context.nouveau.scheme;
     final textTheme = Theme.of(context).textTheme;
@@ -1794,23 +1858,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final progress =
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
     final watchedSet = progress?.watchedEpisodes ?? const <int>{};
-    final currentDownload = _effectiveSlug.isEmpty || epNum <= 0
-        ? null
-        : widget.controller.downloads.taskFor(
-            _effectiveSlug,
-            epNum,
-            _currentAudio,
-          );
-    final cacheLabel = currentDownload == null
-        ? context.tr('缓存本集', 'Download')
-        : currentDownload.isCompleted
-        ? context.tr('已缓存', 'Downloaded')
-        : currentDownload.isActive
-        ? (context.isChinese
-              ? '取消 ${(currentDownload.progress * 100).round()}%'
-              : 'Cancel ${(currentDownload.progress * 100).round()}%')
-        : context.tr('重试缓存', 'Retry download');
-
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
@@ -1921,64 +1968,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                         onTap: _toggleWebFullscreen,
                       ),
                     if (_effectiveSlug.isNotEmpty && epNum > 0)
-                      NouveauTheaterRoutePill(
-                        icon: currentDownload?.isCompleted == true
-                            ? Icons.offline_pin_rounded
-                            : currentDownload?.isActive == true
-                            ? Icons.close_rounded
-                            : Icons.download_rounded,
-                        iconColor: currentDownload?.isActive == true
-                            ? scheme.error
-                            : scheme.primary,
-                        label: cacheLabel,
-                        onTap: currentDownload?.isCompleted == true
-                            ? null
-                            : currentDownload?.isActive == true
-                            ? () => widget.controller.downloads.cancelTask(
-                                currentDownload!.id,
-                              )
-                            : () {
-                                final prev =
-                                    widget.controller.progressFor(
-                                      _effectiveSlug,
-                                    ) ??
-                                    widget.initialProgress;
-                                widget.controller.downloads.enqueueEpisode(
-                                  animeSlug: _effectiveSlug,
-                                  infoUrl:
-                                      _detail?.infoUrl ??
-                                      widget.infoUrl ??
-                                      prev?.infoUrl ??
-                                      '',
-                                  enTitle:
-                                      _session?.enTitle ??
-                                      _detail?.enTitle ??
-                                      prev?.enTitle ??
-                                      showTitle,
-                                  jpTitle:
-                                      _session?.jpTitle ??
-                                      _detail?.jpTitle ??
-                                      prev?.jpTitle ??
-                                      showTitle,
-                                  posterUrl:
-                                      _detail?.posterUrl ??
-                                      prev?.posterUrl ??
-                                      '',
-                                  backdropUrl:
-                                      _detail?.backdropUrl ??
-                                      prev?.backdropUrl ??
-                                      '',
-                                  episode: EpisodeItem(
-                                    number: epNum,
-                                    title: epTitle.isNotEmpty
-                                        ? epTitle
-                                        : 'Episode $epNum',
-                                    watchUrl: _currentWatchUrl,
-                                  ),
-                                  audio: _currentAudio,
-                                );
-                              },
-                      ),
+                      _buildDownloadPill(epNum, epTitle, showTitle),
                     NouveauTheaterRoutePill(
                       icon: Icons.share_rounded,
                       label: context.tr('分享', 'Share'),

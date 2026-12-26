@@ -649,17 +649,6 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   }) {
     final scheme = context.nouveau.scheme;
 
-    final cachedCount = detail == null
-        ? 0
-        : widget.controller.downloads
-              .cachedEpisodesFor(detail.slug, widget.controller.preferredAudio)
-              .length;
-    final activeCount = detail == null
-        ? 0
-        : widget.controller.downloads.activeTasks
-              .where((t) => t.animeSlug == detail.slug)
-              .length;
-
     final entry = _anilistMedia == null
         ? null
         : widget.controller.aniListSession.entry(_anilistMedia!);
@@ -669,32 +658,47 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         ? context.tr('同步 AniList', 'Sync AniList')
         : 'AniList';
 
-    final cacheLabel = activeCount > 0
-        ? (context.isChinese
-              ? '缓存中 ($activeCount)'
-              : 'Downloading ($activeCount)')
-        : cachedCount > 0
-        ? (context.isChinese
-              ? '离线缓存 ($cachedCount)'
-              : 'Downloads ($cachedCount)')
-        : context.tr('离线缓存', 'Download');
-
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         if (detail != null && detail.episodes.isNotEmpty)
-          NouveauTheaterRoutePill(
-            icon: activeCount > 0
-                ? Icons.downloading_rounded
-                : Icons.download_for_offline_rounded,
-            iconColor: scheme.primary,
-            label: cacheLabel,
-            onTap: () => showEpisodeDownloadSheet(
-              context,
-              controller: widget.controller,
-              detail: detail,
-            ),
+          ListenableBuilder(
+            listenable: widget.controller.downloads.libraryChanges,
+            builder: (context, _) {
+              final downloads = widget.controller.downloads;
+              final activeCount = downloads.activeCountFor(detail.slug);
+              final cachedCount = activeCount > 0
+                  ? 0
+                  : downloads
+                        .cachedEpisodesFor(
+                          detail.slug,
+                          widget.controller.preferredAudio,
+                        )
+                        .length;
+              final cacheLabel = activeCount > 0
+                  ? (context.isChinese
+                        ? '缓存中 ($activeCount)'
+                        : 'Downloading ($activeCount)')
+                  : cachedCount > 0
+                  ? (context.isChinese
+                        ? '离线缓存 ($cachedCount)'
+                        : 'Downloads ($cachedCount)')
+                  : context.tr('离线缓存', 'Download');
+
+              return NouveauTheaterRoutePill(
+                icon: activeCount > 0
+                    ? Icons.downloading_rounded
+                    : Icons.download_for_offline_rounded,
+                iconColor: scheme.primary,
+                label: cacheLabel,
+                onTap: () => showEpisodeDownloadSheet(
+                  context,
+                  controller: widget.controller,
+                  detail: detail,
+                ),
+              );
+            },
           ),
         NouveauTheaterRoutePill(
           label: alLabel,

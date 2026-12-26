@@ -70,17 +70,20 @@ jobs:
           : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
           : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
           : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
-          mkdir -p dist
-          flutter build apk --release --split-per-abi --no-pub
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/Shiori-$TAG-arm64-v8a.apk"
-          flutter build apk --release --no-pub
+          symbols="$RUNNER_TEMP/shiori-symbols/android"
+          mkdir -p dist "$symbols"
+          flutter build apk --release --split-per-abi --no-pub --split-debug-info="$symbols"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "dist/Shiori-$TAG-$abi.apk"
+          done
+          flutter build apk --release --no-pub --split-debug-info="$symbols"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-$TAG-universal.apk"
 
       - name: Clean up keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/shiori-release.jks"
 
-      - name: Check both APKs against the Shiori release certificate and version
+      - name: Check signing, architecture, alignment and version of all APKs
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
@@ -88,7 +91,11 @@ jobs:
           set -euo pipefail
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           test -x "$signer"
-          for apk in "dist/Shiori-$TAG-arm64-v8a.apk" "dist/Shiori-$TAG-universal.apk"; do
+          build=$(awk -F'[+]' '/^version:/ {print $2}' pubspec.yaml)
+          base=$((build * 10000))
+          for abi in arm64-v8a armeabi-v7a x86_64 universal; do
+            apk="dist/Shiori-$TAG-$abi.apk"
+            "$(dirname "$signer")/zipalign" -c -P 16 4 "$apk"
             certs=$("$signer" verify --print-certs "$apk")
             # Build Tools 36 prints "Signer #1", while 37 uses "V2 Signer:".
             # Multiple signing schemes must all report the same certificate.
@@ -103,15 +110,36 @@ jobs:
             fi
             manifest=$("$(dirname "$signer")/aapt" dump badging "$apk")
             grep -F "versionName='${TAG#v}'" <<< "$manifest"
+            code=$(awk -F"'" '/^package:/ {print $4}' <<< "$manifest")
+            (( code >= base && code < base + 10000 ))
+            if [[ "$abi" == "universal" ]]; then
+              grep -Fx "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'" <<< "$manifest"
+            else
+              grep -Fx "native-code: '$abi'" <<< "$manifest"
+            fi
+            # Transfer the signed APK compressed, but install the original
+            # aligned file. The universal APK already compresses native libs.
+            if [[ "$abi" != universal ]]; then
+              gzip -n -9 -c "$apk" > "$apk.gz"
+              gzip -dc "$apk.gz" | cmp - "$apk"
+            fi
             echo "Verified $apk with certificate $digest"
           done
 
       - uses: actions/upload-artifact@v4
         with:
           name: Shiori-android-apks
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/*.apk.gz
           if-no-files-found: error
           compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-android-${{ github.sha }}
+          path: ${{ runner.temp }}/shiori-symbols/android/*.symbols
+          if-no-files-found: error
 
   windows:
     runs-on: windows-2022
@@ -147,7 +175,10 @@ jobs:
           flutter config --no-analytics --enable-windows-desktop
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          flutter build windows --release --no-pub
+          # The Windows backend quotes the normal icon flag. Pass the exact
+          # value to Flutter's own icon tree shaker through its build defines.
+          $symbols = Join-Path $env:RUNNER_TEMP 'shiori-symbols/windows'
+          flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true "--split-debug-info=$symbols"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bundle = 'build\windows\x64\runner\Release'
           foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
@@ -159,7 +190,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $zipName = "dist\Shiori-$env:TAG-windows-x64.zip"
-          Compress-Archive -Path "$bundle\*" -DestinationPath $zipName -Force
+          & ./tool/package_windows.ps1 -Bundle $bundle -Destination $zipName
           Get-FileHash $zipName
 
       - uses: actions/upload-artifact@v4
@@ -168,6 +199,12 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
           compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/shiori-symbols/windows/*.symbols
+          if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -178,6 +215,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: Shiori-*
           path: release-assets
           merge-multiple: true
 

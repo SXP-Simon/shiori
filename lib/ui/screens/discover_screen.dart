@@ -85,7 +85,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   int _page = 1;
   int _requestToken = 0;
 
-  List<AnimeCardItem> _results = <AnimeCardItem>[];
+  final _results = <AnimeCardItem>[];
+  final _seenInfoUrls = <String>{};
 
   int get _activeFilterCount {
     var count = 0;
@@ -158,8 +159,13 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     _fetch(reset: true);
   }
 
+  void _clearResults() {
+    _results.clear();
+    _seenInfoUrls.clear();
+  }
+
   void _stopSourceSearch() {
-    _results = const [];
+    _clearResults();
     _failed = _loading = _loadingMore = _hasMore = false;
   }
 
@@ -255,14 +261,15 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       if (!mounted || token != _requestToken) return;
 
       setState(() {
-        final seen = reset
-            ? <String>{}
-            : _results.map((e) => e.infoUrl).toSet();
-        final unique = fetched.where((e) => seen.add(e.infoUrl)).toList();
-        _results = reset ? unique : [..._results, ...unique];
+        // Keep the old grid visible until the replacement request wins.
+        if (reset) _clearResults();
+        final previousLength = _results.length;
+        for (final item in fetched) {
+          if (_seenInfoUrls.add(item.infoUrl)) _results.add(item);
+        }
         _page = targetPage;
         // Some sources repeat the last page instead of returning an empty list.
-        _hasMore = !_usingCustomRule && unique.isNotEmpty;
+        _hasMore = !_usingCustomRule && _results.length > previousLength;
         _loading = false;
         _loadingMore = false;
       });
@@ -270,7 +277,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       if (!mounted || token != _requestToken) return;
       setState(() {
         if (reset) {
-          _results = const <AnimeCardItem>[];
+          _clearResults();
           _failed = true;
         }
         _hasMore = false;

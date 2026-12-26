@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,15 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shiori/services/updates/update_model.dart';
 
 class NativeUpdateHost implements UpdateHost {
+  NativeUpdateHost({
+    HttpClient Function()? clientFactory,
+    Future<Directory> Function()? cacheRoot,
+  }) : _clientFactory = clientFactory ?? HttpClient.new,
+       _cacheRoot = cacheRoot ?? _defaultCacheRoot;
+
+  final HttpClient Function() _clientFactory;
+  final Future<Directory> Function() _cacheRoot;
+
   static const MethodChannel _channel = MethodChannel(
     'io.shiori.nouveau.shiori/updates',
   );
@@ -48,7 +58,7 @@ class NativeUpdateHost implements UpdateHost {
     );
   }
 
-  Future<Directory> _cacheRoot() async {
+  static Future<Directory> _defaultCacheRoot() async {
     Directory root;
     if (Platform.isAndroid) {
       final path = await _channel.invokeMethod<String>('cacheDirectory');
@@ -95,21 +105,25 @@ class NativeUpdateHost implements UpdateHost {
     void Function(int received, int total) onProgress,
   ) async {
     final asset = package.asset;
-    if (!isReleaseAssetUrl(asset.url) ||
-        !RegExp(r'^Shiori-[\w.\-]+$').hasMatch(asset.name) ||
-        asset.size <= 0 ||
-        asset.size > 1024 * 1024 * 1024) {
+    final compressed = package.gzipAsset;
+    final digest = RegExp(r'^[0-9a-f]{64}$');
+    if (!asset.isDownloadable ||
+        (compressed != null &&
+            (!asset.acceptsGzip(compressed) ||
+                !digest.hasMatch(package.sha256 ?? '') ||
+                !digest.hasMatch(package.gzipSha256 ?? '')))) {
       throw const UpdateException(UpdateProblem.verification);
     }
 
-    final client = HttpClient()
+    final client = _clientFactory()
+      ..autoUncompress = false
       ..connectionTimeout = const Duration(seconds: 20);
     client.findProxy = HttpClient.findProxyFromEnvironment;
     cancellation.abort = () => client.close(force: true);
 
     Directory? runDir;
     try {
-      var uri = asset.url;
+      var uri = package.transferAsset.url;
       HttpClientResponse? response;
       for (var redirects = 0; redirects <= 5; redirects++) {
         cancellation.check();
@@ -118,10 +132,11 @@ class NativeUpdateHost implements UpdateHost {
             .timeout(const Duration(seconds: 20));
         req.followRedirects = false;
         req.headers.set(HttpHeaders.userAgentHeader, 'Shiori-Updater/1.0');
+        req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
         response = await req.close().timeout(const Duration(seconds: 20));
         if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
           final loc = response.headers.value(HttpHeaders.locationHeader);
-          await response.drain<void>();
+          await response.listen(null).cancel();
           if (loc == null || redirects == 5) {
             throw const UpdateException(UpdateProblem.verification);
           }
@@ -145,13 +160,13 @@ class NativeUpdateHost implements UpdateHost {
       if (response == null || response.statusCode != 200) {
         throw const UpdateException(UpdateProblem.network);
       }
+      if (response.contentLength >= 0 &&
+          response.contentLength != package.transferSize) {
+        throw const UpdateException(UpdateProblem.verification);
+      }
 
       final root = await _cacheRoot();
-      final stamp = DateTime.now().millisecondsSinceEpoch;
-      runDir = Directory(
-        '${root.path}${Platform.pathSeparator}download-$stamp',
-      );
-      await runDir.create(recursive: true);
+      runDir = await root.createTemp('download-');
 
       final tmpFile = File(
         '${runDir.path}${Platform.pathSeparator}${asset.name}.part',
@@ -160,45 +175,21 @@ class NativeUpdateHost implements UpdateHost {
         '${runDir.path}${Platform.pathSeparator}${asset.name}',
       );
 
-      final expectedTotal = response.contentLength > 0
-          ? response.contentLength
-          : asset.size;
-
-      var received = 0;
-      Digest? computedDigest;
-      final digestSink = _DigestSink((d) => computedDigest = d);
-      final hashConversion = sha256.startChunkedConversion(digestSink);
-      final fileSink = tmpFile.openWrite();
-
-      try {
-        await for (final chunk in response.timeout(
-          const Duration(seconds: 30),
-        )) {
-          cancellation.check();
-          fileSink.add(chunk);
-          hashConversion.add(chunk);
-          received += chunk.length;
-          onProgress(received, expectedTotal);
-        }
-        await fileSink.flush();
-      } finally {
-        await fileSink.close();
-      }
-      hashConversion.close();
+      final actualHash = await _savePackage(
+        response.timeout(const Duration(seconds: 30)),
+        tmpFile,
+        package,
+        cancellation,
+        onProgress,
+      );
       cancellation.check();
-
-      final actualHash = computedDigest?.toString() ?? '';
-      if (package.sha256 != null &&
-          package.sha256!.isNotEmpty &&
-          actualHash != package.sha256) {
-        throw const UpdateException(UpdateProblem.verification);
-      }
-
       await tmpFile.rename(finalFile.path);
-      _verifiedHashes[finalFile.path] = package.sha256 ?? actualHash;
+      cancellation.check();
+      _verifiedHashes[finalFile.path] = actualHash;
       return finalFile.path;
     } on UpdateException {
       await _cleanupDir(runDir);
+      cancellation.check();
       rethrow;
     } on FileSystemException {
       await _cleanupDir(runDir);
@@ -252,13 +243,134 @@ class NativeUpdateHost implements UpdateHost {
   }
 }
 
-class _DigestSink implements Sink<Digest> {
-  _DigestSink(this.onDigest);
+/// Hash the bytes on the wire separately from the signed file. Feed the
+/// inflater in bounded slices and await each write before requesting more
+/// output, even when a small compressed block expands into many megabytes.
+Future<String> _savePackage(
+  Stream<List<int>> response,
+  File target,
+  VerifiedPackage package,
+  DownloadCancellation cancellation,
+  void Function(int received, int total) onProgress,
+) async {
+  final fileHash = _Checksum();
+  final transferHash = package.gzipAsset == null ? null : _Checksum();
+  final inflater = transferHash == null
+      ? null
+      : RawZLibFilter.inflateFilter(gzip: true);
+  var received = 0;
+  var written = 0;
+  final file = await target.open(mode: FileMode.write);
 
-  final void Function(Digest) onDigest;
+  Future<void> write(List<int> bytes) async {
+    cancellation.check();
+    written += bytes.length;
+    if (written > package.asset.size) {
+      throw const UpdateException(UpdateProblem.verification);
+    }
+    fileHash.bytes.add(bytes);
+    await file.writeFrom(bytes);
+  }
+
+  try {
+    const blockSize = 32 * 1024;
+    await for (final chunk in response) {
+      cancellation.check();
+      if (received + chunk.length > package.transferSize) {
+        throw const UpdateException(UpdateProblem.verification);
+      }
+      for (var start = 0; start < chunk.length; start += blockSize) {
+        cancellation.check();
+        final end = min(start + blockSize, chunk.length);
+        final block = chunk is Uint8List
+            ? Uint8List.sublistView(chunk, start, end)
+            : Uint8List.fromList(chunk.sublist(start, end));
+        if (inflater == null) {
+          await write(block);
+        } else {
+          _checkGzipFrame(block, received, package);
+          transferHash!.bytes.add(block);
+          for (final bytes in _inflate(inflater, block)) {
+            await write(bytes);
+          }
+        }
+        received += block.length;
+        onProgress(received, package.transferSize);
+      }
+    }
+    cancellation.check();
+    if (received != package.transferSize ||
+        transferHash?.finish() != package.gzipSha256) {
+      throw const UpdateException(UpdateProblem.verification);
+    }
+    if (inflater != null) {
+      for (final bytes in _inflate(inflater, null)) {
+        await write(bytes);
+      }
+    }
+    final hash = fileHash.finish();
+    if (written != package.asset.size ||
+        (package.sha256 != null && hash != package.sha256) ||
+        await file.length() != written) {
+      throw const UpdateException(UpdateProblem.verification);
+    }
+    return hash;
+  } finally {
+    await file.close();
+  }
+}
+
+// The platform inflater can also accept zlib data or a missing gzip trailer
+// after producing all output. Require gzip magic, DEFLATE and the final ISIZE
+// (little endian), even if the network splits those fields across blocks.
+void _checkGzipFrame(Uint8List block, int offset, VerifiedPackage package) {
+  void check(int position, int expected) {
+    final index = position - offset;
+    if (index >= 0 && index < block.length && block[index] != expected) {
+      throw const UpdateException(UpdateProblem.verification);
+    }
+  }
+
+  if (offset < 3) {
+    check(0, 0x1f);
+    check(1, 0x8b);
+    check(2, 8);
+  }
+  final sizeOffset = package.transferSize - 4;
+  if (offset + block.length > sizeOffset) {
+    for (var i = 0; i < 4; i++) {
+      check(sizeOffset + i, (package.asset.size >> (8 * i)) & 0xff);
+    }
+  }
+}
+
+Iterable<List<int>> _inflate(RawZLibFilter inflater, Uint8List? input) sync* {
+  try {
+    if (input != null) inflater.process(input, 0, input.length);
+    while (true) {
+      final block = inflater.processed(
+        flush: input == null,
+        end: input == null,
+      );
+      if (block == null) return;
+      yield block;
+    }
+  } catch (_) {
+    throw const UpdateException(UpdateProblem.verification);
+  }
+}
+
+class _Checksum implements Sink<Digest> {
+  late final bytes = sha256.startChunkedConversion(this);
+  late final String _value;
+
+  String finish() {
+    bytes.close();
+    return _value;
+  }
 
   @override
-  void add(Digest data) => onDigest(data);
+  void add(Digest data) => _value = data.toString();
 
   @override
   void close() {}

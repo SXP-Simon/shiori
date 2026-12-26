@@ -1,0 +1,300 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/nine_anime/nine_anime_client.dart';
+import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/main.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/updates/update_controller.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/profile.dart';
+import 'package:shiori/ui/screens/root_shell.dart';
+import 'package:shiori/ui/widgets/startup_screen.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'support/anilist_fixture.dart';
+
+const _empty = HomeFeed(featured: [], fresh: [], topWeek: [], topAll: []);
+const _cached = HomeFeed(
+  featured: [],
+  fresh: [
+    AnimeCardItem(
+      slug: 'cached',
+      infoUrl: '',
+      enTitle: 'On the shelf',
+      jpTitle: '',
+      posterUrl: '',
+    ),
+  ],
+  topWeek: [],
+  topAll: [],
+);
+
+class _DeferredStore extends LocalShelfStore {
+  var opening = Completer<void>();
+  int attempts = 0;
+
+  @override
+  Future<void> init() async {
+    attempts++;
+    await opening.future;
+    await super.init();
+  }
+}
+
+class _Home extends NineAnimeClient {
+  final response = Completer<HomeFeed>();
+  int attempts = 0;
+
+  @override
+  Future<HomeFeed> fetchHome() {
+    attempts++;
+    return response.future;
+  }
+}
+
+class _Updates extends UpdateController {
+  int checks = 0;
+
+  @override
+  Future<void> initialize({bool runAutoCheck = true}) async {
+    checks++;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late _DeferredStore store;
+  late _Home home;
+  late _Updates updates;
+  late AniListFixture api;
+  late AppController app;
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  void prepare() {
+    rootBundle.evict('assets/rules/9anime_ms.json');
+    store = _DeferredStore();
+    home = _Home();
+    updates = _Updates();
+    api = AniListFixture();
+    app = AppController(
+      store: store,
+      client: home,
+      updates: updates,
+      anilist: api.client,
+    );
+    addTearDown(app.dispose);
+  }
+
+  Future<void> launch(WidgetTester t, {String? link}) async {
+    // Avoid filesystem I/O inside the widget test clock.
+    t.binding.defaultBinaryMessenger.setMockMessageHandler('flutter/assets', (
+      bytes,
+    ) async {
+      if (bytes == null ||
+          utf8.decode(Uint8List.sublistView(bytes)) !=
+              'assets/rules/9anime_ms.json') {
+        return null;
+      }
+      return ByteData.sublistView(utf8.encode('{"name":"startup rule"}'));
+    });
+    await t.pumpWidget(
+      ShioriApp(controller: app, initialize: true, initialLink: link),
+    );
+  }
+
+  testWidgets(
+    'First frame is usable without storage, then cache is visible before HTTP completes',
+    (t) async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_cached_home_v1': jsonEncode(_cached),
+        'shiori_app_language_v1': 'zh',
+      });
+      prepare();
+      await launch(t);
+      expect(find.byType(StartupScreen), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(RootShell), findsNothing);
+      expect(home.attempts, 0);
+      expect(updates.checks, 0);
+      await t.pump(const Duration(seconds: 2));
+      expect(store.attempts, 1);
+      store.opening.complete();
+      await t.pumpAndSettle();
+      expect(find.byType(StartupScreen), findsNothing);
+      expect(find.text('On the shelf'), findsOneWidget);
+      expect(find.text('首页'), findsOneWidget);
+      expect(home.attempts, 1);
+      expect(updates.checks, 1);
+      expect(app.homeLoading, isTrue);
+
+      home.response.complete(_empty);
+      await t.pumpAndSettle();
+      expect(app.homeLoading, isFalse);
+      expect(find.text('On the shelf'), findsOneWidget);
+      expect(store.loadCachedHome()!.fresh.single.slug, 'cached');
+      await app.setAppLanguage(AppLanguage.en);
+      await t.pumpAndSettle();
+      expect(store.attempts, 1);
+      expect(home.attempts, 1);
+      expect(updates.checks, 1);
+    },
+  );
+
+  testWidgets('An old empty cache still shows the skeleton until HTTP ends', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'shiori_cached_home_v1': jsonEncode(_empty),
+    });
+    prepare();
+    store.opening.complete();
+    await launch(t);
+    await t.pump();
+    await t.pump();
+    expect(find.byType(NouveauHomeSkeleton), findsOneWidget);
+    expect(find.text('Could not load the home feed'), findsNothing);
+    home.response.complete(_empty);
+    await t.pumpAndSettle();
+    expect(find.text('Could not load the home feed'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(home.attempts, 1);
+  });
+
+  testWidgets('A failed open is retryable without dispatching requests twice', (
+    t,
+  ) async {
+    prepare();
+    await launch(t);
+    store.opening.completeError(StateError('sensitive local details'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('sensitive'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(home.attempts, 0);
+    store.opening = Completer<void>();
+    await t.tap(find.text('Retry'));
+    await t.pump();
+    expect(find.byType(StartupScreen), findsOneWidget);
+    expect(store.attempts, 2);
+    store.opening.complete();
+    await t.pump();
+    await t.pump();
+    expect(find.byType(NouveauHomeSkeleton), findsOneWidget);
+    expect(find.text('Could not load the home feed'), findsNothing);
+    expect(home.attempts, 1);
+    expect(updates.checks, 1);
+    home.response.complete(_cached);
+    await t.pumpAndSettle();
+    expect(find.text('On the shelf'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Cold link and a second Android intent both wait for the same store',
+    (t) async {
+      prepare();
+      api.respond = (query, variables) => {
+        'profile': {
+          'id': variables['id'],
+          'name': {'full': 'Profile ${variables['id']}'},
+          'credits': {'edges': []},
+        },
+      };
+      await launch(t, link: 'shiori://anilist/character/281250');
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.navigation.name,
+        const JSONMethodCodec().encodeMethodCall(
+          const MethodCall('pushRouteInformation', {
+            'location': 'https://anilist.co/staff/126963',
+          }),
+        ),
+        null,
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
+      await t.pump();
+      expect(api.calls, isEmpty);
+      expect(store.attempts, 1);
+      final activeSplash = find
+          .byType(StartupScreen)
+          .evaluate()
+          .where((element) => ModalRoute.of(element)?.isCurrent == true);
+      expect(activeSplash, hasLength(1));
+      expect(
+        find.byType(AniListProfileScreen, skipOffstage: false),
+        findsNothing,
+      );
+      store.opening.complete();
+      home.response.complete(_cached);
+      await t.pumpAndSettle();
+      int profileId() => t
+          .widget<AniListProfileScreen>(find.byType(AniListProfileScreen))
+          .initial
+          .id;
+      expect(profileId(), 126963);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(profileId(), 281250);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byType(RootShell), findsOneWidget);
+      expect(home.attempts, 1);
+      expect(updates.checks, 1);
+    },
+  );
+
+  testWidgets(
+    'Reduced motion, small screens, and closing before storage is ready',
+    (t) async {
+      prepare();
+      t.view.physicalSize = const Size(240, 160);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final dispatcher = t.binding.platformDispatcher;
+      dispatcher.platformBrightnessTestValue = Brightness.dark;
+      dispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+      await launch(t);
+      await t.pumpAndSettle();
+      expect(find.byType(StartupScreen), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(t.binding.hasScheduledFrame, isFalse);
+      await t.pumpWidget(const SizedBox.shrink());
+      store.opening.complete();
+      await t.pumpAndSettle();
+      expect(home.attempts, 0);
+      expect(updates.checks, 0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test(
+    'Wrongly typed preferences do not prevent loading other fields',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_palette_index_v1': 'bad',
+        'shiori_theme_mode_index_v1': false,
+        'shiori_anilist_auto_sync_v1': 3,
+        'shiori_bookmarks_v1': false,
+        'shiori_downloads_v1': 13,
+        'shiori_cached_home_v1': jsonEncode(_cached),
+        'shiori_app_language_v1': 'zh',
+      });
+      prepare();
+      store.opening.complete();
+      await app.bootstrap(fetchRemote: false);
+      expect(app.appLanguage, AppLanguage.zh);
+      expect(app.homeFeed!.fresh.single.slug, 'cached');
+      expect(app.bookmarks, isEmpty);
+      expect(app.downloads.allTasks, isEmpty);
+    },
+  );
+}

@@ -116,6 +116,22 @@ AppRelease _sampleRelease({String version = '0.0.4'}) {
   );
 }
 
+AppRelease _releaseWithFiles(
+  String tag,
+  List<String> names,
+) => parseReleaseJson({
+  'tag_name': tag,
+  'assets': [
+    for (final name in names)
+      {
+        'name': name,
+        'browser_download_url':
+            'https://github.com/$shioriReleaseRepository/releases/download/$tag/$name',
+        'size': 100,
+      },
+  ],
+}, allowPrerelease: false)!;
+
 void main() {
   test(
     'release notes parser extracts concise highlights and skips install tables',
@@ -170,6 +186,91 @@ void main() {
       );
     },
   );
+
+  test(
+    'Android prefers the first supported ABI regardless of release asset order',
+    () {
+      const tag = 'v0.0.5';
+      final release = _releaseWithFiles(tag, [
+        'Shiori-$tag-universal.apk',
+        'Shiori-$tag-arm64-v8a.apk',
+        'Shiori-$tag-armeabi-v7a.apk',
+        'Shiori-$tag-x86_64.apk',
+        'Shiori-$tag-windows-x64.zip',
+      ]);
+      for (final (abis, expected) in const [
+        (['x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a'], 'x86_64'),
+        (['arm64-v8a', 'armeabi-v7a'], 'arm64-v8a'),
+        (['armeabi-v7a', 'arm64-v8a'], 'armeabi-v7a'),
+        (['x86', 'armeabi-v7a'], 'armeabi-v7a'),
+        (['x86', 'riscv64'], 'universal'),
+        (<String>[], 'universal'),
+      ]) {
+        final target = androidUpdateTarget(abis);
+        expect(
+          release.packageFor(target)?.name,
+          'Shiori-$tag-$expected.apk',
+          reason: 'Reported ABIs $abis',
+        );
+      }
+      expect(
+        release.packageFor(const UpdateTarget('windows', 'x64'))?.name,
+        'Shiori-$tag-windows-x64.zip',
+      );
+      expect(
+        release.packageFor(const UpdateTarget('windows', 'arm64')),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'Old releases and missing native APKs use universal before a secondary ABI',
+    () {
+      final old = _sampleRelease();
+      final target = androidUpdateTarget(['x86_64', 'arm64-v8a']);
+      expect(old.packageFor(target)?.name, 'Shiori-v0.0.4-universal.apk');
+
+      final release = _releaseWithFiles('0.0.5', [
+        'Shiori-v0.0.4-x86_64.apk',
+        'Shiori-0.0.5-universal.apk',
+        'Shiori-v0.0.5-x86_64.apk',
+        'Shiori-0.0.5-armeabi-v7a.apk',
+      ]);
+      expect(
+        release.packageFor(target)?.url.path,
+        '/$shioriReleaseRepository/releases/download/0.0.5/Shiori-v0.0.5-x86_64.apk',
+      );
+      expect(
+        release.packageFor(androidUpdateTarget(['armeabi-v7a']))?.name,
+        'Shiori-0.0.5-armeabi-v7a.apk',
+      );
+      expect(
+        release
+            .packageFor(androidUpdateTarget(['arm64-v8a', 'armeabi-v7a']))
+            ?.name,
+        'Shiori-0.0.5-universal.apk',
+      );
+    },
+  );
+
+  test('Ambiguous APKs are skipped and other versions never match', () {
+    const native = 'Shiori-v0.0.5-x86_64.apk';
+    const universal = 'Shiori-v0.0.5-universal.apk';
+    final target = androidUpdateTarget(['x86_64']);
+    final release = _releaseWithFiles('v0.0.5', [native, native, universal]);
+    expect(release.asset(native), isNull);
+    expect(release.packageFor(target)?.name, universal);
+
+    final missing = _releaseWithFiles('v0.0.5', [
+      'Shiori-v0.0.4-x86_64.apk',
+      'Shiori-v0.0.5-arm64-v8a.apk',
+      universal,
+      universal,
+    ]);
+    expect(missing.packageFor(target), isNull);
+    expect(missing.packageFor(androidUpdateTarget([])), isNull);
+  });
 
   test(
     'UpdateController handles auto-check dedup, ignore, silent error, and verified download',

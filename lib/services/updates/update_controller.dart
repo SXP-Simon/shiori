@@ -80,6 +80,19 @@ class UpdateController extends ChangeNotifier {
   bool get canDownload =>
       installed != null && release?.packageFor(installed!.target) != null;
 
+  /// Estimated from release metadata until the checksums confirm the transfer.
+  int get transferSize {
+    final latest = release;
+    final target = installed?.target;
+    if (latest == null || target == null) return 0;
+    final package = latest.packageFor(target);
+    if (package == null) return 0;
+    if (_verifiedPackage?.asset == package) {
+      return _verifiedPackage!.transferSize;
+    }
+    return latest.gzipFor(target, package)?.size ?? package.size;
+  }
+
   double? get downloadProgress {
     if (phase != UpdatePhase.downloading) return null;
     if (total <= 0) return null;
@@ -257,7 +270,7 @@ class UpdateController extends ChangeNotifier {
       );
       cancellation.check();
       _verifiedPackage = verified;
-      total = verified.asset.size;
+      total = verified.transferSize;
       _emit();
 
       var lastEmitMs = 0;

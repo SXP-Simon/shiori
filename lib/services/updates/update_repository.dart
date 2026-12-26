@@ -39,13 +39,11 @@ class UpdateRepository {
       );
 
       if (response.statusCode == 403 || response.statusCode == 429) {
-        await response.drain<void>();
         throw const UpdateException(UpdateProblem.rateLimited);
       }
 
       if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
         final location = response.headers.value(HttpHeaders.locationHeader);
-        await response.drain<void>();
         if (location == null || redirects >= 5) {
           throw const UpdateException(UpdateProblem.invalidResponse);
         }
@@ -65,16 +63,19 @@ class UpdateRepository {
       }
 
       if (response.statusCode != 200) {
-        await response.drain<void>();
         throw const UpdateException(UpdateProblem.network);
       }
 
+      const maxBytes = 2 * 1024 * 1024;
+      if (response.contentLength > maxBytes) {
+        throw const UpdateException(UpdateProblem.invalidResponse);
+      }
       final bytes = <int>[];
       await for (final chunk in response.timeout(const Duration(seconds: 20))) {
-        bytes.addAll(chunk);
-        if (bytes.length > 2 * 1024 * 1024) {
+        if (bytes.length + chunk.length > maxBytes) {
           throw const UpdateException(UpdateProblem.invalidResponse);
         }
+        bytes.addAll(chunk);
       }
       return utf8.decode(bytes);
     } on UpdateException {
@@ -160,7 +161,14 @@ class UpdateRepository {
 
     final sumsAsset = release.asset('SHA256SUMS.txt');
     if (sumsAsset == null) {
+      if (release.assets.any((item) => item.name == 'SHA256SUMS.txt')) {
+        throw const UpdateException(UpdateProblem.verification);
+      }
       return VerifiedPackage(asset);
+    }
+    if (!isReleaseAssetUrl(sumsAsset.url) ||
+        sumsAsset.url != asset.url.resolve(sumsAsset.name)) {
+      throw const UpdateException(UpdateProblem.verification);
     }
 
     final text = await _getText(sumsAsset.url);
@@ -168,6 +176,15 @@ class UpdateRepository {
     final expected = map[asset.name];
     if (expected == null) {
       throw const UpdateException(UpdateProblem.verification);
+    }
+    final gzip = release.gzipFor(target, asset);
+    if (gzip != null && map.containsKey(gzip.name)) {
+      return VerifiedPackage(
+        asset,
+        sha256: expected,
+        gzipAsset: gzip,
+        gzipSha256: map[gzip.name],
+      );
     }
     return VerifiedPackage(asset, sha256: expected);
   }
@@ -203,11 +220,17 @@ AppRelease? parseReleaseJson(
     final name = item['name'];
     final url = item['browser_download_url'];
     final size = item['size'];
-    if (name is! String || url is! String || size is! int || size < 0) {
+    final uri = url is String ? Uri.tryParse(url) : null;
+    if (name is! String ||
+        size is! int ||
+        size < 0 ||
+        uri == null ||
+        !isReleaseAssetUrl(uri) ||
+        uri.pathSegments[4] != tag ||
+        uri.pathSegments.last != name) {
+      if (name == 'SHA256SUMS.txt') return null;
       continue;
     }
-    final uri = Uri.tryParse(url);
-    if (uri == null || !isReleaseAssetUrl(uri)) continue;
     assets.add(ReleaseAsset(name, uri, size));
   }
 
@@ -242,6 +265,9 @@ Map<String, String> parseSha256Sums(String raw) {
     final hash = m.group(1)!.toLowerCase();
     final fileName = m.group(2)!.trim().split('/').last;
     if (fileName.isNotEmpty) {
+      if (map.containsKey(fileName)) {
+        throw const UpdateException(UpdateProblem.verification);
+      }
       map[fileName] = hash;
     }
   }

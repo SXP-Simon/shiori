@@ -38,7 +38,12 @@ class LocalShelfStore {
   bool _accountUnavailable = false;
   bool get aniListAccountUnavailable => _accountUnavailable;
 
-  Future<void> init() async {
+  Future<void>? _opening;
+
+  Future<void> init() =>
+      _opening ??= _open().whenComplete(() => _opening = null);
+
+  Future<void> _open() async {
     if (_prefs != null) return;
     _prefs = await SharedPreferences.getInstance();
     try {
@@ -87,8 +92,15 @@ class LocalShelfStore {
     return p;
   }
 
+  // A bad preference should affect only that field, not block app startup.
+  // Credential migration above intentionally treats invalid types as errors.
+  T? _read<T>(String key) {
+    final value = _store.get(key);
+    return value is T ? value : null;
+  }
+
   List<AnimeCardItem> loadBookmarks() {
-    final raw = _store.getString(_kBookmarks);
+    final raw = _read<String>(_kBookmarks);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -108,7 +120,7 @@ class LocalShelfStore {
   }
 
   Map<String, WatchProgress> loadProgressMap() {
-    final raw = _store.getString(_kProgress);
+    final raw = _read<String>(_kProgress);
     if (raw == null || raw.isEmpty) return <String, WatchProgress>{};
     try {
       final decoded = jsonDecode(raw);
@@ -132,12 +144,14 @@ class LocalShelfStore {
   }
 
   HomeFeed? loadCachedHome() {
-    final raw = _store.getString(_kCachedHome);
+    final raw = _read<String>(_kCachedHome);
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
-      return HomeFeed.fromJson(Map<String, dynamic>.from(decoded));
+      final feed = HomeFeed.fromJson(Map<String, dynamic>.from(decoded));
+      // Older versions could cache a challenge page as an empty home.
+      return feed.isEmpty ? null : feed;
     } catch (_) {
       return null;
     }
@@ -148,7 +162,7 @@ class LocalShelfStore {
   }
 
   List<KazumiRule> loadCustomRules() {
-    final raw = _store.getString(_kCustomRules);
+    final raw = _read<String>(_kCustomRules);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -173,13 +187,13 @@ class LocalShelfStore {
     await _store.setString(_kCustomRules, encoded);
   }
 
-  int loadPaletteIndex() => _store.getInt(_kPaletteIndex) ?? 0;
+  int loadPaletteIndex() => _read<int>(_kPaletteIndex) ?? 0;
 
   Future<void> savePaletteIndex(int index) async {
     await _store.setInt(_kPaletteIndex, index);
   }
 
-  int loadThemeModeIndex() => _store.getInt(_kThemeModeIndex) ?? 0;
+  int loadThemeModeIndex() => _read<int>(_kThemeModeIndex) ?? 0;
 
   Future<void> saveThemeModeIndex(int index) async {
     await _store.setInt(_kThemeModeIndex, index);
@@ -193,7 +207,7 @@ class LocalShelfStore {
   }
 
   TitleLanguage loadTitleLanguage() {
-    final raw = _store.getString(_kTitleLanguage);
+    final raw = _read<String>(_kTitleLanguage);
     return raw == TitleLanguage.jp.name ? TitleLanguage.jp : TitleLanguage.en;
   }
 
@@ -202,7 +216,7 @@ class LocalShelfStore {
   }
 
   AudioTrack loadPreferredAudio() {
-    final raw = _store.getString(_kPreferredAudio);
+    final raw = _read<String>(_kPreferredAudio);
     return raw == AudioTrack.dub.name ? AudioTrack.dub : AudioTrack.sub;
   }
 
@@ -211,7 +225,7 @@ class LocalShelfStore {
   }
 
   Map<String, String> loadPreferredSources() {
-    final raw = _store.getString(_kPreferredSources);
+    final raw = _read<String>(_kPreferredSources);
     if (raw == null || raw.isEmpty) return <String, String>{};
     try {
       final decoded = jsonDecode(raw);
@@ -235,7 +249,7 @@ class LocalShelfStore {
   }
 
   List<DownloadTaskRecord> loadDownloads() {
-    final raw = _store.getString(_kDownloads);
+    final raw = _read<String>(_kDownloads);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -279,7 +293,7 @@ class LocalShelfStore {
   Future<void> saveAniListUser(AniListUser user) =>
       saveAniListAccount(_account.withProfile(user));
 
-  String loadAniListClientId() => _store.getString(_kAniListClientId) ?? '';
+  String loadAniListClientId() => _read<String>(_kAniListClientId) ?? '';
 
   Future<void> saveAniListClientId(String clientId) async {
     if (clientId.trim().isEmpty) {
@@ -289,14 +303,14 @@ class LocalShelfStore {
     }
   }
 
-  bool loadAniListAutoSync() => _store.getBool(_kAniListAutoSync) ?? true;
+  bool loadAniListAutoSync() => _read<bool>(_kAniListAutoSync) ?? true;
 
   Future<void> saveAniListAutoSync(bool value) async {
     await _store.setBool(_kAniListAutoSync, value);
   }
 
   bool loadAniListPublicUpdates() =>
-      _store.getBool(_kAniListPublicUpdates) ?? true;
+      _read<bool>(_kAniListPublicUpdates) ?? true;
 
   Future<void> saveAniListPublicUpdates(bool value) async {
     await _store.setBool(_kAniListPublicUpdates, value);

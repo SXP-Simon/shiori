@@ -10,7 +10,7 @@ Shiori 是一款适用于 Android 和 Windows 的番剧客户端。打开放送�
 
 在[最新发行页](https://github.com/SXP-Simon/shiori/releases/latest)选择适合设备的安装包。
 
-- **Android**　大多数手机可以选择 ARM64 APK。不确定设备架构时，下载通用 APK 即可。
+- **Android**　大多数手机选 `arm64-v8a`，32 位 ARM 设备选 `armeabi-v7a`，64 位 x86 设备和模拟器选 `x86_64`。不确定时，下载兼容这三种架构的 `universal` 通用包。手动安装请选择以 `.apk` 结尾的文件，体积更小的 `.apk.gz` 供应用内更新使用。
 - **Windows**　完整解压 x64 ZIP 后运行 `shiori.exe`。
 
 首次启动默认使用英文。进入 **Settings → Language** 即可切换到简体中文。片名语言和音轨可以单独设置。

@@ -349,8 +349,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
   String _subtitle(UpdateController c) {
     if (c.hasAvailableUpdate && c.release != null) {
       final date = formatReleaseDate(context, c.release!.publishedAt);
-      final target = c.installed?.target;
-      final pkg = target != null ? c.release!.packageFor(target) : null;
+      final bytes = c.transferSize;
       final parts = <String>[
         if (c.installed != null && c.installed!.version.isNotEmpty)
           context.tr(
@@ -358,8 +357,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
             'Installed v${c.installed!.version}',
           ),
         if (date.isNotEmpty) date,
-        if (pkg != null && pkg.size > 0)
-          '${(pkg.size / (1024 * 1024)).toStringAsFixed(1)} MB',
+        if (bytes > 0) '${(bytes / 1000000).toStringAsFixed(1)} MB',
       ];
       return parts.join(' · ');
     }
@@ -427,11 +425,11 @@ String? updateProblemLabel(
 };
 
 String formatDownloadProgress(BuildContext context, int received, int total) {
-  final gotMb = (received / (1024 * 1024)).toStringAsFixed(1);
+  final gotMb = (received / 1000000).toStringAsFixed(1);
   if (total <= 0) {
     return context.tr('已下载 $gotMb MB', '$gotMb MB downloaded');
   }
-  final totalMb = (total / (1024 * 1024)).toStringAsFixed(1);
+  final totalMb = (total / 1000000).toStringAsFixed(1);
   final pct = ((received / total) * 100).clamp(0, 100).round();
   return '$gotMb / $totalMb MB ($pct%)';
 }

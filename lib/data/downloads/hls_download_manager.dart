@@ -46,22 +46,73 @@ class HlsDownloadManager extends ChangeNotifier {
   final Map<String, CancelToken> _cancelTokens = <String, CancelToken>{};
   final _writers = <String, Completer<void>>{};
   final _deletions = <String, Future<void>>{};
+  Future<void>? _restoring;
   bool _runningWorker = false;
 
-  List<DownloadTaskRecord> get allTasks {
-    final list = _tasks.values.toList()
-      ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
-    return list;
+  // Views which only show availability or counts don't need segment progress.
+  final _changes = ValueNotifier<int>(0);
+  Listenable get libraryChanges => _changes;
+
+  List<DownloadTaskRecord>? _ordered;
+  ({int active, int completed, int bytes})? _counts;
+
+  int get totalCount => _tasks.length;
+  int get activeCount => (_counts ??= _countTasks()).active;
+  int get completedCount => (_counts ??= _countTasks()).completed;
+  int get totalCachedBytes => (_counts ??= _countTasks()).bytes;
+
+  ({int active, int completed, int bytes}) _countTasks() {
+    var active = 0;
+    var completed = 0;
+    var bytes = 0;
+    for (final task in _tasks.values) {
+      if (task.isActive) active++;
+      if (task.isCompleted) {
+        completed++;
+        bytes += task.bytesDownloaded;
+      }
+    }
+    return (active: active, completed: completed, bytes: bytes);
   }
 
+  List<DownloadTaskRecord> get allTasks => _ordered ??= List.unmodifiable(
+    _tasks.values.toList()
+      ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs)),
+  );
+
   List<DownloadTaskRecord> get activeTasks =>
-      allTasks.where((t) => t.isActive).toList();
+      _tasks.values.where((t) => t.isActive).toList()
+        ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+
+  int activeCountFor(String slug) =>
+      _tasks.values.where((t) => t.isActive && t.animeSlug == slug).length;
 
   List<DownloadTaskRecord> get completedTasks =>
       allTasks.where((t) => t.isCompleted).toList();
 
-  int get totalCachedBytes =>
-      completedTasks.fold<int>(0, (sum, item) => sum + item.bytesDownloaded);
+  void _setTask(String id, DownloadTaskRecord? task) {
+    final old = _tasks[id];
+    if (task == null) {
+      _tasks.remove(id);
+    } else {
+      _tasks[id] = task;
+    }
+    _ordered = null;
+    if (old?.status != task?.status || task?.isCompleted == true) {
+      _counts = null;
+    }
+  }
+
+  void _publish({bool progressOnly = false}) {
+    if (!progressOnly) _changes.value++;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _changes.dispose();
+    super.dispose();
+  }
 
   String get formattedTotalSize {
     final bytes = totalCachedBytes;
@@ -127,28 +178,66 @@ class HlsDownloadManager extends ChangeNotifier {
     }
   }
 
-  void loadPersisted() {
-    _tasks.clear();
+  /// Share an in-flight restore, but allow a later explicit reload.
+  Future<void> loadPersisted() => _restoring ??= Future<void>.microtask(
+    _restoreDownloads,
+  ).whenComplete(() => _restoring = null);
+
+  Future<void> _restoreDownloads() async {
+    // Jobs already running in this session own their records, even if a
+    // worker finishes or removes one while its old playlist is being checked.
+    final live = {
+      for (final task in _tasks.values)
+        if (task.isActive || _deletions.containsKey(task.id)) task.id,
+    };
     final loaded = _store.loadDownloads();
-    for (final record in loaded) {
-      if (record.isActive) {
-        // Interrupted downloads from a previous app session become retryable.
-        _tasks[record.id] = record.copyWith(
-          status: DownloadStatus.failed,
-          errorMessage: '应用退出导致中断，可点击重试',
-        );
-      } else if (record.status == DownloadStatus.completed &&
-          !_isPlaylistReady(record)) {
-        // The segments can still exist even if the index has gone missing.
-        _tasks[record.id] = record.copyWith(
-          status: DownloadStatus.failed,
-          errorMessage: '本地播放列表已丢失，可点击重试',
-        );
-      } else {
-        _tasks[record.id] = record;
+    final restored = <String, DownloadTaskRecord>{};
+    const batchSize = 8;
+    for (var i = 0; i < loaded.length; i += batchSize) {
+      final batch = loaded.skip(i).take(batchSize);
+      for (final task in await Future.wait(batch.map(_checkRestoredTask))) {
+        restored[task.id] = task;
       }
     }
-    notifyListeners();
+
+    // Publish once, so synchronous readers never see a partial library.
+    for (final id in live) {
+      final task = _tasks[id];
+      if (task == null) {
+        restored.remove(id);
+      } else {
+        restored[id] = task;
+      }
+    }
+    _tasks
+      ..clear()
+      ..addAll(restored);
+    _ordered = null;
+    _counts = null;
+    _publish();
+  }
+
+  Future<DownloadTaskRecord> _checkRestoredTask(DownloadTaskRecord task) async {
+    if (task.isActive) {
+      return task.copyWith(
+        status: DownloadStatus.failed,
+        errorMessage: '应用退出导致中断，可点击重试',
+      );
+    }
+    if (task.status != DownloadStatus.completed) return task;
+    try {
+      if (task.isCompleted && await File(task.localPlaylistPath).exists()) {
+        return task;
+      }
+    } on FileSystemException {
+      // Treat an inaccessible index like a missing one.
+    } on ArgumentError {
+      // An invalid saved path should not prevent other episodes loading.
+    }
+    return task.copyWith(
+      status: DownloadStatus.failed,
+      errorMessage: '本地播放列表已丢失，可点击重试',
+    );
   }
 
   Future<DownloadTaskRecord> enqueueEpisode({
@@ -161,6 +250,7 @@ class HlsDownloadManager extends ChangeNotifier {
     required EpisodeItem episode,
     required AudioTrack audio,
   }) async {
+    if (_restoring != null) await _restoring;
     final id = DownloadTaskRecord.taskId(animeSlug, episode.number, audio);
     final deletion = _deletions[id];
     if (deletion != null) await deletion;
@@ -189,29 +279,26 @@ class HlsDownloadManager extends ChangeNotifier {
       createdAtMs: existing?.createdAtMs ?? now,
       updatedAtMs: now,
     );
-    _tasks[id] = record;
+    _setTask(id, record);
     try {
       await _persist();
     } catch (_) {
       if (_tasks[id] == record) {
-        if (existing == null) {
-          _tasks.remove(id);
-        } else {
-          _tasks[id] = existing;
-        }
-        notifyListeners();
+        _setTask(id, existing);
+        _publish();
       }
       rethrow;
     }
     // A cancellation during the save takes precedence over starting work.
     if (_tasks[id] != record) return record;
     _queue.add(id);
-    notifyListeners();
+    _publish();
     unawaited(_pumpQueue());
     return record;
   }
 
   Future<void> retryTask(String id) async {
+    if (_restoring != null) await _restoring;
     final existing = _tasks[id];
     if (existing == null || _deletions.containsKey(id)) return;
     await enqueueEpisode(
@@ -231,18 +318,22 @@ class HlsDownloadManager extends ChangeNotifier {
   }
 
   Future<void> cancelTask(String id) async {
+    if (_restoring != null) await _restoring;
     _queue.remove(id);
     final token = _cancelTokens.remove(id);
     token?.cancel('用户取消下载');
     final existing = _tasks[id];
     if (existing != null && existing.isActive) {
-      _tasks[id] = existing.copyWith(
-        status: DownloadStatus.canceled,
-        errorMessage: '已取消',
-        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      _setTask(
+        id,
+        existing.copyWith(
+          status: DownloadStatus.canceled,
+          errorMessage: '已取消',
+          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ),
       );
       await _persist();
-      notifyListeners();
+      _publish();
     }
   }
 
@@ -273,9 +364,9 @@ class HlsDownloadManager extends ChangeNotifier {
         await expected.delete(recursive: true);
       }
     }
-    if (_tasks[id] == record) _tasks.remove(id);
+    if (_tasks[id] == record) _setTask(id, null);
     await _persist();
-    notifyListeners();
+    _publish();
   }
 
   Directory _episodeDirectory(Directory root, DownloadTaskRecord item) {
@@ -289,6 +380,7 @@ class HlsDownloadManager extends ChangeNotifier {
   }
 
   Future<void> clearAllDownloads() async {
+    if (_restoring != null) await _restoring;
     final ids = _tasks.keys.toList();
     // Register every deletion before a cancelled worker can start another job.
     _queue.clear();
@@ -338,10 +430,14 @@ class HlsDownloadManager extends ChangeNotifier {
       if (cancelToken.isCancelled || _cancelTokens[next.id] != cancelToken) {
         return;
       }
-      _tasks[next.id] = next.copyWith(
-        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      final progressOnly =
+          next.status == DownloadStatus.downloading &&
+          _tasks[next.id]?.status == DownloadStatus.downloading;
+      _setTask(
+        next.id,
+        next.copyWith(updatedAtMs: DateTime.now().millisecondsSinceEpoch),
       );
-      notifyListeners();
+      _publish(progressOnly: progressOnly);
       if (persist) {
         unawaited(_persist());
       }
@@ -540,7 +636,12 @@ class HlsDownloadManager extends ChangeNotifier {
     String url, {
     required Map<String, String> headers,
     required CancelToken cancelToken,
+    Set<Uri>? parents,
   }) async {
+    final seen = parents ?? <Uri>{};
+    if (!seen.add(Uri.parse(url)) || seen.length > 12) {
+      throw StateError('Invalid HLS playlist chain');
+    }
     final res = await _dio.get<String>(
       url,
       cancelToken: cancelToken,
@@ -551,18 +652,24 @@ class HlsDownloadManager extends ChangeNotifier {
       throw StateError('Invalid HLS playlist');
     }
 
+    // Relative variants, keys and segments belong to the redirected location.
+    final base = res.redirects.fold<Uri>(
+      Uri.parse(url),
+      (current, hop) => current.resolveUri(hop.location),
+    );
     // If this is a master playlist, select the highest-bandwidth stream variant.
     if (body.contains('#EXT-X-STREAM-INF')) {
-      final variantUrl = selectBestHlsVariant(body, Uri.parse(url));
+      final variantUrl = selectBestHlsVariant(body, base);
       if (variantUrl != null) {
         return _fetchMediaPlaylist(
           variantUrl,
           headers: headers,
           cancelToken: cancelToken,
+          parents: seen,
         );
       }
     }
-    return (playlistUrl: url, body: body);
+    return (playlistUrl: base.toString(), body: body);
   }
 
   Future<int> _downloadFile(
@@ -584,8 +691,8 @@ class HlsDownloadManager extends ChangeNotifier {
           cancelToken: cancelToken,
           options: Options(headers: headers),
         );
-        final file = File(savePath);
-        return file.existsSync() ? file.lengthSync() : 0;
+        // One asynchronous stat per segment. Missing files must be retried.
+        return await File(savePath).length();
       } catch (e) {
         lastError = e;
         if (cancelToken.isCancelled) rethrow;

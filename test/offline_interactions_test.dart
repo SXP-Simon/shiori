@@ -44,6 +44,15 @@ class _FailingStore extends LocalShelfStore {
   }
 }
 
+class _PlaylistProbe extends Fake implements File {
+  _PlaylistProbe(this.check);
+
+  final Future<bool> Function() check;
+
+  @override
+  Future<bool> exists() => check();
+}
+
 class _DelayedSegment extends Fake implements Dio {
   _DelayedSegment(this.file);
 
@@ -166,6 +175,103 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'Concurrent restores check playlists in bounded batches and publish once',
+    () async {
+      final store = LocalShelfStore();
+      await store.init();
+      await store.saveDownloads([
+        for (var i = 1; i <= 19; i++) _task(i, playlist: 'playlist-$i'),
+        _task(20).copyWith(status: DownloadStatus.completed),
+        _task(21).copyWith(status: DownloadStatus.downloading),
+        _task(22).copyWith(status: DownloadStatus.canceled),
+        _task(23),
+      ]);
+      final downloads = HlsDownloadManager(store: store, resolver: _Resolver());
+      final notifications = <int>[];
+      downloads.addListener(() => notifications.add(downloads.allTasks.length));
+      final release = Completer<void>();
+      final checked = <String>[];
+      await IOOverrides.runZoned(
+        () async {
+          final first = downloads.loadPersisted();
+          final second = downloads.loadPersisted();
+          await Future<void>.delayed(Duration.zero);
+          expect(checked.length, inExclusiveRange(0, 19));
+          expect(downloads.allTasks, isEmpty);
+          expect(notifications, isEmpty);
+          release.complete();
+          await Future.wait([first, second]);
+        },
+        createFile: (path) => _PlaylistProbe(() async {
+          checked.add(path);
+          await release.future;
+          if (path == 'playlist-19') throw FileSystemException('Unreadable');
+          return path != 'playlist-1';
+        }),
+      );
+      expect(
+        checked,
+        unorderedEquals([for (var i = 1; i <= 19; i++) 'playlist-$i']),
+      );
+      expect(notifications, [23]);
+      expect(downloads.completedTasks, hasLength(17));
+      DownloadTaskRecord task(int number) =>
+          downloads.taskFor('fixture', number, AudioTrack.sub)!;
+      for (final number in [1, 19, 20]) {
+        expect(task(number).status, DownloadStatus.failed);
+        expect(task(number).errorMessage, contains('播放列表已丢失'));
+      }
+      expect(task(21).status, DownloadStatus.failed);
+      expect(task(21).errorMessage, contains('中断'));
+      expect(task(22).status, DownloadStatus.canceled);
+      expect(task(23).errorMessage, 'No source available');
+    },
+  );
+
+  test(
+    'A retry during restore keeps its files and survives a later reload',
+    () async {
+      final cache = await _temporaryCache();
+      final partial = await _segment(cache, 1);
+      final playlist = await File.fromUri(
+        cache.uri.resolve('fixture_ep2_sub/index.m3u8'),
+      ).create(recursive: true);
+      final store = LocalShelfStore();
+      await store.init();
+      final missing = _task(
+        1,
+        dir: partial.parent.path,
+        playlist: File.fromUri(partial.parent.uri.resolve('index.m3u8')).path,
+      );
+      await store.saveDownloads([
+        missing,
+        _task(2, dir: playlist.parent.path, playlist: playlist.path),
+      ]);
+      final resolver = _Resolver();
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: resolver,
+        rootDirProvider: () async => cache,
+      );
+      await Future.wait([
+        downloads.loadPersisted(),
+        downloads.retryTask(missing.id),
+      ]);
+      expect(resolver.requests, hasLength(1));
+      expect(downloads.activeTasks.single.localDirPath, partial.parent.path);
+      expect(downloads.isEpisodeCached('fixture', 2, AudioTrack.sub), isTrue);
+      await playlist.delete();
+      expect(downloads.isEpisodeCached('fixture', 2, AudioTrack.sub), isFalse);
+      await downloads.loadPersisted();
+      expect(downloads.activeTasks.single.id, missing.id);
+      expect(downloads.completedTasks, isEmpty);
+      await downloads.clearAllDownloads();
+      expect(await partial.exists(), isFalse);
+      expect(store.loadDownloads(), isEmpty);
+    },
+  );
+
+  test(
     'Clearing cancels pending work without a late result restoring the queue',
     () async {
       final store = LocalShelfStore();
@@ -212,7 +318,7 @@ void main() {
         _task(1, dir: owned.path, playlist: file.path),
         _task(2, dir: other.path, playlist: retained.path),
       ]);
-      downloads.loadPersisted();
+      await downloads.loadPersisted();
       expect(
         downloads
             .completedTaskFor(
@@ -265,7 +371,8 @@ void main() {
         store: store,
         resolver: resolver,
         rootDirProvider: () async => cache,
-      )..loadPersisted();
+      );
+      await downloads.loadPersisted();
       final queued = await _enqueue(downloads, 1);
       expect(queued.localDirPath, old.localDirPath);
       expect(queued.watchUrl, 'new-1');
@@ -283,7 +390,7 @@ void main() {
       expect(failed.status, DownloadStatus.failed);
       expect(failed.errorMessage, 'Offline');
       expect(failed.localDirPath, old.localDirPath);
-      downloads.loadPersisted();
+      await downloads.loadPersisted();
       await downloads.deleteTask(old.id);
       expect(segment.parent.existsSync(), isFalse);
       expect(next.existsSync(), isTrue);
@@ -308,7 +415,8 @@ void main() {
         store: store,
         resolver: _Resolver(),
         rootDirProvider: () async => cache,
-      )..loadPersisted();
+      );
+      await downloads.loadPersisted();
       await _enqueue(downloads, 1);
       await _enqueue(downloads, 3);
       await downloads.clearAllDownloads();
@@ -330,7 +438,8 @@ void main() {
       store: store,
       resolver: resolver,
       rootDirProvider: () async => cache,
-    )..loadPersisted();
+    );
+    await downloads.loadPersisted();
     store.failNextSave = true;
     await expectLater(_enqueue(downloads, 1), throwsStateError);
     expect(downloads.allTasks.single.status, DownloadStatus.failed);
@@ -360,7 +469,7 @@ void main() {
       rootDirProvider: () async => cache,
     );
     await store.saveDownloads([_task(1, dir: linkedEpisode.path)]);
-    downloads.loadPersisted();
+    await downloads.loadPersisted();
     await downloads.clearAllDownloads();
     expect(retained.existsSync(), isTrue);
     expect(linkedEpisode.existsSync(), isTrue);
@@ -378,7 +487,8 @@ void main() {
       store: store,
       resolver: _Resolver(),
       rootDirProvider: () async => linkedCache,
-    )..loadPersisted();
+    );
+    await moved.loadPersisted();
     await expectLater(
       moved.clearAllDownloads(),
       throwsA(isA<FileSystemException>()),
@@ -405,7 +515,8 @@ void main() {
         store: store,
         resolver: _Resolver(),
         rootDirProvider: () async => cache,
-      )..loadPersisted();
+      );
+      await downloads.loadPersisted();
       expect(downloads.allTasks.single.status, DownloadStatus.failed);
       await downloads.clearAllDownloads();
       expect(segment.parent.existsSync(), isFalse);
@@ -505,7 +616,7 @@ void main() {
             _task(2, dir: failed.parent.path),
             _task(3, dir: playlist.parent.path, playlist: playlist.path),
           ]);
-          downloads.loadPersisted();
+          await downloads.loadPersisted();
           await _enqueue(downloads, 5);
           await _enqueue(downloads, 1, AudioTrack.dub);
         });
@@ -605,7 +716,7 @@ void main() {
           await tester.runAsync(() async {
             await controller.bootstrap(fetchRemote: false);
             await controller.store.saveDownloads([_task(1), _task(2)]);
-            controller.downloads.loadPersisted();
+            await controller.downloads.loadPersisted();
           });
           await tester.pumpWidget(
             MaterialApp(

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 288 dp with a transparent safe area for Android 12's splash icon mask.
+     The 68 x 80 dp bookmark is centered again on Flutter's first frame. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="144"
+    android:viewportHeight="144">
+    <group
+        android:translateX="55"
+        android:translateY="52">
+        <path
+            android:name="ribbon"
+            android:fillAlpha="0.10"
+            android:fillColor="@color/shiori_launch_ink"
+            android:pathData="M21.5,4.5 C12.8,1.6 2.5,5.1 2.5,15 Q2.5,28 1.7,35.6 Q1.4,38.5 4.4,37 Q10.2,33.7 16,32.5 Q21.8,33.7 27.6,37 Q30.6,38.5 30.3,35.6 Q29.5,28 29.5,13"
+            android:strokeColor="@color/shiori_launch_ink"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.35" />
+        <path
+            android:name="leaf"
+            android:fillColor="@color/shiori_launch_ink"
+            android:pathData="M22.5,9.5 C22.9,4.7 27.1,2 33,1.5 C31.6,7.1 28.5,9.5 22.5,9.5Z" />
+        <path
+            android:fillColor="#E6B569"
+            android:pathData="M32,9.15 a1.35,1.35 0,1 0,0 2.7 a1.35,1.35 0,1 0,0 -2.7Z" />
+        <path
+            android:pathData="M8,11.5 H14 M18,11.5 H24 M7,15.5 H15 M17,15.5 H25 M11,12 V18 M21,12 V18 M7,21 H25 M16,18 V29.5 M15.5,21 Q12,25 7,27 M16.5,21 Q20,25 25,27"
+            android:strokeColor="@color/shiori_launch_ink"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.35" />
+    </group>
+</vector>

@@ -54,9 +54,7 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
         final fullNotes = formatFullReleaseNotes(release.notes);
         final dateStr = formatReleaseDate(context, release.publishedAt);
         final problemText = updateProblemLabel(context, c.problem);
-        final pkg = c.installed != null
-            ? release.packageFor(c.installed!.target)
-            : null;
+        final bytes = c.transferSize;
 
         return NouveauGlassBottomSheet(
           key: const ValueKey('shiori-update-sheet'),
@@ -79,10 +77,9 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                         : release.tagName,
                   ),
                   if (dateStr.isNotEmpty) NouveauFactPill(label: dateStr),
-                  if (pkg != null && pkg.size > 0)
+                  if (bytes > 0)
                     NouveauFactPill(
-                      label:
-                          '${(pkg.size / (1024 * 1024)).toStringAsFixed(1)} MB',
+                      label: '${(bytes / 1000000).toStringAsFixed(1)} MB',
                     ),
                 ],
               ),
