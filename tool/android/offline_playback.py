@@ -37,7 +37,7 @@ class Clip(NamedTuple):
 
 
 CLIPS = (
-    Clip("H264", "libx264 -sc_threshold 0", 24),
+    Clip("H264", "libx264 -preset ultrafast -sc_threshold 0", 24),
     Clip(
         "HEVC",
         "libx265 -preset ultrafast -x265-params "
@@ -56,20 +56,40 @@ def _record(folder, slug, remote, clip):
     folder.mkdir()
     a, b, c = ("cyan", "magenta", "yellow") if clip.cmy else ("red", "0x00ff00", "blue")
     pattern = (
-        f"color={c}:s=288x162:r=10,"
-        f"drawbox=x=0:y=0:w=96:h=162:color={a}:t=fill,"
-        f"drawbox=x=96:y=0:w=96:h=162:color={b}:t=fill,scroll=h=0.013"
+        f"color={c}:s=1920x1080:r=24,"
+        f"drawbox=x=0:y=0:w=640:h=1080:color={a}:t=fill,"
+        f"drawbox=x=640:y=0:w=640:h=1080:color={b}:t=fill,scroll=h=0.013"
     )
     audio = "-f lavfi -i anullsrc=r=44100:cl=mono" if clip.hls else ""
     filename = "index.m3u8" if clip.hls else "video.webm"
     options = "-c:a aac -b:a 32k -f hls -hls_time 4 -hls_playlist_type vod" if clip.hls else ""
     if clip.audio == "dub":
         options += " -hls_segment_type fmp4"
+    fmt = "yuv420p10le" if clip.name in ("HEVC", "AV1") else "yuv420p"
     command = (
         f"ffmpeg -nostdin -v error -f lavfi -i {pattern} {audio} -t {clip.seconds} "
-        f"-c:v {clip.encoder} -threads 1 -g 40 -pix_fmt yuv420p {options} {filename}"
+        f"-c:v {clip.encoder} -threads 2 -g 96 -pix_fmt {fmt} {options} {filename}"
     )
-    subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
+    subprocess.run(command.split(), cwd=folder, check=True, timeout=300)
+    probe = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name,pix_fmt,width,height,avg_frame_rate",
+            "-of",
+            "json",
+            filename,
+        ],
+        cwd=folder,
+        timeout=30,
+        text=True,
+    )
+    meta = json.loads(probe)["streams"][0]
+    print("Full HD input", clip.name, meta, flush=True)
+    if (meta["width"], meta["height"], meta["pix_fmt"]) != (1920, 1080, fmt):
+        raise ValueError(meta)
     (folder / "en.vtt").write_text(
         f"WEBVTT\n\n00:00:00.500 --> 00:00:15.000\n{SUBTITLE}\n", encoding="utf-8"
     )
