@@ -17,8 +17,8 @@ import UIKit
           result(FlutterMethodNotImplemented)
           return
         }
-        guard let self = self else {
-          result(false)
+        guard let self else {
+          result(FlutterError(code: "export_unavailable", message: "Cannot open Files", details: nil))
           return
         }
         self.exportFile(call.arguments, type: "png", result: result)
@@ -30,7 +30,7 @@ import UIKit
           return
         }
         guard let self else {
-          result(false)
+          result(FlutterError(code: "export_unavailable", message: "Cannot open Files", details: nil))
           return
         }
         self.exportFile(call.arguments, type: "ipa", result: result)
@@ -48,7 +48,7 @@ import UIKit
       let presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController,
       presenter.presentedViewController == nil
     else {
-      result(false)
+      result(FlutterError(code: "export_unavailable", message: "Cannot open Files", details: nil))
       return
     }
     let source = URL(fileURLWithPath: path).resolvingSymlinksInPath()
@@ -59,7 +59,7 @@ import UIKit
       (try? source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
       fileManager.isReadableFile(atPath: source.path)
     else {
-      result(false)
+      result(FlutterError(code: "invalid_export", message: "File unavailable", details: nil))
       return
     }
 

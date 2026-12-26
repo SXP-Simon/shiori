@@ -7,8 +7,8 @@ class AppDelegate: FlutterAppDelegate {
   private var pendingLinks: [URL] = []
   private var navigatorReady = false
 
-  override func applicationDidFinishLaunching(_ notification: Notification) {
-    super.applicationDidFinishLaunching(notification)
+  override func applicationWillFinishLaunching(_ notification: Notification) {
+    super.applicationWillFinishLaunching(notification)
 
     guard let controller = mainFlutterWindow?.contentViewController as? FlutterViewController else {
       return

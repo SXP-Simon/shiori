@@ -15,7 +15,7 @@ cd "$project"
 version=${tag#v}
 flutter pub get --enforce-lockfile
 flutter build ios --release --no-pub --no-codesign --build-name="${version%%-*}" \
-  --dart-define="SHIORI_VERSION=$version" --split-debug-info=build/symbols/ios
+  --dart-define="SHIORI_VERSION=$version" --split-debug-info="$PWD/build/symbols/ios"
 
 app=build/ios/iphoneos/Runner.app
 plist="$app/Info.plist"
@@ -31,13 +31,13 @@ if [[ -e "$app/embedded.mobileprovision" ]]; then
   printf 'Unexpected provisioning profile in the unsigned app\n' >&2
   exit 1
 fi
-xcrun lipo -verify_arch arm64 "$app/$executable"
+xcrun lipo "$app/$executable" -verify_arch arm64
 xcrun vtool -show-build "$app/$executable" | grep -E 'platform[[:space:]]+IOS$'
 
 # These framework names match the vendored iOS video-default build in media_kit.
 for framework in App Flutter Mpv Avcodec Avformat Avutil Avfilter Swscale Swresample Ass \
     Dav1d Freetype Fribidi Harfbuzz Png16 Mbedcrypto Mbedtls Mbedx509 Uchardet Xml2; do
-  xcrun lipo -verify_arch arm64 "$app/Frameworks/$framework.framework/$framework"
+  xcrun lipo "$app/Frameworks/$framework.framework/$framework" -verify_arch arm64
 done
 
 staging=$(mktemp -d "$output_dir/.shiori-ipa.XXXXXXXX")

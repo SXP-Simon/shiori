@@ -25,11 +25,11 @@ trap cleanup EXIT
 version=${tag#v}
 flutter pub get --enforce-lockfile
 flutter build macos --release --no-pub --build-name="${version%%-*}" \
-  --dart-define="SHIORI_VERSION=$version" --split-debug-info=build/symbols/macos
+  --dart-define="SHIORI_VERSION=$version" --split-debug-info="$PWD/build/symbols/macos"
 
 app="build/macos/Build/Products/Release/Shiori.app"
 executable="$app/Contents/MacOS/Shiori"
-lipo -verify_arch arm64 x86_64 "$executable"
+lipo "$executable" -verify_arch arm64 x86_64
 codesign --verify --deep --strict --all-architectures "$app"
 
 # Thin the universal build as a bundle. ditto keeps the framework links,
