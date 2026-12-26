@@ -307,6 +307,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool _resolving = true;
   String? _resolveError;
   int _resolveToken = 0;
+  int _mediaGeneration = 0;
+  int? _nativeGeneration;
 
   // Player state
   Duration _position = Duration.zero;
@@ -476,14 +478,34 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _probeTimer = null;
   }
 
-  void _startProbeTimer({required Duration timeout}) {
+  int _beginMediaChange() {
+    final generation = ++_mediaGeneration;
+    if (_webFullscreen) {
+      final hide = _webCustomHideCallback;
+      _webFullscreen = false;
+      _webCustomFullscreenView = null;
+      _webCustomHideCallback = null;
+      unawaited(_applyWebFullscreenChrome(false));
+      hide?.call();
+    }
+    _cancelProbeTimer();
+    _subtitleRequest++;
+    _availableSubtitles = const [];
+    _selectedSubtitleIndex = -1;
+    _subListNotifier.value = const [];
+    _subIndexNotifier.value = -1;
+    return generation;
+  }
+
+  bool _isCurrentMedia(int generation) =>
+      mounted && generation == _mediaGeneration;
+
+  void _startProbeTimer(int generation, {required Duration timeout}) {
+    if (!_isCurrentMedia(generation)) return;
     _cancelProbeTimer();
     final currentProbeToken = _probeToken;
-    final currentResolveToken = _resolveToken;
     _probeTimer = Timer(timeout, () {
-      if (!mounted ||
-          currentProbeToken != _probeToken ||
-          currentResolveToken != _resolveToken) {
+      if (!_isCurrentMedia(generation) || currentProbeToken != _probeToken) {
         return;
       }
       if (_selectedOptionIndex < 0 || _selectedOptionIndex >= _options.length) {
@@ -699,8 +721,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _resolveAndPlay({int? preservePositionSeconds}) async {
     final token = ++_resolveToken;
-    _subtitleRequest++;
-    _cancelProbeTimer();
+    _beginMediaChange();
     _failedOptionKeys.clear();
     setState(() {
       _resolving = true;
@@ -713,11 +734,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _altOriginIndex = 0;
       _position = Duration.zero;
       _duration = Duration.zero;
-      _availableSubtitles = const [];
-      _selectedSubtitleIndex = -1;
     });
-    _subListNotifier.value = const [];
-    _subIndexNotifier.value = -1;
     _syncControlNotifiers();
 
     try {
@@ -922,56 +939,60 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _activateOption(int index) async {
-    if (index < 0 || index >= _options.length) return;
-    _cancelProbeTimer();
+    if (_resolving || index < 0 || index >= _options.length) return;
     final option = _options[index];
-    _subtitleRequest++;
+    final generation = _beginMediaChange();
     setState(() {
       _selectedOptionIndex = index;
       _altOriginIndex = 0;
       _sniffedM3u8 = null;
     });
 
-    switch (option.mode) {
-      case _PlaybackMode.localFile:
-        final task = option.cachedTask;
-        if (task == null || task.localPlaylistPath.isEmpty) return;
-        await _openLocalCachedTask(task);
-      case _PlaybackMode.nativeHls:
-        final srcIdx = option.nativeIndex ?? 0;
-        final sources = _session?.nativeSources ?? const [];
-        if (srcIdx < 0 || srcIdx >= sources.length) return;
-        await _openNativeSource(sources[srcIdx]);
-        _startProbeTimer(timeout: const Duration(seconds: 10));
-      case _PlaybackMode.sniffer:
-        if (!_supportsWebPlayer) return;
-        final embedUrl = option.embedUrl;
-        if (embedUrl == null || embedUrl.isEmpty) return;
-        await _openWebView(embedUrl, autoSwitchOnSniff: true);
-        _startProbeTimer(timeout: const Duration(seconds: 12));
-      case _PlaybackMode.webView:
-        if (!_supportsWebPlayer) return;
-        final embedUrl = option.embedUrl;
-        if (embedUrl == null || embedUrl.isEmpty) return;
-        await _openWebView(embedUrl, autoSwitchOnSniff: false);
+    try {
+      switch (option.mode) {
+        case _PlaybackMode.localFile:
+          final task = option.cachedTask;
+          if (task == null || task.localPlaylistPath.isEmpty) return;
+          await _openLocalCachedTask(task, generation);
+        case _PlaybackMode.nativeHls:
+          final srcIdx = option.nativeIndex ?? 0;
+          final sources = _session?.nativeSources ?? const [];
+          if (srcIdx < 0 || srcIdx >= sources.length) return;
+          await _openNativeSource(
+            sources[srcIdx],
+            generation,
+            probeTimeout: const Duration(seconds: 10),
+          );
+        case _PlaybackMode.sniffer:
+        case _PlaybackMode.webView:
+          if (!_supportsWebPlayer) return;
+          final embedUrl = option.embedUrl;
+          if (embedUrl == null || embedUrl.isEmpty) return;
+          final sniff = option.mode == _PlaybackMode.sniffer;
+          await _openWebView(embedUrl, generation, autoSwitchOnSniff: sniff);
+          if (sniff) {
+            _startProbeTimer(generation, timeout: const Duration(seconds: 12));
+          }
+      }
+    } catch (_) {
+      if (_isCurrentMedia(generation)) rethrow;
     }
   }
 
-  Future<void> _openLocalCachedTask(DownloadTaskRecord task) async {
-    setState(() {
-      _webViewActive = false;
-      _webFullscreen = false;
-      _resolveError = null;
-    });
-    await _player.open(Media(task.localPlaylistPath), play: true);
-    await _player.setRate(_playbackRate);
-
+  Future<void> _openLocalCachedTask(
+    DownloadTaskRecord task,
+    int generation,
+  ) async {
+    if (!await _openNativeMedia(Media(task.localPlaylistPath), generation)) {
+      return;
+    }
     final localSubs = <SubtitleItem>[];
     for (final s in task.subtitles) {
       try {
         final f = File(s.localPath);
         if (f.existsSync()) {
           final vtt = await f.readAsString();
+          if (!_isCurrentMedia(generation)) return;
           localSubs.add(
             SubtitleItem(
               label: s.label,
@@ -981,28 +1002,49 @@ class _TheaterScreenState extends State<TheaterScreen> {
             ),
           );
         }
-      } catch (_) {}
+      } catch (_) {
+        if (!_isCurrentMedia(generation)) return;
+      }
     }
-    await _applyPrimarySubtitle(localSubs);
+    await _applyPrimarySubtitle(localSubs, generation);
   }
 
   Future<void> _openNativeSource(
-    HlsStreamSource source, {
+    HlsStreamSource source,
+    int generation, {
     String? overrideUrl,
+    Duration? probeTimeout,
   }) async {
+    final media = Media(
+      overrideUrl ?? source.m3u8Url,
+      httpHeaders: source.headers,
+    );
+    if (!await _openNativeMedia(media, generation)) return;
+    if (probeTimeout != null) {
+      _startProbeTimer(generation, timeout: probeTimeout);
+    }
+    await _applyPrimarySubtitle(source.subtitles, generation);
+  }
+
+  Future<bool> _openNativeMedia(Media media, int generation) async {
+    if (!_isCurrentMedia(generation)) return false;
     setState(() {
       _webViewActive = false;
       _webFullscreen = false;
       _resolveError = null;
     });
-
-    final url = overrideUrl ?? source.m3u8Url;
-    await _player.open(Media(url, httpHeaders: source.headers), play: true);
+    await _player.open(media, play: true);
+    if (!_isCurrentMedia(generation)) return false;
+    _nativeGeneration = generation;
     await _player.setRate(_playbackRate);
-    await _applyPrimarySubtitle(source.subtitles);
+    return _isCurrentMedia(generation);
   }
 
-  Future<void> _applyPrimarySubtitle(List<SubtitleItem> subtitles) async {
+  Future<void> _applyPrimarySubtitle(
+    List<SubtitleItem> subtitles,
+    int generation,
+  ) async {
+    if (!_isCurrentMedia(generation)) return;
     _subtitleRequest++;
     final list = List<SubtitleItem>.from(subtitles);
     _availableSubtitles = list;
@@ -1088,7 +1130,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _handleNativeFailover() async {
-    if (_selectedOptionIndex < 0 || _selectedOptionIndex >= _options.length) {
+    if (_resolving ||
+        _selectedOptionIndex < 0 ||
+        _selectedOptionIndex >= _options.length) {
       return;
     }
     final opt = _options[_selectedOptionIndex];
@@ -1099,8 +1143,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
         final altUrl = src.alternateUrl(_altOriginIndex);
         if (altUrl != null) {
           _altOriginIndex++;
-          await _openNativeSource(src, overrideUrl: altUrl);
-          _startProbeTimer(timeout: const Duration(seconds: 8));
+          final generation = _beginMediaChange();
+          try {
+            await _openNativeSource(
+              src,
+              generation,
+              overrideUrl: altUrl,
+              probeTimeout: const Duration(seconds: 8),
+            );
+          } catch (_) {
+            if (!_isCurrentMedia(generation)) return;
+            await _advanceToNextPlayableOption(markCurrentFailed: true);
+          }
           return;
         }
       }
@@ -1142,56 +1196,61 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _openWebView(
-    String url, {
+    String url,
+    int generation, {
     required bool autoSwitchOnSniff,
   }) async {
-    if (!_supportsWebPlayer) return;
+    if (!_supportsWebPlayer || !_isCurrentMedia(generation)) return;
     try {
       await _player.stop();
     } catch (_) {}
 
-    final controller =
-        (Platform.isIOS || Platform.isMacOS
-              ? WebViewController.fromPlatformCreationParams(
-                  WebKitWebViewControllerCreationParams(
-                    allowsInlineMediaPlayback: true,
-                    mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
-                  ),
-                )
-              : WebViewController())
-          ..setJavaScriptMode(JavaScriptMode.unrestricted)
-          ..setUserAgent(StreamResolver.mobileUserAgent)
-          ..setBackgroundColor(Colors.black)
-          ..addJavaScriptChannel(
-            'ShioriSniffer',
-            onMessageReceived: (JavaScriptMessage message) {
-              final candidate = message.message.trim();
-              if (candidate.isEmpty || !candidate.startsWith('http')) return;
-              if (!mounted) return;
-              if (_sniffedM3u8 == candidate) return;
-              setState(() => _sniffedM3u8 = candidate);
-              _cancelProbeTimer();
-              if (autoSwitchOnSniff && _webViewActive) {
-                _openSniffedNative(candidate, referer: url);
-              }
-            },
-          )
-          ..setNavigationDelegate(
-            NavigationDelegate(
-              onNavigationRequest: (NavigationRequest request) {
-                if (_isAllowedHost(request.url)) {
-                  return NavigationDecision.navigate;
-                }
-                return NavigationDecision.prevent;
-              },
-              onPageStarted: (_) {
-                _webController?.runJavaScript(_snifferScript);
-              },
-              onPageFinished: (_) {
-                _webController?.runJavaScript(_snifferScript);
-              },
+    if (!_isCurrentMedia(generation)) return;
+    final controller = Platform.isIOS || Platform.isMacOS
+        ? WebViewController.fromPlatformCreationParams(
+            WebKitWebViewControllerCreationParams(
+              allowsInlineMediaPlayback: true,
+              mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
             ),
-          );
+          )
+        : WebViewController();
+    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await controller.setUserAgent(StreamResolver.mobileUserAgent);
+    if (!Platform.isMacOS) await controller.setBackgroundColor(Colors.black);
+    await controller.addJavaScriptChannel(
+      'ShioriSniffer',
+      onMessageReceived: (message) {
+        if (!_isCurrentMedia(generation)) return;
+        final candidate = message.message.trim();
+        if (candidate.isEmpty ||
+            !candidate.startsWith('http') ||
+            _sniffedM3u8 == candidate) {
+          return;
+        }
+        setState(() => _sniffedM3u8 = candidate);
+        _cancelProbeTimer();
+        if (autoSwitchOnSniff &&
+            _webViewActive &&
+            identical(_webController, controller)) {
+          unawaited(_openSniffedNative(candidate, referer: url));
+        }
+      },
+    );
+    void injectSniffer(String _) {
+      if (_isCurrentMedia(generation)) {
+        unawaited(controller.runJavaScript(_snifferScript).catchError((_) {}));
+      }
+    }
+
+    await controller.setNavigationDelegate(
+      NavigationDelegate(
+        onNavigationRequest: (request) => _isAllowedHost(request.url)
+            ? NavigationDecision.navigate
+            : NavigationDecision.prevent,
+        onPageStarted: injectSniffer,
+        onPageFinished: injectSniffer,
+      ),
+    );
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       try {
@@ -1199,7 +1258,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         await platform.setCustomWidgetCallbacks(
           onShowCustomWidget:
               (Widget customWidget, OnHideCustomWidgetCallback onHideCallback) {
-                if (!mounted) {
+                if (!_isCurrentMedia(generation)) {
                   onHideCallback();
                   return;
                 }
@@ -1221,7 +1280,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 _applyWebFullscreenChrome(true);
               },
           onHideCustomWidget: () {
-            if (!mounted) return;
+            if (!_isCurrentMedia(generation)) return;
             setState(() {
               _webCustomFullscreenView = null;
               _webCustomHideCallback = null;
@@ -1234,6 +1293,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       } catch (_) {}
     }
 
+    if (!_isCurrentMedia(generation)) return;
     await controller.loadRequest(
       Uri.parse(url),
       headers: const {
@@ -1242,7 +1302,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       },
     );
 
-    if (!mounted) return;
+    if (!_isCurrentMedia(generation)) return;
     setState(() {
       _webController = controller;
       _webViewGlobalKey = GlobalKey();
@@ -1251,6 +1311,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _webViewActive = true;
       _resolveError = null;
     });
+    final candidate = _sniffedM3u8;
+    if (autoSwitchOnSniff && candidate != null) {
+      unawaited(_openSniffedNative(candidate, referer: url));
+    }
   }
 
   Future<void> _openSniffedNative(
@@ -1271,7 +1335,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
         'User-Agent': StreamResolver.mobileUserAgent,
       },
     );
-    await _openNativeSource(sniffedSource);
+    final generation = _beginMediaChange();
+    try {
+      await _openNativeSource(sniffedSource, generation);
+    } catch (_) {
+      if (!_isCurrentMedia(generation)) return;
+      await _advanceToNextPlayableOption(markCurrentFailed: true);
+    }
   }
 
   Future<void> _applyWebFullscreenChrome(bool fullscreen) async {
@@ -1303,8 +1373,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _recoverWebVideoAfterResize() {
     final ctrl = _webController;
     if (ctrl == null || !_webViewActive) return;
+    final generation = _mediaGeneration;
     Future<void>.delayed(const Duration(milliseconds: 340), () {
-      if (!mounted || _webController != ctrl || !_webViewActive) return;
+      if (!_isCurrentMedia(generation) ||
+          _webController != ctrl ||
+          !_webViewActive) {
+        return;
+      }
       ctrl
           .runJavaScript(r'''
 (function() {
@@ -1406,7 +1481,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _openServerSheet() async {
-    if (_options.isEmpty) return;
+    if (_resolving || _options.isEmpty) return;
+    final resolveToken = _resolveToken;
     final preferredKey = widget.controller.preferredSourceFor(_effectiveSlug);
     final chosen = await showNouveauSelectOptionSheet<int>(
       context: context,
@@ -1437,7 +1513,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
         );
       }),
     );
-    if (chosen != null && mounted) {
+    if (chosen != null &&
+        mounted &&
+        resolveToken == _resolveToken &&
+        !_resolving &&
+        chosen < _options.length) {
       _failedOptionKeys.clear();
       final opt = _options[chosen];
       if (_effectiveSlug.isNotEmpty) {
@@ -1485,6 +1565,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool get _hasFrame =>
       !_webViewActive &&
       !_resolving &&
+      _nativeGeneration == _mediaGeneration &&
       _resolveError == null &&
       (_player.state.width ?? 0) > 1 &&
       (_player.state.height ?? 0) > 1;
@@ -1526,18 +1607,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
       return;
     }
-    final token = _resolveToken;
-    final option = _selectedOptionIndex;
+    final generation = _mediaGeneration;
     final resume = _player.state.playing;
-    bool current() =>
-        mounted &&
-        token == _resolveToken &&
-        option == _selectedOptionIndex &&
-        !_webViewActive;
+    bool current() => _isCurrentMedia(generation) && !_webViewActive;
     _capturing = true;
     try {
       if (resume) await _player.pause();
       if (!current() || !host.mounted) return;
+      final position = _player.state.position;
       final cue = visibleCue(_player.state.subtitle);
       final style = _captionStyle.value;
       final locale = Localizations.localeOf(host);
@@ -1545,14 +1622,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
       await showDialog<void>(
         context: host,
         builder: (_) => FrameDialog(
-          position: _player.state.position,
-          capture: () => VideoFrame.capture(
-            player: _player,
-            cue: cue,
-            style: style,
-            locale: locale,
-            direction: direction,
-          ),
+          position: position,
+          capture: () async {
+            if (!current()) throw StateError('Playback source changed');
+            final frame = await VideoFrame.capture(
+              player: _player,
+              cue: cue,
+              style: style,
+              locale: locale,
+              direction: direction,
+            );
+            if (current()) return frame;
+            await frame.dispose();
+            throw StateError('Playback source changed');
+          },
         ),
       );
     } catch (_) {

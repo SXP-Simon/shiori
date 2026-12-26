@@ -103,7 +103,14 @@ Future<bool> saveFrame(File file) async {
     return await _channel.invokeMethod<bool>('save', {'path': file.path}) ??
         false;
   }
-  final parent = await getDownloadsDirectory();
+  var parent = await getDownloadsDirectory();
+  // path_provider_linux calls xdg-user-dir, absent on minimal desktops.
+  if (parent == null && Platform.isLinux) {
+    final home = Platform.environment['HOME'];
+    if (home != null && home.startsWith('/') && home != '/') {
+      parent = Directory('$home/Downloads');
+    }
+  }
   if (parent == null) throw const FileSystemException();
   final folder = await Directory(
     '${parent.path}/Shiori',

@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'cinema_host.dart';
+import 'raw_frame.dart';
 
 String visibleCue(Iterable<String> lines) => lines
     .map((line) => line.trim())
@@ -48,9 +49,32 @@ class VideoFrame {
       style: style,
       locale: locale,
       direction: direction,
-      // "video" excludes libass, OSD and all Flutter controls. Encode with
-      // the existing native PNG encoder to avoid a Dart per-pixel copy.
-      write: (path) => backend.command(['screenshot-to-file', path, 'video']),
+      write: (path) async {
+        if (Platform.isIOS || Platform.isMacOS) {
+          return writeRawFrame(backend, path);
+        }
+        // SDR PNGs should use the same sRGB space as Flutter's caption layer.
+        // Preserve mpv's native tags for wide-gamut and HDR originals.
+        final params = player.state.videoParams;
+        final sdr =
+            const {
+              null,
+              'bt.709',
+              'bt.601-625',
+              'bt.601-525',
+            }.contains(params.primaries) &&
+            const {null, 'bt.1886', 'srgb', 'bt.709'}.contains(params.gamma);
+        await backend.setProperty(
+          'screenshot-tag-colorspace',
+          sdr ? 'no' : 'yes',
+        );
+        // The native encoder avoids a full Dart copy. 'video' excludes OSD
+        // and libass so neither the controls nor duplicate text can get in.
+        await backend.command(['screenshot-to-file', path, 'video']);
+        if (Platform.isLinux && !await File(path).exists()) {
+          await writeRawFrame(backend, path);
+        }
+      },
     );
   }
 
