@@ -286,27 +286,36 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: PrismSectionHeader(
                         title: context.tr('最新更新', 'Latest updates'),
                         icon: Icons.bolt_rounded,
-                        trailing: PrismSegmentedPill<String>(
-                          compact: true,
-                          selected: _freshFilter,
-                          onChanged: (value) {
-                            setState(() => _freshFilter = value);
-                          },
-                          options: [
-                            PillOption(
-                              value: 'ALL',
-                              label: context.tr('全部', 'All'),
-                            ),
-                            PillOption(
-                              value: 'SUB',
-                              label: context.tr('字幕', 'Sub'),
-                            ),
-                            PillOption(
-                              value: 'DUB',
-                              label: context.tr('配音', 'Dub'),
-                            ),
-                          ],
-                        ),
+                        trailing: !loading && feed.isEmpty
+                            ? TextButton.icon(
+                                onPressed: controller.refreshHome,
+                                icon: const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(context.tr('重新加载', 'Retry')),
+                              )
+                            : PrismSegmentedPill<String>(
+                                compact: true,
+                                selected: _freshFilter,
+                                onChanged: (value) {
+                                  setState(() => _freshFilter = value);
+                                },
+                                options: [
+                                  PillOption(
+                                    value: 'ALL',
+                                    label: context.tr('全部', 'All'),
+                                  ),
+                                  PillOption(
+                                    value: 'SUB',
+                                    label: context.tr('字幕', 'Sub'),
+                                  ),
+                                  PillOption(
+                                    value: 'DUB',
+                                    label: context.tr('配音', 'Dub'),
+                                  ),
+                                ],
+                              ),
                       ),
                     ),
                   ),
@@ -337,25 +346,31 @@ class _HomeScreenState extends State<HomeScreen> {
                         gridDelegate: layout.grid,
                       ),
                     )
+                  else if (feed.isEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: hPad),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          context.tr(
+                            '暂时无法加载首页内容',
+                            'Could not load the home feed',
+                          ),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: palette.scheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                    )
                   else
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 36),
                         child: NouveauCrestEmptyState(
-                          title: feed.isEmpty
-                              ? context.tr(
-                                  '暂时无法加载首页内容',
-                                  'Could not load the home feed',
-                                )
-                              : context.tr(
-                                  '当前筛选暂无更新',
-                                  'No updates for this filter',
-                                ),
-                          onAction: feed.isEmpty
-                              ? controller.refreshHome
-                              : null,
-                          actionLabel: context.tr('重新加载', 'Retry'),
-                          actionIcon: Icons.refresh_rounded,
+                          title: context.tr(
+                            '当前筛选暂无更新',
+                            'No updates for this filter',
+                          ),
                           crestSize: 64,
                           bottomPadding: 0,
                         ),

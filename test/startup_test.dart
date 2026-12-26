@@ -185,6 +185,11 @@ void main() {
       expect(find.byType(NouveauSpotlightSkeleton), findsNothing);
       expect(find.byType(NouveauPosterSkeleton), findsNothing);
       expect(find.byType(ResumeBackdropCard), findsOneWidget);
+      // The empty feed should not push the only retry action under the dock.
+      t.view.physicalSize = const Size(384, 640);
+      await t.pumpAndSettle();
+      expect(t.getBottomRight(find.text('Retry')).dy, lessThan(540));
+      expect(find.text('Could not load the home feed'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
     },
   );
