@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/services/updates/update_prompt_coordinator.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori/ui/screens/schedule_screen.dart';
 import 'package:shiori/ui/screens/shelf_screen.dart';
+import 'package:shiori/ui/widgets/app_update_sheet.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key, required this.controller});
@@ -16,7 +18,7 @@ class RootShell extends StatefulWidget {
   State<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell> {
+class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   static const List<IconData> _dockIcons = <IconData>[
     Icons.home_rounded,
     Icons.schedule_rounded,
@@ -39,10 +41,13 @@ class _RootShellState extends State<RootShell> {
   final _visited = <int>{0};
 
   late final List<Widget> _pages;
+  late final UpdatePromptCoordinator _updateCoordinator;
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pages = <Widget>[
       HomeScreen(
         controller: widget.controller,
@@ -58,10 +63,31 @@ class _RootShellState extends State<RootShell> {
       ),
       ShelfScreen(controller: widget.controller, settingsOnly: true),
     ];
+    _updateCoordinator = UpdatePromptCoordinator(
+      controller: widget.controller.updates,
+      ready: () {
+        if (!mounted || _lifecycleState != AppLifecycleState.resumed) {
+          return false;
+        }
+        final route = ModalRoute.of(context);
+        return route != null && route.isCurrent;
+      },
+      present: (_) => showAppUpdateSheet(context, widget.controller.updates),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+    if (state == AppLifecycleState.resumed) {
+      _updateCoordinator.evaluate();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _updateCoordinator.dispose();
     _searchFocus.dispose();
     _shelfPaneNotifier.dispose();
     super.dispose();

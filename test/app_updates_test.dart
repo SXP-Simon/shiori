@@ -1,0 +1,274 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/services/updates/update_controller.dart';
+import 'package:shiori/services/updates/update_model.dart';
+import 'package:shiori/services/updates/update_notes.dart';
+import 'package:shiori/services/updates/update_prompt_coordinator.dart';
+import 'package:shiori/services/updates/update_repository.dart';
+import 'package:shiori/ui/widgets/app_update_card.dart';
+import 'package:shiori/ui/widgets/app_update_sheet.dart';
+
+class _FakeHost implements UpdateHost {
+  _FakeHost(this.app);
+
+  final InstalledApp app;
+  String? openedPath;
+  String? openedSha;
+  bool shouldCancel = false;
+
+  @override
+  Future<InstalledApp> installed() async => app;
+
+  @override
+  Future<String> download(
+    VerifiedPackage package,
+    DownloadCancellation cancellation,
+    void Function(int received, int total) onProgress,
+  ) async {
+    onProgress(50, 100);
+    if (shouldCancel) {
+      cancellation.cancel();
+      cancellation.check();
+    }
+    onProgress(100, 100);
+    return '/tmp/${package.asset.name}';
+  }
+
+  @override
+  Future<void> open(String path, {String? sha256}) async {
+    openedPath = path;
+    openedSha = sha256;
+  }
+}
+
+class _FakeRepository extends UpdateRepository {
+  _FakeRepository({this.nextRelease, this.sha256});
+
+  AppRelease? nextRelease;
+  UpdateException? error;
+  String? sha256;
+
+  @override
+  Future<AppRelease> latest({bool includePrerelease = false}) async {
+    if (error != null) throw error!;
+    return nextRelease!;
+  }
+
+  @override
+  Future<VerifiedPackage> verifiedPackage(
+    AppRelease release,
+    UpdateTarget target,
+  ) async {
+    final asset = release.packageFor(target);
+    if (asset == null) {
+      throw const UpdateException(UpdateProblem.missingAsset);
+    }
+    return VerifiedPackage(asset, sha256: sha256);
+  }
+}
+
+AppRelease _sampleRelease({String version = '0.0.4'}) {
+  final tag = 'v$version';
+  return AppRelease(
+    version: version,
+    tagName: tag,
+    title: 'Shiori $tag',
+    notes: '''
+## 更新亮点
+
+- **离线缓存**：支持 HLS 剧集本地缓存与离线字幕播放
+- **AniList 同步**：支持公开动态发布与追番进度同步
+- 修复 Android WebView 切全屏时偶发视频卡帧的问题
+
+## 选择安装包
+
+- Shiori-$tag-arm64-v8a.apk
+''',
+    publishedAt: DateTime.utc(2026, 12, 26),
+    assets: [
+      ReleaseAsset(
+        'Shiori-$tag-arm64-v8a.apk',
+        Uri.parse(
+          'https://github.com/SXP-Simon/shiori/releases/download/$tag/Shiori-$tag-arm64-v8a.apk',
+        ),
+        48 * 1024 * 1024,
+      ),
+      ReleaseAsset(
+        'Shiori-$tag-universal.apk',
+        Uri.parse(
+          'https://github.com/SXP-Simon/shiori/releases/download/$tag/Shiori-$tag-universal.apk',
+        ),
+        109 * 1024 * 1024,
+      ),
+      ReleaseAsset(
+        'Shiori-$tag-windows-x64.zip',
+        Uri.parse(
+          'https://github.com/SXP-Simon/shiori/releases/download/$tag/Shiori-$tag-windows-x64.zip',
+        ),
+        49 * 1024 * 1024,
+      ),
+    ],
+  );
+}
+
+void main() {
+  test('release notes parser extracts concise highlights and skips install tables', () {
+    final release = _sampleRelease();
+    final highlights = summarizeReleaseNotes(release.notes);
+    expect(highlights.length, 3);
+    expect(highlights.first, contains('离线缓存'));
+    expect(highlights.any((h) => h.contains('.apk')), isFalse);
+
+    final full = formatFullReleaseNotes(release.notes);
+    expect(full, contains('更新亮点'));
+    expect(full, isNot(contains('选择安装包')));
+  });
+
+  test('parseSha256Sums and packageFor match Android arm64, universal fallback, and Windows', () {
+    final sums = parseSha256Sums(
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Shiori-v0.0.4-arm64-v8a.apk\n'
+      'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *Shiori-v0.0.4-windows-x64.zip\n',
+    );
+    expect(
+      sums['Shiori-v0.0.4-arm64-v8a.apk'],
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    );
+    expect(
+      sums['Shiori-v0.0.4-windows-x64.zip'],
+      'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    );
+
+    final release = _sampleRelease();
+    expect(
+      release.packageFor(androidUpdateTarget(const ['arm64-v8a']))?.name,
+      'Shiori-v0.0.4-arm64-v8a.apk',
+    );
+    expect(
+      release.packageFor(androidUpdateTarget(const ['armeabi-v7a']))?.name,
+      'Shiori-v0.0.4-universal.apk',
+    );
+    expect(
+      release.packageFor(const UpdateTarget('windows', 'x64'))?.name,
+      'Shiori-v0.0.4-windows-x64.zip',
+    );
+  });
+
+  test('UpdateController handles auto-check dedup, ignore, silent error, and verified download', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final host = _FakeHost(
+      const InstalledApp('0.0.3', UpdateTarget('android', 'arm64-v8a')),
+    );
+    final repo = _FakeRepository(
+      nextRelease: _sampleRelease(version: '0.0.4'),
+      sha256: 'c' * 64,
+    );
+    final controller = UpdateController(host: host, repository: repo);
+    addTearDown(controller.dispose);
+
+    await controller.initialize(runAutoCheck: true);
+    expect(controller.phase, UpdatePhase.available);
+    expect(controller.notice, isNotNull);
+
+    final firstNotice = controller.notice!;
+    expect(controller.claimNotice(firstNotice), isTrue);
+    expect(controller.claimNotice(firstNotice), isFalse);
+
+    // Download and verify open() handoff
+    await controller.downloadAndOpen();
+    expect(controller.phase, UpdatePhase.ready);
+    expect(host.openedPath, '/tmp/Shiori-v0.0.4-arm64-v8a.apk');
+    expect(host.openedSha, 'c' * 64);
+
+    // Ignoring version prevents automatic prompt on next check
+    await controller.ignoreCurrentRelease();
+    await controller.check(automatic: true);
+    expect(controller.notice, isNull);
+
+    // Automatic check fails silently; manual check exposes error
+    repo.error = const UpdateException(UpdateProblem.network);
+    await controller.check(automatic: true);
+    expect(controller.phase, UpdatePhase.idle);
+    await controller.check(automatic: false);
+    expect(controller.phase, UpdatePhase.failed);
+    expect(controller.problem, UpdateProblem.network);
+  });
+
+  test('UpdatePromptCoordinator waits until route is ready before claiming notice', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final host = _FakeHost(
+      const InstalledApp('0.0.3', UpdateTarget('android', 'arm64-v8a')),
+    );
+    final repo = _FakeRepository(nextRelease: _sampleRelease(version: '0.0.4'));
+    final controller = UpdateController(host: host, repository: repo);
+    addTearDown(controller.dispose);
+
+    var isReady = false;
+    final presented = <String>[];
+    final coordinator = UpdatePromptCoordinator(
+      controller: controller,
+      ready: () => isReady,
+      retryDelay: const Duration(milliseconds: 25),
+      present: (notice) async => presented.add(notice.version),
+    );
+    addTearDown(coordinator.dispose);
+
+    await controller.initialize(runAutoCheck: true);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(presented, isEmpty);
+
+    isReady = true;
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(presented, const ['0.0.4']);
+  });
+
+  testWidgets('AppUpdateCard and showAppUpdateSheet render changelog and actions cleanly', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final host = _FakeHost(
+      const InstalledApp('0.0.3', UpdateTarget('android', 'arm64-v8a')),
+    );
+    final repo = _FakeRepository(nextRelease: _sampleRelease(version: '0.0.4'));
+    final controller = UpdateController(host: host, repository: repo);
+    await tester.runAsync(() => controller.initialize(runAutoCheck: true));
+    addTearDown(controller.dispose);
+
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: AppUpdateCard(controller: controller),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('版本与更新'), findsOneWidget);
+    expect(find.text('发现新版本 v0.0.4'), findsOneWidget);
+    expect(find.textContaining('离线缓存'), findsOneWidget);
+    expect(find.byKey(const ValueKey('download-update-button')), findsOneWidget);
+
+    // Open update sheet and verify version transition + ignore button
+    final ctx = tester.element(find.byType(AppUpdateCard));
+    showAppUpdateSheet(ctx, controller);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.byKey(const ValueKey('shiori-update-sheet')), findsOneWidget);
+    expect(find.text('v0.0.3 → v0.0.4'), findsOneWidget);
+    expect(find.byKey(const ValueKey('update-sheet-ignore')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

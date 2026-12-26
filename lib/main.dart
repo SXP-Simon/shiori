@@ -20,6 +20,7 @@ Future<void> main() async {
   // Paint the cached feed or placeholders while the network request runs.
   await controller.bootstrap(fetchRemote: false);
   unawaited(controller.refreshHome());
+  unawaited(controller.updates.initialize());
 
   runApp(ShioriApp(controller: controller));
 }

@@ -13,6 +13,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/app_update_card.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -669,6 +670,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   ),
               ],
             ),
+            const SizedBox(height: 20),
+            AppUpdateCard(controller: controller.updates),
           ],
         ),
       ),

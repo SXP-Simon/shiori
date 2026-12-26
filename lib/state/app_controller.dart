@@ -12,6 +12,7 @@ import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class AppController extends ChangeNotifier {
@@ -22,6 +23,7 @@ class AppController extends ChangeNotifier {
     LocalShelfStore? store,
     AniListClient? anilist,
     HlsDownloadManager? downloads,
+    UpdateController? updates,
   })  : client = client ?? NineAnimeClient(),
         resolver = resolver ?? StreamResolver(),
         ruleEngine = ruleEngine ?? XPathRuleEngine(),
@@ -33,6 +35,8 @@ class AppController extends ChangeNotifier {
           store: this.store,
         );
     this.downloads.addListener(notifyListeners);
+    this.updates = updates ?? UpdateController();
+    this.updates.addListener(notifyListeners);
   }
 
   final NineAnimeClient client;
@@ -41,6 +45,7 @@ class AppController extends ChangeNotifier {
   final LocalShelfStore store;
   final AniListClient anilist;
   late final HlsDownloadManager downloads;
+  late final UpdateController updates;
 
   BotanicalPalette _palette = BotanicalPalette.celadon;
   ThemeMode _themeMode = ThemeMode.system;
@@ -106,6 +111,8 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     downloads.removeListener(notifyListeners);
+    updates.removeListener(notifyListeners);
+    updates.dispose();
     super.dispose();
   }
 

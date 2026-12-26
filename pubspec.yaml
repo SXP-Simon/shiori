@@ -9,10 +9,12 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  crypto: ^3.0.6
   dio: ^5.7.0
   html: ^0.15.5
   package_info_plus: ^10.2.2
   path_provider: ^2.1.5
+  pub_semver: ^2.2.0
   share_plus: ^13.3.1
   shared_preferences: ^2.5.0
   url_launcher: ^6.3.1
