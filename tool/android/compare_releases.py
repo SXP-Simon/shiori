@@ -5,6 +5,7 @@ import csv
 import re
 import subprocess
 import time
+from contextlib import suppress
 from pathlib import Path
 from statistics import median
 
@@ -92,7 +93,19 @@ def main():
                 "android.intent.category.LAUNCHER",
             )
             (out / f"start-{index}.txt").write_text(start + "\n")
-            if "Status: ok" not in start or "LaunchState: COLD" not in start:
+            if (
+                "Status: ok" not in start
+                or "LaunchState: COLD" not in start
+                or f"Activity: {PACKAGE}/" not in start
+            ):
+                with suppress(subprocess.SubprocessError):
+                    crash = shell("logcat", "-d", "-b", "crash")
+                    (out / "crash.txt").write_text(crash + "\n")
+                    log = shell(
+                        "logcat -d -t 2000 | grep -iE "
+                        "'shiori|flutter|mpv|egl|AndroidRuntime|native.bridge|linker' || true"
+                    )
+                    (out / "startup.txt").write_text(log + "\n")
                 raise RuntimeError(start)
             time.sleep(args.settle)
             pss = shell("dumpsys", "meminfo", PACKAGE)
