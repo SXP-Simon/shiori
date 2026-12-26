@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
 from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import NamedTuple
@@ -253,6 +254,102 @@ def _check_exports(original, captioned):
     print("Saved original and captioned PNGs", a.size, "difference", diff, flush=True)
 
 
+def _pip_stripes(png):
+    """Find a PiP-sized block of saturated CMY, rejecting the system's faded icon overlay."""
+    with Image.open(io.BytesIO(png)) as image:
+        width = 144
+        height = round(width * image.height / image.width)
+        pixels = image.convert("RGB").resize((width, height)).load()
+    profiles = defaultdict(list)
+    for y in range(height):
+        row = []
+        for x in range(width):
+            rgb = pixels[x, y]
+            low, middle, _ = sorted(rgb)
+            row.append(rgb.index(low) if low <= 75 and middle >= 175 else -1)
+        colored = [x for x, stripe in enumerate(row) if stripe >= 0]
+        if not colored:
+            continue
+        left, right = colored[0], colored[-1] + 1
+        span = right - left
+        if not width * 0.20 <= span <= width * 0.80:
+            continue
+        bars = row[left:right]
+        if bars.count(-1) <= span * 0.10 and min(bars.count(c) for c in range(3)) >= span * 0.20:
+            profiles[left, right].append((y, bars))
+    for (left, right), rows in sorted(profiles.items(), key=lambda item: -len(item[1])):
+        # Rounded corners and the cue may cover some rows. A narrow UI strip
+        # or an icon still cannot account for most of a 16:9 video rectangle.
+        video_height = (right - left) * 9 / 16
+        center = rows[0][0] + video_height / 2
+        if len(rows) >= video_height * 0.62 and any(abs(y - center) <= 2 for y, _ in rows):
+            return left, [Counter(col).most_common(1)[0][0] for col in zip(*(r for _, r in rows))]
+    return None
+
+
+def _shiori_pinned(tasks):
+    # Android 11 and newer releases write the task fields in different orders.
+    return (
+        re.search(
+            rf"(?mi)^\s*\*?\s*Task\{{(?=[^\n}}]*{re.escape(PACKAGE)}/)"
+            r"(?=[^\n}]*\b(?:mode|windowingMode)=pinned\b)",
+            tasks,
+        )
+        is not None
+    )
+
+
+def _check_pip_motion(adb, shell, output):
+    deadline = time.monotonic() + 12
+    first = None
+    pinned = False
+    while time.monotonic() < deadline:
+        tasks = shell("dumpsys activity activities")
+        if not _shiori_pinned(tasks):
+            first = None
+            time.sleep(0.5)
+            continue
+        if not pinned:
+            pinned = True
+            (output / "pip.txt").write_text(tasks + "\n")
+            # Allow the OS time to finish swapping to the pinned window.
+            deadline = time.monotonic() + 12
+        png = adb("exec-out", "screencap", "-p")
+        current = _pip_stripes(png)
+        if current is None:
+            first = None
+        else:
+            left, columns = current
+            if first is None or abs(first[0] - left) > 1 or abs(len(first[1]) - len(columns)) > 2:
+                first = current
+                (output / "pip-first.png").write_bytes(png)
+            else:
+                first_left, first_columns = first
+                start = max(first_left, left)
+                end = min(first_left + len(first_columns), left + len(columns))
+                changes = sum(
+                    first_columns[x - first_left] != columns[x - left]
+                    and min(first_columns[x - first_left], columns[x - left]) >= 0
+                    for x in range(start, end)
+                )
+                if changes >= max(5, len(columns) // 10):
+                    tasks = shell("dumpsys activity activities")
+                    if _shiori_pinned(tasks):
+                        (output / "pip.txt").write_text(tasks + "\n")
+                        (output / "pip.png").write_bytes(png)
+                        print(
+                            f"System picture-in-picture playing ({changes} changed columns)",
+                            flush=True,
+                        )
+                        return
+                    first = None
+        time.sleep(0.5)
+    if pinned:
+        (output / "pip-last.png").write_bytes(png)
+        raise RuntimeError("Pinned Shiori window never showed two moving, unobscured AV1 frames")
+    raise RuntimeError("Failed to enter system picture-in-picture")
+
+
 def _check_player_actions(adb, shell, tap, output, stack):
     # Use the actual video rectangle, including the device's status-bar
     # inset. The HUD auto-hides faster than an accessibility dump on ARM.
@@ -304,17 +401,7 @@ def _check_player_actions(adb, shell, tap, output, stack):
         print("PiP unavailable on this AVD", flush=True)
         return
     press_action(74)
-    deadline = time.monotonic() + 12
-    while time.monotonic() < deadline:
-        tasks = shell("dumpsys activity activities")
-        if re.search(r"(?:mode|windowingMode)=pinned", tasks, re.IGNORECASE):
-            (output / "pip.txt").write_text(tasks + "\n")
-            time.sleep(1.5)
-            (output / "pip.png").write_bytes(adb("exec-out", "screencap", "-p"))
-            print("Entered system picture-in-picture", flush=True)
-            return
-        time.sleep(0.5)
-    raise RuntimeError("Failed to enter system picture-in-picture")
+    _check_pip_motion(adb, shell, output)
 
 
 def check_playback(serial: str, output: Path):

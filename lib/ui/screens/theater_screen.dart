@@ -24,6 +24,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori/ui/player/cinema_source_rect.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
@@ -1605,8 +1606,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     final state = _player.state;
+    final size = Size(state.width!.toDouble(), state.height!.toDouble());
+    final texture = _videoController?.notifier.value;
+    final source =
+        texture?.id.value != null && texture?.rect.value?.size == size
+        ? cinemaSourceHint(host, size)
+        : null;
     final ok = await _window.enter(
-      aspect: state.width! / state.height!,
+      aspect: size.aspectRatio,
+      source: source,
       playing: state.playing,
       chinese: host.isChinese,
       control: (button) {

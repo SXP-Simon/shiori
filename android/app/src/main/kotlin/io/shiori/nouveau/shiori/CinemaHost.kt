@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -18,11 +19,14 @@ import android.provider.MediaStore
 import android.util.Rational
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterView
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /** Host-only parts of the native player. No broad storage access is needed. */
 class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
@@ -83,7 +87,7 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
                         )
                         registered = true
                     }
-                    val entered = activity.enterPictureInPictureMode(params())
+                    val entered = activity.enterPictureInPictureMode(params(sourceRect(call)))
                     if (!entered) unregisterControls()
                     result.success(entered)
                 }
@@ -102,8 +106,38 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
         }
     }
 
+    private fun sourceRect(call: MethodCall): Rect? {
+        val coordinates = call.argument<List<Int>>("sourceRect") ?: return null
+        val size = call.argument<List<Int>>("viewSize") ?: return null
+        if (coordinates.size != 4 || size.size != 2) return null
+        val view =
+            activity.findViewById<FlutterView>(FlutterActivity.FLUTTER_VIEW_ID) ?: return null
+        val (width, height) = size
+        // During rotation or multi-window resize Android and Dart may still be
+        // laying out different sizes. Enter PiP without a stale crop in that case.
+        if (
+            !view.isShown || view.isLayoutRequested || view.width != width || view.height != height
+        ) {
+            return null
+        }
+        val (left, top, right, bottom) = coordinates
+        val rect = Rect(left, top, right, bottom)
+        val visible = Rect()
+        if (rect.isEmpty || !view.getLocalVisibleRect(visible) || !visible.contains(rect))
+            return null
+        val aspect = ratio.toDouble()
+        val rounding = 1 + aspect + rect.height() / 1000.0
+        if (abs(rect.width().toDouble() - aspect * rect.height()) > rounding) return null
+        // PiP expects physical pixels in the activity window. Android applies
+        // the task's screen offset itself, including in split screen.
+        val position = IntArray(2)
+        view.getLocationInWindow(position)
+        rect.offset(position[0], position[1])
+        return rect
+    }
+
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun params(): PictureInPictureParams {
+    private fun params(sourceRect: Rect? = null): PictureInPictureParams {
         fun action(code: Int, button: String, label: String, drawable: Int): RemoteAction {
             val intent = Intent(CONTROL).setPackage(activity.packageName).putExtra("button", button)
             val token =
@@ -129,6 +163,7 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
             }
         return PictureInPictureParams.Builder()
             .setAspectRatio(ratio)
+            .setSourceRectHint(sourceRect)
             .setActions(
                 listOf(
                     action(

@@ -34,6 +34,7 @@ class CinemaWindow extends ValueNotifier<CinemaMode> {
     required bool playing,
     required bool chinese,
     required void Function(String) control,
+    ({Rect rect, Size viewSize})? source,
   }) async {
     if (_disposed || value != CinemaMode.inline || _owner != null) return false;
     _owner = this;
@@ -56,6 +57,18 @@ class CinemaWindow extends ValueNotifier<CinemaMode> {
         'aspect': aspect,
         'playing': playing,
         'chinese': chinese,
+        if (source != null) ...{
+          'sourceRect': <int>[
+            source.rect.left.toInt(),
+            source.rect.top.toInt(),
+            source.rect.right.toInt(),
+            source.rect.bottom.toInt(),
+          ],
+          'viewSize': <int>[
+            source.viewSize.width.round(),
+            source.viewSize.height.round(),
+          ],
+        },
       });
       if (entered == true) return true;
     } on PlatformException {
