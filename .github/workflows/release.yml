@@ -79,8 +79,10 @@ jobs:
       - name: Rebuild ARM64 and x86_64 mpv with the upstream EGL fallback
         env:
           TAG: ${{ steps.meta.outputs.tag }}
+          TRACE_PLAYER: ${{ inputs.trace_player && inputs.compare_packaging }}
         run: |
           set -euo pipefail
+          if [[ "$TRACE_PLAYER" == true ]]; then python3 tool/android/trace_player.py native; fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;25.2.9519653'
           cache="$RUNNER_TEMP/mpv-inputs"
           output="$RUNNER_TEMP/shiori-mpv"
@@ -93,7 +95,7 @@ jobs:
             "$tools/llvm-objcopy" --only-keep-debug "$output/$abi/fallback-unstripped.so" \
               "$output/libmpv.$abi.debug"
           done
-          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -f 0x95f388 | grep -Fx ff_mov_read_stsd_entries
+          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -fi 0x95f388 | grep -Fx ff_mov_read_stsd_entries
           echo "ORG_GRADLE_PROJECT_shioriArm64Mpv=$output/arm64-v8a/fallback.so" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/x86_64/fallback.so" >> "$GITHUB_ENV"
           python3 tool/android/collect_native_sources.py \

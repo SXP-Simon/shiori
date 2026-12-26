@@ -1,0 +1,25 @@
+Shiori Android, 2026-12-26. Applies to mpv 78d43740, demux/demux_lavf.c.
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Older FFmpeg HLS demuxers reject the overlap seek used when binding
+the Android video output. Without a valid seek the resulting false
+EOF leaves keep-open paused even after the surface becomes available.
+
+--- a/demux/demux_lavf.c
++++ b/demux/demux_lavf.c
+@@ -1368,2 +1368,15 @@
+         r = av_seek_frame(priv->avfc, seek_stream, seek_pts_av, avsflags);
++
++        // A video output refresh asks for one second of preroll. In FFmpeg
++        // 6.0 HLS rejects timestamps before the first segment, even on a
++        // seekable VOD. Only after both normal attempts fail, request the
++        // first available keyframe. Leave live, byte and factor seeks alone.
++        if (r < 0 && seek_stream == -1 && !(flags & SEEK_FACTOR) &&
++            priv->avfc->duration > 0 && priv->avfc->start_time != AV_NOPTS_VALUE &&
++            seek_pts_av < priv->avfc->start_time &&
++            matches_avinputformat_name(priv, "hls"))
++        {
++            r = av_seek_frame(priv->avfc, -1, priv->avfc->start_time,
++                              AVSEEK_FLAG_BACKWARD);
++        }
+     }
