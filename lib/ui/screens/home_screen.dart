@@ -226,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 }).toList(),
                                 height: NouveauPosterLayout.spotlightHeight(
                                   gridWidth,
+                                  textScaler: MediaQuery.textScalerOf(context),
                                 ),
                                 onWatch: (index) =>
                                     _watchHero(feed.featured[index]),
