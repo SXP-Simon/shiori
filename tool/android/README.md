@@ -141,6 +141,8 @@ done
 # 下列两行使用 Shiori 的播放器修复。重建上游原版时跳过。
 patch --batch --fuzz=0 -p1 -d deps/ffmpeg < "$src/../tool/android/ffmpeg-hls.patch"
 patch --batch --fuzz=0 -p1 -d deps/mpv < "$src/egl.diff"
+# 源码包中没有 .git。按源档对应的标签保留各库的 ffversion 字符串。
+printf '%s\n' n6.0 > deps/ffmpeg/VERSION
 # r25c 提供 llvm-nm，不依赖兼容工具的别名。
 sed 's/--ar=\$AR /--nm=llvm-nm --ar=$AR /' flavors/default.sh > scripts/ffmpeg.sh
 sed -i 's/sudo chmod/chmod/' build.sh
@@ -161,7 +163,7 @@ c_link_args = ['-Wl,-O2,--icf=safe', '-Wl,-z,max-page-size=16384', '-Wl,--thread
 
 默认配置保留 mpv 的 `-Dgpl=false`，FFmpeg 使用 `--disable-gpl --disable-nonfree --enable-version3`。重建播放器时无需编译独立的 `media-kit-android-helper`。
 
-修改 mpv 后可在同一 `buildscripts` 工作目录执行 `bash -e build.sh --arch arm64 --clean -n mpv`，仅清理临时树中的 mpv 构建目录并复用已编译的静态依赖。再执行上面的剥离命令。省略 `--clean` 可能因交叉文件中的静态库默认值而只更新 `libmpv.a`。编译路径、时间和版本元数据等可能不同，不应要求与官方预置库逐字节相同。
+修改 mpv 后可在同一 `buildscripts` 工作目录执行 `bash -e build.sh --arch arm64 --clean -n mpv`，仅清理临时树中的 mpv 构建目录并复用已编译的静态依赖。再执行上面的剥离命令。省略 `--clean` 可能因交叉文件中的静态库默认值而只更新 `libmpv.a`。上游脚本会嵌入编译路径、时间和版本信息。libass 与 dav1d 从归档构建时，版本描述也会与 Git 检出不同。这些差异会影响文件摘要。复现发布用的固定摘要时，使用上文的 `build_mpv.py`。
 
 ### 用自己的播放器构建 APK
 

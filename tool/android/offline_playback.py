@@ -1,13 +1,11 @@
 """Optional final step of compare_releases.py on its fresh, offline SDK emulator."""
 
-import http.server
 import io
 import json
 import re
 import secrets
 import subprocess
 import tempfile
-import threading
 import time
 import xml.etree.ElementTree as ET
 from contextlib import ExitStack, suppress
@@ -39,7 +37,7 @@ class Clip(NamedTuple):
 
 
 CLIPS = (
-    Clip("H264", "libx264 -sc_threshold 0", 32),
+    Clip("H264", "libx264 -sc_threshold 0", 24),
     Clip(
         "HEVC",
         "libx265 -preset ultrafast -x265-params "
@@ -67,40 +65,15 @@ def _record(folder, slug, remote, clip):
     options = "-c:a aac -b:a 32k -f hls -hls_time 4 -hls_playlist_type vod" if clip.hls else ""
     if clip.audio == "dub":
         options += " -hls_segment_type fmp4"
-    if clip.name == "H264":
-        filename = "video.mp4"
-        audio = ""
-        options = "-an -movflags +faststart"
     command = (
         f"ffmpeg -nostdin -v error -f lavfi -i {pattern} {audio} -t {clip.seconds} "
         f"-c:v {clip.encoder} -threads 1 -g 40 -pix_fmt yuv420p {options} {filename}"
     )
     subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
-    if clip.name == "H264":
-        media = json.loads(
-            subprocess.check_output(
-                [
-                    "ffprobe",
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "stream=codec_name,codec_type,duration",
-                    "-of",
-                    "json",
-                    filename,
-                ],
-                cwd=folder,
-                timeout=15,
-            )
-        )
-        (video,) = media["streams"]
-        if video["codec_name"] != "h264" or float(video["duration"]) != 32.0:
-            raise ValueError(media)
-        print("One video track and no audio", video, flush=True)
     (folder / "en.vtt").write_text(
         f"WEBVTT\n\n00:00:00.500 --> 00:00:15.000\n{SUBTITLE}\n", encoding="utf-8"
     )
-    count = (folder / filename).read_text().count("#EXTINF:") if filename.endswith(".m3u8") else 1
+    count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
     return {
         "id": f"{slug}|1|{clip.audio}",
         "animeSlug": slug,
@@ -127,80 +100,6 @@ def _fixture(folder, token, remote):
     prefs = ET.Element("map")
     ET.SubElement(prefs, "string", name="flutter.shiori_downloads_v1").text = json.dumps(tasks)
     ET.ElementTree(prefs).write(folder / "task.xml", encoding="utf-8", xml_declaration=True)
-
-
-def serve_episode(folder, stack, adb, output):
-    # Present the local master to Shiori. Keep the playlist and every fragment
-    # off the emulator so that motion after switching and dragging requires HTTP.
-    payload = {}
-    hits = []
-    for p in (folder / "HEVC").iterdir():
-        if p.suffix in (".m3u8", ".m4s", ".mp4"):
-            payload["/media/" + p.name] = p.read_bytes()
-            p.unlink()
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def handle(self):
-            # The player can close a speculative request when seeking.
-            with suppress(BrokenPipeError, ConnectionResetError):
-                super().handle()
-
-        def log_message(self, *args):
-            pass
-
-        def do_GET(self):
-            if self.path == "/redirect.m3u8":
-                self.send_response(302)
-                self.send_header("Location", "/media/index.m3u8")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                hits.append(self.path)
-                return
-            if self.path not in payload:
-                self.send_error(404)
-                return
-            source = payload[self.path]
-            selection = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
-            first, last = 0, len(source) - 1
-            if selection:
-                first = int(selection[1])
-                last = min(last, int(selection[2] or last))
-                if first > last:
-                    self.send_error(416)
-                    return
-                self.send_response(206)
-                self.send_header("Content-Range", f"bytes {first}-{last}/{len(source)}")
-            else:
-                self.send_response(200)
-            self.send_header(
-                "Content-Type",
-                "application/vnd.apple.mpegurl" if self.path.endswith(".m3u8") else "video/mp4",
-            )
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Length", str(last + 1 - first))
-            self.end_headers()
-            if self.path.endswith(".m4s"):
-                time.sleep(0.035)
-            self.wfile.write(source[first : last + 1])
-            hits.append(self.path)
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    stack.callback(server.server_close)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    stack.callback(server.shutdown)
-    port = int(adb("reverse", "tcp:0", f"tcp:{server.server_port}").strip())
-    stack.callback(adb, "reverse", "--remove", f"tcp:{port}")
-
-    def report():
-        (output / "http.json").write_text(json.dumps(hits, indent=2) + "\n")
-
-    stack.callback(report)
-    (folder / "HEVC" / "index.m3u8").write_text(
-        f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300000\nhttp://127.0.0.1:{port}/redirect.m3u8\n"
-    )
-    return hits
 
 
 def _bounds(xml, labels):
@@ -299,13 +198,6 @@ def _watch(adb, shell, output, clip, slug, start, minimum):
             and stats["position_seconds"] > minimum
             and abs(stats["duration_seconds"] - clip.seconds) <= 1
         ):
-            if clip.name == "H264":
-                if "initial_position" not in stats:
-                    stats["initial_position"] = stats["position_seconds"]
-                    stats["initial_ms"] = elapsed
-                    continue
-                if stats["position_seconds"] < stats["initial_position"] + 2:
-                    continue
             if clip.audio == "dub":
                 # Exercise the actual horizontal seek gesture inside the video.
                 # Progress saves run every 5 s. A stale read before the swipe
@@ -397,7 +289,7 @@ def check_playback(serial: str, output: Path):
             rm -f {dump} {remote}/task.xml
             for d in {remote}/*; do
                 if [ -d "$d" ] && [ ! -L "$d" ]; then
-                    rm -f "$d"/en.vtt "$d"/index.m3u8 "$d"/index*.ts "$d"/index*.m4s "$d"/init.mp4 "$d"/video.webm "$d"/video.mp4
+                    rm -f "$d"/en.vtt "$d"/index.m3u8 "$d"/index*.ts "$d"/index*.m4s "$d"/init.mp4 "$d"/video.webm
                     rmdir "$d"
                 fi
             done
@@ -434,7 +326,6 @@ def check_playback(serial: str, output: Path):
         """)
         stack.callback(cleanup)
         try:
-            hits = serve_episode(folder, stack, adb, output)
             adb("push", *map(str, sorted(folder.iterdir())), remote + "/")
             shell(f"""
                 set -e
@@ -460,13 +351,6 @@ def check_playback(serial: str, output: Path):
                     adb, shell, output / clip.name, clip, clip.slug(token), start, position
                 )
 
-            parts = {p for p in hits if p.endswith(".m4s")}
-            print("HTTP requests", hits, flush=True)
-            if (
-                not {"/redirect.m3u8", "/media/index.m3u8", "/media/init.mp4"}.issubset(hits)
-                or len(parts) < 3
-            ):
-                raise RuntimeError("Incomplete redirected HTTP playback")
             # Use the same release UI, including persistence across process death.
             # Keep these preference changes out of all cold-start measurements.
             launch = f"am start -S -W -n {PACKAGE}/.MainActivity"

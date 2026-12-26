@@ -13,6 +13,8 @@ Choose a package from the [latest release](https://github.com/SXP-Simon/shiori/r
 - **Android** — Choose `arm64-v8a` for most phones, `armeabi-v7a` for 32-bit ARM devices or `x86_64` for 64-bit x86 devices and emulators. If you’re unsure, the `universal` APK covers all three. For manual installation, download a file ending in `.apk`. Shiori uses the smaller `.apk.gz` files for in-app updates.
 - **Windows** — Extract the entire x64 ZIP and run `shiori.exe`.
 
+The Android player uses libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later). See the [notices](NOTICES) and [relinking instructions](tool/android/README.md). The release workflow provides matching player sources in `Shiori-<tag>-android-player-sources.zip` alongside the app source for the same tag.
+
 Shiori starts in English. Switch to Simplified Chinese in **Settings → Language**. You can choose English or romaji titles and set your preferred audio separately.
 
 | Home | AniList discovery | Settings |
@@ -62,16 +64,20 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 
 Install Flutter and the toolchain for your target platform. Build the Windows app on Windows. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
 
+To reproduce the Android releases built by CI, [build the three Android players](tool/android/README.md#android-播放器构建) and set the Gradle environment variables first. Without those variables, a local build uses the original media_kit player and lacks the EGL and HLS fixes.
+
 ```sh
 flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 
-# Android
-flutter build apk --release
+# Android, one standalone APK per ABI
+flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
 # Windows
 flutter build windows --release
 ```
+
+Omit `--split-per-abi` to build a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and on-device comparisons.
 
 Shiori is an independent client. It does not host video content. Availability and offline support depend on the source you use.

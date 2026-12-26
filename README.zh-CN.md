@@ -13,6 +13,8 @@ Shiori 是一款适用于 Android 和 Windows 的番剧客户端。打开放送�
 - **Android**　大多数手机选 `arm64-v8a`，32 位 ARM 设备选 `armeabi-v7a`，64 位 x86 设备和模拟器选 `x86_64`。不确定时，下载兼容这三种架构的 `universal` 通用包。手动安装请选择以 `.apk` 结尾的文件，体积更小的 `.apk.gz` 供应用内更新使用。
 - **Windows**　完整解压 x64 ZIP 后运行 `shiori.exe`。
 
+Android 播放器使用 libmpv（LGPL 2.1 或更高版本）和 FFmpeg（LGPL 3 或更高版本）。详见[许可声明](NOTICES)与[重新链接说明](tool/android/README.md)。发布流程会提供 `Shiori-<标签>-android-player-sources.zip`，其中的播放器源码可与同一标签的应用源码配套使用。
+
 首次启动默认使用英文。进入 **Settings → Language** 即可切换到简体中文。片名语言和音轨可以单独设置。
 
 | 首页 | AniList 发现 | 偏好设置 |
@@ -62,16 +64,20 @@ Shiori 是一款适用于 Android 和 Windows 的番剧客户端。打开放送�
 
 安装 Flutter 和目标平台的开发工具。Windows 版需要在 Windows 上构建。获取依赖时会一并拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
 
+若要复现 CI 构建的 Android 版本，请先[构建三种架构的播放器](tool/android/README.md#android-播放器构建)并设置相应的 Gradle 环境变量。不设置时，本地构建会使用 media_kit 自带的原版播放器，缺少 EGL 和 HLS 修复。
+
 ```sh
 flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 
-# Android
-flutter build apk --release
+# Android，按架构分别生成可独立安装的 APK
+flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
 # Windows
 flutter build windows --release
 ```
+
+去掉 `--split-per-abi` 可构建通用 APK。请保留每次构建对应的符号文件。签名、播放器源码和设备对比方法见 [Android 构建说明](tool/android/README.md)。
 
 Shiori 是独立开发的第三方客户端，不托管视频。播放与离线功能的可用性取决于片源。
