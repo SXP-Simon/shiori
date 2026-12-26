@@ -4,7 +4,7 @@
 
 Shiori is an anime app for Android and Windows. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
-![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop.png)
+![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop-azure-en.png)
 
 ## Get started
 
@@ -17,7 +17,7 @@ Shiori starts in English. Switch to Simplified Chinese in **Settings → Languag
 
 | Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
-| ![Featured anime and the latest episodes](docs/preview/home.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/discover.png) | ![Azure theme, language and appearance controls](docs/preview/settings.png) |
+| ![Featured anime and the latest episodes](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
 
 ## Watching in Shiori
 

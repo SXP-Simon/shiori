@@ -4,7 +4,7 @@
 
 Shiori 是一款适用于 Android 和 Windows 的番剧客户端。打开放送表看看今天播什么，从上次停下的位置继续看，也可以顺着喜欢的声优找到下一部作品。
 
-![Windows 首页、精选推荐和最新更新](docs/preview/desktop.png)
+![Windows 首页、精选推荐和最新更新](docs/preview/desktop-azure-en.png)
 
 ## 开始使用
 
@@ -17,7 +17,7 @@ Shiori 是一款适用于 Android 和 Windows 的番剧客户端。打开放送�
 
 | 首页 | AniList 发现 | 偏好设置 |
 | :---: | :---: | :---: |
-| ![精选推荐与最近更新的剧集](docs/preview/home.png) | ![浏览热门动画、漫画、角色、声优与制作公司](docs/preview/discover.png) | ![天青蓝主题、界面语言和明暗模式](docs/preview/settings.png) |
+| ![精选推荐与最近更新的剧集](docs/preview/home-azure-en.png) | ![浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-azure-en.png) | ![天青蓝主题、界面语言和明暗模式](docs/preview/settings-azure-en.png) |
 
 ## 在 Shiori 看番
 
