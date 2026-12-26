@@ -38,6 +38,7 @@ class AppController extends ChangeNotifier {
 
   final List<AnimeCardItem> _bookmarks = <AnimeCardItem>[];
   final Map<String, WatchProgress> _progressMap = <String, WatchProgress>{};
+  final Map<String, String> _preferredSources = <String, String>{};
   final List<KazumiRule> _rules = <KazumiRule>[];
   int _activeRuleIndex = 0;
 
@@ -67,6 +68,12 @@ class AppController extends ChangeNotifier {
 
   WatchProgress? progressFor(String slug) => _progressMap[slug];
 
+  String? preferredSourceFor(String slug) {
+    final key = slug.trim();
+    if (key.isEmpty) return null;
+    return _preferredSources[key];
+  }
+
   Future<void> bootstrap({bool fetchRemote = true}) async {
     await store.init();
 
@@ -87,6 +94,9 @@ class AppController extends ChangeNotifier {
     _progressMap
       ..clear()
       ..addAll(store.loadProgressMap());
+    _preferredSources
+      ..clear()
+      ..addAll(store.loadPreferredSources());
 
     _homeFeed = store.loadCachedHome();
 
@@ -174,6 +184,16 @@ class AppController extends ChangeNotifier {
     await store.savePreferredAudio(value);
   }
 
+  Future<void> setPreferredSource(String slug, String sourceKey) async {
+    final cleanSlug = slug.trim();
+    final cleanKey = sourceKey.trim();
+    if (cleanSlug.isEmpty || cleanKey.isEmpty) return;
+    if (_preferredSources[cleanSlug] == cleanKey) return;
+    _preferredSources[cleanSlug] = cleanKey;
+    notifyListeners();
+    await store.savePreferredSources(_preferredSources);
+  }
+
   Future<void> toggleBookmark(AnimeCardItem item) async {
     final idx = _bookmarks.indexWhere((e) => e.slug == item.slug);
     if (idx >= 0) {
@@ -237,6 +257,7 @@ class AppController extends ChangeNotifier {
     HomeFeed? feed,
     List<AnimeCardItem>? bookmarks,
     List<WatchProgress>? progress,
+    Map<String, String>? preferredSources,
   }) {
     if (feed != null) _homeFeed = feed;
     if (bookmarks != null) {
@@ -249,6 +270,11 @@ class AppController extends ChangeNotifier {
       for (final p in progress) {
         _progressMap[p.slug] = p;
       }
+    }
+    if (preferredSources != null) {
+      _preferredSources
+        ..clear()
+        ..addAll(preferredSources);
     }
     notifyListeners();
   }

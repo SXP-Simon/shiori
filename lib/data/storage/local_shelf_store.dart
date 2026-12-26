@@ -16,6 +16,7 @@ class LocalShelfStore {
   static const String _kThemeModeIndex = 'shiori_theme_mode_index_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
+  static const String _kPreferredSources = 'shiori_preferred_sources_v1';
 
   SharedPreferences? _prefs;
 
@@ -145,5 +146,29 @@ class LocalShelfStore {
 
   Future<void> savePreferredAudio(AudioTrack track) async {
     await _store.setString(_kPreferredAudio, track.name);
+  }
+
+  Map<String, String> loadPreferredSources() {
+    final raw = _store.getString(_kPreferredSources);
+    if (raw == null || raw.isEmpty) return <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return <String, String>{};
+      final out = <String, String>{};
+      for (final entry in decoded.entries) {
+        final key = entry.key.toString().trim();
+        final value = entry.value?.toString().trim() ?? '';
+        if (key.isNotEmpty && value.isNotEmpty) {
+          out[key] = value;
+        }
+      }
+      return out;
+    } catch (_) {
+      return <String, String>{};
+    }
+  }
+
+  Future<void> savePreferredSources(Map<String, String> map) async {
+    await _store.setString(_kPreferredSources, jsonEncode(map));
   }
 }

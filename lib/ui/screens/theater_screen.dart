@@ -16,9 +16,28 @@ import 'package:shiori/state/app_controller.dart';
 
 enum _PlaybackMode { nativeHls, sniffer, webView }
 
+/// Reorders playback options so the anime's remembered [preferredKey] is tried
+/// first while keeping the relative fallback order of every remaining option.
+List<T> orderSourceOptionsByPreference<T>(
+  List<T> options,
+  String? preferredKey,
+  String Function(T option) keyOf,
+) {
+  final target = preferredKey?.trim() ?? '';
+  if (target.isEmpty || options.length < 2) return options;
+  final idx = options.indexWhere((o) => keyOf(o) == target);
+  if (idx <= 0) return options;
+  return <T>[
+    options[idx],
+    ...options.take(idx),
+    ...options.skip(idx + 1),
+  ];
+}
+
 class _ServerOption {
   const _ServerOption({
     required this.id,
+    required this.prefKey,
     required this.label,
     required this.mode,
     this.nativeIndex,
@@ -26,6 +45,7 @@ class _ServerOption {
   });
 
   final String id;
+  final String prefKey;
   final String label;
   final _PlaybackMode mode;
   final int? nativeIndex;
@@ -112,6 +132,68 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
     }, true);
   } catch (_) {}
+
+  // Inject compact responsive CSS for anisrc (.vp-panel) popups so that in
+  // mobile portrait 16:9 WebView frames the Language/Text style and Playback
+  // speed menus do not engulf the whole video area.
+  function injectCompactStyle() {
+    try {
+      if (document.getElementById('shiori-vp-compact')) return;
+      var root = document.head || document.documentElement;
+      if (!root) return;
+      var style = document.createElement('style');
+      style.id = 'shiori-vp-compact';
+      style.textContent = [
+        '@media (max-height: 420px) {',
+        '  .vp-panel, .vp--frame .vp-panel {',
+        '    top: auto !important; bottom: 50px !important;',
+        '    right: 8px !important; left: auto !important;',
+        '    transform: none !important;',
+        '    width: min(215px, calc(100% - 16px)) !important;',
+        '    max-height: calc(100% - 62px) !important;',
+        '    padding: 5px 6px 6px !important;',
+        '    border-radius: 10px !important;',
+        '    overflow-y: auto !important;',
+        '    -webkit-overflow-scrolling: touch;',
+        '  }',
+        '  .vp-panel--small { width: min(176px, calc(100% - 16px)) !important; }',
+        '  .vp-panel__head { padding: 2px 2px 4px 8px !important; font-size: 12px !important; }',
+        '  .vp-panel__close { width: 26px !important; height: 26px !important; padding: 5px !important; }',
+        '  .vp-opt { min-height: 30px !important; padding: 0 9px !important; font-size: 12px !important; border-radius: 7px !important; }',
+        '  .vp-opt[aria-selected="true"]::after { width: 7px !important; height: 7px !important; }',
+        '  .vp-tabs { padding: 2px !important; gap: 2px !important; border-radius: 7px !important; }',
+        '  .vp-tab { padding: 4px 9px !important; font-size: 11px !important; border-radius: 5px !important; }',
+        '  .vp-panel__group { padding: 6px 4px 0 8px !important; font-size: 11px !important; }',
+        '  .vp-seg { padding: 2px !important; border-radius: 7px !important; }',
+        '  .vp-seg button { padding: 4px 7px !important; font-size: 11px !important; border-radius: 5px !important; }',
+        '  .vp-switch { min-height: 36px !important; padding: 4px 8px !important; font-size: 12px !important; gap: 8px !important; }',
+        '  .vp-switch small { font-size: 10px !important; }',
+        '  .vp-switch i { width: 34px !important; height: 20px !important; }',
+        '  .vp-switch i::after { width: 14px !important; height: 14px !important; top: 3px !important; left: 3px !important; }',
+        '  .vp-switch input:checked + i::after { transform: translateX(14px) !important; }',
+        '  .vp-panel__hint { margin: 4px 4px 0 8px !important; font-size: 10px !important; }',
+        '}',
+        '@media (min-height: 421px) {',
+        '  .vp-panel, .vp--frame .vp-panel {',
+        '    top: auto !important; bottom: 76px !important;',
+        '    right: 16px !important; left: auto !important;',
+        '    transform: none !important;',
+        '    width: min(290px, calc(100% - 32px)) !important;',
+        '    max-height: calc(100% - 104px) !important;',
+        '    padding: 8px 8px 10px !important;',
+        '    border-radius: 14px !important;',
+        '    overflow-y: auto !important;',
+        '  }',
+        '  .vp-panel--small { width: min(220px, calc(100% - 32px)) !important; }',
+        '  .vp-panel__head { font-size: 14px !important; padding: 2px 4px 6px 10px !important; }',
+        '  .vp-opt { min-height: 38px !important; padding: 0 12px !important; font-size: 14px !important; }',
+        '}'
+      ].join('\n');
+      root.appendChild(style);
+    } catch (_) {}
+  }
+  injectCompactStyle();
+  document.addEventListener('DOMContentLoaded', injectCompactStyle);
 
   function report(url) {
     try {
@@ -203,6 +285,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int? _pendingSeekSeconds;
 
   Timer? _saveTimer;
+  Timer? _probeTimer;
+  int _probeToken = 0;
+  final Set<String> _failedOptionKeys = <String>{};
 
   // Episode list state
   bool _sidebarOpen = true;
@@ -254,6 +339,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _cancelProbeTimer();
     _persistProgressNow();
     for (final sub in _subs) {
       sub.cancel();
@@ -289,10 +375,49 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } catch (_) {}
   }
 
+  void _cancelProbeTimer() {
+    _probeToken++;
+    _probeTimer?.cancel();
+    _probeTimer = null;
+  }
+
+  void _startProbeTimer({required Duration timeout}) {
+    _cancelProbeTimer();
+    final currentProbeToken = _probeToken;
+    final currentResolveToken = _resolveToken;
+    _probeTimer = Timer(timeout, () {
+      if (!mounted ||
+          currentProbeToken != _probeToken ||
+          currentResolveToken != _resolveToken) {
+        return;
+      }
+      if (_selectedOptionIndex < 0 || _selectedOptionIndex >= _options.length) {
+        return;
+      }
+      final opt = _options[_selectedOptionIndex];
+      if (opt.mode == _PlaybackMode.nativeHls) {
+        _handleNativeFailover();
+      } else if (opt.mode == _PlaybackMode.sniffer && _sniffedM3u8 == null) {
+        _advanceToNextPlayableOption(markCurrentFailed: true);
+      }
+    });
+  }
+
   void _bindPlayerStreams() {
     _subs.add(
       _player.stream.position.listen((pos) {
         _position = pos;
+        if (pos > Duration.zero && !_webViewActive) {
+          _cancelProbeTimer();
+        }
+      }),
+    );
+
+    _subs.add(
+      _player.stream.playing.listen((playing) {
+        if (playing && !_webViewActive && _position > Duration.zero) {
+          _cancelProbeTimer();
+        }
       }),
     );
 
@@ -418,6 +543,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _resolveAndPlay({int? preservePositionSeconds}) async {
     final token = ++_resolveToken;
+    _cancelProbeTimer();
+    _failedOptionKeys.clear();
     setState(() {
       _resolving = true;
       _resolveError = null;
@@ -446,7 +573,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
       );
       if (!mounted || token != _resolveToken) return;
 
-      final options = _buildServerOptions(session);
+      final rawOptions = _buildServerOptions(session);
+      final effectiveSlug = session.animeSlug.isNotEmpty
+          ? session.animeSlug
+          : _effectiveSlug;
+      final preferredKey = widget.controller.preferredSourceFor(effectiveSlug);
+      final options = orderSourceOptionsByPreference(
+        rawOptions,
+        preferredKey,
+        (o) => o.prefKey,
+      );
 
       // Compute resume seek position
       int? resumeSec = preservePositionSeconds;
@@ -489,10 +625,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     for (var i = 0; i < session.nativeSources.length; i++) {
       final src = session.nativeSources[i];
+      final label = _compactServerLabel(src.name, i);
+      final stableId = src.id.trim().isNotEmpty
+          ? src.id.trim()
+          : label.toLowerCase().replaceAll(RegExp(r'\s+'), '_');
       out.add(
         _ServerOption(
-          id: 'native_${src.id}_$i',
-          label: _compactServerLabel(src.name, i),
+          id: 'native_${stableId}_$i',
+          prefKey: 'native_$stableId',
+          label: label,
           mode: _PlaybackMode.nativeHls,
           nativeIndex: i,
         ),
@@ -500,11 +641,29 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
 
     if (Platform.isAndroid) {
+      // Prioritize Web fallback ahead of WebView sniffers (Ion / Torch)
+      final webUrl = session.embedUrls['main'] ??
+          session.embedUrls['backup'] ??
+          session.embedUrls['second'] ??
+          session.watchUrl;
+      if (webUrl.isNotEmpty) {
+        out.add(
+          _ServerOption(
+            id: 'web',
+            prefKey: 'web',
+            label: 'Web',
+            mode: _PlaybackMode.webView,
+            embedUrl: webUrl,
+          ),
+        );
+      }
+
       final backupUrl = session.embedUrls['backup'];
       if (backupUrl != null && backupUrl.isNotEmpty) {
         out.add(
           _ServerOption(
             id: 'ion',
+            prefKey: 'ion',
             label: 'Ion',
             mode: _PlaybackMode.sniffer,
             embedUrl: backupUrl,
@@ -517,24 +676,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
         out.add(
           _ServerOption(
             id: 'torch',
+            prefKey: 'torch',
             label: 'Torch',
             mode: _PlaybackMode.sniffer,
             embedUrl: secondUrl,
-          ),
-        );
-      }
-
-      final webUrl = session.embedUrls['main'] ??
-          session.embedUrls['backup'] ??
-          session.embedUrls['second'] ??
-          session.watchUrl;
-      if (webUrl.isNotEmpty) {
-        out.add(
-          _ServerOption(
-            id: 'web',
-            label: 'Web',
-            mode: _PlaybackMode.webView,
-            embedUrl: webUrl,
           ),
         );
       }
@@ -566,6 +711,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _activateOption(int index) async {
     if (index < 0 || index >= _options.length) return;
+    _cancelProbeTimer();
     final option = _options[index];
     setState(() {
       _selectedOptionIndex = index;
@@ -579,14 +725,23 @@ class _TheaterScreenState extends State<TheaterScreen> {
         final sources = _session?.nativeSources ?? const [];
         if (srcIdx < 0 || srcIdx >= sources.length) return;
         await _openNativeSource(sources[srcIdx]);
+        _startProbeTimer(timeout: const Duration(seconds: 10));
       case _PlaybackMode.sniffer:
+        if (!Platform.isAndroid) return;
+        final embedUrl = option.embedUrl;
+        if (embedUrl == null || embedUrl.isEmpty) return;
+        await _openAndroidWebView(
+          embedUrl,
+          autoSwitchOnSniff: true,
+        );
+        _startProbeTimer(timeout: const Duration(seconds: 12));
       case _PlaybackMode.webView:
         if (!Platform.isAndroid) return;
         final embedUrl = option.embedUrl;
         if (embedUrl == null || embedUrl.isEmpty) return;
         await _openAndroidWebView(
           embedUrl,
-          autoSwitchOnSniff: option.mode == _PlaybackMode.sniffer,
+          autoSwitchOnSniff: false,
         );
     }
   }
@@ -699,15 +854,32 @@ class _TheaterScreenState extends State<TheaterScreen> {
         if (altUrl != null) {
           _altOriginIndex++;
           await _openNativeSource(src, overrideUrl: altUrl);
+          _startProbeTimer(timeout: const Duration(seconds: 8));
           return;
         }
       }
     }
 
-    final nextIdx = _selectedOptionIndex + 1;
-    if (nextIdx < _options.length) {
-      await _activateOption(nextIdx);
+    await _advanceToNextPlayableOption(markCurrentFailed: true);
+  }
+
+  Future<void> _advanceToNextPlayableOption({
+    required bool markCurrentFailed,
+  }) async {
+    if (_selectedOptionIndex >= 0 && _selectedOptionIndex < _options.length) {
+      if (markCurrentFailed) {
+        _failedOptionKeys.add(_options[_selectedOptionIndex].prefKey);
+      }
     }
+    for (var i = 0; i < _options.length; i++) {
+      if (i == _selectedOptionIndex) continue;
+      final candidate = _options[i];
+      if (!_failedOptionKeys.contains(candidate.prefKey)) {
+        await _activateOption(i);
+        return;
+      }
+    }
+    _cancelProbeTimer();
   }
 
   bool _isAllowedHost(String url) {
@@ -744,6 +916,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           if (!mounted) return;
           if (_sniffedM3u8 == candidate) return;
           setState(() => _sniffedM3u8 = candidate);
+          _cancelProbeTimer();
           if (autoSwitchOnSniff && _webViewActive) {
             _openSniffedNative(candidate, referer: url);
           }
@@ -852,6 +1025,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _openServerSheet() async {
     if (_options.isEmpty) return;
+    final preferredKey = widget.controller.preferredSourceFor(_effectiveSlug);
     final chosen = await showNouveauSelectOptionSheet<int>(
       context: context,
       title: '选择播放线路',
@@ -863,15 +1037,27 @@ class _TheaterScreenState extends State<TheaterScreen> {
             : opt.mode == _PlaybackMode.sniffer
                 ? Icons.radar_rounded
                 : Icons.public_rounded;
+        final isPreferred =
+            preferredKey != null && opt.prefKey == preferredKey;
+        final tag = isPreferred
+            ? '${_modeDescription(opt.mode)} · 本番偏好'
+            : _modeDescription(opt.mode);
         return NouveauSelectOption<int>(
           value: index,
           label: opt.label,
-          tag: _modeDescription(opt.mode),
+          tag: tag,
           icon: iconData,
         );
       }),
     );
     if (chosen != null && mounted) {
+      _failedOptionKeys.clear();
+      final opt = _options[chosen];
+      if (_effectiveSlug.isNotEmpty) {
+        unawaited(
+          widget.controller.setPreferredSource(_effectiveSlug, opt.prefKey),
+        );
+      }
       await _activateOption(chosen);
     }
   }

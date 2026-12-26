@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v0.0.3 or v0.0.3-pre.2)
+        required: false
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Flutter 3.44.8
+        run: |
+          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Decode shared Android release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret"
+            exit 1
+          fi
+          mkdir -p android/app
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shiori-release.jks"
+          cp "$RUNNER_TEMP/shiori-release.jks" android/app/shiori-release.jks
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed Android APKs
+        env:
+          ANDROID_KEYSTORE_PATH: app/shiori-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          flutter build apk --release --split-per-abi --no-pub
+          flutter build apk --release --no-pub
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/Shiori-${{ steps.meta.outputs.tag }}-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-${{ steps.meta.outputs.tag }}-universal.apk"
+          ls -lh dist/
+
+      - name: Verify APK signing fingerprint
+        run: |
+          APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "dist/Shiori-${{ steps.meta.outputs.tag }}-arm64-v8a.apk"
+          fi
+
+      - name: Clean up keystore
+        if: always()
+        run: |
+          rm -f android/app/shiori-release.jks "$RUNNER_TEMP/shiori-release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shiori-android-apks
+          path: dist/*.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Flutter 3.44.8
+        run: |
+          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          $inputTag = "${{ inputs.tag }}"
+          if ($inputTag) {
+            $tag = $inputTag
+          } elseif ($env:GITHUB_REF -like 'refs/tags/*') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $ver = (((Select-String -Path pubspec.yaml -Pattern '^version:').Line -split '\s+')[1] -split '\+')[0]
+            $tag = "v$ver"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Compile and package Windows x64 bundle
+        run: |
+          flutter config --no-analytics --enable-windows-desktop
+          flutter pub get
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter build windows --release --no-pub
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bundle = 'build\windows\x64\runner\Release'
+          foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
+            if (!(Test-Path "$bundle\$file")) { throw "Missing $file" }
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $zipName = "dist\Shiori-${{ steps.meta.outputs.tag }}-windows-x64.zip"
+          Compress-Archive -Path "$bundle\*" -DestinationPath $zipName -Force
+          Get-FileHash $zipName
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shiori-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd release-assets
+          sha256sum Shiori-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          FLAGS=(--title "Shiori ${TAG}" --generate-notes)
+          if [[ "$TAG" == *-* ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+            && gh release upload "$TAG" Shiori-* SHA256SUMS.txt --clobber --repo "${GITHUB_REPOSITORY}" \
+            || gh release create "$TAG" Shiori-* SHA256SUMS.txt "${FLAGS[@]}" --repo "${GITHUB_REPOSITORY}"
