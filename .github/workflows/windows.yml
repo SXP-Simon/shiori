@@ -2,11 +2,6 @@ name: Build Windows x64
 
 on:
   workflow_dispatch:
-    inputs:
-      check_renderer:
-        type: boolean
-        default: false
-        description: Exercise the offline Windows playback controls from a verified comparison bundle
   push:
     branches:
       - 'release/**'
@@ -15,49 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  playback:
-    if: inputs.check_renderer && github.ref == 'refs/heads/feat/offline-anilist-metadata-share'
-    runs-on: windows-2022
-    timeout-minutes: 6
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          run-id: '51958589844'
-          name: Shiori-windows-x64
-          github-token: ${{ github.token }}
-          path: controls
-      - name: Verify and play a generated local video using the bundled software renderer
-        timeout-minutes: 2
-        run: |
-          $zip = 'controls/Shiori-v0.0.3-windows-x64.zip'
-          if ((Get-FileHash $zip).Hash -ne '1bad6ca978d703a72fd3c7b87424aa908576a0e87a9203d47e624acfabc5e8f2') {
-            throw 'Unexpected Windows archive'
-          }
-          $folder = Join-Path $env:RUNNER_TEMP 'shiori-extracted'
-          Expand-Archive -Path $zip -DestinationPath $folder
-          python -I -B tool/windows_mpv_smoke.py $folder
-      - name: Check playback on the extracted Windows app
-        timeout-minutes: 2
-        env:
-          SHIORI_RUNNER: ${{ runner.environment }}
-        run: |
-          $folder = Join-Path $env:RUNNER_TEMP 'shiori-extracted'
-          python -I -B tool/windows_offline.py $folder
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-frame-check
-          path: app-*.png
-          retention-days: 1
-
   windows:
-    if: ${{ !inputs.check_renderer }}
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
