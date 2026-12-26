@@ -26,14 +26,22 @@ container=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
 evidence="$container/tmp/shiori-smoke"
 screenshots=build/ios-smoke
 mkdir -p "$screenshots"
-rm -f "$screenshots"/{cold,warm,failed}.png
+rm -f "$screenshots"/{cold,warm,failed,original,captioned}.png
 
 finish() {
   local status=$?
   if [[ $status -ne 0 ]]; then
-    for event in started cold warm; do
+    for event in started cold warm capture; do
       if [[ -s "$evidence-$event" ]]; then
         printf '%s PID: %s\n' "$event" "$(cat "$evidence-$event")" >&2
+      fi
+    done
+    if [[ -s "$evidence-capture-stage" ]]; then
+      printf 'Last capture stage: %s\n' "$(cat "$evidence-capture-stage")" >&2
+    fi
+    for image in original captioned; do
+      if [[ -s "$evidence-$image.png" ]]; then
+        cp "$evidence-$image.png" "$screenshots/$image.png" || true
       fi
     done
     xcrun simctl io "$device" screenshot "$screenshots/failed.png" >&2 || true
@@ -44,31 +52,43 @@ finish() {
 }
 trap finish EXIT
 
-await_route() {
+await_evidence() {
   local event=$1
   for ((attempt = 0; attempt < 45; attempt++)); do
+    if [[ -s "$evidence-capture-error" ]]; then
+      cat "$evidence-capture-error" >&2
+      return 1
+    fi
     if [[ -s "$evidence-$event" ]]; then
       cat "$evidence-$event"
       return
     fi
     sleep 1
   done
-  printf 'Timed out waiting for the %s AniList route.\n' "$event" >&2
+  printf 'Timed out waiting for simulator evidence: %s.\n' "$event" >&2
   return 1
 }
 
 xcrun simctl terminate "$device" "$bundle_id" >/dev/null 2>&1 || true
-rm -f "$evidence"-{started,cold,warm}{,.tmp}
+rm -f "$evidence"-{started,cold,warm,capture,capture-error,capture-stage,capture-request,fixture.mp4,original.png,captioned.png}{,.tmp}
+xcrun swift tool/ios/simulator_fixture.swift "$evidence-fixture.mp4"
 
 # Only the incoming URL may start the app in the cold test.
 xcrun simctl openurl "$device" 'shiori://anilist/anime/1'
-pid=$(await_route cold)
+pid=$(await_evidence cold)
 [[ "$pid" =~ ^[0-9]+$ && "$pid" == "$(cat "$evidence-started")" ]]
 kill -0 "$pid"
 xcrun simctl io "$device" screenshot "$screenshots/cold.png"
 
 xcrun simctl openurl "$device" 'shiori://anilist/character/1'
-[[ "$(await_route warm)" == "$pid" ]]
+[[ "$(await_evidence warm)" == "$pid" ]]
 kill -0 "$pid"
 xcrun simctl io "$device" screenshot "$screenshots/warm.png"
 printf 'Verified the cold anime route and warm character route in the same process (%s).\n' "$pid"
+
+touch "$evidence-capture-request"
+[[ "$(await_evidence capture)" == "$pid" ]]
+kill -0 "$pid"
+cp "$evidence-original.png" "$screenshots/original.png"
+cp "$evidence-captioned.png" "$screenshots/captioned.png"
+printf 'Verified paused 320×180 video capture and bilingual caption export (%s).\n' "$pid"
