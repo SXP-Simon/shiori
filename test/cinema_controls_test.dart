@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class _Player extends PlatformPlayer {
@@ -206,6 +208,88 @@ void main() {
     expect(style.systemFont, isTrue);
     expect(style.backdrop, isFalse);
   });
+
+  test('web fallback waits for PiP and cancels a superseded switch', () async {
+    final mode = ValueNotifier(CinemaMode.entering);
+    final transition = CinemaWebTransition(mode);
+    addTearDown(mode.dispose);
+    addTearDown(transition.dispose);
+
+    final superseded = transition.waitUntilInline();
+    expect(transition.waiting, isTrue);
+    mode.value = CinemaMode.floating;
+    expect(transition.waiting, isTrue);
+    transition.cancel();
+    expect(await superseded, isFalse);
+
+    final current = transition.waitUntilInline();
+    expect(transition.waiting, isTrue);
+    mode.value = CinemaMode.inline;
+    expect(await current, isTrue);
+    expect(transition.waiting, isFalse);
+  });
+
+  testWidgets(
+    'web fallback leaves the video fullscreen route after its dialog',
+    (tester) async {
+      final backend = _Player();
+      final controller = _Video(Player(platformPlayer: backend));
+      final mode = ValueNotifier(CinemaMode.inline);
+      final transition = CinemaWebTransition(mode);
+      addTearDown(backend.dispose);
+      addTearDown(controller.notifier.dispose);
+      addTearDown(mode.dispose);
+      addTearDown(transition.dispose);
+      late BuildContext inlineHost;
+      late BuildContext fullscreenHost;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Video(
+              controller: controller,
+              wakelock: false,
+              onEnterFullscreen: () async => transition.fullscreenEntered(),
+              onExitFullscreen: () async => transition.fullscreenExited(),
+              controls: (_) => Builder(
+                builder: (context) {
+                  if (isFullscreen(context)) {
+                    fullscreenHost = context;
+                    transition.trackFullscreenRoute(ModalRoute.of(context));
+                    return const Text('Fullscreen video');
+                  }
+                  inlineHost = context;
+                  return const Text('Inline video');
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await enterFullscreen(inlineHost);
+      await tester.pumpAndSettle();
+      expect(find.text('Fullscreen video'), findsOneWidget);
+
+      unawaited(
+        showDialog<void>(
+          context: fullscreenHost,
+          builder: (_) => const AlertDialog(content: Text('Screenshot dialog')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final fallback = transition.waitUntilInline();
+      expect(transition.waiting, isTrue);
+      expect(find.text('Screenshot dialog'), findsOneWidget);
+
+      Navigator.of(fullscreenHost).pop();
+      await tester.pumpAndSettle();
+      expect(transition.waiting, isFalse);
+      expect(await fallback, isTrue);
+      expect(find.text('Fullscreen video'), findsNothing);
+      expect(find.text('Inline video'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('multiline subtitles fit a mini player with extra-large text', (
     tester,

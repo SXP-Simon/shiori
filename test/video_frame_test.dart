@@ -3,7 +3,10 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -44,6 +47,44 @@ Future<Uint8List> _pixels(ui.Image image) async =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('only known screenshot errors are kept local to the capture', () {
+    expect(isFrameCaptureError('Error writing screenshot!'), isTrue);
+    expect(isFrameCaptureError('Taking screenshot failed.'), isTrue);
+    expect(isFrameCaptureError('Error when converting image.'), isTrue);
+    expect(isFrameCaptureError('Error opening file'), isFalse);
+    expect(
+      isFrameCaptureError('Failed to initialize a video decoder'),
+      isFalse,
+    );
+  });
+  testWidgets(
+    'macOS keeps video acceleration only with a usable graphics context',
+    (tester) async {
+      const cinema = MethodChannel('io.shiori.nouveau.shiori/cinema');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(cinema, null));
+      // Custom hosts can omit the native method altogether.
+      messenger.setMockMethodCallHandler(
+        cinema,
+        (_) async => throw MissingPluginException(),
+      );
+      expect(
+        (await macOSVideoConfiguration()).enableHardwareAcceleration,
+        isFalse,
+      );
+      for (final available in [true, false, null]) {
+        messenger.setMockMethodCallHandler(cinema, (call) async {
+          expect(call.method, 'supportsAcceleratedVideo');
+          if (available == null) throw PlatformException(code: 'no_context');
+          return available;
+        });
+        final config = await macOSVideoConfiguration();
+        expect(config.enableHardwareAcceleration, available == true);
+        expect(config.hwdec, available == true ? isNull : 'no');
+      }
+    },
+  );
 
   test(
     'one native frame yields two lossless variants and no retained preview',

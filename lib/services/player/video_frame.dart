@@ -12,6 +12,15 @@ String visibleCue(Iterable<String> lines) => lines
     .where((line) => line.isNotEmpty)
     .join('\n');
 
+// libmpv logs these command failures through the same stream as decoder and
+// network errors. They describe a failed capture, not an unusable video.
+bool isFrameCaptureError(String message) => switch (message) {
+  'Error writing screenshot!' ||
+  'Taking screenshot failed.' ||
+  'Error when converting image.' => true,
+  _ => false,
+};
+
 /// Owns the original PNG and one decoded image for the lifetime of the preview.
 /// The same painter draws the preview and the optional captioned file.
 class VideoFrame {

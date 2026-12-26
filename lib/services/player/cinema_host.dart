@@ -2,11 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 const _channel = MethodChannel('io.shiori.nouveau.shiori/cinema');
 
-enum CinemaMode { unavailable, inline, floating }
+enum CinemaMode { unavailable, inline, entering, floating }
 
 /// The activity owns a single system window. Only its current video may
 /// receive controls, even if another theater is below it in the route stack.
@@ -42,13 +43,14 @@ class CinemaWindow extends ValueNotifier<CinemaMode> {
         if (call.arguments == true) {
           value = CinemaMode.floating;
         } else {
-          value = CinemaMode.inline;
           _release();
+          value = CinemaMode.inline;
         }
       } else if (call.method == 'control' && value == CinemaMode.floating) {
         control(call.arguments as String);
       }
     });
+    value = CinemaMode.entering;
     try {
       final entered = await _channel.invokeMethod<bool>('enter', {
         'aspect': aspect,
@@ -58,8 +60,11 @@ class CinemaWindow extends ValueNotifier<CinemaMode> {
       if (entered == true) return true;
     } on PlatformException {
       // The user can revoke PiP permission after the capability check.
+    } on MissingPluginException {
+      // The activity may have detached while the window was entering.
     }
     _release();
+    if (!_disposed) value = CinemaMode.inline;
     return false;
   }
 
@@ -124,4 +129,22 @@ Future<bool> saveFrame(File file) async {
     rethrow;
   }
   return true;
+}
+
+/// The plugin requires a specific accelerated OpenGL pixel format on macOS.
+/// Swift probes the same format before a controller can try to use it.
+Future<VideoControllerConfiguration> macOSVideoConfiguration() async {
+  try {
+    if (await _channel.invokeMethod<bool>('supportsAcceleratedVideo') == true) {
+      return const VideoControllerConfiguration();
+    }
+  } on PlatformException {
+    // A failed probe must not bring down the player.
+  } on MissingPluginException {
+    // A custom host may not implement the probe.
+  }
+  return const VideoControllerConfiguration(
+    enableHardwareAcceleration: false,
+    hwdec: 'no',
+  );
 }

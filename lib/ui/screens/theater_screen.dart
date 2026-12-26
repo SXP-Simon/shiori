@@ -24,6 +24,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
@@ -269,12 +270,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
 ''';
 
   final _window = CinemaWindow();
+  late final _webTransition = CinemaWebTransition(_window);
   final _stageKey = GlobalKey();
   late final ValueNotifier<NouveauCaptionStyle> _captionStyle;
   bool _capturing = false;
   int _subtitleRequest = 0;
   late final Player _player;
-  late final VideoController _videoController;
+  VideoController? _videoController;
   final List<StreamSubscription<Object?>> _subs = [];
 
   // Live-synced notifiers so fullscreen route controls stay reactive
@@ -345,17 +347,28 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _captionStyle = ValueNotifier(readCaptionStyle(widget.controller.store));
     unawaited(_window.initialize());
     _player = Player();
-    _videoController = VideoController(_player);
+    if (!Platform.isMacOS) _videoController = VideoController(_player);
     _bindPlayerStreams();
     _syncControlNotifiers();
 
     unawaited(_setWakelock(true));
     _startProgressTimer();
     _loadDetailIfMissing();
-    _resolveAndPlay(preservePositionSeconds: null);
+    if (Platform.isMacOS) {
+      unawaited(_initializeMacOSVideo());
+    } else {
+      _resolveAndPlay(preservePositionSeconds: null);
+    }
     if (_detail != null) {
       _loadAniListRecommendations();
     }
+  }
+
+  Future<void> _initializeMacOSVideo() async {
+    final configuration = await macOSVideoConfiguration();
+    if (!mounted) return;
+    _videoController = VideoController(_player, configuration: configuration);
+    await _resolveAndPlay();
   }
 
   Future<void> _loadAniListRecommendations() async {
@@ -449,6 +462,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     for (final sub in _subs) {
       sub.cancel();
     }
+    _webTransition.dispose();
     _window.dispose();
     _captionStyle.dispose();
     _rateNotifier.dispose();
@@ -480,6 +494,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   int _beginMediaChange() {
     final generation = ++_mediaGeneration;
+    _webTransition.cancel();
     if (_webFullscreen) {
       final hide = _webCustomHideCallback;
       _webFullscreen = false;
@@ -554,8 +569,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
 
     _subs.add(
-      _player.stream.error.listen((_) {
-        if (!mounted || _webViewActive) return;
+      _player.stream.error.listen((error) {
+        if (!mounted ||
+            _webViewActive ||
+            _webTransition.waiting ||
+            isFrameCaptureError(error)) {
+          return;
+        }
         _handleNativeFailover();
       }),
     );
@@ -720,6 +740,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _resolveAndPlay({int? preservePositionSeconds}) async {
+    if (_videoController == null) return;
     final token = ++_resolveToken;
     _beginMediaChange();
     _failedOptionKeys.clear();
@@ -1201,6 +1222,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     required bool autoSwitchOnSniff,
   }) async {
     if (!_supportsWebPlayer || !_isCurrentMedia(generation)) return;
+    if (!await _webTransition.waitUntilInline() ||
+        !_isCurrentMedia(generation)) {
+      return;
+    }
     try {
       await _player.stop();
     } catch (_) {}
@@ -1302,7 +1327,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       },
     );
 
-    if (!_isCurrentMedia(generation)) return;
+    if (!_isCurrentMedia(generation) ||
+        !await _webTransition.waitUntilInline() ||
+        !_isCurrentMedia(generation)) {
+      return;
+    }
     setState(() {
       _webController = controller;
       _webViewGlobalKey = GlobalKey();
@@ -1667,19 +1696,25 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Widget _buildSubtitlePopupButton(BuildContext host) {
     return ValueListenableBuilder<List<SubtitleItem>>(
       valueListenable: _subListNotifier,
-      builder: (_, subList, _) => ValueListenableBuilder<int>(
-        valueListenable: _subIndexNotifier,
-        builder: (_, activeIndex, _) => NouveauCinemaSubtitlePopupButton(
-          tracks: subList
-              .map(
-                (s) => NouveauCinemaSubtitleTrack(label: s.label, lang: s.lang),
-              )
-              .toList(),
-          activeIndex: activeIndex,
-          onSelected: _selectSubtitleTrack,
-          onStyle: () => _editCaptions(host),
-        ),
-      ),
+      builder: (_, subList, _) {
+        final generation = _mediaGeneration;
+        return ValueListenableBuilder<int>(
+          valueListenable: _subIndexNotifier,
+          builder: (_, activeIndex, _) => NouveauCinemaSubtitlePopupButton(
+            tracks: subList
+                .map(
+                  (s) =>
+                      NouveauCinemaSubtitleTrack(label: s.label, lang: s.lang),
+                )
+                .toList(),
+            activeIndex: activeIndex,
+            onSelected: (index) {
+              if (_isCurrentMedia(generation)) _selectSubtitleTrack(index);
+            },
+            onStyle: () => _editCaptions(host),
+          ),
+        );
+      },
     );
   }
 
@@ -1696,20 +1731,36 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _nativeControls(VideoState state) => Builder(
-    builder: (host) => CinemaControls(
-      video: state,
-      player: _player,
-      window: _window,
-      style: _captionStyle,
-      title: _headerTitleNotifier,
-      speed: _buildSpeedPopupButton(),
-      subtitles: _buildSubtitlePopupButton(host),
-      next: _buildNextEpisodeHudButton(),
-      seek: _seekBy,
-      capture: _capture,
-      float: _enterSmallWindow,
-    ),
+    builder: (host) {
+      if (isFullscreen(host)) {
+        _webTransition.trackFullscreenRoute(ModalRoute.of(host));
+      }
+      return CinemaControls(
+        video: state,
+        player: _player,
+        window: _window,
+        style: _captionStyle,
+        title: _headerTitleNotifier,
+        speed: _buildSpeedPopupButton(),
+        subtitles: _buildSubtitlePopupButton(host),
+        next: _buildNextEpisodeHudButton(),
+        seek: _seekBy,
+        capture: _capture,
+        float: _enterSmallWindow,
+      );
+    },
   );
+
+  Future<void> _enterNativeFullscreen() {
+    _webTransition.fullscreenEntered();
+    return defaultEnterNativeFullscreen();
+  }
+
+  Future<void> _exitNativeFullscreen() {
+    final exit = defaultExitNativeFullscreen();
+    _webTransition.fullscreenExited();
+    return exit;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1752,23 +1803,25 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildNativeCinemaStage(BuildContext context) {
+    final controller = _videoController;
     return ColoredBox(
       key: _stageKey,
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Video(
-            controller: _videoController,
-            controls: _nativeControls,
-            fill: Colors.black,
-            onEnterFullscreen: defaultEnterNativeFullscreen,
-            onExitFullscreen: defaultExitNativeFullscreen,
-            // The same scalable layer handles inline, fullscreen and PiP.
-            subtitleViewConfiguration: const SubtitleViewConfiguration(
-              visible: false,
+          if (controller != null)
+            Video(
+              controller: controller,
+              controls: _nativeControls,
+              fill: Colors.black,
+              onEnterFullscreen: _enterNativeFullscreen,
+              onExitFullscreen: _exitNativeFullscreen,
+              // The same scalable layer handles inline, fullscreen and PiP.
+              subtitleViewConfiguration: const SubtitleViewConfiguration(
+                visible: false,
+              ),
             ),
-          ),
           // Initial stream resolution indicator
           if (_resolving) const NouveauCinemaLoadingOverlay(),
 

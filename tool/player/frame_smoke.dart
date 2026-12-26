@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -26,11 +27,14 @@ Future<void> verifyVideoFrame(
   OverlayEntry? entry;
   VideoFrame? frame;
   try {
-    // Hosted machines need no accelerated H.264 decoder.
-    final controller = VideoController(
-      player,
-      configuration: const VideoControllerConfiguration(hwdec: 'no'),
+    // On a virtual Mac, use the same graphics capability check as the app.
+    final configuration = Platform.isMacOS
+        ? await macOSVideoConfiguration()
+        : const VideoControllerConfiguration(hwdec: 'no');
+    onStage(
+      'hardware acceleration: ${configuration.enableHardwareAcceleration}',
     );
+    final controller = VideoController(player, configuration: configuration);
     overlay.insert(
       entry = OverlayEntry(
         builder: (_) => Positioned.fill(
