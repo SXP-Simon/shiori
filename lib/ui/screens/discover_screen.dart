@@ -10,10 +10,16 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
-  const DiscoverScreen({super.key, required this.controller, this.searchFocus});
+  const DiscoverScreen({
+    super.key,
+    required this.controller,
+    this.searchFocus,
+    this.showBackButton = false,
+  });
 
   final AppController controller;
   final FocusNode? searchFocus;
+  final bool showBackButton;
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
@@ -311,12 +317,24 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                 if (!wide && showTitle)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
+                      widget.showBackButton ? math.max(4.0, headerPad - 12) : headerPad,
+                      topInset + 16,
                       headerPad,
-                      topInset + 20,
-                      headerPad,
-                      14,
+                      12,
                     ),
-                    child: const PrismSectionHeader(title: '探索番剧', large: true),
+                    child: Row(
+                      children: [
+                        if (widget.showBackButton)
+                          IconButton(
+                            tooltip: '返回',
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            icon: const Icon(Icons.arrow_back_rounded),
+                          ),
+                        const Expanded(
+                          child: PrismSectionHeader(title: '探索番剧', large: true),
+                        ),
+                      ],
+                    ),
                   ),
                 // The heading disappears when the keyboard shortens the
                 // viewport. Keep the same EditableText and IME connection.
@@ -330,6 +348,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                   ),
                   child: Row(
                     children: [
+                      if (widget.showBackButton && (wide || !showTitle)) ...[
+                        IconButton(
+                          tooltip: '返回',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       if (wide && showTitle) ...[
                         const Expanded(
                           child: PrismSectionHeader(title: '探索番剧', large: true),

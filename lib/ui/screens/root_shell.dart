@@ -3,6 +3,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/services/updates/update_prompt_coordinator.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/anilist_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori/ui/screens/schedule_screen.dart';
@@ -22,7 +23,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   static const List<IconData> _dockIcons = <IconData>[
     Icons.home_rounded,
     Icons.schedule_rounded,
-    Icons.explore_rounded,
+    Icons.auto_awesome_rounded,
     Icons.bookmark_rounded,
     Icons.tune_rounded,
   ];
@@ -30,7 +31,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   static const List<String> _dockLabels = <String>[
     '首页',
     '放送表',
-    '探索',
+    'AniList',
     '书签匣',
     '设置',
   ];
@@ -55,10 +56,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
         onSearch: _openSearch,
       ),
       ScheduleScreen(controller: widget.controller),
-      DiscoverScreen(controller: widget.controller, searchFocus: _searchFocus),
+      AniListScreen(controller: widget.controller, embedded: true),
       ShelfScreen(
         controller: widget.controller,
-        onGoDiscover: () => _onSelectTab(2),
+        onGoDiscover: _openSearch,
         paneNotifier: _shelfPaneNotifier,
       ),
       ShelfScreen(controller: widget.controller, settingsOnly: true),
@@ -94,9 +95,23 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   }
 
   void _openSearch() {
-    _onSelectTab(2);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => Scaffold(
+          backgroundColor: Theme.of(routeContext).colorScheme.surface,
+          body: SafeArea(
+            bottom: false,
+            child: DiscoverScreen(
+              controller: widget.controller,
+              searchFocus: _searchFocus,
+              showBackButton: true,
+            ),
+          ),
+        ),
+      ),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _selectedIndex == 2) _searchFocus.requestFocus();
+      if (mounted) _searchFocus.requestFocus();
     });
   }
 

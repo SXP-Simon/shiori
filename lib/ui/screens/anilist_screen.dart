@@ -18,9 +18,11 @@ class AniListScreen extends StatefulWidget {
   const AniListScreen({
     super.key,
     required this.controller,
+    this.embedded = false,
   });
 
   final AppController controller;
+  final bool embedded;
 
   @override
   State<AniListScreen> createState() => _AniListScreenState();
@@ -48,7 +50,14 @@ class _AniListScreenState extends State<AniListScreen> {
   @override
   void initState() {
     super.initState();
-    _loadUserData();
+    // When opened as a primary tab without a linked account, land directly on
+    // native AniList Discover so the screen feels rich and immediately usable.
+    if (widget.embedded && widget.controller.anilistUser == null) {
+      _tab = 2;
+      _loadDiscover();
+    } else {
+      _loadUserData();
+    }
   }
 
   @override
@@ -230,6 +239,9 @@ class _AniListScreenState extends State<AniListScreen> {
     }
   }
 
+  double get _bottomClearance =>
+      widget.embedded ? 112.0 : MediaQuery.paddingOf(context).bottom + 24.0;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -238,6 +250,125 @@ class _AniListScreenState extends State<AniListScreen> {
         final scheme = Theme.of(context).colorScheme;
         final textTheme = Theme.of(context).textTheme;
         final user = widget.controller.anilistUser;
+
+        final bodyContent = LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final compactHeight = constraints.maxHeight < 460 ||
+                (constraints.maxHeight < 660 && textScale >= 1.8);
+            return Column(
+              children: [
+                if (widget.embedded && !compactHeight)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      MediaQuery.paddingOf(context).top + 14,
+                      12,
+                      8,
+                    ),
+                    child: Row(
+                      children: [
+                        AniListIcon(size: 22, color: scheme.primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'AniList',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (widget.controller.isAniListAuthenticated)
+                          IconButton(
+                            tooltip: '发布公开动态',
+                            onPressed: _openComposer,
+                            icon: Icon(
+                              Icons.edit_note_rounded,
+                              color: scheme.primary,
+                            ),
+                          ),
+                        IconButton(
+                          tooltip: '刷新数据',
+                          onPressed: (_loading || _discoverLoading)
+                              ? null
+                              : () async {
+                                  if (_tab == 2) {
+                                    await _loadDiscover();
+                                  } else {
+                                    await widget.controller
+                                        .refreshAniListProfile();
+                                    await _loadUserData();
+                                  }
+                                },
+                          icon: const Icon(Icons.refresh_rounded, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (!compactHeight)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: user != null
+                        ? _buildProfileHeader(context, user)
+                        : _buildUnconnectedHero(context),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    compactHeight
+                        ? (widget.embedded
+                            ? MediaQuery.paddingOf(context).top + 8
+                            : 4)
+                        : 0,
+                    16,
+                    10,
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: PrismSegmentedPill<int>(
+                      compact: true,
+                      selected: _tab,
+                      onChanged: (v) {
+                        setState(() => _tab = v);
+                        if (v == 2 && !_discoverLoadedOnce) {
+                          _loadDiscover();
+                        } else if ((v == 0 || v == 1) &&
+                            _entries.isEmpty &&
+                            _activities.isEmpty &&
+                            !_loading) {
+                          _loadUserData();
+                        }
+                      },
+                      options: const [
+                        PillOption(value: 0, label: '列表'),
+                        PillOption(value: 1, label: '动态'),
+                        PillOption(value: 2, label: '发现'),
+                        PillOption(value: 3, label: '同步'),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _tab,
+                    children: [
+                      _buildListTab(context),
+                      _buildActivitiesTab(context),
+                      _buildDiscoverTab(context),
+                      _buildSyncSettingsTab(context),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+
+        if (widget.embedded) {
+          return bodyContent;
+        }
 
         return Scaffold(
           backgroundColor: scheme.surface,
@@ -277,46 +408,7 @@ class _AniListScreenState extends State<AniListScreen> {
               const SizedBox(width: 4),
             ],
           ),
-          body: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: user != null
-                    ? _buildProfileHeader(context, user)
-                    : _buildUnconnectedHero(context),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: PrismSegmentedPill<int>(
-                  compact: true,
-                  selected: _tab,
-                  onChanged: (v) {
-                    setState(() => _tab = v);
-                    if (v == 2 && !_discoverLoadedOnce) {
-                      _loadDiscover();
-                    }
-                  },
-                  options: const [
-                    PillOption(value: 0, label: '列表'),
-                    PillOption(value: 1, label: '动态'),
-                    PillOption(value: 2, label: '发现'),
-                    PillOption(value: 3, label: '同步'),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: IndexedStack(
-                  index: _tab,
-                  children: [
-                    _buildListTab(context),
-                    _buildActivitiesTab(context),
-                    _buildDiscoverTab(context),
-                    _buildSyncSettingsTab(context),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          body: bodyContent,
         );
       },
     );
@@ -447,13 +539,17 @@ class _AniListScreenState extends State<AniListScreen> {
               children: [
                 Text(
                   '连接 AniList 生态',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '同步追番进度、公布观看动态，原生浏览热播与角色档案',
+                  '同步追番进度、公布动态与原生热播发现',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -544,7 +640,7 @@ class _AniListScreenState extends State<AniListScreen> {
                       16,
                       4,
                       16,
-                      MediaQuery.paddingOf(context).bottom + 24,
+                      _bottomClearance,
                     ),
                     itemCount: filtered.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -664,28 +760,34 @@ class _AniListScreenState extends State<AniListScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: const Text('我的动态'),
-                selected: !_globalActivities,
-                onSelected: (_) {
-                  if (!_globalActivities) return;
-                  setState(() => _globalActivities = false);
-                  _loadUserData();
-                },
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('我的动态'),
+                    selected: !_globalActivities,
+                    onSelected: (_) {
+                      if (!_globalActivities) return;
+                      setState(() => _globalActivities = false);
+                      _loadUserData();
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('全站广场'),
+                    selected: _globalActivities,
+                    onSelected: (_) {
+                      if (_globalActivities) return;
+                      setState(() => _globalActivities = true);
+                      _loadUserData();
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('全站广场'),
-                selected: _globalActivities,
-                onSelected: (_) {
-                  if (_globalActivities) return;
-                  setState(() => _globalActivities = true);
-                  _loadUserData();
-                },
-              ),
-            ],
+            ),
           ),
         ),
         Expanded(
@@ -722,7 +824,7 @@ class _AniListScreenState extends State<AniListScreen> {
                               16,
                               2,
                               16,
-                              MediaQuery.paddingOf(context).bottom + 24,
+                              _bottomClearance,
                             ),
                             itemCount: _activities.length,
                             separatorBuilder: (_, _) =>
@@ -924,26 +1026,32 @@ class _AniListScreenState extends State<AniListScreen> {
         if (_searchCtrl.text.trim().isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Row(
-              children: [
-                for (final pair in const [
-                  (0, '正在热播'),
-                  (1, '本季人气'),
-                  (2, '高分殿堂'),
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(pair.$2),
-                      selected: _discoverMode == pair.$1,
-                      onSelected: (_) {
-                        if (_discoverMode == pair.$1) return;
-                        setState(() => _discoverMode = pair.$1);
-                        _loadDiscover();
-                      },
-                    ),
-                  ),
-              ],
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final pair in const [
+                      (0, '正在热播'),
+                      (1, '本季人气'),
+                      (2, '高分殿堂'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(pair.$2),
+                          selected: _discoverMode == pair.$1,
+                          onSelected: (_) {
+                            if (_discoverMode == pair.$1) return;
+                            setState(() => _discoverMode = pair.$1);
+                            _loadDiscover();
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         Expanded(
@@ -982,7 +1090,7 @@ class _AniListScreenState extends State<AniListScreen> {
                                   layout.padding,
                                   4,
                                   layout.padding,
-                                  MediaQuery.paddingOf(context).bottom + 24,
+                                  _bottomClearance,
                                 ),
                                 itemCount: _discoverItems.length,
                                 gridDelegate: layout.grid,
@@ -1024,7 +1132,7 @@ class _AniListScreenState extends State<AniListScreen> {
         16,
         4,
         16,
-        MediaQuery.paddingOf(context).bottom + 32,
+        _bottomClearance + 8,
       ),
       children: [
         PrismGroupedCard(

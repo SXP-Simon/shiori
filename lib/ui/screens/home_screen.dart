@@ -88,34 +88,35 @@ class _HomeScreenState extends State<HomeScreen> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         hPad,
-        MediaQuery.paddingOf(context).top + (showBrand ? 12 : 24),
+        MediaQuery.paddingOf(context).top + (showBrand ? 12 : 16),
         hPad,
-        showBrand ? 14 : 0,
+        14,
       ),
-      child: showBrand
-          ? Row(
-              children: [
-                const Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: ShioriWordmark(),
-                  ),
-                ),
-                if (widget.onNavigateTab != null)
-                  IconButton(
-                    tooltip: '观看历史',
-                    onPressed: widget.onNavigateTab,
-                    icon: const Icon(Icons.history_rounded),
-                  ),
-                if (widget.onSearch != null)
-                  IconButton.filledTonal(
-                    tooltip: '搜索番剧',
-                    onPressed: widget.onSearch,
-                    icon: const Icon(Icons.search_rounded),
-                  ),
-              ],
+      child: Row(
+        children: [
+          if (showBrand)
+            const Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ShioriWordmark(),
+              ),
             )
-          : null,
+          else
+            const Spacer(),
+          if (showBrand && widget.onNavigateTab != null)
+            IconButton(
+              tooltip: '观看历史',
+              onPressed: widget.onNavigateTab,
+              icon: const Icon(Icons.history_rounded),
+            ),
+          if (widget.onSearch != null)
+            IconButton.filledTonal(
+              tooltip: '搜索番剧',
+              onPressed: widget.onSearch,
+              icon: const Icon(Icons.search_rounded),
+            ),
+        ],
+      ),
     );
   }
 

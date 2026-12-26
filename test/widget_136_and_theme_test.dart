@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:shiori/data/anilist/anilist_client.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/main.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -135,6 +137,27 @@ AnimeDetail _sampleDetail() => AnimeDetail(
   similar: _sampleFeed().fresh,
 );
 
+class _StubAniList extends AniListClient {
+  @override
+  Future<List<AniListMediaInfo>> browseAnime({
+    String sort = 'TRENDING_DESC',
+    String? search,
+    String? season,
+    int? seasonYear,
+    int page = 1,
+    int perPage = 24,
+    String? token,
+  }) async => const [
+        AniListMediaInfo(
+          id: 154587,
+          siteUrl: 'https://anilist.co/anime/154587',
+          englishTitle: 'Frieren: Beyond Journey\'s End',
+          averageScore: 91,
+          episodes: 28,
+        ),
+      ];
+}
+
 Future<AppController> _buildTestController(
   WidgetTester tester, {
   NineAnimeClient? client,
@@ -142,6 +165,7 @@ Future<AppController> _buildTestController(
   SharedPreferences.setMockInitialValues(<String, Object>{});
   final controller = AppController(
     client: client ?? _FakeNineAnimeClient(_sampleDetail()),
+    anilist: _StubAniList(),
   );
   await tester.runAsync(() => controller.bootstrap(fetchRemote: false));
   controller.seedForTest(
@@ -232,9 +256,10 @@ void main() {
         isTrue,
       );
       expect(client.browseRequests, 1);
-      await _selectTab(tester, '首页');
-      await _selectTab(tester, '探索');
-      expect(client.browseRequests, 1);
+      expect(client.dates, isEmpty);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      await _selectTab(tester, 'AniList');
       expect(client.dates, isEmpty);
     },
   );
@@ -245,7 +270,9 @@ void main() {
       final client = _ControlledClient()..failBrowse = true;
       final controller = await _buildTestController(tester, client: client);
       await tester.pumpWidget(ShioriApp(controller: controller));
-      await _selectTab(tester, '探索');
+      await tester.tap(find.byTooltip('搜索番剧'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('暂时无法加载番剧'), findsOneWidget);
       client.failBrowse = false;
       await tester.tap(find.text('重新加载'));
@@ -306,10 +333,13 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
       await tester.pumpWidget(ShioriApp(controller: controller));
-      for (final label in ['设置', '书签匣', '放送表', '探索']) {
+      for (final label in ['设置', '书签匣', '放送表', 'AniList', '首页']) {
         await _selectTab(tester, label);
       }
-      await tester.tap(find.text('筛选'));
+      await tester.tap(find.byTooltip('搜索番剧'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byType(NouveauFilterCapsuleButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('SUB').first);
       await tester.pumpAndSettle();
@@ -377,7 +407,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: dock, matching: find.text('探索')),
+        find.descendant(of: dock, matching: find.text('AniList')),
         findsOneWidget,
       );
       expect(
@@ -524,8 +554,8 @@ void main() {
       await tester.pumpWidget(ShioriApp(controller: controller));
       await tester.pump(const Duration(milliseconds: 650));
 
-      await tester.tap(find.text('探索'));
-      await tester.pump(); // Build the tab and start its first request.
+      await tester.tap(find.byTooltip('搜索番剧'));
+      await tester.pump(); // Push Discover route and start its first request.
       await tester.pump(const Duration(milliseconds: 650));
 
       expect(find.byType(NouveauSearchBar), findsOneWidget);
