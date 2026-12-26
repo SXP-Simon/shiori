@@ -1,0 +1,43 @@
+name: Build Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'release/**'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Flutter 3.44.8
+        run: |
+          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
+      - name: Compile and check the desktop bundle
+        run: |
+          flutter config --no-analytics --enable-windows-desktop
+          flutter pub get
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter build windows --release --no-pub
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bundle = 'build\windows\x64\runner\Release'
+          foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
+            if (!(Test-Path "$bundle\$file")) { throw "Missing $file" }
+          }
+          (Get-Item "$bundle\shiori.exe").VersionInfo | Format-List
+          Compress-Archive -Path "$bundle\*" -DestinationPath Shiori-windows-x64.zip
+          Get-FileHash Shiori-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shiori-windows-x64
+          path: Shiori-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
