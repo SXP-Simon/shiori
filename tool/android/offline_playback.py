@@ -246,7 +246,7 @@ def check_playback(serial: str, output: Path):
     remote = f"{DATA}/app_flutter/shiori_downloads/{token}"
     dump = f"/data/local/tmp/{token}.xml"
 
-    def tap(stage, *labels):
+    def tap(stage, *labels, required=(), dark=None):
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             xml = shell(
@@ -256,7 +256,16 @@ def check_playback(serial: str, output: Path):
             if xml.startswith("<"):
                 (output / f"{stage}.xml").write_text(xml + "\n")
                 bounds = _bounds(xml, labels)
-                if bounds:
+                if bounds and (not required or _bounds(xml, required)):
+                    if dark is not None:
+                        # Wait out any in-flight palette transition. The status and
+                        # navigation bars alone cannot change the majority of pixels.
+                        png = adb("exec-out", "screencap", "-p")
+                        with Image.open(io.BytesIO(png)) as frame:
+                            pixels = ImageOps.grayscale(frame).histogram()
+                        if (sum(pixels[:128]) > sum(pixels[128:])) != dark:
+                            continue
+                        (output / f"{stage}.png").write_bytes(png)
                     if stage == "theater":
                         _check_subtitle(xml, output / "H264/progress.png")
                     left, top, right, bottom = bounds
@@ -264,7 +273,7 @@ def check_playback(serial: str, output: Path):
                     shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
                     return start
             time.sleep(0.5)
-        raise RuntimeError(f"Missing {labels} on {stage}")
+        raise RuntimeError(f"Missing {labels}, {required} or expected theme on {stage}")
 
     def restore_adb():
         adb("unroot")
@@ -341,6 +350,21 @@ def check_playback(serial: str, output: Path):
                 position = _watch(
                     adb, shell, output / clip.name, clip, clip.slug(token), start, position
                 )
+
+            # Use the same release UI, including persistence across process death.
+            # Keep these preference changes out of all cold-start measurements.
+            launch = f"am start -S -W -n {PACKAGE}/.MainActivity"
+            shell(launch)
+            tap("en-home", "Settings", dark=False)
+            tap("en-settings", "简体中文", required=("Language",), dark=False)
+            tap("zh-settings", "深色", required=("界面语言",), dark=False)
+            tap("dark-settings", "放送表", required=("偏好设置",), dark=True)
+            tap("dark-schedule", "AniList", required=("每日放送表",), dark=True)
+            tap("dark-anilist", "书签匣", required=("发现", "同步"), dark=True)
+            tap("dark-library", "首页", required=("离线缓存",), dark=True)
+            shell(launch)
+            tap("dark-home", "设置", required=("首页",), dark=True)
+            print("Verified Chinese and dark mode after a cold restart", flush=True)
         except Exception:
             with suppress(subprocess.SubprocessError):
                 (output / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))
