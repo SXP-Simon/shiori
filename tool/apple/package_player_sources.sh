@@ -83,7 +83,18 @@ with tarfile.open(downloads / "freetype-2.13.2.tar.xz") as freetype:
         spec = wrap["wrap-file"]
         for kind in ("source", "patch"):
             url = spec[f"{kind}_url"].replace("http://", "https://", 1)
-            download((url, package_cache / spec[f"{kind}_filename"], spec[f"{kind}_hash"]))
+            target = package_cache / spec[f"{kind}_filename"]
+            checksum = spec[f"{kind}_hash"]
+            # Some hosts return an HTML challenge with HTTP 200. Meson's
+            # upstream mirror must pass the very same pinned hash.
+            try:
+                download((url, target, checksum))
+            except (subprocess.CalledProcessError, ValueError):
+                mirror = spec.get(f"{kind}_fallback_url")
+                if not mirror or not mirror.startswith("https://"):
+                    raise
+                print(f"Retrying {target.name} from its Meson mirror", flush=True)
+                download((mirror, target, checksum))
 PY
 
 cp "$script_dir/README.md" "$script_dir/PLAYER-LICENSES.txt" "$root/"
