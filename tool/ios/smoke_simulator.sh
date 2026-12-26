@@ -98,7 +98,7 @@ await_evidence() {
 
 xcrun simctl terminate "$device" "$bundle_id" >/dev/null 2>&1 || true
 rm -f "$evidence"-{started,cold,warm,capture,capture-error,capture-stage,capture-request,fixture.mp4,original.png,captioned.png}{,.tmp}
-xcrun swift tool/ios/simulator_fixture.swift "$evidence-fixture.mp4"
+cp tool/player/color-bars.mp4 "$evidence-fixture.mp4"
 
 # Only the incoming URL may start the app in the cold test.
 xcrun simctl launch "$device" "$caller_id" cold

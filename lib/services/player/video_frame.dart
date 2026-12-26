@@ -50,7 +50,7 @@ class VideoFrame {
       locale: locale,
       direction: direction,
       write: (path) async {
-        if (Platform.isIOS || Platform.isMacOS) {
+        if (Platform.isIOS || Platform.isMacOS || Platform.isWindows) {
           return writeRawFrame(backend, path);
         }
         // SDR PNGs should use the same sRGB space as Flutter's caption layer.

@@ -100,7 +100,19 @@ jobs:
           path: build/symbols/${{ matrix.target }}/*.symbols
           if-no-files-found: error
 
-      - name: Launch an iPhone simulator and check cold and warm URLs
+      - name: Check the desktop player and both screenshot variants
+        if: github.ref_type == 'branch' && (matrix.target == 'linux' || matrix.target == 'macos')
+        timeout-minutes: 10
+        run: tool/player/desktop_smoke.sh
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'branch' && (matrix.target == 'linux' || matrix.target == 'macos')
+        with:
+          name: player-smoke-${{ matrix.target }}-${{ github.sha }}
+          path: build/player-smoke/*.png
+          if-no-files-found: error
+
+      - name: Check iPhone routes, H.264 playback, captions and export
         if: matrix.target == 'ios'
         run: tool/ios/smoke_simulator.sh
 

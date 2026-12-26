@@ -536,6 +536,18 @@ jobs:
             if (!$app.HasExited) { $app.Kill() }
           }
 
+      - name: Check video and caption export with the Windows player
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.compare_run != ''
+        timeout-minutes: 10
+        run: ./tool/player/desktop_smoke.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.compare_run != ''
+        with:
+          name: player-smoke-windows-${{ github.sha }}
+          path: build/player-smoke/*.png
+          if-no-files-found: error
+
   platforms:
     if: >-
       inputs.candidate_run == '' && !inputs.compare_packaging &&

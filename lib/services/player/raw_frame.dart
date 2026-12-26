@@ -7,7 +7,7 @@ import 'package:media_kit/ffi/ffi.dart';
 import 'package:media_kit/generated/libmpv/bindings.dart' as mpv;
 import 'package:media_kit/media_kit.dart';
 
-/// The Darwin video-default frameworks can decode PNG, but have no FFmpeg
+/// The Windows and Darwin playback builds omit the FFmpeg
 /// PNG encoder. Reuse libmpv for the frame and the Flutter engine for PNG.
 Future<void> writeRawFrame(NativePlayer player, String path) async {
   final frame = await NativePlayer.lock.synchronized(() async {
@@ -46,9 +46,11 @@ Future<void> writeRawFrame(NativePlayer player, String path) async {
 typedef _Frame = ({int width, int height, Uint8List bytes});
 
 _Frame _readVideo(int address) {
-  final library = DynamicLibrary.open(
-    Platform.isLinux ? 'libmpv.so.2' : 'Mpv.framework/Mpv',
-  );
+  final library = DynamicLibrary.open(switch (Platform.operatingSystem) {
+    'windows' => 'libmpv-2.dll',
+    'linux' => 'libmpv.so.2',
+    _ => 'Mpv.framework/Mpv',
+  });
   try {
     final api = mpv.MPV(library);
     return using((arena) {
