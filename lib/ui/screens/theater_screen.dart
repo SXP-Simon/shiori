@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide AudioTrack;
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -13,12 +13,6 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/theme/nouveau_ornaments.dart';
-import 'package:shiori/theme/nouveau_palette.dart';
-import 'package:shiori/theme/nouveau_theme.dart';
-import 'package:shiori/ui/widgets/prism_kits.dart';
-import 'package:shiori/ui/widgets/prism_press.dart';
-import 'package:shiori/ui/widgets/prism_segmented_pill.dart';
 
 enum _PlaybackMode { nativeHls, sniffer, webView }
 
@@ -62,9 +56,6 @@ class TheaterScreen extends StatefulWidget {
 
 class _TheaterScreenState extends State<TheaterScreen> {
   static const List<double> _speedSteps = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
-  static const int _rangeChunkSize = 50;
-  static const Color _cinemaPopupColor = Color(0xEE141418);
-  static const Color _cinemaGold = Color(0xFFE2BE53);
   static const List<String> _allowedHosts = [
     '9anime.ms',
     'anisrc.com',
@@ -214,8 +205,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Timer? _saveTimer;
 
   // Episode list state
-  int _selectedRangeIndex = 0;
-  bool _episodesDescending = false;
   bool _sidebarOpen = true;
 
   @override
@@ -257,13 +246,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (!mounted || _detail != null) return;
       setState(() {
         _detail = fetched;
-        if (fetched.episodes.length > _rangeChunkSize) {
-          final curEp = _currentEpisodeNumber;
-          final idx = fetched.episodes.indexWhere((e) => e.number == curEp);
-          if (idx >= 0) {
-            _selectedRangeIndex = idx ~/ _rangeChunkSize;
-          }
-        }
       });
       _syncControlNotifiers();
     } catch (_) {}
@@ -475,19 +457,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
             saved.episodeNumber == session.episodeNumber &&
             saved.positionSeconds > 5) {
           resumeSec = saved.positionSeconds;
-        }
-      }
-
-      // Sync episode range pill
-      final episodes = _detail?.episodes;
-      if (episodes != null && episodes.length > _rangeChunkSize) {
-        final ordered =
-            _episodesDescending ? episodes.reversed.toList() : episodes;
-        final epIdx = ordered.indexWhere(
-          (e) => e.number == session.episodeNumber,
-        );
-        if (epIdx >= 0) {
-          _selectedRangeIndex = epIdx ~/ _rangeChunkSize;
         }
       }
 
@@ -717,13 +686,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     await _player.setRate(rate);
   }
 
-  String _formatRate(double rate) {
-    if (rate == rate.truncateToDouble()) {
-      return rate.toStringAsFixed(1);
-    }
-    return rate.toString();
-  }
-
   Future<void> _handleNativeFailover() async {
     if (_selectedOptionIndex < 0 || _selectedOptionIndex >= _options.length) {
       return;
@@ -888,197 +850,49 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _player.seek(Duration(seconds: nextSec));
   }
 
-  void _openServerSheet() {
+  Future<void> _openServerSheet() async {
     if (_options.isEmpty) return;
-    showModalBottomSheet<void>(
+    final chosen = await showNouveauSelectOptionSheet<int>(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        final palette = sheetCtx.nouveau;
-        final scheme = palette.scheme;
-        final dark = palette.brightness == Brightness.dark;
-        final textTheme = Theme.of(sheetCtx).textTheme;
-
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            0,
-            16,
-            MediaQuery.paddingOf(sheetCtx).bottom + 16,
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                decoration: BoxDecoration(
-                  color: dark
-                      ? const Color(0xCC0D0D11)
-                      : scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(
-                    color: palette.glassBorder,
-                    width: 1,
-                  ),
-                ),
-                child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
-                  child: PrismSectionHeader(
-                    title: '选择播放线路',
-                    icon: Icons.dns_rounded,
-                    badge: '${_options.length} 条可用',
-                  ),
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(_options.length, (index) {
-                        final opt = _options[index];
-                        final selected = index == _selectedOptionIndex;
-                        final modeLabel = _modeDescription(opt.mode);
-                        final iconData = opt.mode == _PlaybackMode.nativeHls
-                            ? Icons.hd_rounded
-                            : opt.mode == _PlaybackMode.sniffer
-                                ? Icons.radar_rounded
-                                : Icons.public_rounded;
-
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: PrismPress(
-                            onTap: () {
-                              Navigator.of(sheetCtx).pop();
-                              _activateOption(index);
-                            },
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? scheme.primary.withValues(alpha: 0.14)
-                                    : scheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: selected
-                                      ? NouveauColors.gold
-                                      : palette.goldStroke,
-                                  width: selected ? 1.4 : 1.0,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  PrismGlyphBadge(
-                                    icon: iconData,
-                                    color: selected
-                                        ? scheme.primary
-                                        : scheme.onSurfaceVariant,
-                                    size: 32,
-                                    iconSize: 17,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      opt.label,
-                                      style: textTheme.bodyLarge?.copyWith(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w600,
-                                        color: scheme.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? scheme.primary
-                                          : scheme.surfaceContainerHigh,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      modeLabel,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        fontSize: 11,
-                                        color: selected
-                                            ? scheme.onPrimary
-                                            : scheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                  if (selected) ...[
-                                    const SizedBox(width: 8),
-                                    Icon(
-                                      Icons.check_circle_rounded,
-                                      size: 18,
-                                      color: scheme.primary,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-            ),
-          ),
+      title: '选择播放线路',
+      selectedValue: _selectedOptionIndex,
+      options: List<NouveauSelectOption<int>>.generate(_options.length, (index) {
+        final opt = _options[index];
+        final iconData = opt.mode == _PlaybackMode.nativeHls
+            ? Icons.hd_rounded
+            : opt.mode == _PlaybackMode.sniffer
+                ? Icons.radar_rounded
+                : Icons.public_rounded;
+        return NouveauSelectOption<int>(
+          value: index,
+          label: opt.label,
+          tag: _modeDescription(opt.mode),
+          icon: iconData,
         );
-      },
+      }),
     );
+    if (chosen != null && mounted) {
+      await _activateOption(chosen);
+    }
   }
 
   // ── Shared Cinema HUD Buttons for media_kit_video ──────────────────────────
 
   List<Widget> _buildCinemaTopBar() {
     return [
-      Builder(
-        builder: (ctx) => IconButton(
-          tooltip: '返回',
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () {
-            if (isFullscreen(ctx)) {
-              exitFullscreen(ctx);
-            } else {
-              Navigator.of(ctx).maybePop();
-            }
-          },
-        ),
-      ),
-      const SizedBox(width: 4),
       Expanded(
-        child: ValueListenableBuilder<String>(
-          valueListenable: _headerTitleNotifier,
-          builder: (_, headerTitle, _) => Text(
-            headerTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              fontFamilyFallback: ['LXGWWenKai'],
-              shadows: [
-                Shadow(
-                  blurRadius: 6,
-                  color: Colors.black87,
-                  offset: Offset(0, 1),
-                ),
-              ],
+        child: Builder(
+          builder: (ctx) => ValueListenableBuilder<String>(
+            valueListenable: _headerTitleNotifier,
+            builder: (_, headerTitle, _) => NouveauCinemaTopBar(
+              title: headerTitle,
+              onBack: () {
+                if (isFullscreen(ctx)) {
+                  exitFullscreen(ctx);
+                } else {
+                  Navigator.of(ctx).maybePop();
+                }
+              },
             ),
           ),
         ),
@@ -1087,209 +901,38 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildSkipIntroButton() {
-    return Tooltip(
-      message: '跳过片头 +85s',
-      child: InkWell(
-        onTap: () => _seekBy(85),
-        borderRadius: BorderRadius.circular(999),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Text(
-            '+85s',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
-              fontFamilyFallback: ['LXGWWenKai'],
-              shadows: [
-                Shadow(blurRadius: 4, color: Colors.black87),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    return NouveauCinemaSkipButton(onTap: () => _seekBy(85));
   }
 
   Widget _buildSpeedPopupButton() {
     return ValueListenableBuilder<double>(
       valueListenable: _rateNotifier,
-      builder: (_, rate, _) {
-        return PopupMenuButton<double>(
-          tooltip: '倍速播放',
-          color: _cinemaPopupColor,
-          elevation: 8,
-          position: PopupMenuPosition.over,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0x33FFFFFF), width: 0.8),
-          ),
-          onSelected: _setPlaybackRate,
-          itemBuilder: (_) => _speedSteps.map((step) {
-            final active = (step - rate).abs() < 0.001;
-            final label = step == 1.0 ? '1.0× 正常' : '${_formatRate(step)}×';
-            return PopupMenuItem<double>(
-              value: step,
-              height: 38,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 22,
-                    child: active
-                        ? const Icon(
-                            Icons.check_rounded,
-                            size: 16,
-                            color: _cinemaGold,
-                          )
-                        : null,
-                  ),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: active ? _cinemaGold : Colors.white,
-                      fontSize: 13,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      fontFamilyFallback: const ['LXGWWenKai'],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Text(
-              '${_formatRate(rate)}×',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                fontFamilyFallback: ['LXGWWenKai'],
-                shadows: [
-                  Shadow(blurRadius: 4, color: Colors.black87),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (_, rate, _) => NouveauCinemaSpeedPopupButton(
+        currentRate: rate,
+        steps: _speedSteps,
+        onSelected: _setPlaybackRate,
+      ),
     );
   }
 
   Widget _buildSubtitlePopupButton() {
     return ValueListenableBuilder<List<SubtitleItem>>(
       valueListenable: _subListNotifier,
-      builder: (_, subList, _) {
-        return ValueListenableBuilder<int>(
-          valueListenable: _subIndexNotifier,
-          builder: (_, activeIndex, _) {
-            final enabled = activeIndex >= 0 && activeIndex < subList.length;
-            return PopupMenuButton<int>(
-              tooltip: '字幕轨道',
-              color: _cinemaPopupColor,
-              elevation: 8,
-              position: PopupMenuPosition.over,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0x33FFFFFF), width: 0.8),
-              ),
-              onSelected: _selectSubtitleTrack,
-              itemBuilder: (_) {
-                final items = <PopupMenuEntry<int>>[
-                  PopupMenuItem<int>(
-                    value: -1,
-                    height: 38,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 22,
-                          child: !enabled
-                              ? const Icon(
-                                  Icons.check_rounded,
-                                  size: 16,
-                                  color: _cinemaGold,
-                                )
-                              : null,
-                        ),
-                        Text(
-                          '关闭字幕',
-                          style: TextStyle(
-                            color: !enabled ? _cinemaGold : Colors.white,
-                            fontSize: 13,
-                            fontWeight:
-                                !enabled ? FontWeight.w700 : FontWeight.w500,
-                            fontFamilyFallback: const ['LXGWWenKai'],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ];
-
-                for (var i = 0; i < subList.length; i++) {
-                  final sub = subList[i];
-                  final active = i == activeIndex;
-                  final displayLabel = sub.label.trim().isNotEmpty
-                      ? sub.label.trim()
-                      : (sub.lang.trim().isNotEmpty
-                          ? sub.lang.trim()
-                          : '字幕 ${i + 1}');
-                  items.add(
-                    PopupMenuItem<int>(
-                      value: i,
-                      height: 38,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 22,
-                            child: active
-                                ? const Icon(
-                                    Icons.check_rounded,
-                                    size: 16,
-                                    color: _cinemaGold,
-                                  )
-                                : null,
-                          ),
-                          Flexible(
-                            child: Text(
-                              displayLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: active ? _cinemaGold : Colors.white,
-                                fontSize: 13,
-                                fontWeight:
-                                    active ? FontWeight.w700 : FontWeight.w500,
-                                fontFamilyFallback: const ['LXGWWenKai'],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return items;
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                child: Icon(
-                  enabled
-                      ? Icons.subtitles_rounded
-                      : Icons.subtitles_off_rounded,
-                  size: 20,
-                  color: enabled ? _cinemaGold : Colors.white,
+      builder: (_, subList, _) => ValueListenableBuilder<int>(
+        valueListenable: _subIndexNotifier,
+        builder: (_, activeIndex, _) => NouveauCinemaSubtitlePopupButton(
+          tracks: subList
+              .map(
+                (s) => NouveauCinemaSubtitleTrack(
+                  label: s.label,
+                  lang: s.lang,
                 ),
-              ),
-            );
-          },
-        );
-      },
+              )
+              .toList(),
+          activeIndex: activeIndex,
+          onSelected: _selectSubtitleTrack,
+        ),
+      ),
     );
   }
 
@@ -1298,15 +941,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       valueListenable: _nextUrlNotifier,
       builder: (_, nextUrl, _) {
         if (nextUrl.isEmpty) return const SizedBox.shrink();
-        return IconButton(
-          tooltip: '下一集',
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-          icon: const Icon(
-            Icons.skip_next_rounded,
-            color: Colors.white,
-            size: 22,
-          ),
+        return NouveauCinemaNextButton(
           onPressed: () => _switchEpisode(nextUrl),
         );
       },
@@ -1320,8 +955,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       modifyVolumeOnScroll: true,
       hideMouseOnControlsRemoval: true,
       shiftSubtitlesOnControlsVisibilityChange: true,
-      seekBarPositionColor: _cinemaGold,
-      seekBarThumbColor: _cinemaGold,
+      seekBarPositionColor: NouveauColors.cinemaGold,
+      seekBarThumbColor: NouveauColors.cinemaGold,
       seekBarColor: const Color(0x4DFFFFFF),
       seekBarBufferColor: const Color(0x66FFFFFF),
       seekBarHeight: 3.0,
@@ -1351,8 +986,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       speedUpFactor: 2.0,
       shiftSubtitlesOnControlsVisibilityChange: true,
       backdropColor: const Color(0x66000000),
-      seekBarPositionColor: _cinemaGold,
-      seekBarThumbColor: _cinemaGold,
+      seekBarPositionColor: NouveauColors.cinemaGold,
+      seekBarThumbColor: NouveauColors.cinemaGold,
       topButtonBar: _buildCinemaTopBar(),
       bottomButtonBar: [
         const MaterialPositionIndicator(),
@@ -1379,8 +1014,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
         listenable: widget.controller,
         builder: (context, _) {
           _syncControlNotifiers();
-          final palette = context.nouveau;
-          final scheme = palette.scheme;
 
           if (_webViewActive && _webFullscreen) {
             return Scaffold(
@@ -1389,101 +1022,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
             );
           }
 
-          return Scaffold(
-            backgroundColor: scheme.surface,
-            body: LayoutBuilder(
-              builder: (context, constraints) {
-                final stage = _webViewActive
-                    ? _buildWebViewStage(context)
-                    : _buildNativeCinemaStage(context);
-                final isLandscapeWorkbench = constraints.maxWidth >= 860 &&
-                    constraints.maxWidth > constraints.maxHeight * 0.95;
+          final stage = _webViewActive
+              ? _buildWebViewStage(context)
+              : _buildNativeCinemaStage(context);
 
-                if (isLandscapeWorkbench) {
-                  return SafeArea(
-                    bottom: false,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Expanded(
-                                child: Container(
-                                  margin:
-                                      const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black,
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Center(
-                                    child: AspectRatio(
-                                      aspectRatio: 16 / 9,
-                                      child: stage,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              _buildDesktopBottomBar(context, palette, scheme),
-                            ],
-                          ),
-                        ),
-                        if (_sidebarOpen)
-                          Container(
-                            width: 350,
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerLowest,
-                              border: Border(
-                                left: BorderSide(
-                                  color: palette.goldStroke,
-                                  width: 1,
-                                ),
-                              ),
-                            ),
-                            child: _buildBelowStage(
-                              context,
-                              palette,
-                              scheme,
-                              showTitleHeader: false,
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                }
-
-                return Column(
-                  children: [
-                    ColoredBox(
-                      color: Colors.black,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: constraints.maxHeight * 0.46,
-                        ),
-                        child: SafeArea(
-                          bottom: false,
-                          child: Center(
-                            heightFactor: 1.0,
-                            child: AspectRatio(
-                              aspectRatio: 16 / 9,
-                              child: stage,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: _buildBelowStage(
-                        context,
-                        palette,
-                        scheme,
-                        showTitleHeader: true,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+          return NouveauTheaterWorkbench(
+            stage: stage,
+            sidebarOpen: _sidebarOpen,
+            desktopBottomBar: _buildDesktopBottomBar(context),
+            consoleSidebar: _buildBelowStage(context, showTitleHeader: false),
+            portraitConsole: _buildBelowStage(context, showTitleHeader: true),
           );
         },
       ),
@@ -1518,7 +1066,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     color: Color(0xFFFFFFFF),
                     backgroundColor: Color(0xAA000000),
                     fontWeight: FontWeight.w600,
-                    fontFamilyFallback: ['LXGWWenKai'],
+                    fontFamilyFallback: kNouveauCjkFallback,
                     shadows: [
                       Shadow(blurRadius: 4, color: Colors.black),
                     ],
@@ -1530,59 +1078,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
           ),
 
           // Initial stream resolution indicator
-          if (_resolving)
-            const Center(
-              child: SizedBox(
-                width: 34,
-                height: 34,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.6,
-                  color: _cinemaGold,
-                ),
-              ),
-            ),
+          if (_resolving) const NouveauCinemaLoadingOverlay(),
 
           // Stream resolution error retry overlay
           if (_resolveError != null && !_resolving)
-            Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: _cinemaPopupColor,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: _cinemaGold.withValues(alpha: 0.65),
-                    width: 1,
-                  ),
-                ),
-                child: InkWell(
-                  onTap: () => _resolveAndPlay(preservePositionSeconds: null),
-                  borderRadius: BorderRadius.circular(999),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.refresh_rounded,
-                        size: 20,
-                        color: _cinemaGold,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        '重试加载',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          fontFamilyFallback: ['LXGWWenKai'],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            NouveauCinemaRetryPill(
+              onTap: () => _resolveAndPlay(preservePositionSeconds: null),
             ),
         ],
       ),
@@ -1605,42 +1106,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
               child: WebViewWidget(controller: _webController!),
             ),
           if (_webFullscreen)
-            Positioned(
-              top: 10,
-              right: 10,
-              child: SafeArea(
-                child: Material(
-                  color: Colors.black.withValues(alpha: 0.48),
-                  borderRadius: BorderRadius.circular(999),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: _toggleWebFullscreen,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      child: Icon(
-                        Icons.fullscreen_exit_rounded,
-                        size: 20,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            NouveauWebFullscreenExitButton(onTap: _toggleWebFullscreen),
         ],
       ),
     );
   }
 
-  Widget _buildDesktopBottomBar(
-    BuildContext context,
-    NouveauPalette palette,
-    ColorScheme scheme,
-  ) {
-    final textTheme = Theme.of(context).textTheme;
+  Widget _buildDesktopBottomBar(BuildContext context) {
+    final scheme = context.nouveau.scheme;
     final lang = widget.controller.titleLanguage;
     final showTitle = _session?.titleFor(lang) ??
         widget.animeDetail?.titleFor(lang) ??
@@ -1648,128 +1121,41 @@ class _TheaterScreenState extends State<TheaterScreen> {
         '';
     final epNum = _currentEpisodeNumber;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 12, 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (showTitle.isNotEmpty)
-                  Text(
-                    showTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleMedium?.copyWith(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                const SizedBox(height: 2),
-                Text(
-                  '第 $epNum 集',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          PrismSegmentedPill<AudioTrack>(
-            compact: true,
-            selected: _currentAudio,
-            onChanged: _switchAudio,
-            options: const [
-              PillOption(value: AudioTrack.sub, label: 'SUB'),
-              PillOption(value: AudioTrack.dub, label: 'DUB'),
-            ],
-          ),
-          const SizedBox(width: 8),
-          PrismPress(
-            onTap: _options.isEmpty ? null : _openServerSheet,
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.goldStroke, width: 1),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.dns_rounded,
-                    size: 14,
-                    color: scheme.primary,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '线路',
-                    style: textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          PrismPress(
-            onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: _sidebarOpen
-                    ? scheme.primary.withValues(alpha: 0.14)
-                    : scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: _sidebarOpen
-                      ? NouveauColors.gold.withValues(alpha: 0.72)
-                      : palette.goldStroke,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.view_sidebar_rounded,
-                    size: 15,
-                    color: scheme.primary,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    _sidebarOpen ? '收起选集' : '展开选集',
-                    style: textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return NouveauTheaterDesktopBar(
+      title: showTitle,
+      subtitle: '第 $epNum 集',
+      actions: [
+        PrismSegmentedPill<AudioTrack>(
+          compact: true,
+          selected: _currentAudio,
+          onChanged: _switchAudio,
+          options: const [
+            PillOption(value: AudioTrack.sub, label: 'SUB'),
+            PillOption(value: AudioTrack.dub, label: 'DUB'),
+          ],
+        ),
+        NouveauTheaterRoutePill(
+          icon: Icons.dns_rounded,
+          iconColor: scheme.primary,
+          label: '线路',
+          onTap: _options.isEmpty ? null : _openServerSheet,
+        ),
+        NouveauTheaterRoutePill(
+          icon: Icons.view_sidebar_rounded,
+          iconColor: scheme.primary,
+          highlighted: _sidebarOpen,
+          label: _sidebarOpen ? '收起选集' : '展开选集',
+          onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
+        ),
+      ],
     );
   }
 
   Widget _buildBelowStage(
-    BuildContext context,
-    NouveauPalette palette,
-    ColorScheme scheme, {
+    BuildContext context, {
     bool showTitleHeader = true,
   }) {
+    final scheme = context.nouveau.scheme;
     final textTheme = Theme.of(context).textTheme;
     final lang = widget.controller.titleLanguage;
     final showTitle = _session?.titleFor(lang) ??
@@ -1790,23 +1176,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final nextUrl = _nextEpisodeWatchUrl();
 
     final rawEpisodes = _detail?.episodes ?? const <EpisodeItem>[];
-    final episodes = _episodesDescending
-        ? rawEpisodes.reversed.toList()
-        : rawEpisodes;
     final progress = widget.controller.progressFor(_effectiveSlug) ??
         widget.initialProgress;
     final watchedSet = progress?.watchedEpisodes ?? const <int>{};
-
-    final showRanges = episodes.length > _rangeChunkSize;
-    final totalRanges =
-        episodes.isEmpty ? 1 : (episodes.length / _rangeChunkSize).ceil();
-    final safeRange = _selectedRangeIndex.clamp(0, totalRanges - 1);
-    final visibleEpisodes = showRanges
-        ? episodes.sublist(
-            safeRange * _rangeChunkSize,
-            ((safeRange + 1) * _rangeChunkSize).clamp(0, episodes.length),
-          )
-        : episodes;
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -1840,402 +1212,88 @@ class _TheaterScreenState extends State<TheaterScreen> {
           ],
 
           // App-styled Theater Console Card
-          PrismGroupedCard(
+          NouveauTheaterConsoleCard(
             radius: 24,
             children: [
               // Audio Track Row
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    PrismGlyphBadge(
-                      icon: Icons.graphic_eq_rounded,
-                      color: scheme.primary,
-                      size: 32,
-                      iconSize: 17,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '音轨',
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                    const Spacer(),
-                    PrismSegmentedPill<AudioTrack>(
-                      compact: true,
-                      selected: _currentAudio,
-                      onChanged: _switchAudio,
-                      options: const [
-                        PillOption(value: AudioTrack.sub, label: 'SUB 原声'),
-                        PillOption(value: AudioTrack.dub, label: 'DUB 配音'),
-                      ],
-                    ),
+              NouveauTheaterConsoleRow(
+                icon: Icons.graphic_eq_rounded,
+                label: '音轨',
+                trailing: PrismSegmentedPill<AudioTrack>(
+                  compact: true,
+                  selected: _currentAudio,
+                  onChanged: _switchAudio,
+                  options: const [
+                    PillOption(value: AudioTrack.sub, label: 'SUB 原声'),
+                    PillOption(value: AudioTrack.dub, label: 'DUB 配音'),
                   ],
                 ),
               ),
 
               // Playback Server Row + Quick Next Episode
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
+              NouveauTheaterConsoleRow(
+                icon: Icons.dns_rounded,
+                label: '播放线路',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    PrismGlyphBadge(
-                      icon: Icons.dns_rounded,
-                      color: scheme.primary,
-                      size: 32,
-                      iconSize: 17,
+                    NouveauTheaterRoutePill(
+                      label: '$activeServerLabel ▾',
+                      onTap: _options.isEmpty ? null : _openServerSheet,
                     ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '播放线路',
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          alignment: WrapAlignment.end,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            PrismPress(
-                              onTap: _options.isEmpty ? null : _openServerSheet,
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: scheme.surfaceContainerHigh,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: palette.goldStroke,
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Text(
-                                  '$activeServerLabel ▾',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: scheme.onSurface,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (_webViewActive && _sniffedM3u8 != null)
-                              PrismPress(
-                                onTap: () => _openSniffedNative(
-                                  _sniffedM3u8!,
-                                  referer: _options[_selectedOptionIndex]
-                                          .embedUrl ??
-                                      _currentWatchUrl,
-                                ),
-                                borderRadius: BorderRadius.circular(999),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: NouveauColors.gold
-                                        .withValues(alpha: 0.20),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: NouveauColors.gold
-                                          .withValues(alpha: 0.72),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '切回原生 HLS',
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: scheme.onSurface,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (_webViewActive)
-                              PrismPress(
-                                onTap: _toggleWebFullscreen,
-                                borderRadius: BorderRadius.circular(999),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: scheme.surfaceContainerHigh,
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: palette.goldStroke,
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.fullscreen_rounded,
-                                        size: 15,
-                                        color: scheme.onSurface,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        '全屏',
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: scheme.onSurface,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            if (nextUrl.isNotEmpty)
-                              PrismPress(
-                                onTap: () => _switchEpisode(nextUrl),
-                                borderRadius: BorderRadius.circular(999),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: scheme.primary,
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: NouveauColors.gold
-                                          .withValues(alpha: 0.65),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '下一集',
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: scheme.onPrimary,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.skip_next_rounded,
-                                        size: 15,
-                                        color: scheme.onPrimary,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
+                    if (_webViewActive && _sniffedM3u8 != null)
+                      NouveauTheaterRoutePill(
+                        label: '切回原生 HLS',
+                        goldAccent: true,
+                        onTap: () => _openSniffedNative(
+                          _sniffedM3u8!,
+                          referer: _options[_selectedOptionIndex].embedUrl ??
+                              _currentWatchUrl,
                         ),
                       ),
-                    ),
+                    if (_webViewActive)
+                      NouveauTheaterRoutePill(
+                        icon: Icons.fullscreen_rounded,
+                        label: '全屏',
+                        onTap: _toggleWebFullscreen,
+                      ),
+                    if (nextUrl.isNotEmpty)
+                      NouveauTheaterPrimaryPill(
+                        label: '下一集',
+                        onTap: () => _switchEpisode(nextUrl),
+                      ),
                   ],
                 ),
               ),
             ],
           ),
 
-          if (episodes.isNotEmpty) ...[
+          if (rawEpisodes.isNotEmpty) ...[
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: NouveauWaveDivider(),
             ),
-            PrismSectionHeader(
-              title: '选集列表',
-              icon: Icons.playlist_play_rounded,
-              badge: '共 ${episodes.length} 集',
-              trailing: PrismPress(
-                onTap: () => setState(() {
-                  _episodesDescending = !_episodesDescending;
-                  _selectedRangeIndex = 0;
-                }),
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: palette.goldStroke, width: 1),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _episodesDescending
-                            ? Icons.arrow_downward_rounded
-                            : Icons.arrow_upward_rounded,
-                        size: 14,
-                        color: scheme.primary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _episodesDescending ? '倒序' : '正序',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (showRanges) ...[
-              SizedBox(
-                height: 34,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: totalRanges,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final startEp = episodes[index * _rangeChunkSize].number;
-                    final endIdx = ((index + 1) * _rangeChunkSize - 1)
-                        .clamp(0, episodes.length - 1);
-                    final endEp = episodes[endIdx].number;
-                    final selected = index == safeRange;
-                    return PrismPress(
-                      onTap: () => setState(() => _selectedRangeIndex = index),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? scheme.primary
-                              : scheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: selected
-                                ? NouveauColors.gold.withValues(alpha: 0.65)
-                                : palette.goldStroke,
-                            width: 1,
-                          ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            '$startEp–$endEp',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: selected
-                                  ? scheme.onPrimary
-                                  : scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final cols = constraints.maxWidth >= 520 ? 6 : 4;
-                const gap = 10.0;
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: visibleEpisodes.length,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
-                    crossAxisSpacing: gap,
-                    mainAxisSpacing: gap,
-                    mainAxisExtent: 42,
-                  ),
-                  itemBuilder: (context, idx) {
-                    final ep = visibleEpisodes[idx];
-                    final isCurrent = ep.number == epNum;
-                    final isWatched = watchedSet.contains(ep.number);
-
-                    final Color bg;
-                    final Color fg;
-                    final Color borderColor;
-                    if (isCurrent) {
-                      bg = scheme.primary;
-                      fg = scheme.onPrimary;
-                      borderColor = NouveauColors.gold.withValues(alpha: 0.72);
-                    } else if (isWatched) {
-                      bg = NouveauColors.gold.withValues(alpha: 0.14);
-                      fg = scheme.onSurface;
-                      borderColor = NouveauColors.gold.withValues(alpha: 0.68);
-                    } else {
-                      bg = scheme.surfaceContainerLow;
-                      fg = scheme.onSurface;
-                      borderColor = palette.goldStroke;
-                    }
-
-                    return PrismPress(
-                      onTap: () => _switchEpisode(ep.watchUrl),
-                      scaleDown: 0.94,
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: borderColor,
-                            width: isCurrent || isWatched ? 1.2 : 1.0,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (isCurrent) ...[
-                              const PlayingWaveBars(
-                                color: NouveauColors.gold,
-                                size: 11,
-                              ),
-                              const SizedBox(width: 5),
-                            ],
-                            Text(
-                              '${ep.number}',
-                              textAlign: TextAlign.center,
-                              style: textTheme.labelMedium?.copyWith(
-                                color: fg,
-                                fontWeight: isCurrent
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
+            NouveauEpisodePillGrid(
+              episodes: rawEpisodes
+                  .map(
+                    (ep) => NouveauEpisodeItem(
+                      number: ep.number,
+                      title: ep.title,
+                      data: ep,
+                    ),
+                  )
+                  .toList(),
+              currentEpisodeNumber: epNum,
+              watchedEpisodes: watchedSet,
+              sectionIcon: Icons.playlist_play_rounded,
+              badgeText: '共 ${rawEpisodes.length} 集',
+              enableSearch: false,
+              maxColumns: 6,
+              onSelectEpisode: (item) =>
+                  _switchEpisode((item.data as EpisodeItem).watchUrl),
             ),
           ],
         ],

@@ -2,17 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/theme/nouveau_ornaments.dart';
-import 'package:shiori/theme/nouveau_palette.dart';
-import 'package:shiori/theme/nouveau_theme.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
-import 'package:shiori/ui/widgets/anime_poster_card.dart';
-import 'package:shiori/ui/widgets/prism_kits.dart';
-import 'package:shiori/ui/widgets/prism_press.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({
@@ -288,9 +283,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final disableMotion = MediaQuery.disableAnimationsOf(context);
     final activeCount = _activeFilterCount;
     final filtersHighlighted = _filtersOpen || activeCount > 0;
 
@@ -319,150 +311,135 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         headerPad,
                         10,
                       ),
-                      child: Container(
-                height: 52,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: palette.goldStroke,
-                    width: 1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadowColor,
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 10),
-                    Icon(
-                      Icons.search_rounded,
-                      size: 20,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
+                      child: NouveauSearchBar(
                         controller: _queryController,
                         onChanged: _onQueryChanged,
                         onSubmitted: (_) {
                           _debounce?.cancel();
                           _fetch(reset: true);
                         },
-                        textInputAction: TextInputAction.search,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                              fontSize: 15,
-                            ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: '搜索番剧名称、罗马音或题材…',
-                          hintStyle:
-                              Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    fontSize: 14,
-                                    color: scheme.onSurfaceVariant
-                                        .withValues(alpha: 0.62),
-                                  ),
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 12),
+                        onClear: _clearQuery,
+                        showFilterButton: true,
+                        filtersHighlighted: filtersHighlighted,
+                        activeFilterCount: activeCount,
+                        onToggleFilters: () {
+                          setState(() => _filtersOpen = !_filtersOpen);
+                        },
+                        trailingAction: NouveauGoldSpinActionButton(
+                          icon: Icons.casino_rounded,
+                          tooltip: '随机漫游',
+                          onTap: _pickingRandom ? null : _openRandomAnime,
+                          turns: _diceController,
                         ),
                       ),
                     ),
-                    if (_queryController.text.isNotEmpty)
-                      Tooltip(
-                        message: '清除',
-                        child: _CapsuleIconButton(
-                          icon: Icons.close_rounded,
-                          color: scheme.onSurfaceVariant,
-                          onTap: _clearQuery,
-                        ),
-                      ),
-                    _FilterCapsuleButton(
-                      highlighted: filtersHighlighted,
-                      activeCount: activeCount,
-                      onTap: () {
-                        setState(() => _filtersOpen = !_filtersOpen);
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    Tooltip(
-                      message: '随机漫游',
-                      child: PrismPress(
-                        onTap: _pickingRandom ? null : _openRandomAnime,
-                        scaleDown: 0.9,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: NouveauColors.gold.withValues(alpha: 0.16),
-                            border: Border.all(
-                              color: NouveauColors.gold.withValues(alpha: 0.55),
-                              width: 0.9,
-                            ),
-                          ),
-                          child: Center(
-                            child: RotationTransition(
-                              turns: _diceController,
-                              child: const Icon(
-                                Icons.casino_rounded,
-                                size: 20,
-                                color: NouveauColors.gold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
-        ),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1180),
-            child: AnimatedSize(
-              duration: disableMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 360),
-              curve: NouveauMotion.curve,
-              alignment: Alignment.topCenter,
-              child: _filtersOpen
-                  ? _FilterCard(
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1180),
+                    child: NouveauFilterPanel(
+                      isOpen: _filtersOpen,
                       horizontalPadding: headerPad,
-                      filter: _filter,
-                      audioOptions: _audioOptions,
-                      typeOptions: _typeOptions,
-                      statusOptions: _statusOptions,
-                      genreOptions: _genreOptions,
-                      rules: rules,
-                      activeRuleIndex: activeRuleIndex,
-                      onFilterChanged: _toggleFilter,
-                      onRuleSelected: _selectRule,
                       onReset: _filter.hasActiveFilters
                           ? () => _resetFilters()
                           : null,
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
-        ),
-        Expanded(
-          child: _buildGridArea(context, lang),
-        ),
-      ],
-    );
+                      groups: [
+                        NouveauFilterGroupData(
+                          label: '音轨',
+                          options: [
+                            for (final opt in _audioOptions)
+                              NouveauFilterOption(
+                                value: opt.value,
+                                label: opt.label,
+                              ),
+                          ],
+                          selectedValues: {
+                            if (_filter.language.isNotEmpty) _filter.language,
+                          },
+                          onToggle: (value) => _toggleFilter(
+                            _filter.copyWith(
+                              language: _filter.language == value ? '' : value,
+                            ),
+                          ),
+                        ),
+                        NouveauFilterGroupData(
+                          label: '类型',
+                          options: [
+                            for (final opt in _typeOptions)
+                              NouveauFilterOption(
+                                value: opt.value,
+                                label: opt.label,
+                              ),
+                          ],
+                          selectedValues: {
+                            if (_filter.type.isNotEmpty) _filter.type,
+                          },
+                          onToggle: (value) => _toggleFilter(
+                            _filter.copyWith(
+                              type: _filter.type == value ? '' : value,
+                            ),
+                          ),
+                        ),
+                        NouveauFilterGroupData(
+                          label: '状态',
+                          options: [
+                            for (final opt in _statusOptions)
+                              NouveauFilterOption(
+                                value: opt.value,
+                                label: opt.label,
+                              ),
+                          ],
+                          selectedValues: {
+                            if (_filter.status.isNotEmpty) _filter.status,
+                          },
+                          onToggle: (value) => _toggleFilter(
+                            _filter.copyWith(
+                              status: _filter.status == value ? '' : value,
+                            ),
+                          ),
+                        ),
+                        NouveauFilterGroupData(
+                          label: '题材',
+                          options: [
+                            for (final genre in _genreOptions)
+                              NouveauFilterOption(value: genre, label: genre),
+                          ],
+                          selectedValues: _filter.genres,
+                          onToggle: (genre) {
+                            final nextGenres = Set<String>.from(_filter.genres);
+                            if (!nextGenres.add(genre)) {
+                              nextGenres.remove(genre);
+                            }
+                            _toggleFilter(_filter.copyWith(genres: nextGenres));
+                          },
+                        ),
+                        if (rules.length > 1)
+                          NouveauFilterGroupData(
+                            label: '规则源',
+                            optionIcon: Icons.extension_rounded,
+                            options: [
+                              for (var i = 0; i < rules.length; i++)
+                                NouveauFilterOption(
+                                  value: '$i',
+                                  label: rules[i].name,
+                                ),
+                            ],
+                            selectedValues: {'$activeRuleIndex'},
+                            onToggle: (value) {
+                              final idx = int.tryParse(value);
+                              if (idx != null) _selectRule(idx);
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _buildGridArea(context, lang),
+                ),
+              ],
+            );
           },
         );
       },
@@ -473,38 +450,19 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     final palette = context.nouveau;
 
     if (_loading && _results.isEmpty) {
-      return const _DiscoverSkeletonGrid();
+      return const NouveauPosterGridSkeleton();
     }
 
     if (_results.isEmpty) {
       final hasConstraints =
           _filter.hasActiveFilters || _queryController.text.trim().isNotEmpty;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 112),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ShioriCrest(size: 84),
-              const SizedBox(height: 16),
-              Text(
-                '未找到匹配番剧',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: palette.scheme.onSurfaceVariant,
-                    ),
-              ),
-              if (hasConstraints) ...[
-                const SizedBox(height: 18),
-                NouveauVineButton(
-                  onPressed: () => _resetFilters(clearQuery: true),
-                  icon: Icons.restart_alt_rounded,
-                  label: '重置筛选',
-                  secondary: true,
-                ),
-              ],
-            ],
-          ),
-        ),
+      return NouveauCrestEmptyState(
+        title: '未找到匹配番剧',
+        bottomPadding: 112,
+        actionIcon: Icons.restart_alt_rounded,
+        actionLabel: hasConstraints ? '重置筛选' : null,
+        onAction: hasConstraints ? () => _resetFilters(clearQuery: true) : null,
+        secondaryAction: true,
       );
     }
 
@@ -537,9 +495,13 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
                       final item = _results[index];
-                      return AnimePosterCard(
-                        item: item,
-                        titleLanguage: lang,
+                      return NouveauPosterCard(
+                        title: item.titleFor(lang),
+                        posterUrl: item.posterUrl,
+                        fallbackUrl: item.backdropUrl,
+                        subCount: item.subCount,
+                        dubCount: item.dubCount,
+                        badgeFallback: item.latestEp,
                         onTap: () => _openDetail(item),
                       );
                     },
@@ -574,443 +536,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           ),
         );
       },
-    );
-  }
-}
-
-class _CapsuleIconButton extends StatelessWidget {
-  const _CapsuleIconButton({
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return PrismPress(
-      onTap: onTap,
-      scaleDown: 0.9,
-      borderRadius: BorderRadius.circular(999),
-      child: SizedBox(
-        width: 34,
-        height: 34,
-        child: Center(
-          child: Icon(icon, size: 19, color: color),
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterCapsuleButton extends StatelessWidget {
-  const _FilterCapsuleButton({
-    required this.highlighted,
-    required this.activeCount,
-    required this.onTap,
-  });
-
-  final bool highlighted;
-  final int activeCount;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return PrismPress(
-      onTap: onTap,
-      scaleDown: 0.93,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          color: highlighted
-              ? scheme.primary.withValues(alpha: 0.14)
-              : scheme.surfaceContainer,
-          border: Border.all(
-            color: highlighted
-                ? NouveauColors.gold.withValues(alpha: 0.6)
-                : scheme.outlineVariant.withValues(alpha: 0.55),
-            width: 0.9,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.tune_rounded,
-              size: 16,
-              color: highlighted ? scheme.primary : scheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              '筛选',
-              style: textTheme.labelSmall?.copyWith(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: highlighted ? scheme.primary : scheme.onSurfaceVariant,
-              ),
-            ),
-            if (activeCount > 0) ...[
-              const SizedBox(width: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: scheme.primary,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$activeCount',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: scheme.onPrimary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    height: 1.1,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterCard extends StatelessWidget {
-  const _FilterCard({
-    required this.horizontalPadding,
-    required this.filter,
-    required this.audioOptions,
-    required this.typeOptions,
-    required this.statusOptions,
-    required this.genreOptions,
-    required this.rules,
-    required this.activeRuleIndex,
-    required this.onFilterChanged,
-    required this.onRuleSelected,
-    this.onReset,
-  });
-
-  final double horizontalPadding;
-  final BrowseFilter filter;
-  final List<({String label, String value})> audioOptions;
-  final List<({String label, String value})> typeOptions;
-  final List<({String label, String value})> statusOptions;
-  final List<String> genreOptions;
-  final List<KazumiRule> rules;
-  final int activeRuleIndex;
-  final ValueChanged<BrowseFilter> onFilterChanged;
-  final ValueChanged<int> onRuleSelected;
-  final VoidCallback? onReset;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 10),
-      child: PrismGroupedCard(
-        radius: 24,
-        children: [
-          _LabeledFilterRow(
-            label: '音轨',
-            children: [
-              for (final opt in audioOptions)
-                _SelectablePill(
-                  label: opt.label,
-                  selected: filter.language == opt.value,
-                  onTap: () => onFilterChanged(
-                    filter.copyWith(
-                      language: filter.language == opt.value ? '' : opt.value,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          _LabeledFilterRow(
-            label: '类型',
-            children: [
-              for (final opt in typeOptions)
-                _SelectablePill(
-                  label: opt.label,
-                  selected: filter.type == opt.value,
-                  onTap: () => onFilterChanged(
-                    filter.copyWith(
-                      type: filter.type == opt.value ? '' : opt.value,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          _LabeledFilterRow(
-            label: '状态',
-            children: [
-              for (final opt in statusOptions)
-                _SelectablePill(
-                  label: opt.label,
-                  selected: filter.status == opt.value,
-                  onTap: () => onFilterChanged(
-                    filter.copyWith(
-                      status: filter.status == opt.value ? '' : opt.value,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          _LabeledFilterRow(
-            label: '题材',
-            children: [
-              for (final genre in genreOptions)
-                _SelectablePill(
-                  label: genre,
-                  selected: filter.genres.contains(genre),
-                  onTap: () {
-                    final nextGenres = Set<String>.from(filter.genres);
-                    if (!nextGenres.add(genre)) {
-                      nextGenres.remove(genre);
-                    }
-                    onFilterChanged(filter.copyWith(genres: nextGenres));
-                  },
-                ),
-            ],
-          ),
-          if (rules.length > 1)
-            _LabeledFilterRow(
-              label: '规则源',
-              children: [
-                for (var i = 0; i < rules.length; i++)
-                  _SelectablePill(
-                    label: rules[i].name,
-                    icon: Icons.extension_rounded,
-                    selected: i == activeRuleIndex,
-                    onTap: () => onRuleSelected(i),
-                  ),
-              ],
-            ),
-          if (onReset != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  PrismPress(
-                    onTap: onReset,
-                    scaleDown: 0.94,
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: scheme.outlineVariant.withValues(alpha: 0.7),
-                          width: 0.9,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.restart_alt_rounded,
-                            size: 14,
-                            color: scheme.primary,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '重置筛选',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: scheme.primary,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LabeledFilterRow extends StatelessWidget {
-  const _LabeledFilterRow({
-    required this.label,
-    required this.children,
-  });
-
-  final String label;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 9),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 56,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 14),
-              child: Text(
-                label,
-                maxLines: 1,
-                style: textTheme.labelSmall?.copyWith(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: SizedBox(
-              height: 32,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.only(right: 14),
-                itemCount: children.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, index) => children[index],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SelectablePill extends StatelessWidget {
-  const _SelectablePill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final disableMotion = MediaQuery.disableAnimationsOf(context);
-
-    return PrismPress(
-      onTap: onTap,
-      scaleDown: 0.94,
-      borderRadius: BorderRadius.circular(999),
-      child: AnimatedContainer(
-        duration: disableMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 280),
-        curve: NouveauMotion.curve,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? scheme.primary : scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected
-                ? NouveauColors.gold.withValues(alpha: 0.65)
-                : palette.goldStroke,
-            width: 0.9,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                icon,
-                size: 13,
-                color: selected ? scheme.onPrimary : NouveauColors.gold,
-              ),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              maxLines: 1,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: selected ? scheme.onPrimary : scheme.onSurface,
-                    fontSize: 11.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DiscoverSkeletonGrid extends StatelessWidget {
-  const _DiscoverSkeletonGrid();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final fill = palette.scheme.surfaceContainer;
-    final border = palette.goldStroke.withValues(alpha: 0.42);
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1180),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final hPad = width >= 820 ? 24.0 : 16.0;
-            final cols = width < 520
-                ? 2
-                : width < 820
-                    ? 3
-                    : width < 1120
-                        ? 4
-                        : 5;
-            return GridView.builder(
-              physics: const NeverScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 112),
-              itemCount: cols * 2,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 16,
-                childAspectRatio: 0.62,
-              ),
-              itemBuilder: (_, _) => Container(
-                decoration: BoxDecoration(
-                  color: fill,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: border, width: 1),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
     );
   }
 }

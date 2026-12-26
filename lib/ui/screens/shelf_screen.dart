@@ -1,23 +1,14 @@
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/theme/nouveau_ornaments.dart';
-import 'package:shiori/theme/nouveau_palette.dart';
-import 'package:shiori/theme/nouveau_theme.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
-import 'package:shiori/ui/widgets/anime_poster_card.dart';
-import 'package:shiori/ui/widgets/nouveau_network_image.dart';
-import 'package:shiori/ui/widgets/prism_kits.dart';
-import 'package:shiori/ui/widgets/prism_press.dart';
-import 'package:shiori/ui/widgets/prism_segmented_pill.dart';
-import 'package:shiori/ui/widgets/resume_backdrop_card.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -176,45 +167,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget _buildBookmarksPane(BuildContext context) {
     final bookmarks = widget.controller.bookmarks;
     final lang = widget.controller.titleLanguage;
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     if (bookmarks.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(28, 0, 28, 112),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ShioriCrest(size: 84),
-              const SizedBox(height: 16),
-              Text(
-                '暂无追番收藏',
-                style: textTheme.titleMedium?.copyWith(
-                  color: scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '在番剧详情页点击书签按钮即可加入',
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontSize: 13.5,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              if (widget.onGoDiscover != null) ...[
-                const SizedBox(height: 20),
-                NouveauVineButton(
-                  onPressed: widget.onGoDiscover!,
-                  icon: Icons.explore_rounded,
-                  label: '去探索',
-                ),
-              ],
-            ],
-          ),
-        ),
+      return NouveauCrestEmptyState(
+        title: '暂无追番收藏',
+        subtitle: '在番剧详情页点击书签按钮即可加入',
+        bottomPadding: 112,
+        actionIcon: Icons.explore_rounded,
+        actionLabel: widget.onGoDiscover != null ? '去探索' : null,
+        onAction: widget.onGoDiscover,
       );
     }
 
@@ -243,9 +204,13 @@ class _ShelfScreenState extends State<ShelfScreen> {
               ),
               itemBuilder: (context, index) {
                 final item = bookmarks[index];
-                return AnimePosterCard(
-                  item: item,
-                  titleLanguage: lang,
+                return NouveauPosterCard(
+                  title: item.titleFor(lang),
+                  posterUrl: item.posterUrl,
+                  fallbackUrl: item.backdropUrl,
+                  subCount: item.subCount,
+                  dubCount: item.dubCount,
+                  badgeFallback: item.latestEp,
                   onTap: () => _openDetail(item),
                 );
               },
@@ -259,37 +224,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget _buildHistoryPane(BuildContext context) {
     final history = widget.controller.resumeList;
     final lang = widget.controller.titleLanguage;
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     if (history.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(28, 0, 28, 112),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ShioriCrest(size: 84),
-              const SizedBox(height: 16),
-              Text(
-                '暂无观看记录',
-                style: textTheme.titleMedium?.copyWith(
-                  color: scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '播放过的番剧会自动记录进度，随时续播',
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontSize: 13.5,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
+      return const NouveauCrestEmptyState(
+        title: '暂无观看记录',
+        subtitle: '播放过的番剧会自动记录进度，随时续播',
+        bottomPadding: 112,
       );
     }
 
@@ -325,8 +265,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
               itemBuilder: (context, index) {
                 final progress = history[index];
                 return ResumeBackdropCard(
-                  progress: progress,
-                  titleLanguage: lang,
+                  title: progress.titleFor(lang),
+                  backdropUrl: progress.backdropUrl,
+                  posterUrl: progress.posterUrl,
+                  statusLabel:
+                      '续播 · EP ${progress.episodeNumber} · ${progress.formattedPosition}',
+                  progressRatio: progress.progressRatio,
                   width: double.infinity,
                   onTap: () => _openTheater(progress),
                   onDismiss: () =>
@@ -352,265 +296,157 @@ class _ShelfScreenState extends State<ShelfScreen> {
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
           children: [
-        PrismGroupedCard(
-          header: const PrismSectionHeader(
-            title: '外观与主题',
-            icon: Icons.palette_rounded,
-          ),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _BotanicalOrb(
-                    label: '青瓷森林',
-                    color: NouveauColors.forest,
-                    selected: controller.palette == BotanicalPalette.celadon,
-                    onTap: () =>
-                        controller.setPalette(BotanicalPalette.celadon),
-                  ),
-                  _BotanicalOrb(
-                    label: '紫藤鸢尾',
-                    color: NouveauColors.wisteria,
-                    selected: controller.palette == BotanicalPalette.iris,
-                    onTap: () => controller.setPalette(BotanicalPalette.iris),
-                  ),
-                  _BotanicalOrb(
-                    label: '珊瑚玫瑰',
-                    color: NouveauColors.coralRose,
-                    selected: controller.palette == BotanicalPalette.coralRose,
-                    onTap: () =>
-                        controller.setPalette(BotanicalPalette.coralRose),
-                  ),
-                  _BotanicalOrb(
-                    label: '天青蓝',
-                    color: NouveauColors.azure,
-                    selected: controller.palette == BotanicalPalette.azure,
-                    onTap: () => controller.setPalette(BotanicalPalette.azure),
-                  ),
-                ],
+            PrismGroupedCard(
+              header: const PrismSectionHeader(
+                title: '外观与主题',
+                icon: Icons.palette_rounded,
               ),
-            ),
-            PrismListRow(
-              leading: const PrismGlyphBadge(icon: Icons.contrast_rounded),
-              title: '明暗模式',
-              trailing: PrismSegmentedPill<ThemeMode>(
-                compact: true,
-                selected: controller.themeMode,
-                onChanged: controller.setThemeMode,
-                options: const [
-                  PillOption(value: ThemeMode.light, label: '浅色'),
-                  PillOption(value: ThemeMode.system, label: '系统'),
-                  PillOption(value: ThemeMode.dark, label: '深色'),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        PrismGroupedCard(
-          header: const PrismSectionHeader(
-            title: '播放与语言',
-            icon: Icons.play_circle_outline_rounded,
-          ),
-          children: [
-            PrismListRow(
-              leading: const PrismGlyphBadge(icon: Icons.headphones_rounded),
-              title: '默认音轨',
-              subtitle: '优先加载原声字幕或英语配音',
-              trailing: PrismSegmentedPill<AudioTrack>(
-                compact: true,
-                selected: controller.preferredAudio,
-                onChanged: controller.setPreferredAudio,
-                options: const [
-                  PillOption(value: AudioTrack.sub, label: 'SUB'),
-                  PillOption(value: AudioTrack.dub, label: 'DUB'),
-                ],
-              ),
-            ),
-            PrismListRow(
-              leading: const PrismGlyphBadge(icon: Icons.translate_rounded),
-              title: '标题语言',
-              subtitle: '英文译名 / 日语罗马音',
-              trailing: PrismSegmentedPill<TitleLanguage>(
-                compact: true,
-                selected: controller.titleLanguage,
-                onChanged: controller.setTitleLanguage,
-                options: const [
-                  PillOption(value: TitleLanguage.en, label: 'EN'),
-                  PillOption(value: TitleLanguage.jp, label: '日本語'),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        PrismGroupedCard(
-          header: PrismSectionHeader(
-            title: '规则源管理',
-            icon: Icons.extension_rounded,
-            iconColor: NouveauColors.gold,
-            badge: '${controller.rules.length}',
-            trailing: PrismPress(
-              onTap: () => _openRuleSheet(),
-              scaleDown: 0.94,
-              borderRadius: BorderRadius.circular(999),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      NouveauBotanicalOrb(
+                        label: '青瓷森林',
+                        color: NouveauColors.forest,
+                        selected:
+                            controller.palette == BotanicalPalette.celadon,
+                        onTap: () =>
+                            controller.setPalette(BotanicalPalette.celadon),
+                      ),
+                      NouveauBotanicalOrb(
+                        label: '紫藤鸢尾',
+                        color: NouveauColors.wisteria,
+                        selected: controller.palette == BotanicalPalette.iris,
+                        onTap: () =>
+                            controller.setPalette(BotanicalPalette.iris),
+                      ),
+                      NouveauBotanicalOrb(
+                        label: '珊瑚玫瑰',
+                        color: NouveauColors.coralRose,
+                        selected:
+                            controller.palette == BotanicalPalette.coralRose,
+                        onTap: () =>
+                            controller.setPalette(BotanicalPalette.coralRose),
+                      ),
+                      NouveauBotanicalOrb(
+                        label: '天青蓝',
+                        color: NouveauColors.azure,
+                        selected: controller.palette == BotanicalPalette.azure,
+                        onTap: () =>
+                            controller.setPalette(BotanicalPalette.azure),
+                      ),
+                    ],
+                  ),
                 ),
-                decoration: BoxDecoration(
-                  color: scheme.primary,
+                PrismListRow(
+                  leading: const PrismGlyphBadge(icon: Icons.contrast_rounded),
+                  title: '明暗模式',
+                  trailing: PrismSegmentedPill<ThemeMode>(
+                    compact: true,
+                    selected: controller.themeMode,
+                    onChanged: controller.setThemeMode,
+                    options: const [
+                      PillOption(value: ThemeMode.light, label: '浅色'),
+                      PillOption(value: ThemeMode.system, label: '系统'),
+                      PillOption(value: ThemeMode.dark, label: '深色'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            PrismGroupedCard(
+              header: const PrismSectionHeader(
+                title: '播放与语言',
+                icon: Icons.play_circle_outline_rounded,
+              ),
+              children: [
+                PrismListRow(
+                  leading:
+                      const PrismGlyphBadge(icon: Icons.headphones_rounded),
+                  title: '默认音轨',
+                  subtitle: '优先加载原声字幕或英语配音',
+                  trailing: PrismSegmentedPill<AudioTrack>(
+                    compact: true,
+                    selected: controller.preferredAudio,
+                    onChanged: controller.setPreferredAudio,
+                    options: const [
+                      PillOption(value: AudioTrack.sub, label: 'SUB'),
+                      PillOption(value: AudioTrack.dub, label: 'DUB'),
+                    ],
+                  ),
+                ),
+                PrismListRow(
+                  leading: const PrismGlyphBadge(icon: Icons.translate_rounded),
+                  title: '标题语言',
+                  subtitle: '英文译名 / 日语罗马音',
+                  trailing: PrismSegmentedPill<TitleLanguage>(
+                    compact: true,
+                    selected: controller.titleLanguage,
+                    onChanged: controller.setTitleLanguage,
+                    options: const [
+                      PillOption(value: TitleLanguage.en, label: 'EN'),
+                      PillOption(value: TitleLanguage.jp, label: '日本語'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            PrismGroupedCard(
+              header: PrismSectionHeader(
+                title: '规则源管理',
+                icon: Icons.extension_rounded,
+                iconColor: NouveauColors.gold,
+                badge: '${controller.rules.length}',
+                trailing: PrismPress(
+                  onTap: () => _openRuleSheet(),
+                  scaleDown: 0.94,
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: NouveauColors.gold.withValues(alpha: 0.6),
-                    width: 0.9,
-                  ),
-                ),
-                child: Text(
-                  '+ 导入规则',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: scheme.onPrimary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          children: [
-            for (var i = 0; i < controller.rules.length; i++)
-              _RuleListRow(
-                rule: controller.rules[i],
-                active: i == controller.activeRuleIndex,
-                onTap: () {
-                  controller.selectRule(i);
-                  _openRuleSheet(existing: controller.rules[i]);
-                },
-                onDelete: controller.rules[i].builtIn
-                    ? null
-                    : () => controller
-                        .removeCustomRule(controller.rules[i].name),
-              ),
-          ],
-        ),
-      ],
-        ),
-      ),
-    );
-  }
-}
-
-class _BotanicalOrb extends StatelessWidget {
-  const _BotanicalOrb({
-    required this.label,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final disableMotion = MediaQuery.disableAnimationsOf(context);
-    final duration = disableMotion
-        ? Duration.zero
-        : const Duration(milliseconds: 340);
-
-    return PrismPress(
-      onTap: onTap,
-      scaleDown: 0.93,
-      borderRadius: BorderRadius.circular(18),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              AnimatedContainer(
-                duration: duration,
-                curve: NouveauMotion.curve,
-                width: 56,
-                height: 56,
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected
-                        ? NouveauColors.gold
-                        : NouveauColors.gold.withValues(alpha: 0.25),
-                    width: selected ? 1.8 : 1.0,
-                  ),
-                  boxShadow: selected
-                      ? [
-                          BoxShadow(
-                            color: NouveauColors.gold.withValues(alpha: 0.36),
-                            blurRadius: 12,
-                          ),
-                        ]
-                      : const [],
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: selected
-                          ? NouveauColors.gold.withValues(alpha: 0.65)
-                          : Colors.transparent,
-                      width: 1.0,
-                    ),
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ),
-              if (selected)
-                Positioned(
-                  right: -2,
-                  bottom: -2,
                   child: Container(
-                    width: 20,
-                    height: 20,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: NouveauColors.gold,
+                      color: scheme.primary,
+                      borderRadius: BorderRadius.circular(999),
                       border: Border.all(
-                        color: scheme.surfaceContainerLow,
-                        width: 2,
+                        color: NouveauColors.gold.withValues(alpha: 0.6),
+                        width: 0.9,
                       ),
                     ),
-                    child: const Icon(
-                      Icons.check_rounded,
-                      size: 12,
-                      color: Color(0xFF0A0A0D),
+                    child: Text(
+                      '+ 导入规则',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: scheme.onPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: textTheme.labelSmall?.copyWith(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              children: [
+                for (var i = 0; i < controller.rules.length; i++)
+                  _RuleListRow(
+                    rule: controller.rules[i],
+                    active: i == controller.activeRuleIndex,
+                    onTap: () {
+                      controller.selectRule(i);
+                      _openRuleSheet(existing: controller.rules[i]);
+                    },
+                    onDelete: controller.rules[i].builtIn
+                        ? null
+                        : () => controller
+                            .removeCustomRule(controller.rules[i].name),
+                  ),
+              ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -845,218 +681,161 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
   Widget build(BuildContext context) {
     final palette = context.nouveau;
     final scheme = palette.scheme;
-    final dark = palette.brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
-    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
     final canSave = widget.existing == null || !widget.existing!.builtIn;
     final sheetTitle = widget.existing != null
         ? '规则名称 · ${widget.existing!.name}'
         : '导入 KazumiRules 规则';
-    const sheetRadius = BorderRadius.vertical(top: Radius.circular(28));
 
-    return ClipRRect(
-      borderRadius: sheetRadius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: dark ? 24 : 0,
-          sigmaY: dark ? 24 : 0,
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: dark ? const Color(0xCC0D0D11) : scheme.surface,
-            borderRadius: sheetRadius,
-            border: Border.all(
-              color: palette.glassBorder,
-              width: 1,
+    return NouveauGlassBottomSheet(
+      title: sheetTitle,
+      titleIcon: Icons.extension_rounded,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          NouveauEditorSurface(
+            height: 210,
+            hasError: _parseError,
+            child: TextField(
+              controller: _jsonController,
+              maxLines: null,
+              expands: true,
+              textAlignVertical: TextAlignVertical.top,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontFamilyFallback: kNouveauCjkFallback,
+                fontSize: 12,
+                color: scheme.onSurface,
+                height: 1.38,
+              ),
+              decoration: const InputDecoration(
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+              ),
             ),
           ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 14, 20, insetBottom + 20),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: NouveauColors.gold.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  PrismSectionHeader(
-                    title: sheetTitle,
-                    icon: Icons.extension_rounded,
-                    iconColor: NouveauColors.gold,
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    height: 210,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: dark
-                          ? const Color(0xB308080B)
-                          : scheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: _parseError ? scheme.error : palette.goldStroke,
-                        width: 1,
-                      ),
-                    ),
-              child: TextField(
-                controller: _jsonController,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontFamilyFallback: const ['LXGWWenKai'],
-                  fontSize: 12,
-                  color: scheme.onSurface,
-                  height: 1.38,
-                ),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
+          if (_parseError) ...[
+            const SizedBox(height: 6),
+            Text(
+              '规则 JSON 格式无效或测试请求失败',
+              style: textTheme.labelSmall?.copyWith(color: scheme.error),
             ),
-            if (_parseError) ...[
-              const SizedBox(height: 6),
-              Text(
-                '规则 JSON 格式无效或测试请求失败',
-                style: textTheme.labelSmall?.copyWith(color: scheme.error),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainer,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.goldStroke, width: 1),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.science_rounded,
-                    size: 18,
-                    color: NouveauColors.gold,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _testQueryController,
-                      onSubmitted: (_) => _runTest(),
-                      style: textTheme.labelMedium,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: '测试关键词',
-                        hintStyle: textTheme.labelMedium?.copyWith(
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-                        ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
+          ],
+          const SizedBox(height: 12),
+          NouveauPillFieldSurface(
+            child: Row(
               children: [
-                Expanded(
-                  child: NouveauVineButton(
-                    onPressed: _testing ? null : _runTest,
-                    icon: _testing ? null : Icons.play_arrow_rounded,
-                    label: _testing ? '测试中…' : '测试 XPath',
-                    secondary: true,
-                  ),
+                const Icon(
+                  Icons.science_rounded,
+                  size: 18,
+                  color: NouveauColors.gold,
                 ),
-                if (canSave) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: NouveauVineButton(
-                      onPressed: _saveRule,
-                      icon: Icons.check_rounded,
-                      label: '保存规则',
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _testQueryController,
+                    onSubmitted: (_) => _runTest(),
+                    style: textTheme.labelMedium,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: '测试关键词',
+                      hintStyle: textTheme.labelMedium?.copyWith(
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                      ),
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
                     ),
                   ),
-                ],
+                ),
               ],
             ),
-            if (_testResults.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Text(
-                '测试结果 (${_testResults.length})',
-                style: textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 148,
-                child: ListView.separated(
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: math.min(_testResults.length, 8),
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final r = _testResults[index];
-                    return Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: palette.goldStroke,
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 34,
-                            height: 46,
-                            child: NouveauNetworkImage(
-                              url: r.coverUrl,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              r.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
           ),
-        ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: NouveauVineButton(
+                  onPressed: _testing ? null : _runTest,
+                  icon: _testing ? null : Icons.play_arrow_rounded,
+                  label: _testing ? '测试中…' : '测试 XPath',
+                  secondary: true,
+                ),
+              ),
+              if (canSave) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: NouveauVineButton(
+                    onPressed: _saveRule,
+                    icon: Icons.check_rounded,
+                    label: '保存规则',
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (_testResults.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              '测试结果 (${_testResults.length})',
+              style: textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 148,
+              child: ListView.separated(
+                physics: const BouncingScrollPhysics(),
+                itemCount: math.min(_testResults.length, 8),
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final r = _testResults[index];
+                  return Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: palette.goldStroke,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 34,
+                          height: 46,
+                          child: NouveauNetworkImage(
+                            url: r.coverUrl,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            r.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

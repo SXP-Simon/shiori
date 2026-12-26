@@ -9,7 +9,7 @@ import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
-import 'package:shiori/theme/nouveau_palette.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 
 class AppController extends ChangeNotifier {
   AppController({
