@@ -313,9 +313,27 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('SUB').first);
       await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(
+        field.focusNode!.hasFocus,
+        isTrue,
+        reason: 'Tapped input must focus',
+      );
       await tester.enterText(find.byType(TextField), 'Frieren');
       tester.view.viewInsets = FakeViewPadding(bottom: size.height / 2);
       await tester.pumpAndSettle();
+      expect(
+        field.focusNode!.hasFocus,
+        isTrue,
+        reason: 'Keep focus when keyboard appears',
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('Frieren 2');
+      await tester.pumpAndSettle();
+      expect(field.controller!.text, 'Frieren 2');
+
       if (size.width < 840) {
         expect(find.byType(PrismGlassDock), findsNothing);
       }

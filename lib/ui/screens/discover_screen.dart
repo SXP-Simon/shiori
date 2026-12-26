@@ -318,7 +318,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     ),
                     child: const PrismSectionHeader(title: '探索番剧', large: true),
                   ),
+                // The heading disappears when the keyboard shortens the
+                // viewport. Keep the same EditableText and IME connection.
                 Padding(
+                  key: const ValueKey('search-row'),
                   padding: EdgeInsets.fromLTRB(
                     headerPad,
                     !wide && showTitle ? 0 : topInset + (wide ? 24 : 10),
@@ -334,6 +337,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         const SizedBox(width: 24),
                       ],
                       Expanded(
+                        key: const ValueKey('search-input'),
                         flex: wide ? 2 : 1,
                         child: NouveauSearchBar(
                           controller: _queryController,
