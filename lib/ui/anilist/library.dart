@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
@@ -51,14 +52,16 @@ class _AniListFavouritesState extends State<AniListFavourites> {
             ),
             header: AniListTabs<AniListKind>(
               padding: EdgeInsets.fromLTRB(inset, 4, inset, 14),
-              values: {...aniListCategories}..remove(AniListKind.user),
+              values: {...aniListCategories(context)}..remove(AniListKind.user),
               value: _kind,
               onChanged: (v) => setState(() => _kind = v),
             ),
             posters: _kind.isMedia,
             columns: !_kind.isMedia,
             bottom: widget.bottom,
-            emptyLabel: '还没有喜欢的${_kind.label}',
+            emptyLabel: (context.isChinese
+                ? '还没有喜欢的${_kind.label}'
+                : 'No favorite ${_kind.nameFor(chinese: false).toLowerCase()} yet'),
             load: (page) => controller.anilist.fetchFavourites(
               userId: widget.userId,
               kind: _kind,
@@ -69,7 +72,10 @@ class _AniListFavouritesState extends State<AniListFavourites> {
                 ? NouveauPosterCard(
                     title: ref.name,
                     posterUrl: ref.imageUrl,
-                    badgeFallback: ref.subtitle,
+                    badgeFallback: aniListLabel(
+                      ref.subtitle,
+                      chinese: context.isChinese,
+                    ),
                     onTap: () => openAniListRef(context, controller, ref),
                   )
                 : AniListCreditCard(
@@ -77,7 +83,9 @@ class _AniListFavouritesState extends State<AniListFavourites> {
                     primary: ref,
                     caption: ref.favourites == null
                         ? ''
-                        : '${aniListCount(ref.favourites!)} 人喜欢',
+                        : (context.isChinese
+                              ? '${aniListCount(context, ref.favourites!)} 人喜欢'
+                              : '${aniListCount(context, ref.favourites!)} favorites'),
                   ),
           );
         },
@@ -166,11 +174,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
       if (mounted && current() && saved != null) {
         aniListToast(
           context,
-          '${item.title} · ${saved.status.labelFor(item.kind)} ${saved.progress}',
+          '${item.title} · ${saved.status.labelFor(item.kind, chinese: context.isChinese)} ${saved.progress}',
         );
       }
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(e));
+      if (mounted && current()) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _writing.remove(key));
     }
@@ -206,9 +214,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 AniListTabs<AniListKind>(
-                  values: const {
-                    AniListKind.anime: '动画',
-                    AniListKind.manga: '漫画',
+                  values: {
+                    AniListKind.anime: context.tr('动画', 'Anime'),
+                    AniListKind.manga: context.tr('漫画', 'Manga'),
                   },
                   value: _kind,
                   segmented: true,
@@ -222,12 +230,12 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   },
                 ),
                 AniListPicker(
-                  title: '列表排序',
-                  values: const {
-                    'updated': '最近更新',
-                    'name': '按片名',
-                    'score': '按评分',
-                    'progress': '按进度',
+                  title: context.tr('列表排序', 'Sort list'),
+                  values: {
+                    'updated': context.tr('最近更新', 'Recently updated'),
+                    'name': context.tr('按片名', 'Title'),
+                    'score': context.tr('按评分', 'Score'),
+                    'progress': context.tr('按进度', 'Progress'),
                   },
                   selected: _sort,
                   onChanged: (v) => setState(() => _sort = v),
@@ -244,7 +252,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
                   child: NouveauSearchBar(
                     controller: _search,
-                    hintText: '在列表中搜索',
+                    hintText: context.tr('在列表中搜索', 'Search list'),
                     onClear: () => setState(() {}),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -318,9 +326,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
                                     vertical: 4,
                                   ),
                                   values: {
-                                    null: '全部 · ${counts[null] ?? 0}',
+                                    null: (context.isChinese
+                                        ? '全部 · ${counts[null] ?? 0}'
+                                        : 'All · ${counts[null] ?? 0}'),
                                     for (final st in AniListMediaStatus.values)
-                                      st: '${st.labelFor(_kind)} · ${counts[st] ?? 0}',
+                                      st: '${st.labelFor(_kind, chinese: context.isChinese)} · ${counts[st] ?? 0}',
                                   },
                                   value: _filter,
                                   onChanged: (v) => setState(() => _filter = v),
@@ -330,8 +340,14 @@ class _AniListLibraryState extends State<AniListLibrary> {
                                     padding: const EdgeInsets.only(top: 28),
                                     child: NouveauCrestEmptyState(
                                       title: query.isEmpty
-                                          ? '该分类下暂无作品'
-                                          : '没有匹配的作品',
+                                          ? context.tr(
+                                              '该分类下暂无作品',
+                                              'No titles in this list',
+                                            )
+                                          : context.tr(
+                                              '没有匹配的作品',
+                                              'No matching titles',
+                                            ),
                                       crestSize: 60,
                                       bottomPadding: 0,
                                     ),
@@ -364,7 +380,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
       name: item.title,
       imageUrl: item.coverUrl,
     );
-    final unit = item.kind == AniListKind.manga ? '话' : '集';
+    final unit = item.kind == AniListKind.manga
+        ? context.tr('话', 'ch')
+        : context.tr('集', 'ep');
     final total = item.totalEpisodes;
     final progress =
         '${item.progress}${total != null ? ' / $total' : ''} $unit';
@@ -395,10 +413,10 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 const SizedBox(height: 5),
                 Text(
                   [
-                    item.status.labelFor(item.kind),
+                    item.status.labelFor(item.kind, chinese: context.isChinese),
                     progress,
                     if (item.score > 0) '★ ${item.score.toStringAsFixed(1)}',
-                    if (item.isPrivate) '私密',
+                    if (item.isPrivate) context.tr('私密', 'Private'),
                   ].join(' · '),
                   style: style.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
@@ -420,7 +438,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
               (total == null || item.progress < total)) ...[
             const SizedBox(width: 6),
             IconButton.filledTonal(
-              tooltip: '进度 +1',
+              tooltip: context.tr('进度 +1', 'Progress +1'),
               onPressed: busy ? null : () => _increment(item),
               icon: const Icon(Icons.add_rounded, size: 19),
             ),

@@ -5,6 +5,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 
@@ -12,13 +13,13 @@ import 'cast.dart';
 import 'common.dart';
 import 'navigation.dart';
 
-const aniListCategories = {
-  AniListKind.anime: '动画',
-  AniListKind.manga: '漫画',
-  AniListKind.character: '角色',
-  AniListKind.staff: '声优与制作',
-  AniListKind.studio: '公司',
-  AniListKind.user: '用户',
+Map<AniListKind, String> aniListCategories(BuildContext context) => {
+  AniListKind.anime: context.tr('动画', 'Anime'),
+  AniListKind.manga: context.tr('漫画', 'Manga'),
+  AniListKind.character: context.tr('角色', 'Characters'),
+  AniListKind.staff: context.tr('声优与制作', 'Staff & voice actors'),
+  AniListKind.studio: context.tr('公司', 'Studios'),
+  AniListKind.user: context.tr('用户', 'Users'),
 };
 
 class AniListSearchNotice extends StatelessWidget {
@@ -35,26 +36,46 @@ class AniListSearchNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final (title, subtitle) = switch (issue) {
       AniListSearchIssue.authorization => (
-        '已移除授权信息',
-        '请在「连接 AniList」中完成授权。请勿分享含令牌的链接。',
+        context.tr('已移除授权信息', 'Authorization details removed'),
+        context.tr(
+          '请在「连接 AniList」中完成授权。请勿分享含令牌的链接。',
+          'Use “Connect AniList” to sign in. Keep links that contain tokens private.',
+        ),
       ),
       AniListSearchIssue.unsupported => (
-        '暂不支持此 AniList 链接',
-        '请检查链接是否完整，或输入关键词搜索。',
+        context.tr('暂不支持此 AniList 链接', 'Unsupported AniList link'),
+        context.tr(
+          '请检查链接是否完整，或输入关键词搜索。',
+          'Check the link or try a keyword search.',
+        ),
       ),
       AniListSearchIssue.external => (
-        '无法打开这个链接',
-        '请粘贴来自 anilist.co 的链接，或输入关键词搜索。',
+        context.tr('无法打开这个链接', 'Could not open this link'),
+        context.tr(
+          '请粘贴来自 anilist.co 的链接，或输入关键词搜索。',
+          'Paste a link from anilist.co or search by keyword.',
+        ),
       ),
-      AniListSearchIssue.multiple => ('检测到多个链接', '请单独粘贴要打开的链接。'),
-      AniListSearchIssue.mediaOnly => ('请选择动画或漫画', '请粘贴作品链接，或输入作品名搜索。'),
+      AniListSearchIssue.multiple => (
+        context.tr('检测到多个链接', 'Multiple links detected'),
+        context.tr('请单独粘贴要打开的链接。', 'Paste one link at a time.'),
+      ),
+      AniListSearchIssue.mediaOnly => (
+        context.tr('请选择动画或漫画', 'Choose an anime or manga'),
+        context.tr(
+          '请粘贴作品链接，或输入作品名搜索。',
+          'Paste a title link or search by name.',
+        ),
+      ),
     };
     return NouveauCrestEmptyState(
       title: title,
       subtitle: subtitle,
       bottomPadding: 24,
       crestSize: 56,
-      actionLabel: issue == AniListSearchIssue.authorization ? '返回搜索' : '清除链接',
+      actionLabel: issue == AniListSearchIssue.authorization
+          ? context.tr('返回搜索', 'Back to search')
+          : context.tr('清除链接', 'Clear link'),
       actionIcon: Icons.search_rounded,
       onAction: onReset,
     );
@@ -101,17 +122,18 @@ class _AniListDiscoverState extends State<AniListDiscover> {
   bool _birthdays = false;
   Map<String, String> _filters = {};
   AppController get controller => widget.controller;
-  Map<String, String> get _modes => {
-    'trending': '正在热播',
+  Map<String, String> _modes(AppLanguage language) => {
+    'trending': language.tr('正在热播', 'Trending now'),
     if (_kind == AniListKind.anime) ...{
-      'this-season': '本季人气',
-      'next-season': '下季新番',
+      'this-season': language.tr('本季人气', 'Popular this season'),
+      'next-season': language.tr('下季新番', 'Next season'),
     },
-    'popular': '历年人气',
-    'top-100': '评分前百',
-    if (_kind == AniListKind.manga) 'top-manhwa': '韩漫排行',
-    if (_kind == AniListKind.anime) 'top-movies': '剧场版',
-    'favorites': '最多喜欢',
+    'popular': language.tr('历年人气', 'All-time popular'),
+    'top-100': language.tr('评分前百', 'Top 100'),
+    if (_kind == AniListKind.manga)
+      'top-manhwa': language.tr('韩漫排行', 'Top manhwa'),
+    if (_kind == AniListKind.anime) 'top-movies': language.tr('剧场版', 'Movies'),
+    'favorites': language.tr('最多喜欢', 'Most favorited'),
   };
 
   @override
@@ -121,7 +143,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
     final initial = widget.initialQuery['search']?.trim() ?? '';
     _input = _parse(initial);
     if (!_input.sensitive) _search.text = initial;
-    if (_modes.containsKey(widget.initialSection)) {
+    if (_modes(controller.appLanguage).containsKey(widget.initialSection)) {
       _mode = widget.initialSection;
     }
     for (final entry in widget.initialQuery.entries) {
@@ -138,7 +160,10 @@ class _AniListDiscoverState extends State<AniListDiscover> {
       if (key == 'year' && RegExp(r'^\d{4}$').hasMatch(value)) {
         _filters[key] = value;
       }
-      if (_options(key).containsKey(value.toUpperCase())) {
+      if (_options(
+        key,
+        controller.appLanguage,
+      ).containsKey(value.toUpperCase())) {
         _filters[key] = value.toUpperCase();
       }
     }
@@ -151,7 +176,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
     super.dispose();
   }
 
-  Map<String, String> _options(String key) {
+  Map<String, String> _options(String key, AppLanguage language) {
     final anime = _kind == AniListKind.anime;
     final now = DateTime.now();
     return switch (key) {
@@ -160,7 +185,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
             in anime
                 ? ['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL', 'MUSIC']
                 : ['MANGA', 'NOVEL', 'ONE_SHOT'])
-          f: aniListLabel(f),
+          f: aniListLabel(f, chinese: language.isChinese),
       },
       'status' => {
         for (final s in [
@@ -170,17 +195,26 @@ class _AniListDiscoverState extends State<AniListDiscover> {
           'HIATUS',
           'CANCELLED',
         ])
-          s: aniListLabel(s),
+          s: aniListLabel(s, chinese: language.isChinese),
       },
       'year' => {
         for (int year = now.year + 1; year >= 1940; year--) '$year': '$year',
       },
       'season' => {
         if (anime)
-          for (final s in _seasons) s: aniListLabel(s),
+          for (final s in _seasons)
+            s: aniListLabel(s, chinese: language.isChinese),
       },
-      'country' => const {'JP': '日本', 'KR': '韩国', 'CN': '中国', 'TW': '中国台湾'},
-      'genre' => aniListGenres,
+      'country' => {
+        'JP': language.tr('日本', 'Japan'),
+        'KR': language.tr('韩国', 'South Korea'),
+        'CN': language.tr('中国', 'China'),
+        'TW': language.tr('中国台湾', 'Taiwan'),
+      },
+      'genre' =>
+        language.isChinese
+            ? aniListGenres
+            : {for (final key in aniListGenres.keys) key: key},
       _ => const <String, String>{},
     };
   }
@@ -189,16 +223,16 @@ class _AniListDiscoverState extends State<AniListDiscover> {
     FocusScope.of(context).unfocus();
     final changes = {..._filters};
     final groups = {
-      'genre': '题材',
-      'year': '年份',
-      if (_kind == AniListKind.anime) 'season': '季度',
-      'format': '类型',
-      'status': '状态',
-      'country': '地区',
+      'genre': context.tr('题材', 'Genre'),
+      'year': context.tr('年份', 'Year'),
+      if (_kind == AniListKind.anime) 'season': context.tr('季度', 'Season'),
+      'format': context.tr('类型', 'Format'),
+      'status': context.tr('状态', 'Status'),
+      'country': context.tr('地区', 'Country'),
     };
     final updated = await showNouveauGlassBottomSheet<Map<String, String>>(
       context: context,
-      title: '作品筛选',
+      title: context.tr('作品筛选', 'Filters'),
       titleIcon: Icons.tune_rounded,
       child: StatefulBuilder(
         builder: (sheet, update) {
@@ -214,8 +248,14 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                     NouveauFilterGroupData(
                       label: group.value,
                       options: [
-                        const NouveauFilterOption(value: '', label: '全部'),
-                        for (final entry in _options(group.key).entries)
+                        NouveauFilterOption(
+                          value: '',
+                          label: context.tr('全部', 'All'),
+                        ),
+                        for (final entry in _options(
+                          group.key,
+                          context.appLanguage,
+                        ).entries)
                           NouveauFilterOption(
                             value: entry.key,
                             label: entry.value,
@@ -237,14 +277,16 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: NouveauSectionLinkPill(
-                    label: '移除标签 · ${changes['tag']}',
+                    label: (context.isChinese
+                        ? '移除标签 · ${changes['tag']}'
+                        : 'Remove tag · ${changes['tag']}'),
                     onTap: () => update(() {
                       changes.remove('tag');
                     }),
                   ),
                 ),
               NouveauVineButton(
-                label: '应用筛选',
+                label: context.tr('应用筛选', 'Apply filters'),
                 icon: Icons.check_rounded,
                 onPressed: () => Navigator.pop(sheet, changes),
               ),
@@ -324,15 +366,24 @@ class _AniListDiscoverState extends State<AniListDiscover> {
           media.id != link.id ||
           media.kind.name != link.page ||
           media.isAdult) {
-        aniListToast(context, '未找到对应作品，请检查链接');
+        aniListToast(
+          context,
+          context.tr('未找到对应作品，请检查链接', 'Title not found. Check the link.'),
+        );
         return;
       }
       if (widget.previewAnimeOnly && media.isManga) {
-        aniListToast(context, '请选择动画作品');
+        aniListToast(context, context.tr('请选择动画作品', 'Choose an anime'));
         return;
       }
       if (!widget.previewAnimeOnly && media.details.recommendationBlocked) {
-        aniListToast(context, '这部作品暂不接受推荐');
+        aniListToast(
+          context,
+          context.tr(
+            '这部作品暂不接受推荐',
+            'This title isn’t accepting recommendations.',
+          ),
+        );
         return;
       }
       select(media);
@@ -340,7 +391,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
       if (mounted &&
           request == _request &&
           epoch == controller.aniListSession.epoch) {
-        aniListToast(context, aniListError(e));
+        aniListToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted && request == _request) setState(() => _selecting = false);
@@ -408,8 +459,11 @@ class _AniListDiscoverState extends State<AniListDiscover> {
           if (!widget.previewAnimeOnly)
             AniListTabs<AniListKind>(
               values: widget.onSelectMedia == null
-                  ? aniListCategories
-                  : const {AniListKind.anime: '动画', AniListKind.manga: '漫画'},
+                  ? aniListCategories(context)
+                  : {
+                      AniListKind.anime: context.tr('动画', 'Anime'),
+                      AniListKind.manga: context.tr('漫画', 'Manga'),
+                    },
               value: _kind,
               padding: EdgeInsets.fromLTRB(inset, 4, inset, 10),
               onChanged: (kind) => setState(() {
@@ -430,7 +484,12 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                 children: [
                   for (final entry in _filters.entries)
                     NouveauTheaterRoutePill(
-                      label: _options(entry.key)[entry.value] ?? entry.value,
+                      label:
+                          _options(
+                            entry.key,
+                            context.appLanguage,
+                          )[entry.value] ??
+                          entry.value,
                       highlighted: true,
                       icon: Icons.close_rounded,
                       onTap: () => setState(
@@ -442,7 +501,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
             ),
           if (_kind.isMedia && _query.isEmpty && !compact)
             AniListTabs<String>(
-              values: _modes,
+              values: _modes(context.appLanguage),
               value: _mode,
               padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
               onChanged: (value) => setState(() {
@@ -457,7 +516,10 @@ class _AniListDiscoverState extends State<AniListDiscover> {
             )
           else if (_kind.isPerson && _query.isEmpty && !compact)
             AniListTabs<bool>(
-              values: const {false: '人气排行', true: '今日生日'},
+              values: {
+                false: context.tr('人气排行', 'Most popular'),
+                true: context.tr('今日生日', 'Birthdays today'),
+              },
               value: _birthdays,
               padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
               onChanged: (v) => setState(() => _birthdays = v),
@@ -473,7 +535,10 @@ class _AniListDiscoverState extends State<AniListDiscover> {
               posters: true,
               bottom: widget.bottom,
               header: header,
-              emptyLabel: '没有匹配作品，试试罗马音或调整筛选',
+              emptyLabel: context.tr(
+                '没有匹配作品，试试罗马音或调整筛选',
+                'No matches. Try a romaji title or change the filters.',
+              ),
               itemBuilder: (context, media) => NouveauPosterCard(
                 title:
                     controller.titleLanguage == TitleLanguage.jp &&
@@ -484,7 +549,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                 fallbackUrl: media.bannerUrl,
                 badgeFallback: media.averageScore != null
                     ? '★ ${media.averageScore}%'
-                    : aniListLabel(media.format),
+                    : aniListLabel(media.format, chinese: context.isChinese),
                 onTap: widget.onSelectMedia != null
                     ? () => widget.onSelectMedia!(media)
                     : () => openAniListRef(context, controller, media.ref),
@@ -496,8 +561,13 @@ class _AniListDiscoverState extends State<AniListDiscover> {
               columns: true,
               bottom: widget.bottom,
               emptyLabel: _kind == AniListKind.user && _query.isEmpty
-                  ? '输入 AniList 用户名或粘贴主页链接'
-                  : '没有匹配的${_kind.label}',
+                  ? context.tr(
+                      '输入 AniList 用户名或粘贴主页链接',
+                      'Enter an AniList username or paste a profile link.',
+                    )
+                  : (context.isChinese
+                        ? '没有匹配的${_kind.label}'
+                        : 'No matching ${_kind.nameFor(chinese: false).toLowerCase()}'),
               load: (page) => controller.anilist.browsePeople(
                 kind: _kind,
                 search: _query,
@@ -509,9 +579,12 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                 controller: controller,
                 primary: ref,
                 caption: [
-                  if (ref.subtitle.isNotEmpty) aniListLabel(ref.subtitle),
+                  if (ref.subtitle.isNotEmpty)
+                    aniListLabel(ref.subtitle, chinese: context.isChinese),
                   if (ref.favourites != null)
-                    '${aniListCount(ref.favourites!)} 人喜欢',
+                    (context.isChinese
+                        ? '${aniListCount(context, ref.favourites!)} 人喜欢'
+                        : '${aniListCount(context, ref.favourites!)} favorites'),
                 ].join(' · '),
               ),
             );
@@ -526,10 +599,17 @@ class _AniListDiscoverState extends State<AniListDiscover> {
               filtersHighlighted: _filters.isNotEmpty,
               onToggleFilters: _showFilters,
               hintText: widget.previewAnimeOnly
-                  ? '搜索动画或粘贴 AniList 作品链接'
+                  ? context.tr(
+                      '搜索动画或粘贴 AniList 作品链接',
+                      'Search anime or paste an AniList link',
+                    )
                   : widget.onSelectMedia != null
-                  ? '搜索想推荐的${aniListCategories[_kind]}'
-                  : '搜索${aniListCategories[_kind]}或粘贴 AniList 链接',
+                  ? (context.isChinese
+                        ? '搜索想推荐的${aniListCategories(context)[_kind]}'
+                        : 'Find ${aniListCategories(context)[_kind]?.toLowerCase()} to recommend')
+                  : (context.isChinese
+                        ? '搜索${aniListCategories(context)[_kind]}或粘贴 AniList 链接'
+                        : 'Search ${aniListCategories(context)[_kind]?.toLowerCase()} or paste an AniList link'),
               onChanged: _onChanged,
               onClear: _clear,
               onSubmitted: _submit,
@@ -547,9 +627,12 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                         children: [
                           PrismListRow(
                             title: widget.onSelectMedia == null
-                                ? '在 Shiori 打开'
-                                : '选择此作品',
-                            subtitle: '已识别 AniList 链接',
+                                ? context.tr('在 Shiori 打开', 'Open in Shiori')
+                                : context.tr('选择此作品', 'Choose this title'),
+                            subtitle: context.tr(
+                              '已识别 AniList 链接',
+                              'AniList link detected',
+                            ),
                             leading: const PrismGlyphBadge(
                               icon: Icons.link_rounded,
                             ),

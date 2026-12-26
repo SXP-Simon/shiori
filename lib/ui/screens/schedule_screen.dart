@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
@@ -15,15 +16,8 @@ class ScheduleScreen extends StatefulWidget {
 }
 
 class _ScheduleScreenState extends State<ScheduleScreen> {
-  static const List<String> _weekdayNames = <String>[
-    '周一',
-    '周二',
-    '周三',
-    '周四',
-    '周五',
-    '周六',
-    '周日',
-  ];
+  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _weekdaysZh = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
   late final DateTime _jstToday;
   late final List<DateTime> _days;
@@ -56,11 +50,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return '$y-$m-$d';
   }
 
-  String _dayPillLabel(int index, DateTime day) {
-    if (index == 0) return '昨日';
-    if (index == 1) return '今日';
-    final wd = _weekdayNames[(day.weekday - 1).clamp(0, 6)];
-    return wd;
+  String _dayPillLabel(int index, DateTime day, {required bool compact}) {
+    if (index == 0) return context.tr('昨日', compact ? 'Yest.' : 'Yesterday');
+    if (index == 1) return context.tr('今日', 'Today');
+    return (context.isChinese ? _weekdaysZh : _weekdays)[day.weekday - 1];
   }
 
   Future<void> _loadForDay(DateTime date, {bool forceRefresh = false}) async {
@@ -160,7 +153,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
                 child: PrismSectionHeader(
-                  title: '每日放送表',
+                  title: context.tr('每日放送表', 'Airing schedule'),
                   large: true,
                   trailing: PrismSegmentedPill<bool>(
                     compact: true,
@@ -168,26 +161,40 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     onChanged: (value) {
                       setState(() => _useLocalClock = value);
                     },
-                    options: const [
-                      PillOption(value: false, label: '东京 JST'),
-                      PillOption(value: true, label: '本地'),
+                    options: [
+                      PillOption(
+                        value: false,
+                        label: context.tr('东京 JST', 'Tokyo (JST)'),
+                      ),
+                      PillOption(value: true, label: context.tr('本地', 'Local')),
                     ],
                   ),
                 ),
               ),
-              NouveauDayPillStrip(
-                height: 66,
-                items: List<NouveauDayPillItem>.generate(
-                  _days.length,
-                  (i) => NouveauDayPillItem(
-                    label: _dayPillLabel(i, _days[i]),
-                    isToday: i == 1,
-                    dateLabel: _days[i].day.toString().padLeft(2, '0'),
-                    semanticLabel: '${_days[i].month} 月 ${_days[i].day} 日',
-                  ),
-                ),
-                selectedIndex: _selectedDayIndex,
-                onSelect: _selectDay,
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+                  return NouveauDayPillStrip(
+                    height: 66,
+                    items: List<NouveauDayPillItem>.generate(
+                      _days.length,
+                      (i) => NouveauDayPillItem(
+                        label: _dayPillLabel(
+                          i,
+                          _days[i],
+                          compact: bounds.maxWidth < 620 * scale,
+                        ),
+                        isToday: i == 1,
+                        dateLabel: _days[i].day.toString().padLeft(2, '0'),
+                        semanticLabel: MaterialLocalizations.of(
+                          context,
+                        ).formatFullDate(_days[i]),
+                      ),
+                    ),
+                    selectedIndex: _selectedDayIndex,
+                    onSelect: _selectDay,
+                  );
+                },
               ),
               const SizedBox(height: 6),
             ],
@@ -240,10 +247,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       return SliverFillRemaining(
         hasScrollBody: false,
         child: NouveauCrestEmptyState(
-          title: _hasError ? '暂时无法加载放送表' : '当日暂无排期番剧',
+          title: _hasError
+              ? context.tr('暂时无法加载放送表', 'Could not load the schedule')
+              : context.tr('当日暂无排期番剧', 'No shows scheduled for this day'),
           bottomPadding: 112,
           actionIcon: Icons.refresh_rounded,
-          actionLabel: _hasError ? '重新加载' : null,
+          actionLabel: _hasError ? context.tr('重新加载', 'Retry') : null,
           onAction: _hasError
               ? () => _loadForDay(_days[_selectedDayIndex], forceRefresh: true)
               : null,
@@ -269,8 +278,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 : null,
             isCurrentSlot: isCurrent,
             currentSlotLabel: entry.airingAtUtc.isAfter(nowUtc)
-                ? '即将播出'
-                : '正在播出',
+                ? context.tr('即将播出', 'Up next')
+                : context.tr('正在播出', 'Airing now'),
             isAired: isAired,
             isFirst: index == 0,
             isLast: index == entries.length - 1,

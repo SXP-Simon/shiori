@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
@@ -32,20 +34,23 @@ class AniListUserScreen extends StatefulWidget {
 }
 
 class _AniListUserScreenState extends State<AniListUserScreen> {
-  static const _sections = {
-    'overview': '概览',
-    'animelist': '列表',
-    'favorites': '喜欢',
-    'activity': '动态',
-    'stats': '统计',
-    'social': '关注',
-    'reviews': '长评',
-    'recommendations': '推荐',
+  Map<String, String> _sections(AppLanguage language) => {
+    'overview': language.tr('概览', 'Overview'),
+    'animelist': language.tr('列表', 'Lists'),
+    'favorites': language.tr('喜欢', 'Favorites'),
+    'activity': language.tr('动态', 'Activity'),
+    'stats': language.tr('统计', 'Stats'),
+    'social': language.tr('关注', 'Connections'),
+    'reviews': language.tr('长评', 'Reviews'),
+    'recommendations': language.tr('推荐', 'Recommendations'),
   };
   String get _initialSection => switch (widget.section) {
     'mangalist' => 'animelist',
     'favourites' => 'favorites',
-    _ => _sections.containsKey(widget.section) ? widget.section : 'overview',
+    _ =>
+      _sections(controller.appLanguage).containsKey(widget.section)
+          ? widget.section
+          : 'overview',
   };
   late String _section = _initialSection;
   late bool _manga = widget.section == 'mangalist';
@@ -104,7 +109,9 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     setState(() => _followingFor = target);
 
     Future<void> submit(String note) async {
-      if (!mounted || target != _target) throw StateError('请重新打开主页');
+      if (!mounted || target != _target) {
+        throw LocalizedStateError('请重新打开主页', 'Reopen this profile');
+      }
       final api = controller.anilist;
       final token = controller.anilistToken;
       // A lost response doesn't mean ToggleFollow failed. Read back before
@@ -112,7 +119,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       if (action != AniListFollowAction.cancel && _verifyToggleFor == target) {
         final latest = await api.fetchUserProfile(id: user.id, token: token);
         if (!mounted || target != _target || latest.user.id != user.id) {
-          throw StateError('请重新打开主页');
+          throw LocalizedStateError('请重新打开主页', 'Reopen this profile');
         }
         if (latest.requested ||
             latest.isFollowing != (action == AniListFollowAction.unfollow)) {
@@ -141,7 +148,10 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           userId: user.id,
           token: token,
         ),
-        _ => throw StateError('请在收到的申请中处理'),
+        _ => throw LocalizedStateError(
+          '请在收到的申请中处理',
+          'Respond in received requests',
+        ),
       };
       if (mounted && target == _target) {
         _verifyToggleFor = null;
@@ -162,7 +172,9 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
         );
       }
     } catch (e) {
-      if (mounted && target == _target) aniListToast(context, aniListError(e));
+      if (mounted && target == _target) {
+        aniListToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted && _followingFor == target) {
         setState(() => _followingFor = null);
@@ -175,13 +187,13 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     title: widget.initial.name,
     actions: [
       IconButton(
-        tooltip: '分享主页',
+        tooltip: context.tr('分享主页', 'Share profile'),
         onPressed: () => shareAniList(
           context,
           controller,
           title: widget.initial.name,
           url: _shareUrl,
-          subject: '主页',
+          subject: context.tr('主页', 'Profile'),
         ),
         icon: const Icon(Icons.share_outlined),
       ),
@@ -211,7 +223,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AniListTabs<String>(
-                values: _sections,
+                values: _sections(context.appLanguage),
                 value: _section,
                 segmented: true,
                 padding: EdgeInsets.fromLTRB(inset, 4, inset, 12),
@@ -254,10 +266,14 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     final signedIn = controller.isAniListAuthenticated;
     final self = signedIn && id > 0 && id == controller.anilistUser?.id;
     final options = {
-      _Connections.following: '正在关注',
-      _Connections.followers: '关注者',
-      if (self) ...{_Connections.received: '收到的申请', _Connections.sent: '发出的申请'},
-      if (signedIn) _Connections.mutual: '共同关注者',
+      _Connections.following: context.tr('正在关注', 'Following'),
+      _Connections.followers: context.tr('关注者', 'Followers'),
+      if (self) ...{
+        _Connections.received: context.tr('收到的申请', 'Received'),
+        _Connections.sent: context.tr('发出的申请', 'Sent'),
+      },
+      if (signedIn)
+        _Connections.mutual: context.tr('共同关注者', 'Mutual followers'),
     };
     final selected = options.containsKey(_connections)
         ? _connections
@@ -301,7 +317,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
   Widget _relationship(AniListRef user, AniListUserProfile profile) {
     if (controller.isAniListAuthenticated &&
         user.id == controller.anilistUser?.id) {
-      return const NouveauFactPill(label: '我的主页');
+      return NouveauFactPill(label: context.tr('我的主页', 'My profile'));
     }
     final target = _target;
     final following = _followState?.following ?? profile.isFollowing;
@@ -323,23 +339,34 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (requested) ...[
-          const NouveauFactPill(label: '已申请'),
-          button('撤回申请', Icons.undo_rounded, AniListFollowAction.cancel),
+          NouveauFactPill(label: context.tr('已申请', 'Requested')),
+          button(
+            context.tr('撤回申请', 'Withdraw request'),
+            Icons.undo_rounded,
+            AniListFollowAction.cancel,
+          ),
         ] else if (following)
           button(
-            '已关注',
+            context.tr('已关注', 'Following'),
             Icons.person_remove_outlined,
             AniListFollowAction.unfollow,
           )
         else ...[
           button(
-            profile.isLocked ? '申请关注' : '关注',
+            profile.isLocked
+                ? context.tr('申请关注', 'Request to follow')
+                : context.tr('关注', 'Follow'),
             Icons.person_add_alt_rounded,
           ),
           if (profile.isLocked)
-            button('附言申请', Icons.edit_note_rounded, AniListFollowAction.send),
+            button(
+              context.tr('附言申请', 'Add a note'),
+              Icons.edit_note_rounded,
+              AniListFollowAction.send,
+            ),
         ],
-        if (profile.isFollower) const NouveauFactPill(label: '关注了你'),
+        if (profile.isFollower)
+          NouveauFactPill(label: context.tr('关注了你', 'Follows you')),
       ],
     );
   }
@@ -429,19 +456,31 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           ],
           AniListPanel(
             child: AniListFacts({
-              '动画': '${user.animeCount} 部',
-              '已看': '${user.episodesWatched} 集',
-              '观看时长': '${user.daysWatched.toStringAsFixed(1)} 天',
-              '动画均分': user.meanScore.toStringAsFixed(1),
-              '漫画': '${profile.mangaCount} 部',
-              '已读': '${profile.chapters} 话',
-              '漫画均分': profile.mangaScore.toStringAsFixed(1),
+              context.tr('动画', 'Anime'): (context.isChinese
+                  ? '${user.animeCount} 部'
+                  : '${user.animeCount} titles'),
+              context.tr('已看', 'Watched'): (context.isChinese
+                  ? '${user.episodesWatched} 集'
+                  : '${user.episodesWatched} episodes'),
+              context.tr('观看时长', 'Time watched'): (context.isChinese
+                  ? '${user.daysWatched.toStringAsFixed(1)} 天'
+                  : '${user.daysWatched.toStringAsFixed(1)} days'),
+              context.tr('动画均分', 'Mean anime score'): user.meanScore
+                  .toStringAsFixed(1),
+              context.tr('漫画', 'Manga'): (context.isChinese
+                  ? '${profile.mangaCount} 部'
+                  : '${profile.mangaCount} titles'),
+              context.tr('已读', 'Read'): (context.isChinese
+                  ? '${profile.chapters} 话'
+                  : '${profile.chapters} chapters'),
+              context.tr('漫画均分', 'Mean manga score'): profile.mangaScore
+                  .toStringAsFixed(1),
             }),
           ),
           if (!stats && profile.about.isNotEmpty) ...[
             const SizedBox(height: 22),
-            const PrismSectionHeader(
-              title: '个人简介',
+            PrismSectionHeader(
+              title: context.tr('个人简介', 'About'),
               icon: Icons.person_outline_rounded,
             ),
             const SizedBox(height: 10),
@@ -455,12 +494,32 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
             const SizedBox(height: 20),
             PrismGroupedCard(
               children: [
-                for (final (section, icon, label) in const [
-                  ('animelist', Icons.bookmark_outline_rounded, '作品列表'),
-                  ('favorites', Icons.favorite_border_rounded, '喜欢的作品与人物'),
-                  ('activity', Icons.forum_outlined, '最近动态'),
-                  ('reviews', Icons.rate_review_outlined, '发布的长评'),
-                  ('recommendations', Icons.auto_awesome_outlined, '推荐的作品'),
+                for (final (section, icon, label) in [
+                  (
+                    'animelist',
+                    Icons.bookmark_outline_rounded,
+                    context.tr('作品列表', 'Lists'),
+                  ),
+                  (
+                    'favorites',
+                    Icons.favorite_border_rounded,
+                    context.tr('喜欢的作品与人物', 'Favorites'),
+                  ),
+                  (
+                    'activity',
+                    Icons.forum_outlined,
+                    context.tr('最近动态', 'Recent activity'),
+                  ),
+                  (
+                    'reviews',
+                    Icons.rate_review_outlined,
+                    context.tr('发布的长评', 'Reviews'),
+                  ),
+                  (
+                    'recommendations',
+                    Icons.auto_awesome_outlined,
+                    context.tr('推荐的作品', 'Recommendations'),
+                  ),
                 ])
                   PrismListRow(
                     leading: PrismGlyphBadge(icon: icon),
@@ -474,7 +533,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           if (stats && profile.animeGenres.isNotEmpty) ...[
             const SizedBox(height: 22),
             AniListDistribution(
-              title: '动画题材',
+              title: context.tr('动画题材', 'Anime genres'),
               values: profile.animeGenres,
               onTap: (s) => browse(AniListKind.anime, s),
             ),
@@ -482,7 +541,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           if (stats && profile.mangaGenres.isNotEmpty) ...[
             const SizedBox(height: 22),
             AniListDistribution(
-              title: '漫画题材',
+              title: context.tr('漫画题材', 'Manga genres'),
               values: profile.mangaGenres,
               onTap: (s) => browse(AniListKind.manga, s),
             ),

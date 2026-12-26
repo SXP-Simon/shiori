@@ -4,6 +4,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_markup.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'images.dart';
@@ -194,7 +195,7 @@ class _AniListRichTextState extends State<AniListRichText> {
         }
         picture(url, node.attributes['width'] ?? '', alt);
         if (href != null && href != url) {
-          link(node, href, '图片来源', style);
+          link(node, href, context.tr('图片来源', 'Image source'), style);
         }
         return;
       }
@@ -212,7 +213,7 @@ class _AniListRichTextState extends State<AniListRichText> {
               );
         if (url != null) {
           flush();
-          link(node, url, '▷  打开视频', style);
+          link(node, url, context.tr('▷  打开视频', '▷  Open video'), style);
           flush();
         }
         return;
@@ -236,7 +237,9 @@ class _AniListRichTextState extends State<AniListRichText> {
             ? ' · $label'
             : '';
         write(
-          shown ? ' 收起剧透$custom ' : ' 查看剧透$custom ',
+          shown
+              ? (context.isChinese ? ' 收起剧透$custom ' : ' Hide spoiler$custom ')
+              : (context.isChinese ? ' 查看剧透$custom ' : ' Show spoiler$custom '),
           style.copyWith(
             color: scheme.primary,
             fontWeight: FontWeight.w600,
@@ -509,7 +512,9 @@ class _AniListRichTextState extends State<AniListRichText> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        _expanded ? '收起' : '展开全文',
+                        _expanded
+                            ? context.tr('收起', 'Show less')
+                            : context.tr('展开全文', 'Read more'),
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(color: scheme.primary),
                       ),

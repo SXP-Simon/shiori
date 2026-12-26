@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_markup.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'common.dart';
@@ -70,7 +71,9 @@ class AniListEditorTools extends StatelessWidget {
     final initial = aniListMarkupUrl(selected, image: image);
     final url = await showNouveauGlassBottomSheet<String>(
       context: context,
-      title: image ? '插入网络图片' : '插入链接',
+      title: image
+          ? context.tr('插入网络图片', 'Insert image')
+          : context.tr('插入链接', 'Insert link'),
       titleIcon: image ? Icons.image_outlined : Icons.link_rounded,
       child: _LinkInput(image: image, initial: initial ?? ''),
     );
@@ -87,14 +90,21 @@ class AniListEditorTools extends StatelessWidget {
         after: ']($escaped)',
       );
     } else {
-      final label = selected.isNotEmpty && initial == null ? selected : '链接';
-      _insert('[', content: label, after: ']($escaped)', select: label == '链接');
+      final label = selected.isNotEmpty && initial == null
+          ? selected
+          : context.tr('链接', 'Link');
+      _insert(
+        '[',
+        content: label,
+        after: ']($escaped)',
+        select: label == context.tr('链接', 'Link'),
+      );
     }
   }
 
   void _preview(BuildContext context) {
     if (editor.text.trim().isEmpty) {
-      aniListToast(context, '请先输入内容');
+      aniListToast(context, context.tr('请先输入内容', 'Enter some text first'));
       return;
     }
     final epoch = controller.aniListSession.epoch;
@@ -102,7 +112,7 @@ class AniListEditorTools extends StatelessWidget {
     FocusScope.of(context).unfocus();
     showNouveauGlassBottomSheet<void>(
       context: context,
-      title: '本地预览',
+      title: context.tr('本地预览', 'Local preview'),
       titleIcon: Icons.visibility_outlined,
       child: ListenableBuilder(
         listenable: controller.aniListSession,
@@ -112,11 +122,16 @@ class AniListEditorTools extends StatelessWidget {
             if (controller.aniListSession.epoch == epoch)
               AniListRichText(controller: controller, source: html)
             else
-              const Text('账号已变更，请重新打开'),
+              Text(
+                context.tr(
+                  '账号已变更，请重新打开',
+                  'Your account changed. Reopen this page.',
+                ),
+              ),
             const SizedBox(height: 16),
             NouveauVineButton(
               secondary: true,
-              label: '返回编辑',
+              label: context.tr('返回编辑', 'Back to editor'),
               onPressed: () => Navigator.of(ctx).pop(),
             ),
           ],
@@ -143,28 +158,32 @@ class AniListEditorTools extends StatelessWidget {
                 children: [
                   tool(
                     Icons.image_outlined,
-                    '插入网络图片',
+                    context.tr('插入网络图片', 'Insert image'),
                     () => _link(context, image: true),
                   ),
                   tool(
                     Icons.visibility_off_outlined,
-                    '标记剧透',
+                    context.tr('标记剧透', 'Spoiler'),
                     () => _insert('~!', after: '!~'),
                   ),
-                  tool(Icons.format_quote_rounded, '引用', _quote),
+                  tool(
+                    Icons.format_quote_rounded,
+                    context.tr('引用', 'Quote'),
+                    _quote,
+                  ),
                   tool(
                     Icons.link_rounded,
-                    '插入链接',
+                    context.tr('插入链接', 'Insert link'),
                     () => _link(context, image: false),
                   ),
                   tool(
                     Icons.format_bold_rounded,
-                    '粗体',
+                    context.tr('粗体', 'Bold'),
                     () => _insert('**', after: '**'),
                   ),
                   tool(
                     Icons.format_italic_rounded,
-                    '斜体',
+                    context.tr('斜体', 'Italic'),
                     () => _insert('_', after: '_'),
                   ),
                 ],
@@ -172,7 +191,11 @@ class AniListEditorTools extends StatelessWidget {
             ),
           ),
         ),
-        tool(Icons.visibility_outlined, '预览', () => _preview(context)),
+        tool(
+          Icons.visibility_outlined,
+          context.tr('预览', 'Preview'),
+          () => _preview(context),
+        ),
       ],
     );
   }
@@ -218,12 +241,16 @@ class _LinkInputState extends State<_LinkInput> {
         autocorrect: false,
         onSubmitted: (_) => _accept(),
         decoration: InputDecoration(
-          hintText: widget.image ? '粘贴图片直链' : '粘贴网页链接',
-          errorText: _invalid ? '请输入有效的网页地址' : null,
+          hintText: widget.image
+              ? context.tr('粘贴图片直链', 'Paste a direct image URL')
+              : context.tr('粘贴网页链接', 'Paste a web link'),
+          errorText: _invalid
+              ? context.tr('请输入有效的网页地址', 'Enter a valid web address.')
+              : null,
         ),
       ),
       const SizedBox(height: 14),
-      NouveauVineButton(label: '插入', onPressed: _accept),
+      NouveauVineButton(label: context.tr('插入', 'Insert'), onPressed: _accept),
     ],
   );
 }

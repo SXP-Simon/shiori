@@ -20,6 +20,7 @@ class AniListActivityItem {
     required this.id,
     required this.kind,
     required this.summary,
+    this.englishSummary,
     this.subject = '',
     this.media,
     this.author,
@@ -40,6 +41,9 @@ class AniListActivityItem {
   final int id;
   final String kind;
   final String summary;
+  final String? englishSummary;
+  String summaryFor({required bool chinese}) =>
+      chinese ? summary : englishSummary ?? summary;
   final String subject;
   final AniListRef? media;
   final AniListRef? author;
@@ -84,6 +88,7 @@ class AniListActivityItem {
     final id = _asInt(data['id']);
     final status = _string(data['status']);
     final progress = _string(data['progress']);
+    final original = '$status $progress'.trim();
     final listSummary = switch (status.toLowerCase()) {
       'plans to watch' => '计划观看',
       'watched episode' => '看了第 $progress 集',
@@ -95,12 +100,17 @@ class AniListActivityItem {
       'plans to read' => '计划阅读',
       'read chapter' => '读了第 $progress 话',
       'paused reading' => '暂停阅读',
+      'reread chapter' => '重读了第 $progress 话',
+      'reread' => '已重读',
       _ => '$status $progress'.trim(),
     };
     return AniListActivityItem(
       id: id,
       kind: type,
       subject: _string(data['title']),
+      englishSummary: type == 'list' && original.isNotEmpty
+          ? original[0].toUpperCase() + original.substring(1)
+          : null,
       summary: type == 'list'
           ? listSummary
           : _string(
@@ -155,6 +165,7 @@ class AniListNotification {
   const AniListNotification({
     required this.id,
     required this.text,
+    this.englishText,
     required this.createdAt,
     this.entity,
     this.activityId,
@@ -165,6 +176,9 @@ class AniListNotification {
 
   final int id;
   final String text;
+  final String? englishText;
+  String textFor({required bool chinese}) =>
+      chinese ? text : englishText ?? text;
   final String detail;
   final int createdAt;
   final AniListRef? entity;
@@ -200,44 +214,74 @@ class AniListNotification {
     final name =
         entity?.name ??
         _string(row['deletedMediaTitle'] ?? row['submittedTitle']);
-    final status = switch (_string(row['status']).toUpperCase()) {
-      'ACCEPTED' => '已通过',
-      'PARTIALLY_ACCEPTED' => '部分通过',
-      'REJECTED' => '未通过',
-      'PENDING' => '审核中',
-      _ => '状态已更新',
-    };
-    final action = switch (type) {
-      'AIRING' => '第 ${row['episode']} 集已播出',
-      'ACTIVITY_MESSAGE' => '给你留言',
-      'ACTIVITY_MENTION' => '在动态中提到了你',
-      'ACTIVITY_REPLY' => '回复了你的动态',
-      'ACTIVITY_REPLY_SUBSCRIBED' => '回复了你订阅的动态',
-      'ACTIVITY_LIKE' => '赞了你的动态',
-      'ACTIVITY_REPLY_LIKE' => '赞了你的回复',
-      'THREAD_COMMENT_MENTION' => '在讨论中提到了你',
-      'THREAD_COMMENT_REPLY' => '回复了你的评论',
-      'THREAD_SUBSCRIBED' => '在你订阅的讨论中发言',
-      'THREAD_LIKE' => '赞了你的讨论',
-      'THREAD_COMMENT_LIKE' => '赞了你的评论',
-      'FOLLOWING' => '关注了你',
-      'FOLLOW_REQUEST' => '请求关注你',
-      'FOLLOW_REQUEST_ACCEPTED' => '接受了你的关注请求',
-      'RELATED_MEDIA_ADDITION' => '新增关联作品',
-      'MEDIA_DATA_CHANGE' => '作品资料有更新',
-      'MEDIA_MERGE' => '作品已合并',
-      'MEDIA_DELETION' => '作品已删除',
-      'MEDIA_SUBMISSION_UPDATE' => '作品资料提交$status',
-      'STAFF_SUBMISSION_UPDATE' => '人员资料提交$status',
-      'CHARACTER_SUBMISSION_UPDATE' => '角色资料提交$status',
-      _ => 'AniList 通知',
-    };
+    String notification(bool chinese) {
+      String label(String zh, String en) => chinese ? zh : en;
+      final status = switch (_string(row['status']).toUpperCase()) {
+        'ACCEPTED' => label('已通过', 'accepted'),
+        'PARTIALLY_ACCEPTED' => label('部分通过', 'partially accepted'),
+        'REJECTED' => label('未通过', 'rejected'),
+        'PENDING' => label('审核中', 'pending'),
+        _ => label('状态已更新', 'updated'),
+      };
+      final action = switch (type) {
+        'AIRING' => label(
+          '第 ${row['episode']} 集已播出',
+          'Episode ${row['episode']} has aired',
+        ),
+        'ACTIVITY_MESSAGE' => label('给你留言', 'sent you a message'),
+        'ACTIVITY_MENTION' => label('在动态中提到了你', 'mentioned you in an activity'),
+        'ACTIVITY_REPLY' => label('回复了你的动态', 'replied to your activity'),
+        'ACTIVITY_REPLY_SUBSCRIBED' => label(
+          '回复了你订阅的动态',
+          'replied to an activity you follow',
+        ),
+        'ACTIVITY_LIKE' => label('赞了你的动态', 'liked your activity'),
+        'ACTIVITY_REPLY_LIKE' => label('赞了你的回复', 'liked your reply'),
+        'THREAD_COMMENT_MENTION' => label(
+          '在讨论中提到了你',
+          'mentioned you in a thread',
+        ),
+        'THREAD_COMMENT_REPLY' => label('回复了你的评论', 'replied to your comment'),
+        'THREAD_SUBSCRIBED' => label(
+          '在你订阅的讨论中发言',
+          'posted in a thread you follow',
+        ),
+        'THREAD_LIKE' => label('赞了你的讨论', 'liked your thread'),
+        'THREAD_COMMENT_LIKE' => label('赞了你的评论', 'liked your comment'),
+        'FOLLOWING' => label('关注了你', 'followed you'),
+        'FOLLOW_REQUEST' => label('请求关注你', 'requested to follow you'),
+        'FOLLOW_REQUEST_ACCEPTED' => label(
+          '接受了你的关注请求',
+          'accepted your follow request',
+        ),
+        'RELATED_MEDIA_ADDITION' => label('新增关联作品', 'New related title'),
+        'MEDIA_DATA_CHANGE' => label('作品资料有更新', 'Title information updated'),
+        'MEDIA_MERGE' => label('作品已合并', 'Title merged'),
+        'MEDIA_DELETION' => label('作品已删除', 'Title removed'),
+        'MEDIA_SUBMISSION_UPDATE' => label(
+          '作品资料提交$status',
+          'Title submission $status',
+        ),
+        'STAFF_SUBMISSION_UPDATE' => label(
+          '人员资料提交$status',
+          'Staff submission $status',
+        ),
+        'CHARACTER_SUBMISSION_UPDATE' => label(
+          '角色资料提交$status',
+          'Character submission $status',
+        ),
+        _ => label('AniList 通知', 'AniList notification'),
+      };
+      return [name, action].where((s) => s.isNotEmpty).join(' · ');
+    }
+
     final activityId = _asInt(row['activityId']);
     final threadId = _asInt(thread['id'] ?? row['threadId']);
     final commentId = _asInt(row['commentId']);
     return AniListNotification(
       id: _asInt(row['id']),
-      text: [name, action].where((s) => s.isNotEmpty).join(' · '),
+      text: notification(true),
+      englishText: notification(false),
       detail: _string(
         thread['title'] ?? row['reason'] ?? row['note'] ?? row['notes'],
       ),

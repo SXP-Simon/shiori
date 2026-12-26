@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/main.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -154,21 +155,21 @@ class _StubAniList extends AniListClient {
     int perPage = 24,
     String? token,
   }) async => const AniListPage([
-        AniListMediaInfo(
-          id: 154587,
-          siteUrl: 'https://anilist.co/anime/154587',
-          englishTitle: 'Frieren: Beyond Journey\'s End',
-          averageScore: 91,
-          episodes: 28,
-        ),
-      ]);
+    AniListMediaInfo(
+      id: 154587,
+      siteUrl: 'https://anilist.co/anime/154587',
+      englishTitle: 'Frieren: Beyond Journey\'s End',
+      averageScore: 91,
+      episodes: 28,
+    ),
+  ]);
 }
 
 Future<AppController> _buildTestController(
   WidgetTester tester, {
   NineAnimeClient? client,
 }) async {
-  SharedPreferences.setMockInitialValues(<String, Object>{});
+  SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
   final controller = AppController(
     client: client ?? _FakeNineAnimeClient(_sampleDetail()),
     anilist: _StubAniList(),
@@ -470,6 +471,9 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          locale: AppLanguage.zh.locale,
+          supportedLocales: AppLanguage.supportedLocales,
+          localizationsDelegates: AppLanguage.localizationsDelegates,
           theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
           home: AnimeDetailScreen(
             controller: controller,

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/localized_error.dart';
 
 /// The public profile and the protected credential move together in one
 /// preference. Bind the credential to the numeric viewer, never to a name.
@@ -12,7 +13,10 @@ class AniListAccount {
   static const _channel = MethodChannel(
     'io.shiori.nouveau.shiori/anilist_credentials',
   );
-  static const _storageMessage = '无法使用系统凭据存储，请解锁设备后重试';
+  static LocalizedStateError _storageError() => LocalizedStateError(
+    '无法使用系统凭据存储，请解锁设备后重试',
+    'Unlock your device and try again to access saved credentials.',
+  );
   final AniListUser? user;
   final String token;
   final String? _protected;
@@ -22,11 +26,11 @@ class AniListAccount {
       final result = await _channel.invokeMethod<Uint8List>(method, input);
       if (result != null && result.isNotEmpty) return result;
     } on PlatformException {
-      throw StateError(_storageMessage);
+      throw _storageError();
     } on MissingPluginException {
-      throw StateError(_storageMessage);
+      throw _storageError();
     }
-    throw StateError(_storageMessage);
+    throw _storageError();
   }
 
   static Future<AniListAccount> authorized(
@@ -34,7 +38,10 @@ class AniListAccount {
     String token,
   ) async {
     if (viewer.id <= 0 || !isAniListAccessToken(token)) {
-      throw StateError('授权信息不完整，请重新连接 AniList');
+      throw LocalizedStateError(
+        '授权信息不完整，请重新连接 AniList',
+        'Authorization is incomplete. Reconnect to AniList.',
+      );
     }
     final data = utf8.encode(jsonEncode({'viewer': viewer.id, 'token': token}));
     final protected = await _platform('protect', data);
@@ -61,13 +68,21 @@ class AniListAccount {
         viewer.id <= 0 ||
         decoded['viewer'] != viewer.id ||
         !isAniListAccessToken(token)) {
-      throw StateError('本机授权与账号不匹配，请重新连接 AniList');
+      throw LocalizedStateError(
+        '本机授权与账号不匹配，请重新连接 AniList',
+        'Saved credentials do not match the account. Reconnect to AniList.',
+      );
     }
     return AniListAccount._(viewer, token, protected);
   }
 
   AniListAccount withProfile(AniListUser profile) {
-    if (profile.id != user?.id) throw StateError('账号已变更，请重新连接 AniList');
+    if (profile.id != user?.id) {
+      throw LocalizedStateError(
+        '账号已变更，请重新连接 AniList',
+        'Your account changed. Reconnect to AniList.',
+      );
+    }
     return AniListAccount._(profile, token, _protected);
   }
 }

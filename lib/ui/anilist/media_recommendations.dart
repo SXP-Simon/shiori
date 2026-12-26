@@ -31,15 +31,26 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
     final choice = await Navigator.of(context).push<AniListRef>(
       MaterialPageRoute(
         builder: (picker) => AniListPageScaffold(
-          title: '为《${media.name}》添加推荐',
+          title: (context.isChinese
+              ? '为《${media.name}》添加推荐'
+              : 'Recommend a title for ${media.name}'),
           child: AniListDiscover(
             controller: controller,
             initialKind: media.kind,
             onSelectMedia: (work) {
               if (work.id == media.id) {
-                aniListToast(picker, '请选择另一部作品');
+                aniListToast(
+                  picker,
+                  context.tr('请选择另一部作品', 'Select a different title'),
+                );
               } else if (work.details.recommendationBlocked) {
-                aniListToast(picker, '这部作品暂不接受推荐');
+                aniListToast(
+                  picker,
+                  context.tr(
+                    '这部作品暂不接受推荐',
+                    'This title isn’t accepting recommendations.',
+                  ),
+                );
               } else {
                 Navigator.pop(picker, work.ref);
               }
@@ -55,7 +66,7 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
     }
     final confirm = await showNouveauGlassBottomSheet<bool>(
       context: context,
-      title: '添加社区推荐',
+      title: context.tr('添加社区推荐', 'Add a recommendation'),
       titleIcon: Icons.auto_awesome_outlined,
       child: Builder(
         builder: (sheet) => Column(
@@ -63,18 +74,20 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '将《${choice.name}》推荐给喜欢《${media.name}》的人。这条推荐会公开显示在 AniList，已有推荐将记为赞成票。',
+              (context.isChinese
+                  ? '将《${choice.name}》推荐给喜欢《${media.name}》的人。这条推荐会公开显示在 AniList，已有推荐将记为赞成票。'
+                  : 'Recommend ${choice.name} to fans of ${media.name}? Your recommendation will be public on AniList. If it already exists, this adds an upvote.'),
             ),
             const SizedBox(height: 16),
             NouveauVineButton(
               icon: Icons.thumb_up_outlined,
-              label: '确认公开推荐',
+              label: context.tr('确认公开推荐', 'Recommend publicly'),
               onPressed: () => Navigator.pop(sheet, true),
             ),
             const SizedBox(height: 8),
             NouveauVineButton(
               secondary: true,
-              label: '取消',
+              label: context.tr('取消', 'Cancel'),
               onPressed: () => Navigator.pop(sheet, false),
             ),
           ],
@@ -102,9 +115,14 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
         submitted: true,
       );
       if (!mounted) return;
-      aniListToast(context, '已推荐《${choice.name}》');
+      aniListToast(
+        context,
+        (context.isChinese
+            ? '已推荐《${choice.name}》'
+            : 'Recommended ${choice.name}'),
+      );
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(e));
+      if (mounted) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -118,7 +136,7 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
     final ids = added.map((item) => item.id).toSet();
     return AniListPagedView<AniListRelatedItem>(
       requestKey: (epoch, media.id, added.length),
-      emptyLabel: '暂无推荐作品',
+      emptyLabel: context.tr('暂无推荐作品', 'No recommendations yet'),
       columns: true,
       header: widget.blocked
           ? null
@@ -132,7 +150,9 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: NouveauTheaterRoutePill(
-                  label: _saving ? '正在提交…' : '添加推荐',
+                  label: _saving
+                      ? context.tr('正在提交…', 'Sending…')
+                      : context.tr('添加推荐', 'Recommend'),
                   icon: Icons.add_rounded,
                   onTap: _saving ? null : _choose,
                 ),

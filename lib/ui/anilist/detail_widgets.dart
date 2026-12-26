@@ -3,6 +3,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
@@ -76,7 +77,7 @@ class _AniListResourceState<T> extends State<AniListResource<T>> {
     } catch (e) {
       if (!mounted || request != _request) return;
       if (_value != null) {
-        aniListToast(context, aniListError(e));
+        aniListToast(context, aniListError(context, e));
       } else {
         setState(() => _error = e);
       }
@@ -120,7 +121,10 @@ Future<void> shareAniList(
             defaultText: '[$title]($url)',
           );
           if (posted == true && context.mounted) {
-            aniListToast(context, '已发布到 AniList 公开动态');
+            aniListToast(
+              context,
+              context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
+            );
           }
         }
       : null,
@@ -228,8 +232,12 @@ class AniListLanguagePicker extends StatelessWidget {
   final ValueChanged<String> onChanged;
   @override
   Widget build(BuildContext context) => AniListPicker(
-    title: '配音语言',
-    values: const {'': '全部语种', ...aniListVoiceLanguages},
+    title: context.tr('配音语言', 'Voice language'),
+    values: {
+      '': context.tr('全部语种', 'All languages'),
+      for (final key in aniListVoiceLanguages.keys)
+        key: aniListLabel(key, chinese: context.isChinese),
+    },
     selected: selected,
     onChanged: onChanged,
     icon: Icons.translate_rounded,

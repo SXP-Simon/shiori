@@ -7,6 +7,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anilist_screen.dart';
@@ -134,27 +135,27 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 return Padding(
                   padding: EdgeInsets.fromLTRB(inset, topInset + 18, inset, 12),
                   child: PrismSectionHeader(
-                    title: '书签匣',
+                    title: context.tr('书签匣', 'Library'),
                     large: true,
                     trailing: PrismSegmentedPill<int>(
                       compact: compact,
                       selected: _pane.clamp(0, 2),
                       onChanged: _setPane,
-                      options: const [
+                      options: [
                         PillOption(
                           value: 0,
                           icon: Icons.bookmark_rounded,
-                          label: '我的追番',
+                          label: context.tr('我的追番', 'Saved'),
                         ),
                         PillOption(
                           value: 1,
                           icon: Icons.history_rounded,
-                          label: '观看历史',
+                          label: context.tr('观看历史', 'History'),
                         ),
                         PillOption(
                           value: 2,
                           icon: Icons.download_done_rounded,
-                          label: '离线缓存',
+                          label: context.tr('离线缓存', 'Offline'),
                         ),
                       ],
                     ),
@@ -184,11 +185,16 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
     if (bookmarks.isEmpty) {
       return NouveauCrestEmptyState(
-        title: '暂无追番收藏',
-        subtitle: '在番剧详情页点击书签按钮即可加入',
+        title: context.tr('暂无追番收藏', 'No bookmarks yet'),
+        subtitle: context.tr(
+          '在番剧详情页点击书签按钮即可加入',
+          'Tap the bookmark on a show’s page to save it here.',
+        ),
         bottomPadding: 112,
         actionIcon: Icons.explore_rounded,
-        actionLabel: widget.onGoDiscover != null ? '去探索' : null,
+        actionLabel: widget.onGoDiscover != null
+            ? context.tr('去探索', 'Explore')
+            : null,
         onAction: widget.onGoDiscover,
       );
     }
@@ -223,9 +229,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
     final lang = widget.controller.titleLanguage;
 
     if (history.isEmpty) {
-      return const NouveauCrestEmptyState(
-        title: '暂无观看记录',
-        subtitle: '播放过的番剧会自动记录进度，随时续播',
+      return NouveauCrestEmptyState(
+        title: context.tr('暂无观看记录', 'No watch history yet'),
+        subtitle: context.tr(
+          '播放过的番剧会自动记录进度，随时续播',
+          'Start an episode and your progress will appear here.',
+        ),
         bottomPadding: 112,
       );
     }
@@ -280,14 +289,19 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
   Widget _buildDownloadsPane(BuildContext context) {
     final tasks = widget.controller.downloads.allTasks;
+    final complete = widget.controller.downloads.completedTasks.length;
+    final size = widget.controller.downloads.formattedTotalSize;
     final lang = widget.controller.titleLanguage;
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     if (tasks.isEmpty) {
-      return const NouveauCrestEmptyState(
-        title: '暂无离线缓存',
-        subtitle: '在番剧详情页或播放控制台点击「离线缓存」即可下载剧集',
+      return NouveauCrestEmptyState(
+        title: context.tr('暂无离线缓存', 'No downloads yet'),
+        subtitle: context.tr(
+          '在番剧详情页或播放控制台点击「离线缓存」即可下载剧集',
+          'Download episodes from a show’s page or the player.',
+        ),
         bottomPadding: 112,
       );
     }
@@ -301,10 +315,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
           children: [
             PrismGroupedCard(
               header: PrismSectionHeader(
-                title: '已缓存与下载队列',
+                title: context.tr('已缓存与下载队列', 'Downloads'),
                 icon: Icons.download_for_offline_rounded,
-                badge:
-                    '${widget.controller.downloads.completedTasks.length} 集 · ${widget.controller.downloads.formattedTotalSize}',
+                badge: context.tr(
+                  '$complete 集 · $size',
+                  '$complete ${complete == 1 ? 'episode' : 'episodes'} · $size',
+                ),
               ),
               children: [
                 for (final task in tasks)
@@ -342,12 +358,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     onCancel: task.isActive
                         ? () => widget.controller.downloads.cancelTask(task.id)
                         : null,
-                    onRetry: (task.status == DownloadStatus.failed ||
+                    onRetry:
+                        (task.status == DownloadStatus.failed ||
                             task.status == DownloadStatus.canceled)
                         ? () => widget.controller.downloads.retryTask(task.id)
                         : null,
                     onDelete: () => confirmRemoveDownloads(
-                      context, widget.controller, task: task,
+                      context,
+                      widget.controller,
+                      task: task,
                     ),
                   ),
               ],
@@ -357,14 +376,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: () => confirmRemoveDownloads(context, widget.controller),
+                  onPressed: () =>
+                      confirmRemoveDownloads(context, widget.controller),
                   icon: Icon(
                     Icons.delete_sweep_rounded,
                     size: 18,
                     color: scheme.error,
                   ),
                   label: Text(
-                    '清空全部离线缓存',
+                    context.tr('清空全部离线缓存', 'Remove all downloads'),
                     style: textTheme.labelMedium?.copyWith(color: scheme.error),
                   ),
                 ),
@@ -391,7 +411,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
           children: [
             PrismSectionHeader(
-              title: '偏好设置',
+              title: context.tr('偏好设置', 'Preferences'),
               large: true,
               trailing: FutureBuilder<PackageInfo>(
                 future: _package,
@@ -402,7 +422,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   }
                   return NouveauFactPill(
                     label: version.contains('-')
-                        ? '预发布 · v$version'
+                        ? context.tr('预发布 · v$version', 'Preview · v$version')
                         : 'v$version',
                   );
                 },
@@ -410,8 +430,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
             ),
             const SizedBox(height: 20),
             PrismGroupedCard(
-              header: const PrismSectionHeader(
-                title: '外观与主题',
+              header: PrismSectionHeader(
+                title: context.tr('外观与主题', 'Appearance'),
                 icon: Icons.palette_rounded,
               ),
               children: [
@@ -423,7 +443,10 @@ class _ShelfScreenState extends State<ShelfScreen> {
                       for (final kind in BotanicalPalette.values)
                         Expanded(
                           child: NouveauBotanicalOrb(
-                            label: kind.displayLabelZh,
+                            label: context.tr(
+                              kind.displayLabelZh,
+                              kind.displayLabelEn,
+                            ),
                             color: NouveauPalette.of(
                               kind,
                               scheme.brightness,
@@ -436,16 +459,38 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   ),
                 ),
                 PrismListRow(
+                  leading: const PrismGlyphBadge(icon: Icons.language_rounded),
+                  title: context.tr('界面语言', 'Language'),
+                  trailing: PrismSegmentedPill<AppLanguage>(
+                    compact: true,
+                    selected: controller.appLanguage,
+                    onChanged: controller.setAppLanguage,
+                    options: [
+                      for (final language in AppLanguage.values)
+                        PillOption(value: language, label: language.nativeName),
+                    ],
+                  ),
+                ),
+                PrismListRow(
                   leading: const PrismGlyphBadge(icon: Icons.contrast_rounded),
-                  title: '明暗模式',
+                  title: context.tr('明暗模式', 'Theme'),
                   trailing: PrismSegmentedPill<ThemeMode>(
                     compact: true,
                     selected: controller.themeMode,
                     onChanged: controller.setThemeMode,
-                    options: const [
-                      PillOption(value: ThemeMode.light, label: '浅色'),
-                      PillOption(value: ThemeMode.system, label: '系统'),
-                      PillOption(value: ThemeMode.dark, label: '深色'),
+                    options: [
+                      PillOption(
+                        value: ThemeMode.light,
+                        label: context.tr('浅色', 'Light'),
+                      ),
+                      PillOption(
+                        value: ThemeMode.system,
+                        label: context.tr('系统', 'System'),
+                      ),
+                      PillOption(
+                        value: ThemeMode.dark,
+                        label: context.tr('深色', 'Dark'),
+                      ),
                     ],
                   ),
                 ),
@@ -453,8 +498,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
             ),
             const SizedBox(height: 20),
             PrismGroupedCard(
-              header: const PrismSectionHeader(
-                title: '功能与生态',
+              header: PrismSectionHeader(
+                title: context.tr('功能与生态', 'Features & services'),
                 icon: Icons.tune_rounded,
               ),
               children: [
@@ -468,14 +513,22 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   leading: const PrismGlyphBadge(
                     icon: Icons.play_circle_outline_rounded,
                   ),
-                  title: '播放与缓存',
+                  title: context.tr('播放与缓存', 'Playback & downloads'),
                   subtitle: [
                     controller.preferredAudio.name.toUpperCase(),
-                    controller.titleLanguage == TitleLanguage.en ? 'EN' : '日本語',
+                    controller.titleLanguage == TitleLanguage.en
+                        ? 'EN'
+                        : context.tr('日本語', 'Romaji'),
                     if (activeCount > 0)
-                      '缓存中 $activeCount 集'
+                      context.tr(
+                        '缓存中 $activeCount 集',
+                        '$activeCount downloading',
+                      )
                     else if (cachedCount > 0)
-                      '已缓存 $cachedCount 集',
+                      context.tr(
+                        '已缓存 $cachedCount 集',
+                        '$cachedCount downloaded',
+                      ),
                   ].join(' · '),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 ),
@@ -498,19 +551,28 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           ),
                         )
                       : const AniListGlyphBadge(),
-                  title: 'AniList 生态',
+                  title: context.tr('AniList 生态', 'AniList account'),
                   subtitle: user != null
-                      ? '${user.name} · ${user.animeCount} 部 · ${user.episodesWatched} 集'
-                      : '追番列表、公开动态与热播发现',
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (controller.isAniListAuthenticated)
-                        const NouveauFactPill(label: '已授权'),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.chevron_right_rounded, size: 18),
-                    ],
-                  ),
+                      ? context.tr(
+                          '${user.name} · ${user.animeCount} 部 · ${user.episodesWatched} 集',
+                          '${user.name} · ${user.animeCount} ${user.animeCount == 1 ? 'title' : 'titles'} · ${user.episodesWatched} ${user.episodesWatched == 1 ? 'episode' : 'episodes'}',
+                        )
+                      : context.tr(
+                          '追番列表、公开动态与热播发现',
+                          'Lists, activity and trending anime',
+                        ),
+                  trailing: controller.isAniListAuthenticated
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            NouveauFactPill(
+                              label: context.tr('已授权', 'Connected'),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.chevron_right_rounded, size: 18),
+                          ],
+                        )
+                      : const Icon(Icons.chevron_right_rounded, size: 18),
                 ),
                 PrismListRow(
                   onTap: () => Navigator.of(context).push(
@@ -521,12 +583,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
                       ),
                     ),
                   ),
-                  leading: const PrismGlyphBadge(
-                    icon: Icons.extension_rounded,
+                  leading: const PrismGlyphBadge(icon: Icons.extension_rounded),
+                  title: context.tr('规则源管理', 'Source rules'),
+                  subtitle: context.tr(
+                    '${controller.activeRule?.name ?? '默认规则'} · 共 ${controller.rules.length} 条',
+                    '${controller.activeRule?.name ?? 'Default'} · ${controller.rules.length} ${controller.rules.length == 1 ? 'rule' : 'rules'}',
                   ),
-                  title: '规则源管理',
-                  subtitle:
-                      '${controller.activeRule?.name ?? '默认规则'} · 共 ${controller.rules.length} 条',
                   trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 ),
                 PrismListRow(
@@ -539,19 +601,26 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   leading: const PrismGlyphBadge(
                     icon: Icons.system_update_rounded,
                   ),
-                  title: '版本与更新',
+                  title: context.tr('版本与更新', 'App updates'),
                   subtitle: controller.updates.hasAvailableUpdate
-                      ? '发现新版本 ${controller.updates.release!.tagName}'
-                      : '检查更新日志与安装包校验',
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (controller.updates.hasAvailableUpdate)
-                        const NouveauFactPill(label: '新版本'),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.chevron_right_rounded, size: 18),
-                    ],
-                  ),
+                      ? context.tr(
+                          '发现新版本 ${controller.updates.release!.tagName}',
+                          '${controller.updates.release!.tagName} is available',
+                        )
+                      : context.tr(
+                          '检查更新日志与安装包校验',
+                          'Release notes and installer verification',
+                        ),
+                  trailing: controller.updates.hasAvailableUpdate
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            NouveauFactPill(label: context.tr('新版本', 'Update')),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.chevron_right_rounded, size: 18),
+                          ],
+                        )
+                      : const Icon(Icons.chevron_right_rounded, size: 18),
                 ),
               ],
             ),
@@ -674,8 +743,11 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
     final textTheme = Theme.of(context).textTheme;
     final canSave = widget.existing == null || !widget.existing!.builtIn;
     final sheetTitle = widget.existing != null
-        ? '规则名称 · ${widget.existing!.name}'
-        : '导入 KazumiRules 规则';
+        ? context.tr(
+            '规则名称 · ${widget.existing!.name}',
+            'Rule · ${widget.existing!.name}',
+          )
+        : context.tr('导入 KazumiRules 规则', 'Import a KazumiRules source');
 
     return NouveauGlassBottomSheet(
       title: sheetTitle,
@@ -712,7 +784,10 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           if (_parseError) ...[
             const SizedBox(height: 6),
             Text(
-              '规则 JSON 格式无效或测试请求失败',
+              context.tr(
+                '规则 JSON 格式无效或测试请求失败',
+                'Check the rule JSON and your connection, then try again.',
+              ),
               style: textTheme.labelSmall?.copyWith(color: scheme.error),
             ),
           ],
@@ -733,7 +808,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                     style: textTheme.labelMedium,
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: '测试关键词',
+                      hintText: context.tr('测试关键词', 'Search term'),
                       hintStyle: textTheme.labelMedium?.copyWith(
                         color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
                       ),
@@ -755,7 +830,9 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 child: NouveauVineButton(
                   onPressed: _testing ? null : _runTest,
                   icon: _testing ? null : Icons.play_arrow_rounded,
-                  label: _testing ? '测试中…' : '测试 XPath',
+                  label: _testing
+                      ? context.tr('测试中…', 'Testing…')
+                      : context.tr('测试 XPath', 'Test XPath'),
                   secondary: true,
                 ),
               ),
@@ -765,7 +842,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                   child: NouveauVineButton(
                     onPressed: _saveRule,
                     icon: Icons.check_rounded,
-                    label: '保存规则',
+                    label: context.tr('保存规则', 'Save rule'),
                   ),
                 ),
               ],
@@ -774,7 +851,10 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           if (_testResults.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(
-              '测试结果 (${_testResults.length})',
+              context.tr(
+                '测试结果 (${_testResults.length})',
+                'Results (${_testResults.length})',
+              ),
               style: textTheme.labelSmall?.copyWith(
                 color: scheme.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
@@ -845,23 +925,73 @@ class _DownloadTaskRow extends StatelessWidget {
   final VoidCallback? onRetry;
   final VoidCallback onDelete;
 
-  String get _statusLine {
-    final audioTag = task.audio.name.toUpperCase();
+  /// Older builds persisted error text in Chinese. Translate it at display
+  /// time so changing the UI language also updates interrupted downloads.
+  String _failureReason(BuildContext context) {
+    final message = task.errorMessage.trim();
+    // Exceptions can contain a signed media URL or a local path. Only show
+    // known user-facing reasons, including records saved by older versions.
+    return switch (message) {
+      '' => '',
+      '应用退出导致中断，可点击重试' => context.tr(
+        message,
+        'Interrupted when Shiori closed. Retry to resume.',
+      ),
+      '本地播放列表已丢失，可点击重试' => context.tr(
+        message,
+        'Playlist missing. Retry to restore it.',
+      ),
+      '该集暂无可缓存的原生 HLS 直连流' || 'No source available' => context.tr(
+        '该集暂无可缓存的原生 HLS 直连流',
+        'No downloadable stream for this episode.',
+      ),
+      '无法拉取该集的 HLS 播放列表' => context.tr(message, 'Could not load the playlist.'),
+      'HLS 列表未包含视频分片' => context.tr(
+        message,
+        'The playlist contains no video segments.',
+      ),
+      'Invalid HLS playlist' => context.tr(
+        'HLS 播放列表无效',
+        'Invalid HLS playlist.',
+      ),
+      _
+          when message.contains('离线缓存根目录不能是链接') ||
+              message.contains('离线缓存路径不是普通目录') =>
+        context.tr('离线缓存目录不可用', 'Download folder unavailable.'),
+      _
+          when message.startsWith('FileSystemException') ||
+              message.startsWith('PathAccessException') =>
+        context.tr('请检查存储空间和访问权限', 'Check storage space and permissions.'),
+      _
+          when message.startsWith('DioException') ||
+              message.startsWith('SocketException') ||
+              message.startsWith('Download failed:') =>
+        context.tr(
+          '无法从播放源下载，请稍后重试',
+          'Could not download from this source. Try again later.',
+        ),
+      _ => context.tr('请稍后重试', 'Try again later.'),
+    };
+  }
+
+  String _statusLine(BuildContext context) {
+    final label = 'EP ${task.episodeNumber} · ${task.audio.name.toUpperCase()}';
     switch (task.status) {
       case DownloadStatus.queued:
-        return 'EP ${task.episodeNumber} · $audioTag · 排队中';
+        return '$label · ${context.tr('排队中', 'Queued')}';
       case DownloadStatus.resolving:
-        return 'EP ${task.episodeNumber} · $audioTag · 解析播放源…';
+        return '$label · ${context.tr('解析播放源…', 'Finding stream…')}';
       case DownloadStatus.downloading:
         final pct = (task.progress * 100).round();
-        return 'EP ${task.episodeNumber} · $audioTag · $pct% (${task.downloadedSegments}/${task.totalSegments})';
+        return '$label · $pct% (${task.downloadedSegments}/${task.totalSegments})';
       case DownloadStatus.completed:
-        return 'EP ${task.episodeNumber} · $audioTag · 已缓存 · ${task.formattedSize}';
+        return '$label · ${context.tr('已缓存', 'Downloaded')} · ${task.formattedSize}';
       case DownloadStatus.failed:
-        final err = task.errorMessage.isNotEmpty ? ' · ${task.errorMessage}' : '';
-        return 'EP ${task.episodeNumber} · $audioTag · 下载失败$err';
+        final reason = _failureReason(context);
+        final failed = context.tr('下载失败', 'Download failed');
+        return '$label · $failed${reason.isEmpty ? '' : ' · $reason'}';
       case DownloadStatus.canceled:
-        return 'EP ${task.episodeNumber} · $audioTag · 已取消';
+        return '$label · ${context.tr('已取消', 'Canceled')}';
     }
   }
 
@@ -882,13 +1012,13 @@ class _DownloadTaskRow extends StatelessWidget {
             ),
           ),
           title: title,
-          subtitle: _statusLine,
+          subtitle: _statusLine(context),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (onPlay != null)
                 IconButton(
-                  tooltip: '离线播放',
+                  tooltip: context.tr('离线播放', 'Play offline'),
                   onPressed: onPlay,
                   icon: Icon(
                     Icons.play_circle_filled_rounded,
@@ -898,13 +1028,13 @@ class _DownloadTaskRow extends StatelessWidget {
                 ),
               if (onCancel != null)
                 IconButton(
-                  tooltip: '取消下载',
+                  tooltip: context.tr('取消下载', 'Cancel download'),
                   onPressed: onCancel,
                   icon: const Icon(Icons.stop_circle_outlined, size: 20),
                 ),
               if (onRetry != null)
                 IconButton(
-                  tooltip: '重试下载',
+                  tooltip: context.tr('重试下载', 'Retry download'),
                   onPressed: onRetry,
                   icon: Icon(
                     Icons.refresh_rounded,
@@ -913,7 +1043,7 @@ class _DownloadTaskRow extends StatelessWidget {
                   ),
                 ),
               IconButton(
-                tooltip: '删除缓存',
+                tooltip: context.tr('删除缓存', 'Remove download'),
                 onPressed: onDelete,
                 icon: Icon(
                   Icons.delete_outline_rounded,

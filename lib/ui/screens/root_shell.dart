@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/updates/update_prompt_coordinator.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anilist_screen.dart';
@@ -27,14 +28,6 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     ShioriIcons.anilist,
     Icons.bookmark_rounded,
     Icons.tune_rounded,
-  ];
-
-  static const List<String> _dockLabels = <String>[
-    '首页',
-    '放送表',
-    'AniList',
-    '书签匣',
-    '设置',
   ];
 
   final _searchFocus = FocusNode();
@@ -138,7 +131,13 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       selectedIndex: _selectedIndex,
       onSelect: _onSelectTab,
       icons: _dockIcons,
-      labels: _dockLabels,
+      labels: [
+        context.tr('首页', 'Home'),
+        context.tr('放送表', 'Schedule'),
+        'AniList',
+        context.tr('书签匣', 'Library'),
+        context.tr('设置', 'Settings'),
+      ],
       // Defer the schedule and discovery requests until the first visit,
       // then keep each tab's filters and scroll position alive.
       pages: [

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
@@ -9,14 +11,16 @@ import 'common.dart';
 import 'navigation.dart';
 
 enum AniListFollowAction {
-  send('发送申请', Icons.send_outlined),
-  approve('接受申请', Icons.person_add_alt_rounded),
-  decline('拒绝申请', Icons.person_off_outlined),
-  cancel('撤回申请', Icons.undo_rounded),
-  unfollow('取消关注', Icons.person_remove_outlined);
+  send('发送申请', 'Send request', Icons.send_outlined),
+  approve('接受申请', 'Accept request', Icons.person_add_alt_rounded),
+  decline('拒绝申请', 'Decline request', Icons.person_off_outlined),
+  cancel('撤回申请', 'Withdraw request', Icons.undo_rounded),
+  unfollow('取消关注', 'Unfollow', Icons.person_remove_outlined);
 
-  const AniListFollowAction(this.label, this.icon);
-  final String label;
+  const AniListFollowAction(this._zh, this._en, this.icon);
+  final String _zh;
+  final String _en;
+  String label(BuildContext context) => context.tr(_zh, _en);
   final IconData icon;
 }
 
@@ -33,25 +37,36 @@ Future<void> showAniListFollowAction({
   final epoch = session.epoch;
   final name = user.name;
   final prompt = switch (action) {
-    AniListFollowAction.send => '向 $name 发送关注申请。对方可以看到你的备注。',
-    AniListFollowAction.approve => '允许 $name 关注你？',
-    AniListFollowAction.decline => '拒绝 $name 的关注申请？',
-    AniListFollowAction.cancel => '撤回你发给 $name 的关注申请？',
-    AniListFollowAction.unfollow => '不再关注 $name？',
+    AniListFollowAction.send =>
+      (context.isChinese
+          ? '向 $name 发送关注申请。对方可以看到你的备注。'
+          : 'Send $name a follow request? They can see your note.'),
+    AniListFollowAction.approve =>
+      (context.isChinese ? '允许 $name 关注你？' : 'Allow $name to follow you?'),
+    AniListFollowAction.decline =>
+      (context.isChinese
+          ? '拒绝 $name 的关注申请？'
+          : 'Decline the request from $name?'),
+    AniListFollowAction.cancel =>
+      (context.isChinese
+          ? '撤回你发给 $name 的关注申请？'
+          : 'Withdraw your request to follow $name?'),
+    AniListFollowAction.unfollow =>
+      (context.isChinese ? '不再关注 $name？' : 'Unfollow $name?'),
   };
   var busy = false;
   var note = '';
   String? error;
   await showNouveauGlassBottomSheet<void>(
     context: context,
-    title: action.label,
+    title: action.label(context),
     titleIcon: action.icon,
     child: ListenableBuilder(
       listenable: session,
       builder: (sheet, _) {
         if (epoch != session.epoch || !context.mounted) {
           return NouveauVineButton(
-            label: '账号已变更，关闭',
+            label: context.tr('账号已变更，关闭', 'Account changed. Close'),
             onPressed: () => Navigator.pop(sheet),
           );
         }
@@ -73,7 +88,7 @@ Future<void> showAniListFollowAction({
               } catch (e) {
                 if (!body.mounted || epoch != session.epoch) return;
                 update(() {
-                  error = aniListError(e);
+                  error = aniListError(context, e);
                   busy = false;
                 });
               }
@@ -93,7 +108,9 @@ Future<void> showAniListFollowAction({
                       minLines: 2,
                       maxLines: 4,
                       enableIMEPersonalizedLearning: false,
-                      decoration: const InputDecoration(labelText: '申请备注（选填）'),
+                      decoration: InputDecoration(
+                        labelText: context.tr('申请备注（选填）', 'Note (optional)'),
+                      ),
                       onChanged: (value) => note = value,
                     ),
                   ],
@@ -106,12 +123,16 @@ Future<void> showAniListFollowAction({
                   ],
                   const SizedBox(height: 16),
                   NouveauVineButton(
-                    label: busy ? '正在提交…' : '确认${action.label}',
+                    label: busy
+                        ? context.tr('正在提交…', 'Sending…')
+                        : (context.isChinese
+                              ? '确认${action.label(context)}'
+                              : 'Confirm'),
                     onPressed: busy ? null : confirm,
                   ),
                   const SizedBox(height: 8),
                   NouveauVineButton(
-                    label: '返回',
+                    label: context.tr('返回', 'Back'),
                     secondary: true,
                     onPressed: busy ? null : () => Navigator.pop(body),
                   ),
@@ -176,7 +197,12 @@ class _AniListFollowRequestsState extends State<AniListFollowRequests> {
         user: user,
         action: action,
         submit: (_) async {
-          if (!active()) throw StateError('账号已变更，请重新打开');
+          if (!active()) {
+            throw LocalizedStateError(
+              '账号已变更，请重新打开',
+              'Your account changed. Reopen this page.',
+            );
+          }
           if (sent) {
             await account.anilist.cancelFollowRequest(
               userId: user.id,
@@ -210,7 +236,9 @@ class _AniListFollowRequestsState extends State<AniListFollowRequests> {
       requestKey: (controller, epoch, viewer, sent, _revision),
       header: widget.header,
       columns: true,
-      emptyLabel: sent ? '暂无等待回复的申请' : '暂无待处理的关注申请',
+      emptyLabel: sent
+          ? context.tr('暂无等待回复的申请', 'No outgoing requests')
+          : context.tr('暂无待处理的关注申请', 'No pending follow requests'),
       load: (page) => controller.anilist.fetchFollowRequests(
         token: token,
         viewerId: viewer,
@@ -262,7 +290,7 @@ class _AniListFollowRequestsState extends State<AniListFollowRequests> {
                     ],
                   ])
                     NouveauTheaterRoutePill(
-                      label: action.label,
+                      label: action.label(context),
                       icon: action.icon,
                       highlighted: action == AniListFollowAction.approve,
                       onTap: () => _decide(user, action),

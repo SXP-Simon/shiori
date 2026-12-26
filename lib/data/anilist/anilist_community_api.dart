@@ -28,7 +28,12 @@ mixin _CommunityQueries on _AniListTransport {
     int page = 1,
     List<String>? types,
   }) async {
-    if (token.trim().isEmpty) throw StateError('请先授权 AniList');
+    if (token.trim().isEmpty) {
+      throw LocalizedStateError(
+        '请先授权 AniList',
+        'Connect your AniList account first',
+      );
+    }
     const who = 'id type createdAt user { $_userFields }';
     const discussion = '$who thread { id title }';
     const media = 'id type createdAt media { $_cardFields }';
@@ -81,14 +86,19 @@ mixin _CommunityQueries on _AniListTransport {
   }
 
   Future<void> markNotificationsRead(String token) async {
-    if (token.trim().isEmpty) throw StateError('请先授权 AniList');
+    if (token.trim().isEmpty) {
+      throw LocalizedStateError(
+        '请先授权 AniList',
+        'Connect your AniList account first',
+      );
+    }
     final result = await _query(
       'query { Page(page:1,perPage:1) { notifications(resetNotificationCount:true) { __typename } } }',
       token: token,
       readOnly: false,
     );
     if (_node(result['Page'])['notifications'] is! List) {
-      throw StateError('未能更新未读数');
+      throw LocalizedStateError('未能更新未读数', 'Could not update the unread count');
     }
   }
 
@@ -115,7 +125,9 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': ?id, 'name': ?name?.trim()},
     );
-    return AniListUserProfile.fromGraphQl(_node(data['User'], '未找到该用户'));
+    return AniListUserProfile.fromGraphQl(
+      _node(data['User'], ('未找到该用户', 'User not found')),
+    );
   }
 
   Future<({bool following, bool requested})> toggleFollow({
@@ -127,7 +139,10 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'id': userId},
       token: token,
     );
-    final user = _node(data['ToggleFollow'], '更新关注失败');
+    final user = _node(data['ToggleFollow'], (
+      '更新关注失败',
+      'Could not update your follows',
+    ));
     return (
       following: user['isFollowing'] == true,
       requested: user['isFollowRequested'] == true,
@@ -263,7 +278,9 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'id': id},
     );
     final result = _node(data[thread ? 'Thread' : 'Activity']);
-    if (result['id'] == null) throw StateError('暂不支持该动态类型');
+    if (result['id'] == null) {
+      throw LocalizedStateError('暂不支持该动态类型', 'Unsupported activity type');
+    }
     return AniListActivityItem.fromGraphQl(
       result,
       kind: thread ? 'thread' : null,
@@ -346,7 +363,10 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'text': text.trim()},
     );
     return AniListActivityItem.fromGraphQl(
-      _node(data['SaveTextActivity'], '发布公开动态失败'),
+      _node(data['SaveTextActivity'], (
+        '发布公开动态失败',
+        'Could not publish this activity',
+      )),
     );
   }
 
@@ -382,9 +402,15 @@ mixin _CommunityQueries on _AniListTransport {
         if (thread && parentId != null) 'parent': parentId,
       },
     );
-    final saved = _node(data['result'], '回复未能发送');
+    final saved = _node(data['result'], (
+      '回复未能发送',
+      'Could not send your reply',
+    ));
     if (saved['id'] is! int || (saved['id'] as int) <= 0) {
-      throw StateError('未能确认回复是否发送');
+      throw LocalizedStateError(
+        '未能确认回复是否发送',
+        'Could not confirm whether your reply was sent',
+      );
     }
     return AniListActivityItem.fromGraphQl({
       if (saved['comment'] == null && saved['text'] == null)
@@ -425,7 +451,10 @@ mixin _CommunityQueries on _AniListTransport {
   }) async {
     if (token.trim().isEmpty ||
         !canManageOwnContent(userId: userId, post: post, root: root)) {
-      throw StateError('当前无法管理这条内容');
+      throw LocalizedStateError(
+        '当前无法管理这条内容',
+        'This content cannot be managed right now',
+      );
     }
     const text = r'''
       query ($id:Int!) {
@@ -462,20 +491,26 @@ mixin _CommunityQueries on _AniListTransport {
         'text' => text,
         'reply' => reply,
         'comment' => comment,
-        _ => throw StateError('暂不支持该内容类型'),
+        _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
       },
       token: token,
       variables: {'id': post.id, 'root': ?root?.id},
     );
     if (_node(data['Viewer'])['id'] != userId) {
-      throw StateError('账号已变更，请重新打开');
+      throw LocalizedStateError(
+        '账号已变更，请重新打开',
+        'Your account changed. Reopen this page.',
+      );
     }
     if (root != null) {
       final parent = _node(data[root.isThread ? 'Thread' : 'Activity']);
       if (parent['id'] != root.id ||
           parent['isLocked'] == true ||
           (root.kind == 'message' && parent['isPrivate'] != root.isPrivate)) {
-        throw StateError('原帖已锁定或可见范围已更改，请刷新后重试');
+        throw LocalizedStateError(
+          '原帖已锁定或可见范围已更改，请刷新后重试',
+          'The original post is locked or its visibility changed. Refresh and try again.',
+        );
       }
     }
     AniListJson? findComment(Object? rows) {
@@ -490,7 +525,10 @@ mixin _CommunityQueries on _AniListTransport {
     }
 
     final item = switch (post.kind) {
-      'comment' => _node(findComment(data['ThreadComment']), '未找到可编辑的评论'),
+      'comment' => _node(findComment(data['ThreadComment']), (
+        '未找到可编辑的评论',
+        'No editable comment found',
+      )),
       'reply' => _node(data['ActivityReply']),
       _ => _node(data['Activity']),
     };
@@ -500,7 +538,10 @@ mixin _CommunityQueries on _AniListTransport {
         item['isLocked'] == true ||
         (post.kind == 'reply' && item['activityId'] != root?.id) ||
         source is! String) {
-      throw StateError('无法确认原文或编辑权限，请刷新后重试');
+      throw LocalizedStateError(
+        '无法确认原文或编辑权限，请刷新后重试',
+        'Could not confirm edit access to the original post. Refresh and try again.',
+      );
     }
     return source;
   }
@@ -515,9 +556,14 @@ mixin _CommunityQueries on _AniListTransport {
     AniListActivityItem? root,
   }) async {
     if (!canManageOwnContent(userId: userId, post: post, root: root)) {
-      throw StateError('当前无法编辑这条内容');
+      throw LocalizedStateError(
+        '当前无法编辑这条内容',
+        'This content cannot be edited right now',
+      );
     }
-    if (text.trim().isEmpty) throw ArgumentError('请先输入内容');
+    if (text.trim().isEmpty) {
+      throw LocalizedArgumentError('请先输入内容', 'Enter some text first');
+    }
     const activity = r'''
       mutation ($id:Int!, $text:String!) {
         result: SaveTextActivity(id:$id,text:$text) {
@@ -544,12 +590,15 @@ mixin _CommunityQueries on _AniListTransport {
         'text' => activity,
         'reply' => reply,
         'comment' => comment,
-        _ => throw StateError('暂不支持该内容类型'),
+        _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
       },
       token: token,
       variables: {'id': post.id, 'root': ?root?.id, 'text': text},
     );
-    final result = _node(data['result'], '未能确认修改结果，请刷新后检查');
+    final result = _node(data['result'], (
+      '未能确认修改结果，请刷新后检查',
+      'Could not confirm your changes. Refresh to check.',
+    ));
     final body = result[post.kind == 'comment' ? 'comment' : 'text'];
     if (result['id'] != post.id ||
         _node(result['user'])['id'] != userId ||
@@ -557,7 +606,10 @@ mixin _CommunityQueries on _AniListTransport {
         (post.kind == 'comment' && result['threadId'] != root?.id) ||
         body is! String ||
         body.trim().isEmpty) {
-      throw StateError('未能确认修改结果，请刷新后检查');
+      throw LocalizedStateError(
+        '未能确认修改结果，请刷新后检查',
+        'Could not confirm your changes. Refresh to check.',
+      );
     }
     return body;
   }
@@ -569,13 +621,16 @@ mixin _CommunityQueries on _AniListTransport {
     AniListActivityItem? root,
   }) async {
     if (!canManageOwnContent(userId: userId, post: post, root: root)) {
-      throw StateError('当前无法删除这条内容');
+      throw LocalizedStateError(
+        '当前无法删除这条内容',
+        'This content cannot be deleted right now',
+      );
     }
     final mutation = switch (post.kind) {
       'text' => 'DeleteActivity',
       'reply' => 'DeleteActivityReply',
       'comment' => 'DeleteThreadComment',
-      _ => throw StateError('暂不支持该内容类型'),
+      _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
     };
     final data = await _query(
       'mutation (\$id:Int!) { result: $mutation(id:\$id) { deleted } }',
@@ -583,7 +638,10 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'id': post.id},
     );
     if (_node(data['result'])['deleted'] != true) {
-      throw StateError('未能确认删除结果，请刷新后检查');
+      throw LocalizedStateError(
+        '未能确认删除结果，请刷新后检查',
+        'Could not confirm deletion. Refresh to check.',
+      );
     }
   }
 
@@ -609,9 +667,15 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': id, 'type': type.apiValue},
     );
-    final result = _node(data['ToggleLikeV2'], '点赞未生效');
+    final result = _node(data['ToggleLikeV2'], (
+      '点赞未生效',
+      'Could not update this like',
+    ));
     if (result['isLiked'] is! bool || result['likeCount'] is! int) {
-      throw StateError('无法确认点赞状态');
+      throw LocalizedStateError(
+        '无法确认点赞状态',
+        'Could not confirm the like status',
+      );
     }
     return (
       isLiked: result['isLiked'] as bool,
@@ -666,7 +730,11 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': id, 'value': subscribe},
     );
-    return _node(data['result'], '订阅状态更新失败')['isSubscribed'] == true;
+    return _node(data['result'], (
+          '订阅状态更新失败',
+          'Could not update your subscription',
+        ))['isSubscribed'] ==
+        true;
   }
 
   Future<AniListPage<AniListReview>> fetchReviews({
@@ -715,7 +783,12 @@ mixin _CommunityQueries on _AniListTransport {
     required int userId,
     required String token,
   }) async {
-    if (token.trim().isEmpty) throw StateError('请先授权 AniList');
+    if (token.trim().isEmpty) {
+      throw LocalizedStateError(
+        '请先授权 AniList',
+        'Connect your AniList account first',
+      );
+    }
     // Fetch the author's Markdown for editing, never the rendered HTML.
     const query =
         '''
@@ -731,13 +804,18 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'media': mediaId, 'user': userId},
     );
     final entries = _node(data['Page'])['reviews'];
-    if (entries is! List) throw StateError('未能读取已有长评');
+    if (entries is! List) {
+      throw LocalizedStateError('未能读取已有长评', 'Could not load your review');
+    }
     if (entries.isEmpty) return null;
     final review = AniListReview.fromGraphQl(_node(entries.first));
     if (review.author?.id != userId ||
         review.media?.id != mediaId ||
         review.id <= 0) {
-      throw StateError('账号或作品已变更，请重试');
+      throw LocalizedStateError(
+        '账号或作品已变更，请重试',
+        'The account or title changed. Try again.',
+      );
     }
     return review;
   }
@@ -755,7 +833,10 @@ mixin _CommunityQueries on _AniListTransport {
         body.trim().isEmpty ||
         score < 0 ||
         score > 100) {
-      throw ArgumentError('请填写长评摘要、正文和 0 到 100 的评分');
+      throw LocalizedArgumentError(
+        '请填写长评摘要、正文和 0 到 100 的评分',
+        'Enter a summary, review and score from 0 to 100.',
+      );
     }
     const query =
         '''
@@ -777,7 +858,9 @@ mixin _CommunityQueries on _AniListTransport {
         'private': isPrivate,
       },
     );
-    return AniListReview.fromGraphQl(_node(data['SaveReview'], '长评保存失败'));
+    return AniListReview.fromGraphQl(
+      _node(data['SaveReview'], ('长评保存失败', 'Could not save your review')),
+    );
   }
 
   Future<int> createThread({
@@ -788,7 +871,10 @@ mixin _CommunityQueries on _AniListTransport {
     int? mediaId,
   }) async {
     if (title.trim().isEmpty || body.trim().isEmpty || categoryId <= 0) {
-      throw ArgumentError('请选择分类并填写标题和内容');
+      throw LocalizedArgumentError(
+        '请选择分类并填写标题和内容',
+        'Choose a category and enter a title and message',
+      );
     }
     const query = r'''
       mutation ($title:String!,$body:String!,$categories:[Int],$media:[Int]) {
@@ -805,8 +891,13 @@ mixin _CommunityQueries on _AniListTransport {
         if (mediaId != null) 'media': [mediaId],
       },
     );
-    final id = _node(data['SaveThread'], '发布讨论失败')['id'];
-    if (id is! int || id <= 0) throw StateError('未能获取讨论详情');
+    final id = _node(data['SaveThread'], (
+      '发布讨论失败',
+      'Could not create the thread',
+    ))['id'];
+    if (id is! int || id <= 0) {
+      throw LocalizedStateError('未能获取讨论详情', 'Could not load the thread');
+    }
     return id;
   }
 
@@ -826,6 +917,8 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': id, 'rating': rating},
     );
-    return AniListReview.fromGraphQl(_node(data['RateReview'], '评价失败'));
+    return AniListReview.fromGraphQl(
+      _node(data['RateReview'], ('评价失败', 'Could not submit your rating')),
+    );
   }
 }

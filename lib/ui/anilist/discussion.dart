@@ -83,7 +83,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         if (widget.thread) controller.aniListSession.threadsChanged(epoch);
       }
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(e));
+      if (mounted) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _subscribing = false);
     }
@@ -100,7 +100,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
     final name = parent?.author?.name ?? '';
     final author = source.author?.name ?? '';
     final excerpt = quote
-        ? aniListQuoteExcerpt(_edited(source) ?? source.summary)
+        ? aniListQuoteExcerpt(
+            _edited(source) ?? source.summaryFor(chinese: context.isChinese),
+          )
         : '';
     final mention = !widget.thread && name.isNotEmpty ? '@$name ' : '';
     final text = excerpt.isEmpty
@@ -140,7 +142,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       (_posted[parentId] ??= []).insert(0, reply);
       if (parentId != null) _collapsed.remove(parentId);
     });
-    aniListToast(context, '已发送回复');
+    aniListToast(context, context.tr('已发送回复', 'Reply sent'));
   }
 
   void _clearPosted() {
@@ -241,7 +243,11 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         if (deleted)
           AniListPanel(
             highlighted: highlighted,
-            child: Text(widget.thread ? '这条评论已删除' : '这条回复已删除'),
+            child: Text(
+              widget.thread
+                  ? context.tr('这条评论已删除', 'Comment deleted')
+                  : context.tr('这条回复已删除', 'Reply deleted'),
+            ),
           )
         else
           _PostCard(
@@ -292,7 +298,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                       size: 18,
                     ),
                     label: Text(
-                      '${collapsed ? '展开' : '收起'} ${nested.length} 条回复',
+                      (context.isChinese
+                          ? '${collapsed ? '展开' : '收起'} ${nested.length} 条回复'
+                          : '${collapsed ? 'Show' : 'Hide'} ${nested.length} ${nested.length == 1 ? 'reply' : 'replies'}'),
                     ),
                   ),
                 ),
@@ -313,7 +321,11 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                     TextButton(
                       onPressed: () =>
                           setState(() => _limits[item.id] = limit + 10),
-                      child: Text('还有 $remaining 条回复'),
+                      child: Text(
+                        (context.isChinese
+                            ? '还有 $remaining 条回复'
+                            : '$remaining more ${remaining == 1 ? 'reply' : 'replies'}'),
+                      ),
                     ),
                 ],
               ],
@@ -325,14 +337,18 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
 
   @override
   Widget build(BuildContext context) => AniListPageScaffold(
-    title: widget.thread ? '讨论串' : '动态详情',
+    title: widget.thread
+        ? context.tr('讨论串', 'Thread')
+        : context.tr('动态详情', 'Activity'),
     child: AniListResource<AniListActivityItem>(
       controller: controller,
       load: _loadPost,
       builder: (context, post, refresh) => LayoutBuilder(
         builder: (context, box) {
           if (_deleted(post)) {
-            return const NouveauCrestEmptyState(title: '这条动态已删除');
+            return NouveauCrestEmptyState(
+              title: context.tr('这条动态已删除', 'Activity deleted'),
+            );
           }
           final inset = aniListInset(box.maxWidth);
           final subscribed = _subscribed ?? post.isSubscribed;
@@ -343,8 +359,11 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
             emptyLabel: _posted[null]?.any(_visible) == true
                 ? ''
                 : _target == null
-                ? '暂无回复'
-                : '未找到这条评论，可能已被删除',
+                ? context.tr('暂无回复', 'No replies yet')
+                : context.tr(
+                    '未找到这条评论，可能已被删除',
+                    'Comment not found. It may have been deleted.',
+                  ),
             header: Padding(
               padding: EdgeInsets.fromLTRB(inset, 6, inset, 8),
               child: Column(
@@ -364,21 +383,25 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                       icon: subscribed
                           ? Icons.notifications_active_outlined
                           : Icons.notifications_none_rounded,
-                      label: subscribed ? '已订阅' : '订阅',
+                      label: subscribed
+                          ? context.tr('已订阅', 'Subscribed')
+                          : context.tr('订阅', 'Subscribe'),
                       highlighted: subscribed,
                       onTap: _subscribing ? null : () => _subscribe(subscribed),
                     ),
                   ),
                   const SizedBox(height: 22),
                   PrismSectionHeader(
-                    title: _target == null ? '回复' : '所在楼层',
+                    title: _target == null
+                        ? context.tr('回复', 'Replies')
+                        : context.tr('所在楼层', 'In this thread'),
                     badge: _target == null
                         ? '${controller.aniListSession.replyCount(post)}'
                         : null,
                     icon: Icons.chat_bubble_outline_rounded,
                     trailing: _target != null
                         ? NouveauSectionLinkPill(
-                            label: '查看全部回复',
+                            label: context.tr('查看全部回复', 'View all replies'),
                             onTap: () => setState(() => _target = null),
                           )
                         : widget.thread
@@ -386,7 +409,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                             icon: _newest
                                 ? Icons.arrow_downward_rounded
                                 : Icons.arrow_upward_rounded,
-                            label: _newest ? '最新在前' : '最早在前',
+                            label: _newest
+                                ? context.tr('最新在前', 'Newest first')
+                                : context.tr('最早在前', 'Oldest first'),
                             onTap: () => setState(() => _newest = !_newest),
                           )
                         : null,

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
@@ -44,6 +45,9 @@ class ShioriApp extends StatelessWidget {
       builder: (context, _) {
         return MaterialApp(
           title: 'Shiori',
+          locale: controller.appLanguage.locale,
+          supportedLocales: AppLanguage.supportedLocales,
+          localizationsDelegates: AppLanguage.localizationsDelegates,
           debugShowCheckedModeBanner: false,
           theme: buildNouveauTheme(controller.palette, Brightness.light),
           darkTheme: buildNouveauTheme(controller.palette, Brightness.dark),
@@ -85,13 +89,16 @@ class ShioriApp extends StatelessWidget {
             final link = AniListLink.parse(settings.name ?? '', relative: true);
             return MaterialPageRoute<void>(
               settings: settings,
-              builder: (_) => link != null
+              builder: (context) => link != null
                   ? aniListLinkPage(controller, link)
                   : Scaffold(
                       appBar: AppBar(title: const Text('AniList')),
-                      body: const NouveauCrestEmptyState(
-                        title: '暂不支持这个链接',
-                        subtitle: '可以前往 AniList 发现页搜索作品或人物。',
+                      body: NouveauCrestEmptyState(
+                        title: context.tr('暂不支持这个链接', 'Unsupported link'),
+                        subtitle: context.tr(
+                          '可以前往 AniList 发现页搜索作品或人物。',
+                          'Try searching for the title or person in AniList Discover.',
+                        ),
                       ),
                     ),
             );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/services/updates/update_model.dart';
 import 'package:shiori/services/updates/update_notes.dart';
@@ -9,10 +10,7 @@ import 'package:shiori/services/updates/update_notes.dart';
 /// Shiori-styled update status, changelog, and download widget for Settings
 /// (inspired by Panache's `AppUpdateCard`).
 class AppUpdateCard extends StatefulWidget {
-  const AppUpdateCard({
-    super.key,
-    required this.controller,
-  });
+  const AppUpdateCard({super.key, required this.controller});
 
   final UpdateController controller;
 
@@ -39,11 +37,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
         final fullNotes = release != null
             ? formatFullReleaseNotes(release.notes)
             : '';
-        final problemText = updateProblemLabel(c.problem);
+        final problemText = updateProblemLabel(context, c.problem);
 
         return PrismGroupedCard(
           header: PrismSectionHeader(
-            title: '版本与更新',
+            title: context.tr('版本与更新', 'App updates'),
             icon: Icons.system_update_rounded,
             iconColor: scheme.primary,
             badge: _statusBadge(c),
@@ -95,7 +93,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      formatDownloadProgress(c.received, c.total),
+                      formatDownloadProgress(context, c.received, c.total),
                       style: textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -125,14 +123,19 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                             runSpacing: 6,
                             children: [
                               Text(
-                                '更新日志 · ${release!.tagName}',
+                                context.tr(
+                                  '更新日志 · ${release!.tagName}',
+                                  'Release notes · ${release.tagName}',
+                                ),
                                 style: textTheme.labelMedium?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                               if (fullNotes.isNotEmpty && highlights.isNotEmpty)
                                 NouveauSectionLinkPill(
-                                  label: _showFullNotes ? '收起详情' : '完整日志',
+                                  label: _showFullNotes
+                                      ? context.tr('收起详情', 'Show less')
+                                      : context.tr('完整日志', 'Full notes'),
                                   onTap: () => setState(
                                     () => _showFullNotes = !_showFullNotes,
                                   ),
@@ -142,7 +145,12 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                           const SizedBox(height: 8),
                           if (_showFullNotes || highlights.isEmpty)
                             Text(
-                              fullNotes.isNotEmpty ? fullNotes : '暂无详细更新说明。',
+                              fullNotes.isNotEmpty
+                                  ? fullNotes
+                                  : context.tr(
+                                      '暂无详细更新说明。',
+                                      'No release notes available.',
+                                    ),
                               style: textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurface,
                                 height: 1.48,
@@ -197,8 +205,8 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                         icon: Icons.refresh_rounded,
                         iconColor: scheme.primary,
                         label: c.phase == UpdatePhase.checking
-                            ? '检查中…'
-                            : '检查更新',
+                            ? context.tr('检查中…', 'Checking…')
+                            : context.tr('检查更新', 'Check for updates'),
                         onTap: (c.busy || c.opening)
                             ? null
                             : () => c.check(automatic: false),
@@ -207,7 +215,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                         NouveauTheaterRoutePill(
                           icon: Icons.close_rounded,
                           iconColor: scheme.error,
-                          label: '取消下载',
+                          label: context.tr('取消下载', 'Cancel download'),
                           onTap: c.cancel,
                         )
                       else if (c.phase == UpdatePhase.ready)
@@ -215,9 +223,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                           key: const ValueKey('install-update-button'),
                           icon: Icons.system_update_rounded,
                           highlighted: true,
-                          label: c.opening ? '打开中…' : c.installed?.target.os == 'android'
-                              ? '安装更新'
-                              : '打开安装包',
+                          label: c.opening
+                              ? context.tr('打开中…', 'Opening…')
+                              : c.installed?.target.os == 'android'
+                              ? context.tr('安装更新', 'Install update')
+                              : context.tr('打开安装包', 'Open package'),
                           onTap: c.opening ? null : c.open,
                         )
                       else if (c.hasAvailableUpdate && c.canDownload)
@@ -226,14 +236,14 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                           icon: Icons.download_rounded,
                           highlighted: true,
                           label: c.installed?.target.os == 'android'
-                              ? '下载并安装'
-                              : '下载安装包',
+                              ? context.tr('下载并安装', 'Download and install')
+                              : context.tr('下载安装包', 'Download package'),
                           onTap: () => c.downloadAndOpen(),
                         ),
                       NouveauTheaterRoutePill(
                         icon: Icons.open_in_new_rounded,
                         iconColor: scheme.onSurfaceVariant,
-                        label: 'GitHub 发布页',
+                        label: context.tr('GitHub 发布页', 'GitHub releases'),
                         onTap: () => ShioriShare.openExternalUrl(
                           (c.release?.page ?? shioriReleasesPage).toString(),
                         ),
@@ -245,8 +255,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
             ),
             PrismListRow(
               leading: const PrismGlyphBadge(icon: Icons.schedule_send_rounded),
-              title: '启动时自动检查更新',
-              subtitle: '仅在首页空闲时轻提醒，不打断看番播放',
+              title: context.tr('启动时自动检查更新', 'Check for updates on launch'),
+              subtitle: context.tr(
+                '仅在首页空闲时轻提醒，不打断看番播放',
+                'Update prompts appear on Home and never interrupt playback.',
+              ),
               trailing: Switch.adaptive(
                 value: c.autoCheck,
                 onChanged: c.setAutoCheck,
@@ -254,8 +267,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
             ),
             PrismListRow(
               leading: const PrismGlyphBadge(icon: Icons.science_outlined),
-              title: '接收预发布版本 (Pre-release)',
-              subtitle: '提前体验新界面与实验特性',
+              title: context.tr('接收预发布版本 (Pre-release)', 'Include prereleases'),
+              subtitle: context.tr(
+                '提前体验新界面与实验特性',
+                'Try new designs and experimental features early.',
+              ),
               trailing: Switch.adaptive(
                 value: c.includePrerelease,
                 onChanged: (v) async {
@@ -271,18 +287,25 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
 
   String _statusBadge(UpdateController c) {
     return switch (c.phase) {
-      UpdatePhase.idle => c.installed != null && c.installed!.version.isNotEmpty
-          ? 'v${c.installed!.version}'
-          : '未检查',
-      UpdatePhase.checking => '检查中',
-      UpdatePhase.current => '已是最新',
+      UpdatePhase.idle =>
+        c.installed != null && c.installed!.version.isNotEmpty
+            ? 'v${c.installed!.version}'
+            : context.tr('未检查', 'Not checked'),
+      UpdatePhase.checking => context.tr('检查中', 'Checking'),
+      UpdatePhase.current => context.tr('已是最新', 'Up to date'),
       UpdatePhase.available =>
-        c.release != null ? '新版本 ${c.release!.tagName}' : '有新版本',
-      UpdatePhase.downloading => c.downloadProgress != null
-          ? '${(c.downloadProgress! * 100).round()}%'
-          : '下载中',
-      UpdatePhase.ready => '待安装',
-      UpdatePhase.failed => '检查失败',
+        c.release != null
+            ? context.tr(
+                '新版本 ${c.release!.tagName}',
+                'New ${c.release!.tagName}',
+              )
+            : context.tr('有新版本', 'Update available'),
+      UpdatePhase.downloading =>
+        c.downloadProgress != null
+            ? '${(c.downloadProgress! * 100).round()}%'
+            : context.tr('下载中', 'Downloading'),
+      UpdatePhase.ready => context.tr('待安装', 'Ready'),
+      UpdatePhase.failed => context.tr('检查失败', 'Failed'),
     };
   }
 
@@ -290,28 +313,50 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
     final currentVer = c.installed?.version ?? '';
     return switch (c.phase) {
       UpdatePhase.idle =>
-        currentVer.isNotEmpty ? '当前版本 v$currentVer' : '应用更新',
-      UpdatePhase.checking => '正在检查 GitHub Releases…',
+        currentVer.isNotEmpty
+            ? context.tr('当前版本 v$currentVer', 'Installed version v$currentVer')
+            : context.tr('应用更新', 'App updates'),
+      UpdatePhase.checking => context.tr(
+        '正在检查 GitHub Releases…',
+        'Checking GitHub releases…',
+      ),
       UpdatePhase.current =>
-        currentVer.isNotEmpty ? '已是最新版本 (v$currentVer)' : '已是最新版本',
-      UpdatePhase.available =>
+        currentVer.isNotEmpty
+            ? context.tr(
+                '已是最新版本 (v$currentVer)',
+                'Shiori is up to date (v$currentVer)',
+              )
+            : context.tr('已是最新版本', 'Shiori is up to date'),
+      UpdatePhase.available => context.tr(
         '发现新版本 ${c.release?.tagName ?? ''}',
-      UpdatePhase.downloading =>
+        '${c.release?.tagName ?? ''} is available',
+      ),
+      UpdatePhase.downloading => context.tr(
         '正在下载 ${c.release?.tagName ?? ''}…',
-      UpdatePhase.ready =>
+        'Downloading ${c.release?.tagName ?? ''}…',
+      ),
+      UpdatePhase.ready => context.tr(
         '${c.release?.tagName ?? ''} 已通过 SHA-256 校验',
-      UpdatePhase.failed => '更新检查或下载未完成',
+        'SHA-256 verified for ${c.release?.tagName ?? ''}',
+      ),
+      UpdatePhase.failed => context.tr(
+        '更新检查或下载未完成',
+        'Update check or download incomplete',
+      ),
     };
   }
 
   String _subtitle(UpdateController c) {
     if (c.hasAvailableUpdate && c.release != null) {
-      final date = formatReleaseDate(c.release!.publishedAt);
+      final date = formatReleaseDate(context, c.release!.publishedAt);
       final target = c.installed?.target;
       final pkg = target != null ? c.release!.packageFor(target) : null;
       final parts = <String>[
         if (c.installed != null && c.installed!.version.isNotEmpty)
-          '当前 v${c.installed!.version}',
+          context.tr(
+            '当前 v${c.installed!.version}',
+            'Installed v${c.installed!.version}',
+          ),
         if (date.isNotEmpty) date,
         if (pkg != null && pkg.size > 0)
           '${(pkg.size / (1024 * 1024)).toStringAsFixed(1)} MB',
@@ -319,38 +364,78 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
       return parts.join(' · ');
     }
     if (c.installed?.target.os == 'android') {
-      return '下载安装包后自动校验 SHA-256 并拉起系统安装器';
+      return context.tr(
+        '下载安装包后自动校验 SHA-256 并拉起系统安装器',
+        'Shiori verifies the SHA-256 checksum before opening the installer.',
+      );
     }
-    return '下载 Windows 压缩包并校验 SHA-256 后可直接解压替换';
+    if (c.installed?.target.os == 'windows') {
+      return context.tr(
+        '下载 Windows 压缩包并校验 SHA-256 后可直接解压替换',
+        'After Shiori verifies the SHA-256 checksum, extract the Windows archive to replace your installation.',
+      );
+    }
+    return context.tr(
+      '可前往 GitHub 发布页查看可用下载',
+      'Check GitHub releases for available downloads.',
+    );
   }
 }
 
-String? updateProblemLabel(UpdateProblem? problem) => switch (problem) {
-      null => null,
-      UpdateProblem.network => '网络连接失败，请稍后重试',
-      UpdateProblem.rateLimited => 'GitHub API 请求频率受限，请稍后再试',
-      UpdateProblem.invalidResponse => '发布信息格式异常，请前往 GitHub 发布页查看',
-      UpdateProblem.unknownVersion => '未能读取当前应用版本号',
-      UpdateProblem.unsupportedPlatform => '当前平台暂不支持应用内自动下载',
-      UpdateProblem.missingAsset => '该版本暂未包含适用于本机的安装包',
-      UpdateProblem.verification => '安装包 SHA-256 校验未通过，已中止安装',
-      UpdateProblem.cancelled => '已取消下载',
-      UpdateProblem.storage => '本地存储写入失败，请检查可用空间',
-      UpdateProblem.openFailed => '无法拉起安装程序，请确认安装未知应用权限',
-    };
+String? updateProblemLabel(
+  BuildContext context,
+  UpdateProblem? problem,
+) => switch (problem) {
+  null => null,
+  UpdateProblem.network => context.tr(
+    '网络连接失败，请稍后重试',
+    'Check your network connection and try again.',
+  ),
+  UpdateProblem.rateLimited => context.tr(
+    'GitHub API 请求频率受限，请稍后再试',
+    'GitHub rate limit reached. Try again later.',
+  ),
+  UpdateProblem.invalidResponse => context.tr(
+    '发布信息格式异常，请前往 GitHub 发布页查看',
+    'Could not read release details. Check the GitHub release page.',
+  ),
+  UpdateProblem.unknownVersion => context.tr(
+    '未能读取当前应用版本号',
+    'Could not read the installed version.',
+  ),
+  UpdateProblem.unsupportedPlatform => context.tr(
+    '当前平台暂不支持应用内自动下载',
+    'In-app downloads are unavailable on this platform.',
+  ),
+  UpdateProblem.missingAsset => context.tr(
+    '该版本暂未包含适用于本机的安装包',
+    'This release has no package for your device.',
+  ),
+  UpdateProblem.verification => context.tr(
+    '安装包 SHA-256 校验未通过，已中止安装',
+    'The SHA-256 checksum did not match. Installation stopped.',
+  ),
+  UpdateProblem.cancelled => context.tr('已取消下载', 'Download canceled.'),
+  UpdateProblem.storage => context.tr(
+    '本地存储写入失败，请检查可用空间',
+    'Could not save the update. Check the available storage.',
+  ),
+  UpdateProblem.openFailed => context.tr(
+    '无法拉起安装程序，请确认安装未知应用权限',
+    'Could not open the package. On Android, check whether Shiori can install apps.',
+  ),
+};
 
-String formatDownloadProgress(int received, int total) {
+String formatDownloadProgress(BuildContext context, int received, int total) {
   final gotMb = (received / (1024 * 1024)).toStringAsFixed(1);
-  if (total <= 0) return '已下载 $gotMb MB';
+  if (total <= 0) {
+    return context.tr('已下载 $gotMb MB', '$gotMb MB downloaded');
+  }
   final totalMb = (total / (1024 * 1024)).toStringAsFixed(1);
   final pct = ((received / total) * 100).clamp(0, 100).round();
   return '$gotMb / $totalMb MB ($pct%)';
 }
 
-String formatReleaseDate(DateTime? dt) {
-  if (dt == null) return '';
-  final local = dt.toLocal();
-  final m = local.month.toString().padLeft(2, '0');
-  final d = local.day.toString().padLeft(2, '0');
-  return '${local.year}-$m-$d';
-}
+String formatReleaseDate(BuildContext context, DateTime? dt) => dt == null
+    ? ''
+    : MaterialLocalizations.of(context).formatShortDate(dt.toLocal());

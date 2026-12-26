@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
@@ -9,10 +10,7 @@ import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 /// Dedicated sub-page for playback defaults & offline storage management.
 class PlaybackStorageSettingsScreen extends StatelessWidget {
-  const PlaybackStorageSettingsScreen({
-    super.key,
-    required this.controller,
-  });
+  const PlaybackStorageSettingsScreen({super.key, required this.controller});
 
   final AppController controller;
 
@@ -22,13 +20,16 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final scheme = Theme.of(context).colorScheme;
+        final complete = controller.downloads.completedTasks.length;
+        final active = controller.downloads.activeTasks.length;
+        final size = controller.downloads.formattedTotalSize;
         return Scaffold(
           backgroundColor: scheme.surface,
           appBar: AppBar(
             backgroundColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
-            title: const Text('播放与缓存'),
+            title: Text(context.tr('播放与缓存', 'Playback & downloads')),
           ),
           body: Center(
             child: ConstrainedBox(
@@ -38,8 +39,8 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
                 children: [
                   PrismGroupedCard(
-                    header: const PrismSectionHeader(
-                      title: '语言与音轨',
+                    header: PrismSectionHeader(
+                      title: context.tr('语言与音轨', 'Titles & audio'),
                       icon: Icons.play_circle_outline_rounded,
                     ),
                     children: [
@@ -47,8 +48,11 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                         leading: const PrismGlyphBadge(
                           icon: Icons.headphones_rounded,
                         ),
-                        title: '默认音轨',
-                        subtitle: '优先加载原声字幕或英语配音',
+                        title: context.tr('默认音轨', 'Default audio'),
+                        subtitle: context.tr(
+                          '优先加载原声字幕或英语配音',
+                          'Subtitled or dubbed in English',
+                        ),
                         trailing: PrismSegmentedPill<AudioTrack>(
                           compact: true,
                           selected: controller.preferredAudio,
@@ -63,15 +67,24 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                         leading: const PrismGlyphBadge(
                           icon: Icons.translate_rounded,
                         ),
-                        title: '标题语言',
-                        subtitle: '英文译名 / 日语罗马音',
+                        title: context.tr('标题语言', 'Title language'),
+                        subtitle: context.tr(
+                          '英文译名 / 日语罗马音',
+                          'English or romanized Japanese',
+                        ),
                         trailing: PrismSegmentedPill<TitleLanguage>(
                           compact: true,
                           selected: controller.titleLanguage,
                           onChanged: controller.setTitleLanguage,
-                          options: const [
-                            PillOption(value: TitleLanguage.en, label: 'EN'),
-                            PillOption(value: TitleLanguage.jp, label: '日本語'),
+                          options: [
+                            const PillOption(
+                              value: TitleLanguage.en,
+                              label: 'EN',
+                            ),
+                            PillOption(
+                              value: TitleLanguage.jp,
+                              label: context.tr('日本語', 'Romaji'),
+                            ),
                           ],
                         ),
                       ),
@@ -79,8 +92,8 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 20),
                   PrismGroupedCard(
-                    header: const PrismSectionHeader(
-                      title: '离线缓存空间',
+                    header: PrismSectionHeader(
+                      title: context.tr('离线缓存空间', 'Offline storage'),
                       icon: Icons.download_for_offline_rounded,
                     ),
                     children: [
@@ -88,16 +101,18 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                         leading: const PrismGlyphBadge(
                           icon: Icons.folder_zip_rounded,
                         ),
-                        title: '已缓存剧集',
-                        subtitle:
-                            '${controller.downloads.completedTasks.length} 集已完成 · ${controller.downloads.activeTasks.length} 集进行中 · 共 ${controller.downloads.formattedTotalSize}',
+                        title: context.tr('已缓存剧集', 'Downloaded episodes'),
+                        subtitle: context.tr(
+                          '$complete 集已完成 · $active 集进行中 · 共 $size',
+                          '$complete saved · $active in progress · $size',
+                        ),
                         trailing: controller.downloads.allTasks.isEmpty
                             ? null
                             : TextButton(
                                 onPressed: () =>
                                     confirmRemoveDownloads(context, controller),
                                 child: Text(
-                                  '清空',
+                                  context.tr('清空', 'Clear all'),
                                   style: TextStyle(color: scheme.error),
                                 ),
                               ),
@@ -140,12 +155,12 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
             backgroundColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
-            title: const Text('规则源管理'),
+            title: Text(context.tr('规则源管理', 'Source rules')),
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: NouveauTheaterPrimaryPill(
-                  label: '+ 导入规则',
+                  label: context.tr('+ 导入规则', '+ Import'),
                   onTap: () => onOpenRuleSheet(),
                 ),
               ),
@@ -160,7 +175,7 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
                 children: [
                   PrismGroupedCard(
                     header: PrismSectionHeader(
-                      title: '已加载规则源',
+                      title: context.tr('已加载规则源', 'Available rules'),
                       icon: Icons.extension_rounded,
                       badge: '${controller.rules.length}',
                     ),
@@ -177,8 +192,9 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
                           },
                           onDelete: controller.rules[i].builtIn
                               ? null
-                              : () => controller
-                                  .removeCustomRule(controller.rules[i].name),
+                              : () => controller.removeCustomRule(
+                                  controller.rules[i].name,
+                                ),
                         ),
                     ],
                   ),
@@ -230,11 +246,13 @@ class _RuleEntryRow extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          NouveauFactPill(label: active ? '当前启用' : 'XPath'),
+          NouveauFactPill(
+            label: active ? context.tr('当前启用', 'Active') : 'XPath',
+          ),
           if (onDelete != null) ...[
             const SizedBox(width: 4),
             IconButton(
-              tooltip: '删除规则',
+              tooltip: context.tr('删除规则', 'Delete rule'),
               onPressed: onDelete,
               icon: Icon(
                 Icons.delete_outline_rounded,
@@ -258,10 +276,7 @@ class _RuleEntryRow extends StatelessWidget {
 
 /// Dedicated sub-page for version info, changelog, and release updates.
 class AppUpdatesSettingsScreen extends StatelessWidget {
-  const AppUpdatesSettingsScreen({
-    super.key,
-    required this.controller,
-  });
+  const AppUpdatesSettingsScreen({super.key, required this.controller});
 
   final AppController controller;
 
@@ -274,7 +289,7 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: const Text('版本与更新'),
+        title: Text(context.tr('版本与更新', 'App updates')),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -282,9 +297,7 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
           child: ListView(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
-            children: [
-              AppUpdateCard(controller: controller.updates),
-            ],
+            children: [AppUpdateCard(controller: controller.updates)],
           ),
         ),
       ),

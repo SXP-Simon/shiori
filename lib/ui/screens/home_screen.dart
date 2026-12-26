@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
@@ -105,13 +106,13 @@ class _HomeScreenState extends State<HomeScreen> {
             const Spacer(),
           if (showBrand && widget.onNavigateTab != null)
             IconButton(
-              tooltip: '观看历史',
+              tooltip: context.tr('观看历史', 'Watch history'),
               onPressed: widget.onNavigateTab,
               icon: const Icon(Icons.history_rounded),
             ),
           if (widget.onSearch != null)
             IconButton.filledTonal(
-              tooltip: '搜索番剧',
+              tooltip: context.tr('搜索番剧', 'Search anime'),
               onPressed: widget.onSearch,
               icon: const Icon(Icons.search_rounded),
             ),
@@ -145,13 +146,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
         if (feed == null || feed.isEmpty) {
           return NouveauCrestEmptyState(
-            title: '暂时无法加载首页内容',
+            title: context.tr('暂时无法加载首页内容', 'Could not load the home feed'),
             actionIcon: Icons.refresh_rounded,
-            actionLabel: '重新加载',
+            actionLabel: context.tr('重新加载', 'Retry'),
             onAction: controller.refreshHome,
           );
         }
 
+        final featured = context.tr('精选推荐', 'Featured');
         final freshItems = _filteredFresh(feed.fresh);
         final topItems = (_topWeek ? feed.topWeek : feed.topAll)
             .take(10)
@@ -194,10 +196,10 @@ class _HomeScreenState extends State<HomeScreen> {
                               if (item.dubCount > 0) 'DUB ${item.dubCount}',
                             ];
                             final badgeText = countParts.isNotEmpty
-                                ? '精选推荐 · ${countParts.join(' / ')}'
+                                ? '$featured · ${countParts.join(' / ')}'
                                 : item.latestEp.trim().isNotEmpty
-                                ? '精选推荐 · ${item.latestEp.trim()}'
-                                : '精选推荐';
+                                ? '$featured · ${item.latestEp.trim()}'
+                                : featured;
                             return NouveauHeroSlide(
                               subtitle:
                                   item.jpTitle.isEmpty ||
@@ -226,12 +228,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 24, hPad, 12),
                         child: PrismSectionHeader(
-                          title: '继续观看',
+                          title: context.tr('继续观看', 'Continue watching'),
                           icon: Icons.play_circle_outline_rounded,
                           badge: '${resumeList.length}',
                           trailing: widget.onNavigateTab != null
                               ? NouveauSectionLinkPill(
-                                  label: '全部记录',
+                                  label: context.tr('全部记录', 'View history'),
                                   onTap: widget.onNavigateTab!,
                                 )
                               : null,
@@ -271,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(hPad, 24, hPad, 14),
                       child: PrismSectionHeader(
-                        title: '最新更新',
+                        title: context.tr('最新更新', 'Latest updates'),
                         icon: Icons.bolt_rounded,
                         trailing: PrismSegmentedPill<String>(
                           compact: true,
@@ -279,10 +281,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           onChanged: (value) {
                             setState(() => _freshFilter = value);
                           },
-                          options: const [
-                            PillOption(value: 'ALL', label: '全部'),
-                            PillOption(value: 'SUB', label: '字幕'),
-                            PillOption(value: 'DUB', label: '配音'),
+                          options: [
+                            PillOption(
+                              value: 'ALL',
+                              label: context.tr('全部', 'All'),
+                            ),
+                            PillOption(
+                              value: 'SUB',
+                              label: context.tr('字幕', 'Sub'),
+                            ),
+                            PillOption(
+                              value: 'DUB',
+                              label: context.tr('配音', 'Dub'),
+                            ),
                           ],
                         ),
                       ),
@@ -308,11 +319,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     )
                   else
-                    const SliverToBoxAdapter(
+                    SliverToBoxAdapter(
                       child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 36),
+                        padding: const EdgeInsets.symmetric(vertical: 36),
                         child: NouveauCrestEmptyState(
-                          title: '当前筛选暂无更新',
+                          title: context.tr(
+                            '当前筛选暂无更新',
+                            'No updates for this filter',
+                          ),
                           crestSize: 64,
                           bottomPadding: 0,
                         ),
@@ -332,7 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 14),
                         child: PrismSectionHeader(
-                          title: '热度榜单',
+                          title: context.tr('热度榜单', 'Trending'),
                           icon: Icons.local_fire_department_rounded,
                           iconColor: NouveauColors.gold,
                           trailing: PrismSegmentedPill<bool>(
@@ -341,9 +355,15 @@ class _HomeScreenState extends State<HomeScreen> {
                             onChanged: (value) {
                               setState(() => _topWeek = value);
                             },
-                            options: const [
-                              PillOption(value: true, label: '本周'),
-                              PillOption(value: false, label: '总榜'),
+                            options: [
+                              PillOption(
+                                value: true,
+                                label: context.tr('本周', 'This week'),
+                              ),
+                              PillOption(
+                                value: false,
+                                label: context.tr('总榜', 'All time'),
+                              ),
                             ],
                           ),
                         ),

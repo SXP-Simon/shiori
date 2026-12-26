@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/anilist_media_detail_screen.dart';
 
@@ -60,6 +61,10 @@ Future<void> openAniListRef(
     pushAniListPage(context, aniListRefPage(controller, ref, section: section));
 
 Widget aniListLinkPage(AppController controller, AniListLink link) {
+  Widget section(String zh, String en, {required Widget child}) => Builder(
+    builder: (context) =>
+        AniListPageScaffold(title: context.tr(zh, en), child: child),
+  );
   switch (link.page) {
     case 'review':
       return AniListReviewScreen(controller: controller, id: link.id!);
@@ -74,18 +79,21 @@ Widget aniListLinkPage(AppController controller, AniListLink link) {
     case 'notifications':
       return AniListNotificationsScreen(controller: controller);
     case 'recommendations':
-      return AniListPageScaffold(
-        title: '社区推荐',
+      return section(
+        '社区推荐',
+        'Community picks',
         child: AniListRecommendations(controller: controller),
       );
     case 'reviews':
-      return AniListPageScaffold(
-        title: '长评',
+      return section(
+        '长评',
+        'Reviews',
         child: AniListReviews(controller: controller),
       );
     case 'forum':
-      return AniListPageScaffold(
-        title: '讨论串',
+      return section(
+        '讨论串',
+        'Threads',
         child: AniListThreads(
           controller: controller,
           newest: link.section == 'new',
@@ -95,13 +103,15 @@ Widget aniListLinkPage(AppController controller, AniListLink link) {
       );
     case 'social':
     case 'home':
-      return AniListPageScaffold(
-        title: '社区',
+      return section(
+        '社区',
+        'Community',
         child: AniListFeed(controller: controller),
       );
     case 'search':
-      return AniListPageScaffold(
-        title: 'AniList 发现',
+      return section(
+        'AniList 发现',
+        'Discover on AniList',
         child: AniListDiscover(
           controller: controller,
           initialKind: AniListKind.values.byName(link.name),

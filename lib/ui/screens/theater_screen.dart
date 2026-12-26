@@ -14,6 +14,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -559,7 +560,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _syncedAniListEpisodes.remove(key);
       _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('AniList 同步失败，本地进度已保留，稍后自动重试')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              'AniList 同步失败，本地进度已保留，稍后自动重试',
+              'AniList sync failed. Progress saved locally. We’ll retry later.',
+            ),
+          ),
+        ),
       );
     }
   }
@@ -710,7 +718,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       final localOption = _ServerOption(
         id: 'local_${cachedTask.id}',
         prefKey: 'local_cache',
-        label: '离线缓存',
+        label: context.tr('离线缓存', 'Download'),
         mode: _PlaybackMode.localFile,
         cachedTask: cachedTask,
       );
@@ -781,7 +789,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _loadAniListRecommendations();
 
       if (options.isEmpty) {
-        setState(() => _resolveError = '暂无可用播放源');
+        setState(
+          () => _resolveError = context.tr('暂无可用播放源', 'No playable sources'),
+        );
         return;
       }
 
@@ -866,7 +876,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   String _compactServerLabel(String rawName, int index) {
     final trimmed = rawName.trim();
-    if (trimmed.isEmpty) return '线路 ${index + 1}';
+    if (trimmed.isEmpty) {
+      return (context.isChinese ? '线路 ${index + 1}' : 'Source ${index + 1}');
+    }
     final numMatch = RegExp(r'(\d+)').firstMatch(trimmed);
     if (trimmed.toLowerCase().contains('server') && numMatch != null) {
       return 'Server ${numMatch.group(1)}';
@@ -877,13 +889,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
   String _modeDescription(_PlaybackMode mode) {
     switch (mode) {
       case _PlaybackMode.localFile:
-        return '本地离线播放';
+        return context.tr('本地离线播放', 'Offline playback');
       case _PlaybackMode.nativeHls:
-        return '原生 HLS 直连';
+        return context.tr('原生 HLS 直连', 'Direct HLS');
       case _PlaybackMode.sniffer:
-        return 'WebView 嗅探';
+        return context.tr('WebView 嗅探', 'WebView stream');
       case _PlaybackMode.webView:
-        return '网页兜底';
+        return context.tr('网页兜底', 'Web player');
     }
   }
 
@@ -1355,7 +1367,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final preferredKey = widget.controller.preferredSourceFor(_effectiveSlug);
     final chosen = await showNouveauSelectOptionSheet<int>(
       context: context,
-      title: '选择播放线路',
+      title: context.tr('选择播放线路', 'Choose a source'),
       selectedValue: _selectedOptionIndex,
       options: List<NouveauSelectOption<int>>.generate(_options.length, (
         index,
@@ -1370,7 +1382,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
             : Icons.public_rounded;
         final isPreferred = preferredKey != null && opt.prefKey == preferredKey;
         final tag = isPreferred
-            ? '${_modeDescription(opt.mode)} · 本番偏好'
+            ? (context.isChinese
+                  ? '${_modeDescription(opt.mode)} · 本番偏好'
+                  : '${_modeDescription(opt.mode)} · Preferred for this title')
             : _modeDescription(opt.mode);
         return NouveauSelectOption<int>(
           value: index,
@@ -1696,7 +1710,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
                       ),
                     const SizedBox(height: 2),
                     Text(
-                      epNum > 0 ? '第 $epNum 集' : '正在识别集数…',
+                      epNum > 0
+                          ? (context.isChinese
+                                ? '第 $epNum 集'
+                                : 'Episode $epNum')
+                          : context.tr('正在识别集数…', 'Finding episode…'),
                       style: textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -1724,14 +1742,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
               NouveauTheaterRoutePill(
                 icon: Icons.dns_rounded,
                 iconColor: scheme.primary,
-                label: '线路',
+                label: context.tr('线路', 'Sources'),
                 onTap: _options.isEmpty ? null : _openServerSheet,
               ),
               NouveauTheaterRoutePill(
                 icon: Icons.view_sidebar_rounded,
                 iconColor: scheme.primary,
                 highlighted: _sidebarOpen,
-                label: _sidebarOpen ? '收起选集' : '展开选集',
+                label: _sidebarOpen
+                    ? context.tr('收起选集', 'Hide episodes')
+                    : context.tr('展开选集', 'Show episodes'),
                 onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
               ),
             ],
@@ -1755,16 +1775,19 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final showEpTitle =
         epTitle.isNotEmpty && epTitle.toLowerCase() != 'episode $epNum';
     final epLine = epNum <= 0
-        ? '正在识别集数…'
+        ? context.tr('正在识别集数…', 'Finding episode…')
         : showEpTitle
-        ? '第 $epNum 集 · $epTitle'
-        : '第 $epNum 集';
+        ? (context.isChinese
+              ? '第 $epNum 集 · $epTitle'
+              : 'Episode $epNum · $epTitle')
+        : (context.isChinese ? '第 $epNum 集' : 'Episode $epNum');
 
     final activeOption =
         (_selectedOptionIndex >= 0 && _selectedOptionIndex < _options.length)
         ? _options[_selectedOptionIndex]
         : null;
-    final activeServerLabel = activeOption?.label ?? '加载中';
+    final activeServerLabel =
+        activeOption?.label ?? context.tr('加载中', 'Loading');
     final nextUrl = _nextEpisodeWatchUrl();
 
     final rawEpisodes = _detail?.episodes ?? const <EpisodeItem>[];
@@ -1779,12 +1802,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
             _currentAudio,
           );
     final cacheLabel = currentDownload == null
-        ? '缓存本集'
+        ? context.tr('缓存本集', 'Download')
         : currentDownload.isCompleted
-        ? '已缓存'
+        ? context.tr('已缓存', 'Downloaded')
         : currentDownload.isActive
-        ? '取消 ${(currentDownload.progress * 100).round()}%'
-        : '重试缓存';
+        ? (context.isChinese
+              ? '取消 ${(currentDownload.progress * 100).round()}%'
+              : 'Cancel ${(currentDownload.progress * 100).round()}%')
+        : context.tr('重试缓存', 'Retry download');
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
@@ -1846,14 +1871,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
               // Audio Track Row
               NouveauTheaterConsoleRow(
                 icon: Icons.graphic_eq_rounded,
-                label: '音轨',
+                label: context.tr('音轨', 'Audio'),
                 trailing: PrismSegmentedPill<AudioTrack>(
                   compact: true,
                   selected: _currentAudio,
                   onChanged: _switchAudio,
-                  options: const [
-                    PillOption(value: AudioTrack.sub, label: 'SUB 原声'),
-                    PillOption(value: AudioTrack.dub, label: 'DUB 配音'),
+                  options: [
+                    PillOption(
+                      value: AudioTrack.sub,
+                      label: context.tr('SUB 原声', 'Sub'),
+                    ),
+                    PillOption(
+                      value: AudioTrack.dub,
+                      label: context.tr('DUB 配音', 'Dub'),
+                    ),
                   ],
                 ),
               ),
@@ -1861,7 +1892,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
               // Playback Server Row + Quick Next Episode
               NouveauTheaterConsoleRow(
                 icon: Icons.dns_rounded,
-                label: '播放线路',
+                label: context.tr('播放线路', 'Playback source'),
                 trailing: Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -1874,7 +1905,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     ),
                     if (_webViewActive && _sniffedM3u8 != null)
                       NouveauTheaterRoutePill(
-                        label: '切回原生 HLS',
+                        label: context.tr('切回原生 HLS', 'Use direct HLS'),
                         goldAccent: true,
                         onTap: () => _openSniffedNative(
                           _sniffedM3u8!,
@@ -1886,7 +1917,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     if (_webViewActive)
                       NouveauTheaterRoutePill(
                         icon: Icons.fullscreen_rounded,
-                        label: '全屏',
+                        label: context.tr('全屏', 'Full screen'),
                         onTap: _toggleWebFullscreen,
                       ),
                     if (_effectiveSlug.isNotEmpty && epNum > 0)
@@ -1950,7 +1981,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                       ),
                     NouveauTheaterRoutePill(
                       icon: Icons.share_rounded,
-                      label: '分享',
+                      label: context.tr('分享', 'Share'),
                       onTap: () {
                         final alId = _aniListId;
                         final alUrl = alId != null && alId > 0
@@ -1959,7 +1990,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
                         ShioriShare.showShareSheet(
                           context,
                           title: showTitle.isNotEmpty ? showTitle : 'Shiori',
-                          episodeLabel: epNum > 0 ? '第 $epNum 集' : null,
+                          episodeLabel: epNum > 0
+                              ? (context.isChinese
+                                    ? '第 $epNum 集'
+                                    : 'Episode $epNum')
+                              : null,
                           primaryUrl:
                               _detail?.infoUrl ??
                               widget.infoUrl ??
@@ -1994,7 +2029,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     ),
                     if (nextUrl.isNotEmpty)
                       NouveauTheaterPrimaryPill(
-                        label: '下一集',
+                        label: context.tr('下一集', 'Next episode'),
                         onTap: () => _switchEpisode(nextUrl),
                       ),
                   ],
@@ -2021,7 +2056,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
               currentEpisodeNumber: epNum,
               watchedEpisodes: watchedSet,
               sectionIcon: Icons.playlist_play_rounded,
-              badgeText: '共 ${rawEpisodes.length} 集',
+              badgeText: (context.isChinese
+                  ? '共 ${rawEpisodes.length} 集'
+                  : '${rawEpisodes.length} episodes'),
               enableSearch: false,
               maxColumns: 6,
               onSelectEpisode: (item) =>

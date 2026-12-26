@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'common.dart';
@@ -83,15 +84,15 @@ class AniListCastSection extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(inset, 22, inset, 12),
           child: PrismSectionHeader(
             title: staff
-                ? '制作人员'
+                ? context.tr('制作人员', 'Staff')
                 : media.isManga
-                ? '角色'
-                : '角色与声优',
+                ? context.tr('角色', 'Characters')
+                : context.tr('角色与声优', 'Characters & voices'),
             icon: staff
                 ? Icons.movie_creation_outlined
                 : Icons.people_outline_rounded,
             trailing: NouveauSectionLinkPill(
-              label: '全部',
+              label: context.tr('全部', 'All'),
               onTap: () => openAniListRef(
                 context,
                 controller,
@@ -119,7 +120,10 @@ class AniListCastSection extends StatelessWidget {
                     actor?.name ??
                     (character?.vaName.isNotEmpty == true
                         ? character!.vaName
-                        : aniListLabel(main.subtitle));
+                        : aniListLabel(
+                            main.subtitle,
+                            chinese: context.isChinese,
+                          ));
                 final style = Theme.of(context).textTheme;
                 final scheme = context.nouveau.scheme;
                 final label = Text(
@@ -146,7 +150,10 @@ class AniListCastSection extends StatelessWidget {
                         message: [
                           main.name,
                           main.nativeName,
-                          main.subtitle,
+                          aniListLabel(
+                            main.subtitle,
+                            chinese: context.isChinese,
+                          ),
                         ].where((s) => s.isNotEmpty).join(' · '),
                         child: PrismPress(
                           key: ValueKey('cast-${main.kind.name}-${main.id}'),
@@ -181,7 +188,9 @@ class AniListCastSection extends StatelessWidget {
                       if (actor != null)
                         Expanded(
                           child: Tooltip(
-                            message: '声优 · ${actor.name}',
+                            message: (context.isChinese
+                                ? '声优 · ${actor.name}'
+                                : 'Voice actor · ${actor.name}'),
                             child: PrismPress(
                               key: ValueKey(
                                 'cast-actor-${main.id}-${actor.id}',
@@ -314,7 +323,9 @@ class AniListCreditCard extends StatelessWidget {
 
     final first = side(
       primary,
-      caption.isNotEmpty ? caption : primary.subtitle,
+      caption.isNotEmpty
+          ? caption
+          : aniListLabel(primary.subtitle, chinese: context.isChinese),
     );
     return AniListPanel(
       padding: const EdgeInsets.all(10),
@@ -332,7 +343,7 @@ class AniListCreditCard extends StatelessWidget {
                   ref,
                   extraCaption.isNotEmpty
                       ? extraCaption
-                      : aniListLabel(ref.subtitle),
+                      : aniListLabel(ref.subtitle, chinese: context.isChinese),
                   reverse: paired,
                 ),
               ],
@@ -346,7 +357,10 @@ class AniListCreditCard extends StatelessWidget {
                 first,
                 const SizedBox(height: 8),
                 Text(
-                  '暂无所选语种的配音记录',
+                  context.tr(
+                    '暂无所选语种的配音记录',
+                    'No voice credits in this language',
+                  ),
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: palette.scheme.onSurfaceVariant,
                   ),

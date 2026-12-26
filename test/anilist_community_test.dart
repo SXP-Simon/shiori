@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/catalog.dart';
 import 'package:shiori/ui/anilist/community.dart';
@@ -257,7 +258,7 @@ class _Community {
     Size size = const Size(650, 1050),
     double scale = 1,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
     server.respond = _respond;
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -268,6 +269,9 @@ class _Community {
     });
     await tester.pumpWidget(
       MaterialApp(
+        locale: AppLanguage.zh.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
         theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(

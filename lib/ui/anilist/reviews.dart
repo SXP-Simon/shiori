@@ -61,7 +61,7 @@ class _AniListReviewsState extends State<AniListReviews> {
               widget.mediaId,
             ),
             columns: true,
-            emptyLabel: '暂无长评',
+            emptyLabel: context.tr('暂无长评', 'No reviews yet'),
             bottom: widget.bottom,
             header: Padding(
               padding: EdgeInsets.fromLTRB(inset, 4, inset, 10),
@@ -69,14 +69,17 @@ class _AniListReviewsState extends State<AniListReviews> {
                 children: [
                   Expanded(
                     child: AniListTabs<bool>(
-                      values: const {false: '最受好评', true: '最新发布'},
+                      values: {
+                        false: context.tr('最受好评', 'Most helpful'),
+                        true: context.tr('最新发布', 'Newest'),
+                      },
                       value: _newest,
                       onChanged: (v) => setState(() => _newest = v),
                     ),
                   ),
                   if (widget.writableMedia != null)
                     IconButton(
-                      tooltip: '写长评',
+                      tooltip: context.tr('写长评', 'Write a review'),
                       icon: const Icon(Icons.edit_note_rounded),
                       onPressed: _editing ? null : _write,
                     ),
@@ -122,11 +125,15 @@ class _AniListReviewsState extends State<AniListReviews> {
                     children: [
                       NouveauFactPill(label: '${review.score} / 100'),
                       if (review.isPrivate)
-                        const NouveauFactPill(label: '私密长评'),
+                        NouveauFactPill(
+                          label: context.tr('私密长评', 'Private review'),
+                        ),
                       ListenableBuilder(
                         listenable: controller.aniListSession,
                         builder: (context, _) => Text(
-                          '${controller.aniListSession.review(review).rating} 人觉得有用',
+                          (context.isChinese
+                              ? '${controller.aniListSession.review(review).rating} 人觉得有用'
+                              : '${controller.aniListSession.review(review).rating} found this helpful'),
                           style: style.labelSmall?.copyWith(
                             color: context.nouveau.scheme.primary,
                           ),
@@ -199,7 +206,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
         setState(() => _voted = updated);
       }
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(e));
+      if (mounted) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -207,7 +214,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
 
   @override
   Widget build(BuildContext context) => AniListPageScaffold(
-    title: '长评',
+    title: context.tr('长评', 'Reviews'),
     child: AniListResource<AniListReview>(
       controller: controller,
       load: () async {
@@ -231,7 +238,11 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
           Widget vote(String value, String label, IconData icon) =>
               NouveauTheaterRoutePill(
                 highlighted: review.userRating == value,
-                label: review.userRating == value ? '取消$label' : label,
+                label: review.userRating == value
+                    ? (context.isChinese
+                          ? '取消$label'
+                          : 'Undo ${label.toLowerCase()}')
+                    : label,
                 icon: icon,
                 onTap: _busy ? null : () => _vote(review, value),
               );
@@ -266,8 +277,9 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
                       PrismSectionHeader(
                         title: '${review.score} / 100',
                         icon: Icons.star_rounded,
-                        badge:
-                            '${review.rating} / ${review.ratingAmount} 人觉得有用',
+                        badge: (context.isChinese
+                            ? '${review.rating} / ${review.ratingAmount} 人觉得有用'
+                            : '${review.rating} of ${review.ratingAmount} found this helpful'),
                       ),
                       const SizedBox(height: 12),
                       Wrap(
@@ -275,31 +287,41 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
                         runSpacing: 8,
                         children: [
                           if (review.isPrivate)
-                            const NouveauFactPill(label: '私密长评'),
+                            NouveauFactPill(
+                              label: context.tr('私密长评', 'Private review'),
+                            ),
                           if (self &&
                               !review.reviewBlocked &&
                               review.media != null)
                             NouveauTheaterRoutePill(
-                              label: '编辑长评',
+                              label: context.tr('编辑长评', 'Edit review'),
                               icon: Icons.edit_outlined,
                               onTap: _busy
                                   ? null
                                   : () => _edit(review, refresh),
                             ),
                           if (!self && !review.isPrivate) ...[
-                            vote('UP_VOTE', '有用', Icons.thumb_up_outlined),
-                            vote('DOWN_VOTE', '无用', Icons.thumb_down_outlined),
+                            vote(
+                              'UP_VOTE',
+                              context.tr('有用', 'Helpful'),
+                              Icons.thumb_up_outlined,
+                            ),
+                            vote(
+                              'DOWN_VOTE',
+                              context.tr('无用', 'Unhelpful'),
+                              Icons.thumb_down_outlined,
+                            ),
                           ],
                           if (!review.isPrivate)
                             NouveauTheaterRoutePill(
-                              label: '分享',
+                              label: context.tr('分享', 'Share'),
                               icon: Icons.share_outlined,
                               onTap: () => shareAniList(
                                 context,
                                 controller,
                                 title: review.summary,
                                 url: 'https://anilist.co/review/${review.id}',
-                                subject: '长评',
+                                subject: context.tr('长评', 'Reviews'),
                               ),
                             ),
                         ],

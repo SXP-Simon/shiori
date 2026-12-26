@@ -4,14 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
-String aniListError(Object error) => error is StateError
-    ? error.message
-    : error is ArgumentError
-    ? error.message.toString()
-    : '请求未完成，请稍后重试';
+String aniListError(BuildContext context, Object error) =>
+    localizedErrorMessage(error, chinese: context.isChinese) ??
+    context.tr('请求未完成，请稍后重试', 'Request failed. Try again later.');
 
 void aniListToast(BuildContext context, String message) {
   ScaffoldMessenger.maybeOf(context)
@@ -32,18 +32,37 @@ Future<bool> requireAniListAccount(
   return false;
 }
 
-String aniListCount(int value) =>
-    value >= 10000 ? '${(value / 10000).toStringAsFixed(1)} 万' : '$value';
+String aniListCount(BuildContext context, int value) {
+  if (context.isChinese) {
+    return value >= 10000
+        ? '${(value / 10000).toStringAsFixed(1)} 万'
+        : '$value';
+  }
+  if (value >= 1000000) return '${(value / 1000000).toStringAsFixed(1)}M';
+  return value >= 1000 ? '${(value / 1000).toStringAsFixed(1)}K' : '$value';
+}
 
-String aniListTime(int seconds, {bool dateOnly = false}) {
+String aniListTime(BuildContext context, int seconds, {bool dateOnly = false}) {
   if (seconds <= 0) return '';
   final time = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
   final delta = DateTime.now().difference(time);
   if (!dateOnly && !delta.isNegative) {
-    if (delta.inMinutes < 1) return '刚刚';
-    if (delta.inHours < 1) return '${delta.inMinutes} 分钟前';
-    if (delta.inDays < 1) return '${delta.inHours} 小时前';
-    if (delta.inDays < 7) return '${delta.inDays} 天前';
+    if (delta.inMinutes < 1) return context.tr('刚刚', 'Just now');
+    if (delta.inHours < 1) {
+      return (context.isChinese
+          ? '${delta.inMinutes} 分钟前'
+          : '${delta.inMinutes}m ago');
+    }
+    if (delta.inDays < 1) {
+      return (context.isChinese
+          ? '${delta.inHours} 小时前'
+          : '${delta.inHours}h ago');
+    }
+    if (delta.inDays < 7) {
+      return (context.isChinese
+          ? '${delta.inDays} 天前'
+          : '${delta.inDays}d ago');
+    }
   }
   String pad(int n) => n.toString().padLeft(2, '0');
   return '${time.year}.${pad(time.month)}.${pad(time.day)}${dateOnly ? '' : ' · ${pad(time.hour)}:${pad(time.minute)}'}';
@@ -77,7 +96,7 @@ class AniListPageScaffold extends StatelessWidget {
       scrolledUnderElevation: 0,
       backgroundColor: context.nouveau.scheme.surface,
       leading: IconButton(
-        tooltip: '返回',
+        tooltip: context.tr('返回', 'Back'),
         icon: const Icon(Icons.arrow_back_rounded),
         onPressed: () => Navigator.of(context).maybePop(),
       ),
@@ -93,9 +112,9 @@ class AniListFailure extends StatelessWidget {
   final VoidCallback retry;
   @override
   Widget build(BuildContext context) => NouveauCrestEmptyState(
-    title: '加载失败',
-    subtitle: aniListError(error),
-    actionLabel: '重试',
+    title: context.tr('加载失败', 'Could not load'),
+    subtitle: aniListError(context, error),
+    actionLabel: context.tr('重试', 'Retry'),
     actionIcon: Icons.refresh_rounded,
     onAction: retry,
     bottomPadding: 28,
@@ -175,10 +194,12 @@ class AniListFavouriteButton extends StatelessWidget {
         final busy = session.isBusy(ref.key);
         final selected = value.selected && controller.isAniListAuthenticated;
         final scheme = context.nouveau.scheme;
-        final label = selected ? '取消喜欢' : '喜欢';
+        final label = selected
+            ? context.tr('取消喜欢', 'Remove from favorites')
+            : context.tr('喜欢', 'Add to favorites');
         final count = value.count == null
             ? ''
-            : ' · ${aniListCount(value.count!)}';
+            : ' · ${aniListCount(context, value.count!)}';
         final color = selected ? scheme.error : scheme.primary;
         final icon = busy
             ? SizedBox.square(
@@ -200,7 +221,9 @@ class AniListFavouriteButton extends StatelessWidget {
           try {
             await session.toggleFavourite(controller.anilistToken, ref);
           } catch (e) {
-            if (context.mounted) aniListToast(context, aniListError(e));
+            if (context.mounted) {
+              aniListToast(context, aniListError(context, e));
+            }
           }
         }
 
@@ -239,7 +262,7 @@ class AniListFavouriteButton extends StatelessWidget {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      '${selected ? '已喜欢' : '喜欢'}$count',
+                      '${selected ? context.tr('已喜欢', 'Favorited') : context.tr('喜欢', 'Favorite')}$count',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -268,7 +291,7 @@ class AniListPagedView<T> extends StatefulWidget {
     required this.load,
     required this.itemBuilder,
     this.header,
-    this.emptyLabel = '暂无内容',
+    this.emptyLabel,
     this.posters = false,
     this.columns = false,
     this.bottom = 28,
@@ -280,7 +303,7 @@ class AniListPagedView<T> extends StatefulWidget {
   final Future<AniListPage<T>> Function(int page) load;
   final Widget Function(BuildContext context, T item) itemBuilder;
   final Widget? header;
-  final String emptyLabel;
+  final String? emptyLabel;
   final bool posters;
   final bool columns;
   final double bottom;
@@ -417,12 +440,14 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                   ),
                 ),
               )
-            else if (_items.isEmpty && !_more && widget.emptyLabel.isNotEmpty)
+            else if (_items.isEmpty && !_more && widget.emptyLabel != '')
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 24),
                   child: NouveauCrestEmptyState(
-                    title: widget.emptyLabel,
+                    title:
+                        widget.emptyLabel ??
+                        context.tr('暂无内容', 'Nothing here yet'),
                     bottomPadding: 0,
                     crestSize: 56,
                   ),
@@ -473,11 +498,13 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                       children: [
                         if (_error != null)
                           Text(
-                            aniListError(_error!),
+                            aniListError(context, _error!),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         NouveauSectionLinkPill(
-                          label: _error == null ? '加载更多' : '重试',
+                          label: _error == null
+                              ? context.tr('加载更多', 'Load more')
+                              : context.tr('重试', 'Retry'),
                           onTap: () => _load(
                             reset:
                                 _page == 0 || (_error != null && _retryReset),

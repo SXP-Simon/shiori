@@ -9,6 +9,7 @@ import 'package:shiori/core/rules/xpath_rule_engine.dart';
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/main.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -292,7 +293,7 @@ Future<AppController> _boot(
   bool auth = false,
   Size size = const Size(900, 1100),
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
   final controller = AppController(
     client: source ?? _Source(),
     anilist: api,
@@ -313,6 +314,9 @@ Widget _app(
   Brightness brightness = Brightness.light,
   double scale = 1,
 }) => MaterialApp(
+  locale: AppLanguage.zh.locale,
+  supportedLocales: AppLanguage.supportedLocales,
+  localizationsDelegates: AppLanguage.localizationsDelegates,
   theme: buildNouveauTheme(BotanicalPalette.celadon, brightness),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),

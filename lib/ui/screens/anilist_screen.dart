@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/cast.dart';
 import 'package:shiori/ui/anilist/common.dart';
@@ -90,7 +91,7 @@ class _AniListScreenState extends State<AniListScreen> {
         await controller.refreshAniListProfile();
       }
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(e));
+      if (mounted) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -112,7 +113,7 @@ class _AniListScreenState extends State<AniListScreen> {
       final actions = <Widget>[
         if (user != null && controller.isAniListAuthenticated)
           IconButton(
-            tooltip: '通知',
+            tooltip: context.tr('通知', 'Notifications'),
             icon: Badge.count(
               count: user.unreadNotifications,
               isLabelVisible: user.unreadNotifications > 0,
@@ -122,7 +123,9 @@ class _AniListScreenState extends State<AniListScreen> {
           ),
         if (user != null)
           Tooltip(
-            message: '查看 ${user.name} 的主页',
+            message: (context.isChinese
+                ? '查看 ${user.name} 的主页'
+                : 'View ${user.name}’s profile'),
             child: PrismPress(
               onTap: () => openAniListRef(context, controller, _userRef(user)),
               child: Padding(
@@ -139,10 +142,10 @@ class _AniListScreenState extends State<AniListScreen> {
         else if (_tab != _Pane.sync)
           TextButton(
             onPressed: () => showAniListConnectSheet(context, controller),
-            child: const Text('连接'),
+            child: Text(context.tr('连接', 'Connect')),
           ),
         IconButton(
-          tooltip: '刷新数据',
+          tooltip: context.tr('刷新数据', 'Refresh'),
           onPressed: _refreshing ? null : _reload,
           icon: const Icon(Icons.refresh_rounded, size: 20),
         ),
@@ -197,12 +200,12 @@ class _AniListScreenState extends State<AniListScreen> {
                   segmented: true,
                   value: _tab,
                   onChanged: _select,
-                  values: const {
-                    _Pane.discover: '发现',
-                    _Pane.library: '列表',
-                    _Pane.favourites: '喜欢',
-                    _Pane.activity: '动态',
-                    _Pane.sync: '同步',
+                  values: {
+                    _Pane.discover: context.tr('发现', 'Discover'),
+                    _Pane.library: context.tr('列表', 'Lists'),
+                    _Pane.favourites: context.tr('喜欢', 'Favorites'),
+                    _Pane.activity: context.tr('动态', 'Activity'),
+                    _Pane.sync: context.tr('同步', 'Sync'),
                   },
                 ),
               Expanded(
@@ -248,9 +251,14 @@ class _AniListScreenState extends State<AniListScreen> {
     final refresh = _refresh[tab] ?? 0;
     if (user == null && (tab == _Pane.library || tab == _Pane.favourites)) {
       return NouveauCrestEmptyState(
-        title: tab == _Pane.library ? '连接后管理你的列表' : '查看喜欢的作品与人物',
-        subtitle: '可授权同步，也可输入用户名只读浏览',
-        actionLabel: '连接 AniList',
+        title: tab == _Pane.library
+            ? context.tr('连接后管理你的列表', 'Connect to manage your lists')
+            : context.tr('查看喜欢的作品与人物', 'Explore your favorites'),
+        subtitle: context.tr(
+          '可授权同步，也可输入用户名只读浏览',
+          'Sign in to sync, or browse a public profile by username.',
+        ),
+        actionLabel: context.tr('连接 AniList', 'Connect AniList'),
         actionIcon: Icons.link_rounded,
         onAction: () => showAniListConnectSheet(context, controller),
         bottomPadding: bottom,
@@ -297,22 +305,28 @@ class _AniListScreenState extends State<AniListScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const PrismSectionHeader(
-                  title: '连接 AniList 生态',
+                PrismSectionHeader(
+                  title: context.tr('连接 AniList 生态', 'Connect AniList'),
                   icon: ShioriIcons.anilist,
                 ),
                 const SizedBox(height: 10),
                 Text(
                   controller.store.aniListAccountUnavailable
-                      ? '本机未能恢复上次的授权。请解锁设备后重新打开，或重新连接 AniList。'
-                      : '授权后可以同步进度、喜欢角色和作品、参与讨论。只看公开主页也可以用用户名连接。',
+                      ? context.tr(
+                          '本机未能恢复上次的授权。请解锁设备后重新打开，或重新连接 AniList。',
+                          'Couldn’t restore your session. Unlock your device and try again, or reconnect AniList.',
+                        )
+                      : context.tr(
+                          '授权后可以同步进度、喜欢角色和作品、参与讨论。只看公开主页也可以用用户名连接。',
+                          'Sign in to sync progress, add favorites and join discussions. Enter a username to browse a public profile.',
+                        ),
                   style: text.bodyMedium?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 16),
                 NouveauVineButton(
-                  label: '连接 AniList',
+                  label: context.tr('连接 AniList', 'Connect AniList'),
                   icon: Icons.link_rounded,
                   onPressed: () => showAniListConnectSheet(context, controller),
                 ),
@@ -347,10 +361,13 @@ class _AniListScreenState extends State<AniListScreen> {
                             ),
                             Text(
                               auth
-                                  ? '已授权'
+                                  ? context.tr('已授权', 'Connected')
                                   : controller.aniListAuthorizationExpired
-                                  ? '授权已过期 · 公开只读'
-                                  : '公开只读',
+                                  ? context.tr(
+                                      '授权已过期 · 公开只读',
+                                      'Session expired · Read-only',
+                                    )
+                                  : context.tr('公开只读', 'Read-only'),
                               style: text.labelSmall?.copyWith(
                                 color: scheme.primary,
                               ),
@@ -366,10 +383,20 @@ class _AniListScreenState extends State<AniListScreen> {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      NouveauFactPill(label: '${user.animeCount} 部动画'),
-                      NouveauFactPill(label: '${user.episodesWatched} 集已看'),
                       NouveauFactPill(
-                        label: '${user.daysWatched.toStringAsFixed(1)} 天',
+                        label: (context.isChinese
+                            ? '${user.animeCount} 部动画'
+                            : '${user.animeCount} anime'),
+                      ),
+                      NouveauFactPill(
+                        label: (context.isChinese
+                            ? '${user.episodesWatched} 集已看'
+                            : '${user.episodesWatched} episodes watched'),
+                      ),
+                      NouveauFactPill(
+                        label: (context.isChinese
+                            ? '${user.daysWatched.toStringAsFixed(1)} 天'
+                            : '${user.daysWatched.toStringAsFixed(1)} days'),
                       ),
                     ],
                   ),
@@ -379,8 +406,8 @@ class _AniListScreenState extends State<AniListScreen> {
           ),
           const SizedBox(height: 20),
           PrismGroupedCard(
-            header: const PrismSectionHeader(
-              title: '同步偏好',
+            header: PrismSectionHeader(
+              title: context.tr('同步偏好', 'Sync preferences'),
               icon: Icons.tune_rounded,
             ),
             children: [
@@ -389,17 +416,25 @@ class _AniListScreenState extends State<AniListScreen> {
                   leading: const PrismGlyphBadge(
                     icon: Icons.notifications_outlined,
                   ),
-                  title: 'AniList 通知',
+                  title: context.tr('AniList 通知', 'AniList notifications'),
                   subtitle: user.unreadNotifications > 0
-                      ? '${user.unreadNotifications} 条未读'
-                      : '查看互动、开播和作品更新',
+                      ? (context.isChinese
+                            ? '${user.unreadNotifications} 条未读'
+                            : '${user.unreadNotifications} unread')
+                      : context.tr(
+                          '查看互动、开播和作品更新',
+                          'Social activity, airing alerts and title updates',
+                        ),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                   onTap: _notifications,
                 ),
                 PrismListRow(
                   leading: const PrismGlyphBadge(icon: Icons.auto_mode_rounded),
-                  title: '播放自动同步进度',
-                  subtitle: '观看超过 80% 后更新 AniList，保留更高的进度',
+                  title: context.tr('播放自动同步进度', 'Sync watch progress'),
+                  subtitle: context.tr(
+                    '观看超过 80% 后更新 AniList，保留更高的进度',
+                    'Update AniList after watching 80% of an episode. Keep any higher progress.',
+                  ),
                   trailing: Switch.adaptive(
                     value: controller.anilistAutoSync,
                     onChanged: controller.setAniListAutoSync,
@@ -407,8 +442,11 @@ class _AniListScreenState extends State<AniListScreen> {
                 ),
                 PrismListRow(
                   leading: const PrismGlyphBadge(icon: Icons.public_rounded),
-                  title: '默认公开记录',
-                  subtitle: '新记录默认设为公开，已有私密条目保持私密',
+                  title: context.tr('默认公开记录', 'Make new entries public'),
+                  subtitle: context.tr(
+                    '新记录默认设为公开，已有私密条目保持私密',
+                    'Existing private entries will stay private.',
+                  ),
                   trailing: Switch.adaptive(
                     value: controller.anilistPublicUpdates,
                     onChanged: controller.setAniListPublicUpdates,
@@ -418,10 +456,16 @@ class _AniListScreenState extends State<AniListScreen> {
               PrismListRow(
                 leading: const AniListGlyphBadge(),
                 title: auth
-                    ? '切换账号或更新 Token'
+                    ? context.tr(
+                        '切换账号或更新 Token',
+                        'Switch accounts or update token',
+                      )
                     : controller.aniListAuthorizationExpired
-                    ? '重新授权 AniList'
-                    : '授权同步或切换账号',
+                    ? context.tr('重新授权 AniList', 'Reconnect AniList')
+                    : context.tr(
+                        '授权同步或切换账号',
+                        'Sign in to sync or switch accounts',
+                      ),
                 trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () => showAniListConnectSheet(context, controller),
               ),
@@ -430,8 +474,11 @@ class _AniListScreenState extends State<AniListScreen> {
                   icon: Icons.logout_rounded,
                   color: scheme.error,
                 ),
-                title: '断开当前连接',
-                subtitle: '只清除本地的授权与绑定信息',
+                title: context.tr('断开当前连接', 'Disconnect'),
+                subtitle: context.tr(
+                  '只清除本地的授权与绑定信息',
+                  'Remove credentials and account links from this device.',
+                ),
                 onTap: controller.disconnectAniList,
               ),
             ],

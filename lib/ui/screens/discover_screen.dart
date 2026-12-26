@@ -6,6 +6,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/discover.dart' show AniListSearchNotice;
@@ -39,30 +40,31 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     (label: 'DUB', value: 'dub'),
   ];
 
-  static const List<({String label, String value})> _typeOptions = [
+  List<({String label, String value})> get _typeOptions => [
     (label: 'TV', value: 'tv'),
-    (label: '剧场版', value: 'movie'),
+    (label: context.tr('剧场版', 'Movie'), value: 'movie'),
     (label: 'OVA', value: 'ova'),
     (label: 'ONA', value: 'ona'),
   ];
 
-  static const List<({String label, String value})> _statusOptions = [
-    (label: '连载中', value: 'airing'),
-    (label: '已完结', value: 'completed'),
+  List<({String label, String value})> get _statusOptions => [
+    (label: context.tr('连载中', 'Airing'), value: 'airing'),
+    (label: context.tr('已完结', 'Finished'), value: 'completed'),
   ];
 
-  static const List<String> _genreOptions = <String>[
-    'Action',
-    'Adventure',
-    'Comedy',
-    'Drama',
-    'Fantasy',
-    'Isekai',
-    'Mystery',
-    'Romance',
-    'Sci-Fi',
-    'Slice of Life',
-  ];
+  // Always submit the source's genre key, regardless of the interface language.
+  static const _genreOptions = {
+    'Action': '动作',
+    'Adventure': '冒险',
+    'Comedy': '喜剧',
+    'Drama': '剧情',
+    'Fantasy': '奇幻',
+    'Isekai': '异世界',
+    'Mystery': '悬疑',
+    'Romance': '恋爱',
+    'Sci-Fi': '科幻',
+    'Slice of Life': '日常',
+  };
 
   final TextEditingController _queryController = TextEditingController();
   late AniListSearchInput _input;
@@ -311,9 +313,16 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       );
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('暂时无法随机选片，请稍后再试')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                '暂时无法随机选片，请稍后再试',
+                'Could not pick a random show. Try again later.',
+              ),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) {
@@ -376,12 +385,17 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                       children: [
                         if (widget.showBackButton)
                           IconButton(
-                            tooltip: '返回',
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).backButtonTooltip,
                             onPressed: () => Navigator.of(context).maybePop(),
                             icon: const Icon(Icons.arrow_back_rounded),
                           ),
-                        const Expanded(
-                          child: PrismSectionHeader(title: '探索番剧', large: true),
+                        Expanded(
+                          child: PrismSectionHeader(
+                            title: context.tr('探索番剧', 'Discover anime'),
+                            large: true,
+                          ),
                         ),
                       ],
                     ),
@@ -400,15 +414,20 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     children: [
                       if (widget.showBackButton && (wide || !showTitle)) ...[
                         IconButton(
-                          tooltip: '返回',
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).backButtonTooltip,
                           onPressed: () => Navigator.of(context).maybePop(),
                           icon: const Icon(Icons.arrow_back_rounded),
                         ),
                         const SizedBox(width: 4),
                       ],
                       if (wide && showTitle) ...[
-                        const Expanded(
-                          child: PrismSectionHeader(title: '探索番剧', large: true),
+                        Expanded(
+                          child: PrismSectionHeader(
+                            title: context.tr('探索番剧', 'Discover anime'),
+                            large: true,
+                          ),
                         ),
                         const SizedBox(width: 24),
                       ],
@@ -418,7 +437,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         child: NouveauSearchBar(
                           controller: _queryController,
                           focusNode: widget.searchFocus,
-                          hintText: '搜片名或粘贴 AniList 链接',
+                          hintText: context.tr(
+                            '搜片名或粘贴 AniList 链接',
+                            'Title or AniList link',
+                          ),
                           onChanged: _onQueryChanged,
                           onSubmitted: (_) => _submitQuery(),
                           onClear: _clearQuery,
@@ -431,7 +453,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           },
                           trailingAction: NouveauGoldSpinActionButton(
                             icon: Icons.casino_rounded,
-                            tooltip: '随机漫游',
+                            tooltip: context.tr('随机漫游', 'Pick a random show'),
                             onTap: _pickingRandom ? null : _openRandomAnime,
                             turns: _diceController,
                           ),
@@ -457,7 +479,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           : null,
                       groups: [
                         NouveauFilterGroupData(
-                          label: '音轨',
+                          label: context.tr('音轨', 'Audio'),
                           options: [
                             for (final opt in _audioOptions)
                               NouveauFilterOption(
@@ -475,7 +497,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           ),
                         ),
                         NouveauFilterGroupData(
-                          label: '类型',
+                          label: context.tr('类型', 'Format'),
                           options: [
                             for (final opt in _typeOptions)
                               NouveauFilterOption(
@@ -493,7 +515,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           ),
                         ),
                         NouveauFilterGroupData(
-                          label: '状态',
+                          label: context.tr('状态', 'Status'),
                           options: [
                             for (final opt in _statusOptions)
                               NouveauFilterOption(
@@ -511,10 +533,13 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           ),
                         ),
                         NouveauFilterGroupData(
-                          label: '题材',
+                          label: context.tr('题材', 'Genre'),
                           options: [
-                            for (final genre in _genreOptions)
-                              NouveauFilterOption(value: genre, label: genre),
+                            for (final genre in _genreOptions.entries)
+                              NouveauFilterOption(
+                                value: genre.key,
+                                label: context.tr(genre.value, genre.key),
+                              ),
                           ],
                           selectedValues: _filter.genres,
                           onToggle: (genre) {
@@ -527,7 +552,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         ),
                         if (rules.length > 1)
                           NouveauFilterGroupData(
-                            label: '规则源',
+                            label: context.tr('规则源', 'Source'),
                             optionIcon: Icons.extension_rounded,
                             options: [
                               for (var i = 0; i < rules.length; i++)
@@ -565,9 +590,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     }
     if (_input.link != null) {
       return NouveauCrestEmptyState(
-        title: '已识别 AniList 链接',
+        title: context.tr('已识别 AniList 链接', 'AniList link detected'),
         actionIcon: Icons.open_in_new_rounded,
-        actionLabel: '在 Shiori 中打开',
+        actionLabel: context.tr('在 Shiori 中打开', 'Open in Shiori'),
         onAction: _submitQuery,
       );
     }
@@ -578,9 +603,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
     if (_failed) {
       return NouveauCrestEmptyState(
-        title: '暂时无法加载番剧',
+        title: context.tr('暂时无法加载番剧', 'Could not load anime'),
         actionIcon: Icons.refresh_rounded,
-        actionLabel: '重新加载',
+        actionLabel: context.tr('重新加载', 'Retry'),
         onAction: () => _fetch(reset: true),
       );
     }
@@ -588,10 +613,12 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       final hasConstraints =
           _filter.hasActiveFilters || _queryController.text.trim().isNotEmpty;
       return NouveauCrestEmptyState(
-        title: '未找到匹配番剧',
+        title: context.tr('未找到匹配番剧', 'No matching anime'),
         bottomPadding: 112,
         actionIcon: Icons.restart_alt_rounded,
-        actionLabel: hasConstraints ? '重置筛选' : null,
+        actionLabel: hasConstraints
+            ? context.tr('重置筛选', 'Reset filters')
+            : null,
         onAction: hasConstraints ? () => _resetFilters(clearQuery: true) : null,
         secondaryAction: true,
       );

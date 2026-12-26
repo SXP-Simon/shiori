@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/localized_error.dart';
 
 typedef AniListFavourite = ({bool selected, int? count});
 
@@ -250,7 +251,10 @@ class AniListSession extends ChangeNotifier {
   Future<void> toggleFavourite(String token, AniListRef ref) =>
       _once(ref.key, (current) async {
         if (token.isEmpty || ref.favouriteBlocked || ref.id <= 0) {
-          throw StateError('当前无法喜欢此条目');
+          throw LocalizedStateError(
+            '当前无法喜欢此条目',
+            'This item cannot be added to favorites right now',
+          );
         }
         final before = favourite(ref);
         await _client.toggleFavourite(token: token, kind: ref.kind, id: ref.id);
@@ -268,7 +272,12 @@ class AniListSession extends ChangeNotifier {
 
   Future<void> toggleLike(String token, AniListActivityItem post) =>
       _once((post.likeType, post.id), (current) async {
-        if (token.isEmpty || post.id <= 0) throw StateError('请先授权 AniList');
+        if (token.isEmpty || post.id <= 0) {
+          throw LocalizedStateError(
+            '请先授权 AniList',
+            'Connect your AniList account first',
+          );
+        }
         final result = await _client.toggleLike(
           token: token,
           type: post.likeType,
@@ -290,7 +299,12 @@ class AniListSession extends ChangeNotifier {
     _pendingEdits[mediaId] = done.future;
     try {
       if (previous != null) await previous;
-      if (_epoch != account) throw StateError('账号已变更，请重新打开');
+      if (_epoch != account) {
+        throw LocalizedStateError(
+          '账号已变更，请重新打开',
+          'Your account changed. Reopen this page.',
+        );
+      }
       return await action();
     } finally {
       if (identical(_pendingEdits[mediaId], done.future)) {

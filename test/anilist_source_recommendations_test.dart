@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/catalog.dart';
@@ -102,6 +103,9 @@ final _voted = {
 };
 
 Widget _app(Widget child) => MaterialApp(
+  locale: AppLanguage.zh.locale,
+  supportedLocales: AppLanguage.supportedLocales,
+  localizationsDelegates: AppLanguage.localizationsDelegates,
   theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
   home: child,
 );
@@ -167,7 +171,7 @@ void main() {
     'Verified expiry reloads source recommendations publicly and stops private writes',
     (tester) async {
       mockCredentials();
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
       final f = AniListFixture();
       final app = AppController(anilist: f.client);
       addTearDown(app.dispose);

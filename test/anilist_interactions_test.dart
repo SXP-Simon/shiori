@@ -7,6 +7,7 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_markup.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
@@ -128,7 +129,7 @@ class _App {
     Widget body, {
     Size size = const Size(405, 910),
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
     api.respond = respond;
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -139,6 +140,9 @@ class _App {
     });
     await tester.pumpWidget(
       MaterialApp(
+        locale: AppLanguage.zh.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
         theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.light),
         home: Scaffold(body: body),
       ),

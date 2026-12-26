@@ -44,13 +44,69 @@ String _mediaTitle(Object? title) {
 }
 
 /// AniList dates may only provide the month/day or just the year.
-String aniListDate(Object? value) {
-  final date = _object(value);
-  return [
-    if (_asInt(date['year']) > 0) '${date['year']} 年',
-    if (_asInt(date['month']) > 0) '${date['month']} 月',
-    if (_asInt(date['day']) > 0) '${date['day']} 日',
-  ].join(' ');
+class AniListDate {
+  const AniListDate({this.year = 0, this.month = 0, this.day = 0});
+  factory AniListDate.fromGraphQl(Object? raw) {
+    final value = _object(raw);
+    return AniListDate(
+      year: _asInt(value['year']),
+      month: _asInt(value['month']),
+      day: _asInt(value['day']),
+    );
+  }
+
+  final int year;
+  final int month;
+  final int day;
+
+  bool get isNotEmpty => year > 0 || month > 0 || day > 0;
+
+  String format({required bool chinese}) {
+    if (chinese) {
+      return [
+        if (year > 0) '$year 年',
+        if (month > 0) '$month 月',
+        if (day > 0) '$day 日',
+      ].join(' ');
+    }
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final date = [
+      if (month >= 1 && month <= 12) months[month - 1],
+      if (day > 0) '$day',
+    ].join(' ');
+    return [
+      if (date.isNotEmpty) date,
+      if (year > 0) '$year',
+    ].join(day > 0 ? ', ' : ' ');
+  }
+}
+
+class AniListRanking {
+  const AniListRanking({
+    required this.position,
+    required this.rated,
+    this.year,
+  });
+  final int position;
+  final bool rated;
+  final int? year;
+
+  String format({required bool chinese}) => chinese
+      ? '${year ?? '历年'}${rated ? '评分' : '人气'} #$position'
+      : '#$position ${rated ? 'Top rated' : 'Most popular'} · ${year ?? 'All time'}';
 }
 
 enum AniListKind {
@@ -64,6 +120,16 @@ enum AniListKind {
   const AniListKind(this.label, this.collection);
   final String label;
   final String collection;
+  String nameFor({required bool chinese}) => chinese
+      ? label
+      : switch (this) {
+          anime => 'Anime',
+          manga => 'Manga',
+          character => 'Characters',
+          staff => 'Staff',
+          studio => 'Studios',
+          user => 'Users',
+        };
   bool get isMedia => this == anime || this == manga;
   bool get isPerson => this == character || this == staff;
   String get type => name.toUpperCase();
@@ -124,7 +190,7 @@ class AniListRef {
     return AniListRef(
       kind: kind,
       id: id,
-      name: name.isEmpty ? '${kind.label} #$id' : name,
+      name: name.isEmpty ? '#$id' : name,
       nativeName: _string(names['native'] ?? title['native']),
       imageUrl: _imageUrl(image),
       subtitle:
@@ -132,7 +198,7 @@ class AniListRef {
           (kind.isMedia
               ? [
                   if (year != null) '$year',
-                  aniListLabel(_string(node['format'])),
+                  _string(node['format']),
                 ].where((s) => s.isNotEmpty).join(' · ')
               : _string(node['languageV2'])),
       favourites: node['favourites'] is num ? _asInt(node['favourites']) : null,
@@ -187,7 +253,7 @@ class AniListCharacterItem {
     name: name,
     nativeName: nativeName,
     imageUrl: imageUrl,
-    subtitle: aniListLabel(role),
+    subtitle: role,
   );
 
   factory AniListCharacterItem.fromEdge(AniListJson edge) {
@@ -226,6 +292,14 @@ enum AniListCreditType {
   const AniListCreditType(this.label, this.field);
   final String label;
   final String field;
+  String nameFor({required bool chinese}) => chinese
+      ? label
+      : switch (this) {
+          appearances => 'Appearances',
+          voice => 'Voice roles',
+          production => 'Staff credits',
+          studio => 'Productions',
+        };
 }
 
 typedef AniListRecommendation = ({
@@ -253,7 +327,7 @@ class AniListCredit {
       media: AniListRef.fromGraphQl(AniListKind.media(node['type']), node),
       characters: _refs(edge['characters'], AniListKind.character),
       voiceActors: _refs(edge['voiceActors'], AniListKind.staff),
-      role: aniListLabel(_string(edge['characterRole'] ?? edge['staffRole'])),
+      role: _string(edge['characterRole'] ?? edge['staffRole']),
     );
   }
 }
@@ -263,6 +337,7 @@ class AniListProfile {
     required this.ref,
     this.description = '',
     this.facts = const {},
+    this.englishFacts,
     this.aliases = const [],
     this.spoilerAliases = const [],
     this.hasVoiceRoles,
@@ -271,6 +346,9 @@ class AniListProfile {
   final AniListRef ref;
   final String description;
   final Map<String, String> facts;
+  final Map<String, String>? englishFacts;
+  Map<String, String> factsFor({required bool chinese}) =>
+      chinese ? facts : englishFacts ?? facts;
   final List<String> aliases;
   final List<String> spoilerAliases;
   final bool? hasVoiceRoles;
@@ -286,30 +364,45 @@ class AniListProfile {
     final names = _object(data['name']);
     final height = _object(_object(data['height'])['initial'])['metric'];
     final gender = _string(data['gender']);
-    final facts = <String, String>{
-      if (kind == AniListKind.studio)
-        '类型': data['isAnimationStudio'] == true ? '动画工作室' : '出品公司',
-      '生日': aniListDate(data['dateOfBirth']),
-      '逝世': aniListDate(data['dateOfDeath']),
-      '年龄': _string(data['age']),
-      '性别': switch (gender) {
-        'Female' => '女',
-        'Male' => '男',
-        _ => gender,
-      },
-      if (height != null) '身高': '$height cm',
-      '血型': _string(data['bloodType']),
-      '家乡': _string(data['homeTown']),
-      '主要职业': _strings(
-        data['primaryOccupations'],
-      ).map(aniListLabel).join(' · '),
-      if (years.isNotEmpty)
-        '活跃时期': '${years.first} – ${years.length > 1 ? years.last : '至今'}',
-    }..removeWhere((_, value) => value.isEmpty);
+    Map<String, String> facts(bool chinese) {
+      String label(String zh, String en) => chinese ? zh : en;
+      final studio = data['isAnimationStudio'] == true;
+      return <String, String>{
+        if (kind == AniListKind.studio)
+          label('类型', 'Type'): studio
+              ? label('动画工作室', 'Animation studio')
+              : label('出品公司', 'Production company'),
+        label('生日', 'Birthday'): AniListDate.fromGraphQl(
+          data['dateOfBirth'],
+        ).format(chinese: chinese),
+        label('逝世', 'Died'): AniListDate.fromGraphQl(
+          data['dateOfDeath'],
+        ).format(chinese: chinese),
+        label('年龄', 'Age'): _string(data['age']),
+        label('性别', 'Gender'): switch (gender) {
+          'Female' => label('女', gender),
+          'Male' => label('男', gender),
+          _ => gender,
+        },
+        if (height != null) label('身高', 'Height'): '$height cm',
+        label('血型', 'Blood type'): _string(data['bloodType']),
+        label('家乡', 'Hometown'): _string(data['homeTown']),
+        label('主要职业', 'Occupations'): _strings(
+          data['primaryOccupations'],
+        ).map((v) => aniListLabel(v, chinese: chinese)).join(' · '),
+        if (years.isNotEmpty)
+          label(
+            '活跃时期',
+            'Years active',
+          ): '${years.first} – ${years.length > 1 ? years.last : label('至今', 'present')}',
+      }..removeWhere((_, value) => value.isEmpty);
+    }
+
     return AniListProfile(
       ref: AniListRef.fromGraphQl(kind, data),
       description: _string(data['description']),
-      facts: facts,
+      facts: facts(true),
+      englishFacts: facts(false),
       aliases: _strings(names['alternative']),
       spoilerAliases: _strings(names['alternativeSpoiler']),
       hasVoiceRoles: hasCredits('characterMedia'),
@@ -327,8 +420,8 @@ class AniListMediaDetails {
     this.tags = const [],
     this.synonyms = const [],
     this.rankings = const [],
-    this.startDate = '',
-    this.endDate = '',
+    this.startDate = const AniListDate(),
+    this.endDate = const AniListDate(),
     this.chapters,
     this.volumes,
     this.hasMoreCharacters = false,
@@ -345,9 +438,9 @@ class AniListMediaDetails {
   final List<({String site, String url})> externalLinks;
   final List<({String name, int rank, bool spoiler, String description})> tags;
   final List<String> synonyms;
-  final List<String> rankings;
-  final String startDate;
-  final String endDate;
+  final List<AniListRanking> rankings;
+  final AniListDate startDate;
+  final AniListDate endDate;
   final int? chapters;
   final int? volumes;
   final bool hasMoreCharacters;
@@ -372,7 +465,7 @@ class AniListMediaDetails {
             AniListRef.fromGraphQl(
               AniListKind.studio,
               _object(edge['node']),
-              subtitle: edge['isMain'] == true ? '动画制作' : '出品',
+              subtitle: edge['isMain'] == true ? 'Animation' : 'Production',
             ),
       ],
       externalLinks: [
@@ -405,11 +498,15 @@ class AniListMediaDetails {
           if (rank['rank'] != null &&
               rank['season'] == null &&
               (rank['allTime'] == true || rank['year'] != null))
-            '${rank['allTime'] == true ? '历年' : rank['year']}${rank['type'] == 'RATED' ? '评分' : '人气'} #${rank['rank']}',
+            AniListRanking(
+              position: _asInt(rank['rank']),
+              rated: rank['type'] == 'RATED',
+              year: rank['allTime'] == true ? null : _asInt(rank['year']),
+            ),
       ],
       synonyms: _strings(data['synonyms']),
-      startDate: aniListDate(data['startDate']),
-      endDate: aniListDate(data['endDate']),
+      startDate: AniListDate.fromGraphQl(data['startDate']),
+      endDate: AniListDate.fromGraphQl(data['endDate']),
       chapters: data['chapters'] as int?,
       volumes: data['volumes'] as int?,
       hasMoreCharacters: hasNext('characters'),
@@ -472,77 +569,103 @@ const aniListGenres = {
   'Thriller': '惊悚',
 };
 
-String aniListLabel(String value) =>
-    aniListGenres[value] ??
-    const {
-      'MAIN': '主角',
-      'SUPPORTING': '配角',
-      'BACKGROUND': '背景角色',
-      'FINISHED': '已完结',
-      'RELEASING': '连载中',
-      'NOT_YET_RELEASED': '未开播',
-      'CANCELLED': '已取消',
-      'HIATUS': '暂停中',
-      'WINTER': '冬季',
-      'SPRING': '春季',
-      'SUMMER': '夏季',
-      'FALL': '秋季',
-      'MOVIE': '剧场版',
-      'TV_SHORT': '短篇动画',
-      'SPECIAL': '特别篇',
-      'MUSIC': '音乐',
-      'NOVEL': '小说',
-      'ONE_SHOT': '短篇漫画',
-      'MANGA': '漫画',
-      'ORIGINAL': '原创',
-      'LIGHT_NOVEL': '轻小说',
-      'VISUAL_NOVEL': '视觉小说',
-      'VIDEO_GAME': '游戏',
-      'WEB_NOVEL': '网络小说',
-      'ADAPTATION': '改编',
-      'PREQUEL': '前作',
-      'SEQUEL': '续作',
-      'PARENT': '本篇',
-      'SIDE_STORY': '外传',
-      'CHARACTER': '角色相关',
-      'SUMMARY': '总集篇',
-      'ALTERNATIVE': '其他版本',
-      'SPIN_OFF': '衍生',
-      'OTHER': '其他',
-      'SOURCE': '原作',
-      'COMPILATION': '合集',
-      'CONTAINS': '收录',
-      'Japanese': '日语',
-      'English': '英语',
-      'Korean': '韩语',
-      'Spanish': '西班牙语',
-      'French': '法语',
-      'German': '德语',
-      'Italian': '意大利语',
-      'Portuguese': '葡萄牙语',
-      'Hebrew': '希伯来语',
-      'Hungarian': '匈牙利语',
-      'Voice Actor': '配音演员',
-      'Director': '导演',
-      'Episode Director': '分集导演',
-      'Series Composition': '系列构成',
-      'Original Creator': '原作',
-      'Story': '原作',
-      'Art': '作画',
-      'Story & Art': '编绘',
-      'Character Design': '角色设计',
-      'Animation Director': '作画监督',
-      'Chief Animation Director': '总作画监督',
-      'Sound Director': '音响监督',
-      'Original Character Design': '角色原案',
-      'Key Animation': '原画',
-      'Music': '音乐',
-      'Producer': '制片人',
-      'Storyboard': '分镜',
-      'Script': '剧本',
-      'Art Director': '美术监督',
-      'Color Design': '色彩设计',
-      'Editing': '剪辑',
-      'Director of Photography': '摄影监督',
-    }[value] ??
-    value.replaceAll('_', ' ');
+/// Only format API metadata. Usernames, titles and posts are kept verbatim.
+String aniListLabel(String value, {required bool chinese}) {
+  if (value.contains(' · ')) {
+    return value
+        .split(' · ')
+        .map((part) => aniListLabel(part, chinese: chinese))
+        .join(' · ');
+  }
+  if (!chinese) {
+    if (value.length < 2 ||
+        value.toUpperCase() != value ||
+        const {'TV', 'OVA', 'ONA', 'CGI', '3D', '2D'}.contains(value)) {
+      return value;
+    }
+    return const {
+          'TV_SHORT': 'TV short',
+          'NOT_YET_RELEASED': 'Not yet released',
+          'SPIN_OFF': 'Spin-off',
+          'ONE_SHOT': 'One-shot',
+          'RELEASING': 'Releasing',
+        }[value] ??
+        value[0] + value.substring(1).toLowerCase().replaceAll('_', ' ');
+  }
+  return aniListGenres[value] ??
+      aniListVoiceLanguages[value] ??
+      const {
+        'Animation': '动画制作',
+        'Production': '出品',
+        'MAIN': '主角',
+        'SUPPORTING': '配角',
+        'BACKGROUND': '背景角色',
+        'FINISHED': '已完结',
+        'RELEASING': '连载中',
+        'NOT_YET_RELEASED': '未开播',
+        'CANCELLED': '已取消',
+        'HIATUS': '暂停中',
+        'WINTER': '冬季',
+        'SPRING': '春季',
+        'SUMMER': '夏季',
+        'FALL': '秋季',
+        'MOVIE': '剧场版',
+        'TV_SHORT': '短篇动画',
+        'SPECIAL': '特别篇',
+        'MUSIC': '音乐',
+        'NOVEL': '小说',
+        'ONE_SHOT': '短篇漫画',
+        'MANGA': '漫画',
+        'ORIGINAL': '原创',
+        'LIGHT_NOVEL': '轻小说',
+        'VISUAL_NOVEL': '视觉小说',
+        'VIDEO_GAME': '游戏',
+        'WEB_NOVEL': '网络小说',
+        'ADAPTATION': '改编',
+        'PREQUEL': '前作',
+        'SEQUEL': '续作',
+        'PARENT': '本篇',
+        'SIDE_STORY': '外传',
+        'CHARACTER': '角色相关',
+        'SUMMARY': '总集篇',
+        'ALTERNATIVE': '其他版本',
+        'SPIN_OFF': '衍生',
+        'OTHER': '其他',
+        'SOURCE': '原作',
+        'COMPILATION': '合集',
+        'CONTAINS': '收录',
+        'Japanese': '日语',
+        'English': '英语',
+        'Korean': '韩语',
+        'Spanish': '西班牙语',
+        'French': '法语',
+        'German': '德语',
+        'Italian': '意大利语',
+        'Portuguese': '葡萄牙语',
+        'Hebrew': '希伯来语',
+        'Hungarian': '匈牙利语',
+        'Voice Actor': '配音演员',
+        'Director': '导演',
+        'Episode Director': '分集导演',
+        'Series Composition': '系列构成',
+        'Original Creator': '原作',
+        'Story': '原作',
+        'Art': '作画',
+        'Story & Art': '编绘',
+        'Character Design': '角色设计',
+        'Animation Director': '作画监督',
+        'Chief Animation Director': '总作画监督',
+        'Sound Director': '音响监督',
+        'Original Character Design': '角色原案',
+        'Key Animation': '原画',
+        'Music': '音乐',
+        'Producer': '制片人',
+        'Storyboard': '分镜',
+        'Script': '剧本',
+        'Art Director': '美术监督',
+        'Color Design': '色彩设计',
+        'Editing': '剪辑',
+        'Director of Photography': '摄影监督',
+      }[value] ??
+      value.replaceAll('_', ' ');
+}

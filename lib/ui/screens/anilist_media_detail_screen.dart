@@ -3,6 +3,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/cast.dart';
@@ -50,7 +52,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       includeRichDetails: true,
     );
     if (media == null || media.id <= 0 || media.id != widget.mediaId) {
-      throw StateError('未找到这部作品');
+      throw LocalizedStateError('未找到这部作品', 'Title not found');
     }
     return media;
   }
@@ -100,7 +102,15 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       }
       if (!mounted) return;
       if (candidates.isEmpty) {
-        aniListToast(context, failed ? '搜索播放源失败，请稍后重试' : '当前片源未找到这部作品');
+        aniListToast(
+          context,
+          failed
+              ? context.tr(
+                  '搜索播放源失败，请稍后重试',
+                  'Couldn’t search sources. Try again later.',
+                )
+              : context.tr('当前片源未找到这部作品', 'No match from this source'),
+        );
         return;
       }
       final exact = candidates.values.where(
@@ -121,7 +131,15 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           automatic = null;
           aniListToast(
             context,
-            candidates.isEmpty ? '片源详情加载失败，请稍后重试' : '该片源暂时不可用，请选择其他片源',
+            candidates.isEmpty
+                ? context.tr(
+                    '片源详情加载失败，请稍后重试',
+                    'Couldn’t load this source. Try again later.',
+                  )
+                : context.tr(
+                    '该片源暂时不可用，请选择其他片源',
+                    'This source is unavailable. Try another one.',
+                  ),
           );
           continue;
         }
@@ -130,7 +148,13 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         if (query.conflict) {
           candidates.remove(item.infoUrl);
           automatic = null;
-          aniListToast(context, '片源与所选 AniList 作品不一致，已排除该片源');
+          aniListToast(
+            context,
+            context.tr(
+              '片源与所选 AniList 作品不一致，已排除该片源',
+              'This source doesn’t match the selected AniList title and was skipped.',
+            ),
+          );
           continue;
         }
         if (automatic != null &&
@@ -156,7 +180,15 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         return;
       }
     } catch (_) {
-      if (mounted) aniListToast(context, '搜索播放源失败，请稍后重试');
+      if (mounted) {
+        aniListToast(
+          context,
+          context.tr(
+            '搜索播放源失败，请稍后重试',
+            'Couldn’t search sources. Try again later.',
+          ),
+        );
+      }
     } finally {
       if (mounted && _findingSource) setState(() => _findingSource = false);
     }
@@ -165,7 +197,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
   Future<AnimeCardItem?> _chooseSource(Iterable<AnimeCardItem> candidates) =>
       showNouveauGlassBottomSheet<AnimeCardItem>(
         context: context,
-        title: '选择匹配的番剧',
+        title: context.tr('选择匹配的番剧', 'Choose a match'),
         titleIcon: Icons.movie_filter_outlined,
         child: Builder(
           builder: (sheet) => Column(
@@ -219,7 +251,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     pushAniListPage(
       context,
       AniListPageScaffold(
-        title: key == 'genre' ? aniListLabel(name) : name,
+        title: key == 'genre'
+            ? aniListLabel(name, chinese: context.isChinese)
+            : name,
         child: AniListDiscover(
           controller: controller,
           initialKind: media.kind,
@@ -258,7 +292,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       children: [
         NouveauDetailHeroHeader(
           title: widget.initialTitle.isEmpty
-              ? widget.initialKind.label
+              ? widget.initialKind.nameFor(chinese: context.isChinese)
               : widget.initialTitle,
           posterUrl: widget.initialCoverUrl,
           backdropUrl: widget.initialCoverUrl,
@@ -295,19 +329,29 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         ? media.coverUrl
         : widget.initialCoverUrl;
     final facts = [
-      if (media.format.isNotEmpty) aniListLabel(media.format),
+      if (media.format.isNotEmpty)
+        aniListLabel(media.format, chinese: context.isChinese),
       if (media.seasonYear != null)
-        '${media.seasonYear} ${aniListLabel(media.season)}'.trim(),
+        context.isChinese
+            ? '${media.seasonYear} ${aniListLabel(media.season, chinese: context.isChinese)}'
+                  .trim()
+            : '${aniListLabel(media.season, chinese: context.isChinese)} ${media.seasonYear}'
+                  .trim(),
       if (media.averageScore != null) '★ ${media.averageScore}%',
-      if (media.total != null) '${media.total} ${media.isManga ? '话' : '集'}',
-      if (details.volumes != null) '${details.volumes} 卷',
-      if (media.status.isNotEmpty) aniListLabel(media.status),
+      if (media.total != null)
+        '${media.total} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}',
+      if (details.volumes != null)
+        (context.isChinese
+            ? '${details.volumes} 卷'
+            : '${details.volumes} volumes'),
+      if (media.status.isNotEmpty)
+        aniListLabel(media.status, chinese: context.isChinese),
     ];
     final trackLabel = !controller.isAniListAuthenticated
-        ? '连接 AniList'
+        ? context.tr('连接 AniList', 'Connect AniList')
         : entry == null
-        ? '加入列表'
-        : '${entry.status.labelFor(media.kind)} · ${entry.progress} ${media.isManga ? '话' : '集'}';
+        ? context.tr('加入列表', 'Add to list')
+        : '${entry.status.labelFor(media.kind, chinese: context.isChinese)} · ${entry.progress} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}';
     Widget padded(Widget child, {double top = 0, double bottom = 0}) => Padding(
       padding: EdgeInsets.fromLTRB(inset, top, inset, bottom),
       child: child,
@@ -335,8 +379,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             primaryActionLabel: media.isManga
                 ? trackLabel
                 : _findingSource
-                ? '正在匹配片源…'
-                : '在 Shiori 搜源观看',
+                ? context.tr('正在匹配片源…', 'Finding sources…')
+                : context.tr('在 Shiori 搜源观看', 'Find in Shiori'),
             primaryActionIcon: media.isManga
                 ? Icons.collections_bookmark_outlined
                 : Icons.play_arrow_rounded,
@@ -349,7 +393,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             topTrailingWidget: cover.isEmpty
                 ? null
                 : IconButton(
-                    tooltip: '查看封面',
+                    tooltip: context.tr('查看封面', 'View cover'),
                     icon: const Icon(
                       Icons.fullscreen_rounded,
                       color: Colors.white,
@@ -375,31 +419,44 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     onTap: () => _tracking(media),
                   ),
                 AniListFavouriteButton(controller: controller, ref: media.ref),
-                if (media.trailerUrl.isNotEmpty)
-                  NouveauTheaterRoutePill(
-                    icon: Icons.play_circle_outline_rounded,
-                    iconColor: scheme.primary,
-                    label: 'PV 预告',
-                    onTap: () =>
-                        openAniListUrl(context, controller, media.trailerUrl),
-                  ),
-                NouveauTheaterRoutePill(
-                  icon: Icons.share_rounded,
-                  iconColor: scheme.primary,
-                  label: '分享',
-                  onTap: () => shareAniList(
-                    context,
-                    controller,
-                    title: title,
-                    url: media.siteUrl,
-                    subject: media.isManga ? '漫画' : '番剧',
-                    score: media.averageScore == null
-                        ? null
-                        : '${media.averageScore}%',
-                    malUrl: media.idMal == null
-                        ? null
-                        : 'https://myanimelist.net/${media.kind.name}/${media.idMal}',
-                  ),
+                // Keep the two sharing / preview controls together when
+                // a longer translated label forces the actions to wrap.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (media.trailerUrl.isNotEmpty)
+                      NouveauTheaterRoutePill(
+                        icon: Icons.play_circle_outline_rounded,
+                        iconColor: scheme.primary,
+                        label: context.tr('PV 预告', 'Trailer'),
+                        onTap: () => openAniListUrl(
+                          context,
+                          controller,
+                          media.trailerUrl,
+                        ),
+                      ),
+                    NouveauTheaterRoutePill(
+                      icon: Icons.share_rounded,
+                      iconColor: scheme.primary,
+                      label: context.tr('分享', 'Share'),
+                      onTap: () => shareAniList(
+                        context,
+                        controller,
+                        title: title,
+                        url: media.siteUrl,
+                        subject: media.isManga
+                            ? context.tr('漫画', 'Manga')
+                            : context.tr('番剧', 'anime'),
+                        score: media.averageScore == null
+                            ? null
+                            : '${media.averageScore}%',
+                        malUrl: media.idMal == null
+                            ? null
+                            : 'https://myanimelist.net/${media.kind.name}/${media.idMal}',
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -408,7 +465,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           if (media.nextAiringAt != null && media.nextAiringEpisode != null)
             padded(
               Text(
-                '第 ${media.nextAiringEpisode} 集预计于 ${aniListTime(media.nextAiringAt!)} 播出',
+                (context.isChinese
+                    ? '第 ${media.nextAiringEpisode} 集预计于 ${aniListTime(context, media.nextAiringAt!)} 播出'
+                    : 'Episode ${media.nextAiringEpisode} airs ${aniListTime(context, media.nextAiringAt!)}'),
                 style: Theme.of(
                   context,
                 ).textTheme.labelMedium?.copyWith(color: scheme.primary),
@@ -417,7 +476,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             ),
           if (media.description.isNotEmpty ||
               details.descriptionHtml.isNotEmpty) ...[
-            heading('作品简介', Icons.auto_stories_rounded),
+            heading(context.tr('作品简介', 'Synopsis'), Icons.auto_stories_rounded),
             padded(
               details.descriptionHtml.isEmpty
                   ? NouveauExpandableText(text: media.description)
@@ -442,22 +501,24 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               staff: true,
             ),
           if (media.relations.isNotEmpty) ...[
-            heading('关联系列', Icons.timeline_rounded),
+            heading(context.tr('关联系列', 'Relations'), Icons.timeline_rounded),
             _related(context, inset, media.relations),
           ],
           if (recommendations.isNotEmpty) ...[
             heading(
-              '社区推荐',
+              context.tr('社区推荐', 'Community picks'),
               Icons.auto_awesome_rounded,
               trailing: NouveauSectionLinkPill(
-                label: details.recommendationBlocked ? '全部' : '全部与投票',
+                label: details.recommendationBlocked
+                    ? context.tr('全部', 'All')
+                    : context.tr('全部与投票', 'View all & vote'),
                 onTap: () =>
                     _openSection(media, AniListMediaTab.recommendations),
               ),
             ),
             _related(context, inset, recommendations),
           ],
-          heading('社区', Icons.forum_outlined),
+          heading(context.tr('社区', 'Community'), Icons.forum_outlined),
           padded(
             PrismGroupedCard(
               children: [
@@ -470,13 +531,27 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                 ])
                   PrismListRow(
                     leading: PrismGlyphBadge(icon: tab.icon),
-                    title: tab.label,
+                    title: tab.label(context),
                     subtitle: switch (tab) {
                       AniListMediaTab.reviews =>
-                        details.reviewBlocked ? '阅读评价与投票' : '阅读、撰写长评与投票',
-                      AniListMediaTab.recommendations => '为喜欢这部作品的人推荐相似作品',
-                      AniListMediaTab.stats => '查看状态与评分分布',
-                      _ => '查看最新动态和讨论串',
+                        details.reviewBlocked
+                            ? context.tr('阅读评价与投票', 'Read and rate reviews')
+                            : context.tr(
+                                '阅读、撰写长评与投票',
+                                'Read, write and rate reviews',
+                              ),
+                      AniListMediaTab.recommendations => context.tr(
+                        '为喜欢这部作品的人推荐相似作品',
+                        'Recommend similar titles to fans',
+                      ),
+                      AniListMediaTab.stats => context.tr(
+                        '查看状态与评分分布',
+                        'View status and score distributions',
+                      ),
+                      _ => context.tr(
+                        '查看最新动态和讨论串',
+                        'See recent activity and threads',
+                      ),
                     },
                     trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: () => _openSection(media, tab),
@@ -484,16 +559,19 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               ],
             ),
           ),
-          heading('作品档案', Icons.inventory_2_outlined),
+          heading(
+            context.tr('作品档案', 'Information'),
+            Icons.inventory_2_outlined,
+          ),
           padded(_archive(context, media)),
           if (media.genres.isNotEmpty ||
               details.tags.isNotEmpty ||
               media.tags.isNotEmpty) ...[
-            heading('题材与标签', Icons.tag_rounded),
+            heading(context.tr('题材与标签', 'Genres & tags'), Icons.tag_rounded),
             padded(_tags(context, media)),
           ],
           if (details.externalLinks.isNotEmpty) ...[
-            heading('相关链接', Icons.link_rounded),
+            heading(context.tr('相关链接', 'External links'), Icons.link_rounded),
             padded(
               Wrap(
                 spacing: 8,
@@ -520,15 +598,33 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
   Widget _archive(BuildContext context, AniListMediaInfo media) {
     final details = media.details;
     final facts = <String, String>{
-      if (media.nativeTitle.isNotEmpty) '原名': media.nativeTitle,
-      if (media.romajiTitle.isNotEmpty) '罗马音': media.romajiTitle,
-      if (media.englishTitle.isNotEmpty) '英文名': media.englishTitle,
-      if (details.startDate.isNotEmpty) '开始日期': details.startDate,
-      if (details.endDate.isNotEmpty) '结束日期': details.endDate,
-      if (media.duration != null) '单集时长': '${media.duration} 分钟',
-      if (media.source.isNotEmpty) '来源': aniListLabel(media.source),
-      if (media.popularity != null) '人气': '${media.popularity}',
-      if (media.meanScore != null) '平均分': '${media.meanScore}%',
+      if (media.nativeTitle.isNotEmpty)
+        context.tr('原名', 'Native'): media.nativeTitle,
+      if (media.romajiTitle.isNotEmpty)
+        context.tr('罗马音', 'Romaji'): media.romajiTitle,
+      if (media.englishTitle.isNotEmpty)
+        context.tr('英文名', 'English'): media.englishTitle,
+      if (details.startDate.isNotEmpty)
+        context.tr('开始日期', 'Start date'): details.startDate.format(
+          chinese: context.isChinese,
+        ),
+      if (details.endDate.isNotEmpty)
+        context.tr('结束日期', 'End date'): details.endDate.format(
+          chinese: context.isChinese,
+        ),
+      if (media.duration != null)
+        context.tr('单集时长', 'Duration'): (context.isChinese
+            ? '${media.duration} 分钟'
+            : '${media.duration} min'),
+      if (media.source.isNotEmpty)
+        context.tr('来源', 'Source'): aniListLabel(
+          media.source,
+          chinese: context.isChinese,
+        ),
+      if (media.popularity != null)
+        context.tr('人气', 'Popularity'): '${media.popularity}',
+      if (media.meanScore != null)
+        context.tr('平均分', 'Mean score'): '${media.meanScore}%',
     };
     return NouveauVineCard(
       showVine: false,
@@ -539,7 +635,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           if (details.synonyms.isNotEmpty) ...[
             const SizedBox(height: 14),
             SelectableText(
-              '别名  ${details.synonyms.join(' · ')}',
+              (context.isChinese
+                  ? '别名  ${details.synonyms.join(' · ')}'
+                  : 'Synonyms  ${details.synonyms.join(' · ')}'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -549,8 +647,10 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               spacing: 8,
               runSpacing: 6,
               children: [
-                for (final label in details.rankings.take(4))
-                  NouveauFactPill(label: label),
+                for (final rank in details.rankings.take(4))
+                  NouveauFactPill(
+                    label: rank.format(chinese: context.isChinese),
+                  ),
               ],
             ),
           ],
@@ -562,7 +662,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               children: [
                 for (final studio in details.companies)
                   NouveauTheaterRoutePill(
-                    label: '${studio.subtitle} · ${studio.name}',
+                    label:
+                        '${aniListLabel(studio.subtitle, chinese: context.isChinese)} · ${studio.name}',
                     icon: Icons.apartment_rounded,
                     iconColor: context.nouveau.scheme.primary,
                     onTap: () => openAniListRef(context, controller, studio),
@@ -586,7 +687,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       children: [
         for (final genre in media.genres)
           NouveauTheaterRoutePill(
-            label: aniListLabel(genre),
+            label: aniListLabel(genre, chinese: context.isChinese),
             highlighted: true,
             onTap: () => _browse(media, 'genre', genre),
           ),
@@ -607,12 +708,16 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           ),
         if (!_showSpoilers && filtered.length > 6)
           NouveauSectionLinkPill(
-            label: _allTags ? '收起' : '更多标签',
+            label: _allTags
+                ? context.tr('收起', 'Show less')
+                : context.tr('更多标签', 'More tags'),
             onTap: () => setState(() => _allTags = !_allTags),
           ),
         if (all.any((e) => e.spoiler))
           NouveauSectionLinkPill(
-            label: _showSpoilers ? '隐藏剧透' : '显示剧透标签',
+            label: _showSpoilers
+                ? context.tr('隐藏剧透', 'Hide spoilers')
+                : context.tr('显示剧透标签', 'Show spoiler tags'),
             onTap: () => setState(() => _showSpoilers = !_showSpoilers),
           ),
       ],
@@ -636,12 +741,12 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           final item = items[i];
           final badge = item.relationType.isNotEmpty
               ? [
-                  aniListLabel(item.relationType),
-                  aniListLabel(item.format),
+                  aniListLabel(item.relationType, chinese: context.isChinese),
+                  aniListLabel(item.format, chinese: context.isChinese),
                 ].where((s) => s.isNotEmpty).join(' · ')
               : item.averageScore != null
               ? '★ ${item.averageScore}%'
-              : aniListLabel(item.format);
+              : aniListLabel(item.format, chinese: context.isChinese);
           return SizedBox(
             width: 124,
             child: NouveauPosterCard(

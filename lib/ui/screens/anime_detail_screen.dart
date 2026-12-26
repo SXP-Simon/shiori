@@ -4,6 +4,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/cast.dart';
@@ -137,7 +138,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   Future<void> _openAniListAction(WatchProgress? progress) async {
     final detail = _detail;
     if (detail == null) {
-      aniListToast(context, _loading ? '正在加载片源详情' : '请先重新加载片源详情');
+      aniListToast(
+        context,
+        _loading
+            ? context.tr('正在加载片源详情', 'Loading source details')
+            : context.tr('请先重新加载片源详情', 'Reload source details first'),
+      );
       return;
     }
     final query = aniListSourceQuery(
@@ -145,7 +151,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       origin: widget.aniListOrigin,
     );
     if (query.conflict) {
-      aniListToast(context, '片源与所选 AniList 作品不一致，已停用进度同步');
+      aniListToast(
+        context,
+        context.tr(
+          '片源与所选 AniList 作品不一致，已停用进度同步',
+          'This source doesn’t match the selected AniList title. Progress sync is off.',
+        ),
+      );
       return;
     }
     if (!widget.controller.isAniListAuthenticated) {
@@ -180,7 +192,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         pushAniListPage(
           context,
           AniListPageScaffold(
-            title: '选择匹配的 AniList 作品',
+            title: context.tr('选择匹配的 AniList 作品', 'Choose an AniList match'),
             child: AniListDiscover(
               controller: widget.controller,
               initialQuery: {'search': query.searchTitle},
@@ -190,8 +202,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         return;
       }
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('暂未在 AniList 匹配到该作品'),
+        SnackBar(
+          content: Text(
+            context.tr('暂未在 AniList 匹配到该作品', 'No match on AniList'),
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -242,8 +256,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               );
               if (posted == true && mounted) {
                 ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  const SnackBar(
-                    content: Text('已发布到 AniList 公开动态'),
+                  SnackBar(
+                    content: Text(
+                      context.tr(
+                        '已发布到 AniList 公开动态',
+                        'Posted publicly on AniList',
+                      ),
+                    ),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
@@ -363,9 +382,15 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         compact: true,
                         selected: widget.controller.titleLanguage,
                         onChanged: widget.controller.setTitleLanguage,
-                        options: const [
-                          PillOption(value: TitleLanguage.en, label: 'EN'),
-                          PillOption(value: TitleLanguage.jp, label: '日本語'),
+                        options: [
+                          const PillOption(
+                            value: TitleLanguage.en,
+                            label: 'EN',
+                          ),
+                          PillOption(
+                            value: TitleLanguage.jp,
+                            label: context.tr('日本語', 'Romaji'),
+                          ),
                         ],
                       ),
                       onBack: () => Navigator.of(context).maybePop(),
@@ -393,8 +418,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                        child: const PrismSectionHeader(
-                          title: '剧情简介',
+                        child: PrismSectionHeader(
+                          title: context.tr('剧情简介', 'Synopsis'),
                           icon: Icons.auto_stories_rounded,
                         ),
                       ),
@@ -492,8 +517,11 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 18, hPad, 0),
                         child: PrismListRow(
-                          title: '角色与声优暂未加载',
-                          subtitle: aniListError(_aniListError!),
+                          title: context.tr(
+                            '角色与声优暂未加载',
+                            'Couldn’t load the cast',
+                          ),
+                          subtitle: aniListError(context, _aniListError!),
                           leading: const PrismGlyphBadge(
                             icon: Icons.people_outline_rounded,
                           ),
@@ -510,9 +538,11 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
                         child: PrismSectionHeader(
-                          title: '系列观看顺序',
+                          title: context.tr('系列观看顺序', 'Watch order'),
                           icon: Icons.playlist_play_rounded,
-                          badge: '共 ${detail.watchOrder.length} 部',
+                          badge: (context.isChinese
+                              ? '共 ${detail.watchOrder.length} 部'
+                              : '${detail.watchOrder.length} titles'),
                         ),
                       ),
                     ),
@@ -581,7 +611,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   List<String> _buildFactChips(AnimeDetail? detail, AnimeCardItem? initial) {
     final chips = <String>[];
     if (detail != null) {
-      if (detail.type.trim().isNotEmpty) chips.add(detail.typeLabel);
+      if (detail.type.trim().isNotEmpty) {
+        chips.add(detail.typeLabel(context.appLanguage));
+      }
       if (detail.year.trim().isNotEmpty) chips.add(detail.year.trim());
       if (detail.score.trim().isNotEmpty) {
         chips.add('★ ${detail.score.trim()}');
@@ -598,7 +630,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       }
       if (detail.subCount > 0) chips.add('SUB ${detail.subCount}');
       if (detail.dubCount > 0) chips.add('DUB ${detail.dubCount}');
-      if (detail.status.trim().isNotEmpty) chips.add(detail.statusLabel);
+      if (detail.status.trim().isNotEmpty) {
+        chips.add(detail.statusLabel(context.appLanguage));
+      }
     } else if (initial != null) {
       if (initial.subCount > 0) chips.add('SUB ${initial.subCount}');
       if (initial.dubCount > 0) chips.add('DUB ${initial.dubCount}');
@@ -630,16 +664,20 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         ? null
         : widget.controller.aniListSession.entry(_anilistMedia!);
     final alLabel = entry != null
-        ? '${entry.status.labelZh} ${entry.progress}'
+        ? '${entry.status.labelFor(AniListKind.anime, chinese: context.isChinese)} ${entry.progress}'
         : widget.controller.isAniListAuthenticated
-        ? '同步 AniList'
+        ? context.tr('同步 AniList', 'Sync AniList')
         : 'AniList';
 
     final cacheLabel = activeCount > 0
-        ? '缓存中 ($activeCount)'
+        ? (context.isChinese
+              ? '缓存中 ($activeCount)'
+              : 'Downloading ($activeCount)')
         : cachedCount > 0
-        ? '离线缓存 ($cachedCount)'
-        : '离线缓存';
+        ? (context.isChinese
+              ? '离线缓存 ($cachedCount)'
+              : 'Downloads ($cachedCount)')
+        : context.tr('离线缓存', 'Download');
 
     return Wrap(
       spacing: 8,
@@ -668,7 +706,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         NouveauTheaterRoutePill(
           icon: Icons.share_rounded,
           iconColor: scheme.primary,
-          label: '分享',
+          label: context.tr('分享', 'Share'),
           onTap: () => _openShare(detail, title),
         ),
       ],
@@ -695,19 +733,22 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       for (final company in anilist?.details.companies ?? const <AniListRef>[])
         company.name.toLowerCase(): company,
     };
-    final durationText = detail.durationLabel(anilist);
-    final episodesText = detail.episodesLabel(anilist);
-    final partial = episodesText.startsWith('更新至 ');
+    final durationText = detail.durationLabel(anilist, context.appLanguage);
+    final episodesText = detail.episodesLabel(anilist, context.appLanguage);
+    final partial = episodesText.startsWith(context.tr('更新至 ', 'Through '));
     final airStatus = anilist != null && anilist.status.isNotEmpty
         ? [
-            aniListLabel(anilist.status),
-            if (partial && anilist.episodes != null) '共 ${anilist.episodes} 集',
+            aniListLabel(anilist.status, chinese: context.isChinese),
+            if (partial && anilist.episodes != null)
+              (context.isChinese
+                  ? '共 ${anilist.episodes} 集'
+                  : '${anilist.episodes} episodes'),
           ].join(' · ')
-        : detail.statusLabel;
+        : detail.statusLabel(context.appLanguage);
     final seasonText = detail.season.isNotEmpty
-        ? detail.seasonLabel
+        ? detail.seasonLabel(context.appLanguage)
         : (anilist != null && anilist.season.isNotEmpty
-              ? '${anilist.seasonYear ?? ''} ${aniListLabel(anilist.season)}'
+              ? '${anilist.seasonYear ?? ''} ${aniListLabel(anilist.season, chinese: context.isChinese)}'
                     .trim()
               : '');
 
@@ -721,15 +762,23 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     // Top 3 airy highlight metrics (strictly max 3 for breathing room).
     final highlights = <({String label, String value})>[
       if (detail.score.isNotEmpty)
-        (label: '评分', value: '${detail.score} / 10')
+        (label: context.tr('评分', 'Score'), value: '${detail.score} / 10')
       else if (anilist?.averageScore != null)
         (label: 'AniList', value: '${anilist!.averageScore}%'),
       if (seasonText.isNotEmpty)
-        (label: '季度', value: seasonText)
+        (label: context.tr('季度', 'Season'), value: seasonText)
       else if (detail.aired.isNotEmpty)
-        (label: '首播', value: detail.airedLabel),
+        (
+          label: context.tr('首播', 'Premiere'),
+          value: detail.airedLabel(context.appLanguage),
+        ),
       if (episodesText.isNotEmpty)
-        (label: partial ? '片源进度' : '集数', value: episodesText),
+        (
+          label: partial
+              ? context.tr('片源进度', 'Available')
+              : context.tr('集数', 'Episodes'),
+          value: episodesText,
+        ),
     ];
 
     final validRated =
@@ -747,24 +796,42 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               anilist.favourites;
     final detailRows = <({String label, String value})>[
       if (detail.aired.isNotEmpty && seasonText.isNotEmpty)
-        (label: '首播日期', value: detail.airedLabel),
-      if (airStatus.isNotEmpty) (label: '放送状态', value: airStatus),
-      if (studios.isNotEmpty) (label: '制作公司', value: studios.join(' / ')),
-      if (durationText.isNotEmpty) (label: '单集时长', value: durationText),
-      if (validRated) (label: '分级', value: detail.rated.trim()),
+        (
+          label: context.tr('首播日期', 'Premiered'),
+          value: detail.airedLabel(context.appLanguage),
+        ),
+      if (airStatus.isNotEmpty)
+        (label: context.tr('放送状态', 'Status'), value: airStatus),
+      if (studios.isNotEmpty)
+        (label: context.tr('制作公司', 'Studio'), value: studios.join(' / ')),
+      if (durationText.isNotEmpty)
+        (label: context.tr('单集时长', 'Duration'), value: durationText),
+      if (validRated)
+        (label: context.tr('分级', 'Rating'), value: detail.rated.trim()),
       if (anilist?.averageScore != null && detail.score.isNotEmpty)
-        (label: 'AniList 均分', value: '${anilist!.averageScore}%'),
+        (
+          label: context.tr('AniList 均分', 'AniList score'),
+          value: '${anilist!.averageScore}%',
+        ),
       if (anilist?.popularity != null || favouriteCount != null)
         (
-          label: '社区热度',
+          label: context.tr('社区热度', 'Popularity'),
           value: [
             if (anilist?.popularity != null)
-              '${aniListCount(anilist!.popularity!)} 追番',
-            if (favouriteCount != null) '${aniListCount(favouriteCount)} 喜欢',
+              (context.isChinese
+                  ? '${aniListCount(context, anilist!.popularity!)} 追番'
+                  : '${aniListCount(context, anilist!.popularity!)} on lists'),
+            if (favouriteCount != null)
+              (context.isChinese
+                  ? '${aniListCount(context, favouriteCount)} 喜欢'
+                  : '${aniListCount(context, favouriteCount)} favorites'),
           ].join(' · '),
         ),
       if (anilist?.source.isNotEmpty ?? false)
-        (label: '原作来源', value: aniListLabel(anilist!.source)),
+        (
+          label: context.tr('原作来源', 'Adapted from'),
+          value: aniListLabel(anilist!.source, chinese: context.isChinese),
+        ),
       for (final entry in detail.extraFacts.entries)
         (label: entry.key, value: entry.value),
     ];
@@ -790,7 +857,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
     return PrismGroupedCard(
       header: PrismSectionHeader(
-        title: '番剧档案',
+        title: context.tr('番剧档案', 'Details'),
         icon: Icons.info_outline_rounded,
         badge: studios.isNotEmpty ? studios.first : null,
       ),
@@ -827,7 +894,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child:
-                            detailRows[i].label == '制作公司' &&
+                            detailRows[i].label ==
+                                    context.tr('制作公司', 'Studio') &&
                                 companies.isNotEmpty
                             ? Wrap(
                                 alignment: WrapAlignment.end,
@@ -873,11 +941,14 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     for (final g in genres)
                       if (anilist != null && anilist.genres.contains(g))
                         NouveauTheaterRoutePill(
-                          label: aniListLabel(g),
+                          label: aniListLabel(g, chinese: context.isChinese),
                           onTap: () => pushAniListPage(
                             context,
                             AniListPageScaffold(
-                              title: aniListLabel(g),
+                              title: aniListLabel(
+                                g,
+                                chinese: context.isChinese,
+                              ),
                               child: AniListDiscover(
                                 controller: widget.controller,
                                 initialQuery: {'genre': g},
@@ -886,14 +957,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                           ),
                         )
                       else
-                        NouveauFactPill(label: aniListLabel(g)),
+                        NouveauFactPill(
+                          label: aniListLabel(g, chinese: context.isChinese),
+                        ),
                   ],
                 ),
               ],
               if (jpName.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(
-                  '原名',
+                  context.tr('原名', 'Native'),
                   style: textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -936,7 +1009,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       NouveauTheaterRoutePill(
                         icon: Icons.play_circle_outline_rounded,
                         iconColor: scheme.primary,
-                        label: 'PV 预告',
+                        label: context.tr('PV 预告', 'Trailer'),
                         onTap: () =>
                             ShioriShare.openWithFeedback(context, trailerUrl),
                       ),
@@ -964,19 +1037,26 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             : episodes.first.watchUrl;
       }
       return (
-        label: '继续观看 · EP ${progress.episodeNumber}',
+        label: (context.isChinese
+            ? '继续观看 · EP ${progress.episodeNumber}'
+            : 'Resume · EP ${progress.episodeNumber}'),
         watchUrl: targetUrl,
       );
     }
     if (episodes.isNotEmpty) {
       return (
-        label: '立即播放 · EP ${episodes.first.number}',
+        label: (context.isChinese
+            ? '立即播放 · EP ${episodes.first.number}'
+            : 'Play · EP ${episodes.first.number}'),
         watchUrl: episodes.first.watchUrl,
       );
     }
     if (initial != null && initial.directWatchUrl.isNotEmpty) {
-      return (label: '立即播放 · EP 1', watchUrl: initial.directWatchUrl);
+      return (
+        label: context.tr('立即播放 · EP 1', 'Play · EP 1'),
+        watchUrl: initial.directWatchUrl,
+      );
     }
-    return (label: '立即播放 · EP 1', watchUrl: '');
+    return (label: context.tr('立即播放 · EP 1', 'Play · EP 1'), watchUrl: '');
   }
 }

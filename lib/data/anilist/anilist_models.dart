@@ -20,16 +20,29 @@ enum AniListMediaStatus {
   final String apiValue;
   final String labelZh;
 
-  String labelFor(AniListKind kind) => kind != AniListKind.manga
-      ? labelZh
-      : switch (this) {
-          current => '在读',
-          planning => '想读',
-          completed => '读完',
-          paused => '搁置',
-          dropped => '弃读',
-          repeating => '重读',
-        };
+  String labelFor(AniListKind kind, {required bool chinese}) {
+    if (!chinese) {
+      final reading = kind == AniListKind.manga;
+      return switch (this) {
+        current => reading ? 'Reading' : 'Watching',
+        planning => reading ? 'Plan to read' : 'Plan to watch',
+        completed => 'Completed',
+        paused => 'Paused',
+        dropped => 'Dropped',
+        repeating => reading ? 'Rereading' : 'Rewatching',
+      };
+    }
+    return kind != AniListKind.manga
+        ? labelZh
+        : switch (this) {
+            current => '在读',
+            planning => '想读',
+            completed => '读完',
+            paused => '搁置',
+            dropped => '弃读',
+            repeating => '重读',
+          };
+  }
 
   static AniListMediaStatus? fromApi(String? raw) {
     if (raw == null) return null;

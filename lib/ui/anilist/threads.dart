@@ -1,23 +1,23 @@
 part of 'community.dart';
 
-const _forumCategories = {
-  '': '全部分类',
-  '7': '综合',
-  '1': '动画',
-  '2': '漫画',
-  '5': '新作讨论',
-  '13': '站务公告',
-  '19': '活动',
-  '8': '新闻',
-  '9': '音乐',
-  '10': '游戏',
-  '4': '视觉小说',
-  '3': '轻小说',
-  '16': '论坛游戏',
-  '15': '推荐',
-  '11': '意见反馈',
-  '12': '问题报告',
-  '18': 'AniList 应用',
+Map<String, String> _forumCategories(BuildContext context) => {
+  '': context.tr('全部分类', 'All categories'),
+  '7': context.tr('综合', 'General'),
+  '1': context.tr('动画', 'Anime'),
+  '2': context.tr('漫画', 'Manga'),
+  '5': context.tr('新作讨论', 'New releases'),
+  '13': context.tr('站务公告', 'Announcements'),
+  '19': context.tr('活动', 'Events'),
+  '8': context.tr('新闻', 'News'),
+  '9': context.tr('音乐', 'Music'),
+  '10': context.tr('游戏', 'Gaming'),
+  '4': context.tr('视觉小说', 'Visual novels'),
+  '3': context.tr('轻小说', 'Light novels'),
+  '16': context.tr('论坛游戏', 'Forum games'),
+  '15': context.tr('推荐', 'Recommendations'),
+  '11': context.tr('意见反馈', 'Feedback'),
+  '12': context.tr('问题报告', 'Bug reports'),
+  '18': context.tr('AniList 应用', 'AniList apps'),
 };
 
 class AniListThreads extends StatefulWidget {
@@ -43,7 +43,8 @@ class AniListThreads extends StatefulWidget {
 }
 
 class _AniListThreadsState extends State<AniListThreads> {
-  late String _category = _forumCategories.containsKey(widget.initialCategory)
+  late String _category =
+      _forumCategories(context).containsKey(widget.initialCategory)
       ? widget.initialCategory
       : '';
   late String _sort = widget.newest ? 'ID_DESC' : 'REPLIED_AT_DESC';
@@ -100,7 +101,7 @@ class _AniListThreadsState extends State<AniListThreads> {
                   padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
                   child: NouveauSearchBar(
                     controller: _input,
-                    hintText: '搜索讨论串',
+                    hintText: context.tr('搜索讨论串', 'Search threads'),
                     onChanged: (value) {
                       _debounce?.cancel();
                       _debounce = Timer(
@@ -125,7 +126,7 @@ class _AniListThreadsState extends State<AniListThreads> {
                     _search,
                   ),
                   bottom: widget.bottom,
-                  emptyLabel: '没有匹配的讨论串',
+                  emptyLabel: context.tr('没有匹配的讨论串', 'No matching threads'),
                   header: Padding(
                     padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
                     child: Wrap(
@@ -133,28 +134,34 @@ class _AniListThreadsState extends State<AniListThreads> {
                       runSpacing: 6,
                       children: [
                         AniListPicker(
-                          title: '主题排序',
+                          title: context.tr('主题排序', 'Sort threads'),
                           icon: Icons.sort_rounded,
                           values: {
-                            'REPLIED_AT_DESC': '最近活跃',
-                            'ID_DESC': '最新主题',
-                            'REPLY_COUNT_DESC': '回复最多',
-                            'VIEW_COUNT_DESC': '浏览最多',
+                            'REPLIED_AT_DESC': context.tr(
+                              '最近活跃',
+                              'Last active',
+                            ),
+                            'ID_DESC': context.tr('最新主题', 'Newest threads'),
+                            'REPLY_COUNT_DESC': context.tr(
+                              '回复最多',
+                              'Most replies',
+                            ),
+                            'VIEW_COUNT_DESC': context.tr('浏览最多', 'Most views'),
                             if (controller.isAniListAuthenticated)
-                              'subscribed': '已订阅',
+                              'subscribed': context.tr('已订阅', 'Subscribed'),
                           },
                           selected: subscribed ? _sort : sort,
                           onChanged: (v) => setState(() => _sort = v),
                         ),
                         AniListPicker(
-                          title: '讨论分类',
+                          title: context.tr('讨论分类', 'Category'),
                           icon: Icons.category_outlined,
-                          values: _forumCategories,
+                          values: _forumCategories(context),
                           selected: _category,
                           onChanged: (v) => setState(() => _category = v),
                         ),
                         NouveauTheaterRoutePill(
-                          label: '发起讨论',
+                          label: context.tr('发起讨论', 'New thread'),
                           icon: Icons.add_comment_outlined,
                           onTap: _compose,
                         ),

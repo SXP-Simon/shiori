@@ -5,6 +5,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/editor_tools.dart';
@@ -96,10 +98,13 @@ class _AccountSheet extends StatelessWidget {
     builder: (context, child) => epoch == controller.aniListSession.epoch
         ? child!
         : NouveauGlassBottomSheet(
-            title: '账号已变更，请重新打开',
+            title: context.tr(
+              '账号已变更，请重新打开',
+              'Your account changed. Reopen this page.',
+            ),
             titleIcon: Icons.manage_accounts_outlined,
             child: NouveauVineButton(
-              label: '关闭',
+              label: context.tr('关闭', 'Close'),
               onPressed: () => Navigator.of(context).pop(),
             ),
           ),
@@ -149,7 +154,14 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           ? AniListClient.developerSettingsUrl
           : AniListClient.buildAuthorizeUrl(cid),
     );
-    if (!opened && mounted) setState(() => _error = '无法打开浏览器，请稍后重试');
+    if (!opened && mounted) {
+      setState(
+        () => _error = context.tr(
+          '无法打开浏览器，请稍后重试',
+          'Couldn’t open the browser. Try again later.',
+        ),
+      );
+    }
   }
 
   Future<void> _submit() async {
@@ -182,7 +194,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = aniListError(e);
+        _error = aniListError(context, e);
         _busy = false;
       });
     }
@@ -194,7 +206,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
     final textTheme = Theme.of(context).textTheme;
 
     return NouveauGlassBottomSheet(
-      title: '连接 AniList',
+      title: context.tr('连接 AniList', 'Connect AniList'),
       titleIcon: Icons.sync_rounded,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -211,9 +223,12 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                   _mode = v;
                   _error = null;
                 }),
-                options: const [
-                  PillOption(value: 0, label: '授权同步'),
-                  PillOption(value: 1, label: '公开只读'),
+                options: [
+                  PillOption(
+                    value: 0,
+                    label: context.tr('授权同步', 'Sign in to sync'),
+                  ),
+                  PillOption(value: 1, label: context.tr('公开只读', 'Read-only')),
                 ],
               ),
             ),
@@ -221,7 +236,10 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           const SizedBox(height: 14),
           if (_mode == 0) ...[
             Text(
-              '可直接粘贴 Access Token 或授权返回地址。首次授权请在 AniList 创建应用，填入下方 Redirect URL，再用 Client ID 获取 Token。',
+              context.tr(
+                '可直接粘贴 Access Token 或授权返回地址。首次授权请在 AniList 创建应用，填入下方 Redirect URL，再用 Client ID 获取 Token。',
+                'Paste an access token or redirect URL. First time? Create an app on AniList with the redirect URL below, then enter its client ID to get a token.',
+              ),
               style: textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
                 height: 1.45,
@@ -239,12 +257,17 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                   ),
                 ),
                 IconButton(
-                  tooltip: '复制回调地址',
+                  tooltip: context.tr('复制回调地址', 'Copy redirect URL'),
                   onPressed: () async {
                     await Clipboard.setData(
                       const ClipboardData(text: AniListClient.pinRedirectUrl),
                     );
-                    if (context.mounted) aniListToast(context, '已复制回调地址');
+                    if (context.mounted) {
+                      aniListToast(
+                        context,
+                        context.tr('已复制回调地址', 'Redirect URL copied'),
+                      );
+                    }
                   },
                   icon: const Icon(Icons.copy_rounded, size: 17),
                 ),
@@ -262,9 +285,12 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                       onChanged: (_) => setState(() {}),
                       keyboardType: TextInputType.number,
                       style: textTheme.labelMedium,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         isDense: true,
-                        hintText: 'AniList Client ID（可选）',
+                        hintText: context.tr(
+                          'AniList Client ID（可选）',
+                          'AniList client ID (optional)',
+                        ),
                         filled: false,
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
@@ -276,7 +302,9 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                   TextButton(
                     onPressed: _busy ? null : _openOAuthPage,
                     child: Text(
-                      _clientIdCtrl.text.trim().isEmpty ? '创建应用' : '获取 Token',
+                      _clientIdCtrl.text.trim().isEmpty
+                          ? context.tr('创建应用', 'Create app')
+                          : context.tr('获取 Token', 'Get token'),
                     ),
                   ),
                 ],
@@ -297,9 +325,12 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                   fontFamily: 'monospace',
                   color: scheme.onSurface,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  hintText: '粘贴 Access Token 或授权返回地址…',
+                  hintText: context.tr(
+                    '粘贴 Access Token 或授权返回地址…',
+                    'Paste an access token or redirect URL…',
+                  ),
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -311,8 +342,14 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           ] else ...[
             Text(
               widget.controller.isAniListAuthenticated
-                  ? '切换为只读会断开当前授权。仅查看他人主页，请到发现页搜索用户。'
-                  : '输入公开用户名即可查看列表、喜欢和动态。同步与点赞需要授权。',
+                  ? context.tr(
+                      '切换为只读会断开当前授权。仅查看他人主页，请到发现页搜索用户。',
+                      'Switching to read-only disconnects your account. To browse other profiles, search for a user in Discover.',
+                    )
+                  : context.tr(
+                      '输入公开用户名即可查看列表、喜欢和动态。同步与点赞需要授权。',
+                      'Enter a public username to browse lists, favorites and activity. Sign in to sync or like posts.',
+                    ),
               style: textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
                 height: 1.45,
@@ -325,9 +362,9 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                 enabled: !_busy,
                 onSubmitted: (_) => _submit(),
                 style: textTheme.labelMedium,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'AniList 用户名',
+                  hintText: context.tr('AniList 用户名', 'AniList username'),
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -350,7 +387,9 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             child: NouveauVineButton(
               onPressed: _busy ? null : _submit,
               icon: _busy ? null : Icons.check_rounded,
-              label: _busy ? '正在验证…' : '确认连接',
+              label: _busy
+                  ? context.tr('正在验证…', 'Verifying…')
+                  : context.tr('确认连接', 'Connect'),
             ),
           ),
         ],
@@ -384,7 +423,10 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   void _checkAccount() {
     if (_epoch != widget.controller.aniListSession.epoch ||
         !widget.controller.isAniListAuthenticated) {
-      throw StateError('账号已变更，请重新打开');
+      throw LocalizedStateError(
+        '账号已变更，请重新打开',
+        'Your account changed. Reopen this page.',
+      );
     }
   }
 
@@ -404,7 +446,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   bool _saving = false;
   String? _error;
   bool get _manga => widget.media.isManga;
-  String get _unit => _manga ? '话' : '集';
+  String get _unit => _manga ? context.tr('话', 'ch') : context.tr('集', 'ep');
   int get _max => (widget.media.total ?? 0) > 0 ? widget.media.total! : 999999;
   int get _value => int.tryParse(_progress.text) ?? 0;
 
@@ -425,7 +467,11 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   Future<void> _save() async {
     if (_saving) return;
     if (_progress.text.isEmpty || _value > _max) {
-      setState(() => _error = '请输入 0 到 $_max 之间的进度');
+      setState(
+        () => _error = (context.isChinese
+            ? '请输入 0 到 $_max 之间的进度'
+            : 'Enter progress from 0 to $_max'),
+      );
       return;
     }
     setState(() {
@@ -444,14 +490,19 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
         isPrivate: _private,
         repeat: _repeat,
       );
-      if (saved == null) throw StateError('账号已变更，请重新打开');
+      if (saved == null) {
+        throw LocalizedStateError(
+          '账号已变更，请重新打开',
+          'Your account changed. Reopen this page.',
+        );
+      }
       if (!mounted) return;
       Navigator.pop(context, widget.media.copyWith(mediaListEntry: saved));
-      aniListToast(context, '已同步到 AniList');
+      aniListToast(context, context.tr('已同步到 AniList', 'Synced with AniList'));
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = aniListError(e);
+          _error = aniListError(context, e);
           _saving = false;
         });
       }
@@ -463,24 +514,26 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     if (entry == null || _saving) return;
     final confirm = await showNouveauGlassBottomSheet<bool>(
       context: context,
-      title: '从 AniList 列表移除？',
+      title: context.tr('从 AniList 列表移除？', 'Remove from your list?'),
       titleIcon: Icons.delete_outline_rounded,
       child: Builder(
         builder: (sheet) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '将删除《${widget.media.bestTitle}》在 AniList 的进度、评分与笔记。Shiori 本地记录会保留。',
+              (context.isChinese
+                  ? '将删除《${widget.media.bestTitle}》在 AniList 的进度、评分与笔记。Shiori 本地记录会保留。'
+                  : 'This deletes progress, scores and notes for ${widget.media.bestTitle} on AniList. Your local history stays in Shiori.'),
             ),
             const SizedBox(height: 16),
             NouveauVineButton(
-              label: '确认移除',
+              label: context.tr('确认移除', 'Remove'),
               icon: Icons.delete_outline_rounded,
               onPressed: () => Navigator.of(sheet).pop(true),
             ),
             const SizedBox(height: 8),
             NouveauVineButton(
-              label: '取消',
+              label: context.tr('取消', 'Cancel'),
               secondary: true,
               onPressed: () => Navigator.of(sheet).pop(false),
             ),
@@ -496,11 +549,14 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       if (!mounted) return;
       _checkAccount();
       Navigator.pop(context, widget.media.copyWith(clearEntry: true));
-      aniListToast(context, '已从 AniList 列表移除');
+      aniListToast(
+        context,
+        context.tr('已从 AniList 列表移除', 'Removed from your list'),
+      );
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = aniListError(e);
+          _error = aniListError(context, e);
           _saving = false;
         });
       }
@@ -514,7 +570,9 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     final scheme = context.nouveau.scheme;
     final local = widget.localEpisodeProgress;
     return NouveauGlassBottomSheet(
-      title: _manga ? 'AniList 阅读记录' : 'AniList 追番记录',
+      title: _manga
+          ? context.tr('AniList 阅读记录', 'AniList reading progress')
+          : context.tr('AniList 追番记录', 'AniList watch progress'),
       titleIcon: Icons.bookmark_added_rounded,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -544,7 +602,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             children: [
               for (final st in AniListMediaStatus.values)
                 NouveauSelectablePill(
-                  label: st.labelFor(media.kind),
+                  label: st.labelFor(media.kind, chinese: context.isChinese),
                   selected: _status == st,
                   onTap: () => setState(() {
                     _status = st;
@@ -561,11 +619,16 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             ],
           ),
           const SizedBox(height: 14),
-          Text(_manga ? '阅读进度' : '观看进度', style: text.labelLarge),
+          Text(
+            _manga
+                ? context.tr('阅读进度', 'Reading progress')
+                : context.tr('观看进度', 'Watch progress'),
+            style: text.labelLarge,
+          ),
           Row(
             children: [
               IconButton(
-                tooltip: '减少进度',
+                tooltip: context.tr('减少进度', 'Decrease progress'),
                 onPressed: _value > 0
                     ? () => setState(() => _setProgress(_value - 1))
                     : null,
@@ -594,7 +657,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 ),
               ),
               IconButton(
-                tooltip: '增加进度',
+                tooltip: context.tr('增加进度', 'Increase progress'),
                 onPressed: _value < _max
                     ? () => setState(() => _setProgress(_value + 1))
                     : null,
@@ -605,7 +668,11 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           if (local != null && local > _value && local <= _max)
             TextButton.icon(
               onPressed: () => setState(() => _setProgress(local)),
-              label: Text('填入本地进度 EP $local'),
+              label: Text(
+                (context.isChinese
+                    ? '填入本地进度 EP $local'
+                    : 'Use local progress · EP $local'),
+              ),
               icon: const Icon(Icons.sync_rounded, size: 16),
             ),
           if (_repeat > 0 ||
@@ -614,7 +681,12 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             Row(
               children: [
                 Expanded(
-                  child: Text(_manga ? '重读次数' : '重温次数', style: text.labelLarge),
+                  child: Text(
+                    _manga
+                        ? context.tr('重读次数', 'Rereads')
+                        : context.tr('重温次数', 'Rewatches'),
+                    style: text.labelLarge,
+                  ),
                 ),
                 IconButton(
                   onPressed: _repeat > 0
@@ -632,9 +704,16 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(child: Text('我的评分', style: text.labelLarge)),
+              Expanded(
+                child: Text(
+                  context.tr('我的评分', 'My score'),
+                  style: text.labelLarge,
+                ),
+              ),
               Text(
-                _score > 0 ? '${_score.toStringAsFixed(1)} / 10' : '未评分',
+                _score > 0
+                    ? '${_score.toStringAsFixed(1)} / 10'
+                    : context.tr('未评分', 'Unrated'),
                 style: text.labelMedium?.copyWith(color: scheme.primary),
               ),
             ],
@@ -650,8 +729,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             child: TextField(
               controller: _notes,
               style: text.labelMedium,
-              decoration: const InputDecoration(
-                hintText: '简短笔记（可选）',
+              decoration: InputDecoration(
+                hintText: context.tr('简短笔记（可选）', 'Notes (optional)'),
                 border: InputBorder.none,
                 filled: false,
                 isDense: true,
@@ -659,8 +738,11 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             ),
           ),
           PrismListRow(
-            title: '私密记录',
-            subtitle: '仅自己可见，适用于本条记录',
+            title: context.tr('私密记录', 'Private entry'),
+            subtitle: context.tr(
+              '仅自己可见，适用于本条记录',
+              'Only you can see this entry',
+            ),
             padding: const EdgeInsets.symmetric(vertical: 12),
             trailing: Switch.adaptive(
               value: _private,
@@ -680,7 +762,9 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             child: NouveauVineButton(
               onPressed: _saving ? null : _save,
               icon: _saving ? null : Icons.check_rounded,
-              label: _saving ? '同步中…' : '保存并同步',
+              label: _saving
+                  ? context.tr('同步中…', 'Syncing…')
+                  : context.tr('保存并同步', 'Save & sync'),
             ),
           ),
           const SizedBox(height: 8),
@@ -690,7 +774,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             children: [
               TextButton.icon(
                 icon: const Icon(Icons.campaign_outlined),
-                label: const Text('发公开动态'),
+                label: Text(context.tr('发公开动态', 'Share publicly')),
                 onPressed: _saving
                     ? null
                     : () async {
@@ -698,10 +782,16 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                           context,
                           widget.controller,
                           defaultText:
-                              '[${media.bestTitle}](${media.siteUrl})${_value > 0 ? ' · 第 $_value $_unit' : ''}',
+                              '[${media.bestTitle}](${media.siteUrl})${_value > 0 ? (context.isChinese ? ' · 第 $_value $_unit' : ' · $_unit $_value') : ''}',
                         );
                         if (posted == true && context.mounted) {
-                          aniListToast(context, '已发布到 AniList 公开动态');
+                          aniListToast(
+                            context,
+                            context.tr(
+                              '已发布到 AniList 公开动态',
+                              'Posted publicly on AniList',
+                            ),
+                          );
                         }
                       },
               ),
@@ -710,7 +800,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                   icon: const Icon(Icons.delete_outline_rounded),
                   onPressed: _saving ? null : _delete,
                   style: TextButton.styleFrom(foregroundColor: scheme.error),
-                  label: const Text('移出列表'),
+                  label: Text(context.tr('移出列表', 'Remove from list')),
                 ),
             ],
           ),
@@ -769,14 +859,14 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
     final edit = widget.editTitle != null;
     final text = edit ? _textCtrl.text : _textCtrl.text.trim();
     if (edit && widget.defaultText == text) {
-      setState(() => _error = '内容没有变化');
+      setState(() => _error = context.tr('内容没有变化', 'No changes to save'));
       return;
     }
     if (text.trim().isEmpty ||
         (!edit &&
             widget.replyTo != null &&
             text == widget.defaultText.trim())) {
-      setState(() => _error = '请先输入内容');
+      setState(() => _error = context.tr('请先输入内容', 'Enter some text first'));
       return;
     }
     setState(() {
@@ -785,15 +875,21 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
     });
     try {
       if (_epoch != widget.controller.aniListSession.epoch) {
-        throw StateError('账号已变更，请重新打开');
+        throw LocalizedStateError(
+          '账号已变更，请重新打开',
+          'Your account changed. Reopen this page.',
+        );
       }
       if (!widget.controller.isAniListAuthenticated) {
-        throw StateError('请先连接 AniList');
+        throw LocalizedStateError('请先连接 AniList', 'Connect AniList first');
       }
       if (widget.send != null) {
         await widget.send!(text);
       } else if (edit || widget.replyTo != null || widget.privateMessage) {
-        throw StateError('此操作暂时不可用，请重新打开');
+        throw LocalizedStateError(
+          '此操作暂时不可用，请重新打开',
+          'This action is unavailable. Reopen this page.',
+        );
       } else {
         await widget.controller.postAniListActivity(text);
       }
@@ -802,7 +898,7 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = aniListError(e);
+        _error = aniListError(context, e);
         _posting = false;
       });
     }
@@ -820,12 +916,14 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
         title:
             widget.editTitle ??
             (widget.privateMessage
-                ? '回复私密留言'
+                ? context.tr('回复私密留言', 'Reply to private message')
                 : widget.replyTo == null
-                ? '发布 AniList 公开动态'
+                ? context.tr('发布 AniList 公开动态', 'New public AniList post')
                 : widget.replyTo!.isEmpty
-                ? '公开回复'
-                : '回复 ${widget.replyTo}'),
+                ? context.tr('公开回复', 'Public reply')
+                : (context.isChinese
+                      ? '回复 ${widget.replyTo}'
+                      : 'Reply to ${widget.replyTo}')),
         titleIcon: widget.editTitle != null
             ? Icons.edit_note_rounded
             : Icons.campaign_rounded,
@@ -846,10 +944,13 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: widget.privateMessage
-                      ? '写下回复…'
+                      ? context.tr('写下回复…', 'Write a reply…')
                       : widget.replyTo == null
-                      ? '写下观影记录或感想（支持 Markdown）…'
-                      : '写下公开回复…',
+                      ? context.tr(
+                          '写下观影记录或感想（支持 Markdown）…',
+                          'Share your thoughts… (Markdown supported)',
+                        )
+                      : context.tr('写下公开回复…', 'Write a public reply…'),
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -882,19 +983,21 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
                     ? Icons.done_rounded
                     : Icons.send_rounded,
                 label: widget.editTitle != null
-                    ? (_posting ? '保存中…' : '保存修改')
+                    ? (_posting
+                          ? context.tr('保存中…', 'Saving…')
+                          : context.tr('保存修改', 'Save changes'))
                     : _posting
-                    ? '发布中…'
+                    ? context.tr('发布中…', 'Posting…')
                     : widget.replyTo == null
-                    ? '发布动态'
-                    : '发送回复',
+                    ? context.tr('发布动态', 'Post')
+                    : context.tr('发送回复', 'Send reply'),
               ),
             ),
             Align(
               alignment: Alignment.center,
               child: TextButton(
                 onPressed: _posting ? null : () => Navigator.maybePop(context),
-                child: const Text('取消'),
+                child: Text(context.tr('取消', 'Cancel')),
               ),
             ),
           ],

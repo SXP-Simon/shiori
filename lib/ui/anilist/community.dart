@@ -5,6 +5,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_markup.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
@@ -57,7 +59,10 @@ class _AniListFeedState extends State<AniListFeed> {
     );
     if (posted == true && mounted) {
       setState(() => _filter = 'personal');
-      aniListToast(context, '已发布到 AniList 公开动态');
+      aniListToast(
+        context,
+        context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
+      );
     }
   }
 
@@ -73,19 +78,21 @@ class _AniListFeedState extends State<AniListFeed> {
           final media = widget.mediaId != null;
           final options = <String, String>{
             if (individual) ...{
-              'user': '全部动态',
-              'text': '文字动态',
+              'user': context.tr('全部动态', 'All activity'),
+              'text': context.tr('文字动态', 'Text posts'),
             } else if (media) ...{
-              'global': '作品动态',
-              'threads': '讨论串',
+              'global': context.tr('作品动态', 'List updates'),
+              'threads': context.tr('讨论串', 'Threads'),
             } else ...{
-              if (controller.anilistUser != null) 'personal': '个人动态',
-              if (controller.isAniListAuthenticated) 'following': '关注',
-              'global': '全站广场',
-              'text': '文字动态',
-              'threads': '讨论串',
-              'reviews': '长评',
-              'recommendations': '推荐',
+              if (controller.anilistUser != null)
+                'personal': context.tr('个人动态', 'Activity'),
+              if (controller.isAniListAuthenticated)
+                'following': context.tr('关注', 'Following'),
+              'global': context.tr('全站广场', 'Global'),
+              'text': context.tr('文字动态', 'Text posts'),
+              'threads': context.tr('讨论串', 'Threads'),
+              'reviews': context.tr('长评', 'Reviews'),
+              'recommendations': context.tr('推荐', 'Recommendations'),
             },
           };
           final filter = options.containsKey(_filter) ? _filter : 'global';
@@ -112,7 +119,7 @@ class _AniListFeedState extends State<AniListFeed> {
                     filter != 'recommendations' &&
                     filter != 'threads')
                   IconButton(
-                    tooltip: '发布公开动态',
+                    tooltip: context.tr('发布公开动态', 'New public post'),
                     icon: const Icon(Icons.edit_note_rounded),
                     onPressed: _compose,
                   ),
@@ -152,7 +159,10 @@ class _AniListFeedState extends State<AniListFeed> {
                           widget.refresh,
                         ),
                         bottom: widget.bottom,
-                        emptyLabel: '暂无公开动态',
+                        emptyLabel: context.tr(
+                          '暂无公开动态',
+                          'No public activity yet',
+                        ),
                         load: (page) => controller.aniListSession.refreshFrom(
                           controller.anilist.fetchActivities(
                             mediaId: widget.mediaId,
@@ -206,7 +216,7 @@ class _Author extends StatelessWidget {
                 ],
                 Flexible(
                   child: Text(
-                    user?.name ?? '匿名用户',
+                    user?.name ?? context.tr('匿名用户', 'Anonymous'),
                     style: text.labelLarge?.copyWith(
                       color: context.nouveau.scheme.primary,
                       fontWeight: FontWeight.w700,
@@ -224,9 +234,9 @@ class _Author extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerRight,
             child: Tooltip(
-              message: aniListTime(createdAt, dateOnly: true),
+              message: aniListTime(context, createdAt, dateOnly: true),
               child: Text(
-                aniListTime(createdAt),
+                aniListTime(context, createdAt),
                 style: text.labelSmall?.copyWith(
                   color: context.nouveau.scheme.onSurfaceVariant,
                 ),
@@ -322,7 +332,7 @@ class _PostCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
     final root = post.kind != 'reply' && post.kind != 'comment';
-    final body = editedBody ?? post.summary;
+    final body = editedBody ?? post.summaryFor(chinese: context.isChinese);
     final canManage =
         controller.isAniListAuthenticated &&
         controller.anilist.canManageOwnContent(
@@ -379,7 +389,9 @@ class _PostCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      '回复 @${author.name}',
+                      (context.isChinese
+                          ? '回复 @${author.name}'
+                          : 'Reply to @${author.name}'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: text.labelSmall?.copyWith(color: scheme.primary),
@@ -409,7 +421,8 @@ class _PostCard extends StatelessWidget {
                 for (final entry in post.categories.entries)
                   NouveauTheaterRoutePill(
                     label:
-                        _forumCategories[entry.key.toString()] ?? entry.value,
+                        _forumCategories(context)[entry.key.toString()] ??
+                        entry.value,
                     onTap: () => openAniListUrl(
                       context,
                       controller,
@@ -418,7 +431,9 @@ class _PostCard extends StatelessWidget {
                   ),
                 if (post.viewCount > 0)
                   Text(
-                    '${aniListCount(post.viewCount)} 次浏览',
+                    (context.isChinese
+                        ? '${aniListCount(context, post.viewCount)} 次浏览'
+                        : '${aniListCount(context, post.viewCount)} views'),
                     style: text.labelSmall,
                   ),
               ],
@@ -435,7 +450,7 @@ class _PostCard extends StatelessWidget {
             _MediaLink(
               controller: controller,
               media: media,
-              caption: post.summary,
+              caption: post.summaryFor(chinese: context.isChinese),
             ),
           ] else if (body.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -462,46 +477,56 @@ class _PostCard extends StatelessWidget {
                   ),
                   label: Text(
                     expanded
-                        ? '回复'
+                        ? context.tr('回复', 'Reply')
                         : replyCount > 0
-                        ? '$replyCount 条回复'
-                        : '查看讨论',
+                        ? (context.isChinese
+                              ? '$replyCount 条回复'
+                              : '$replyCount ${replyCount == 1 ? "reply" : "replies"}')
+                        : context.tr('查看讨论', 'View thread'),
                   ),
                 ),
               if (quote != null && body.trim().isNotEmpty)
                 IconButton(
-                  tooltip: '引用回复',
+                  tooltip: context.tr('引用回复', 'Quote'),
                   onPressed: quote,
                   icon: const Icon(Icons.format_quote_rounded, size: 19),
                 ),
               if (post.kind == 'comment' &&
                   post.siteUrl.contains('/forum/thread/'))
                 IconButton(
-                  tooltip: '分享此楼层',
+                  tooltip: context.tr('分享此楼层', 'Share comment'),
                   icon: const Icon(Icons.link_rounded, size: 18),
                   onPressed: () => shareAniList(
                     context,
                     controller,
-                    title: '${post.author?.name ?? "AniList"} 的评论',
-                    subject: '评论',
+                    title: (context.isChinese
+                        ? '${post.author?.name ?? "AniList"} 的评论'
+                        : 'Comment by ${post.author?.name ?? "AniList"}'),
+                    subject: context.tr('评论', 'Comment'),
                     url: post.siteUrl,
                   ),
                 ),
-              if (post.isLocked) const NouveauFactPill(label: '已锁定'),
+              if (post.isLocked)
+                NouveauFactPill(label: context.tr('已锁定', 'Locked')),
               ?subscription,
-              if (post.isPrivate) const NouveauFactPill(label: '私密留言'),
+              if (post.isPrivate)
+                NouveauFactPill(label: context.tr('私密留言', 'Private message')),
               if (root && !post.isPrivate)
                 IconButton(
-                  tooltip: '分享',
+                  tooltip: context.tr('分享', 'Share'),
                   icon: const Icon(Icons.share_outlined, size: 18),
                   onPressed: () => shareAniList(
                     context,
                     controller,
                     title: post.subject.isNotEmpty
                         ? post.subject
-                        : '${post.author?.name ?? 'AniList'} 的动态',
+                        : (context.isChinese
+                              ? '${post.author?.name ?? 'AniList'} 的动态'
+                              : 'Post by ${post.author?.name ?? 'AniList'}'),
                     url: post.siteUrl,
-                    subject: post.isThread ? '讨论' : '动态',
+                    subject: post.isThread
+                        ? context.tr('讨论', 'Discussion')
+                        : context.tr('动态', 'Activity'),
                   ),
                 ),
             ],
@@ -524,18 +549,18 @@ class _Reaction extends StatelessWidget {
     try {
       await controller.aniListSession.toggleLike(controller.anilistToken, post);
     } catch (e) {
-      if (context.mounted) aniListToast(context, aniListError(e));
+      if (context.mounted) aniListToast(context, aniListError(context, e));
     }
   }
 
   void _likes(BuildContext context) => pushAniListPage(
     context,
     AniListPageScaffold(
-      title: '点赞用户',
+      title: context.tr('点赞用户', 'Likes'),
       child: AniListPagedView<AniListRef>(
         requestKey: (post.likeType, post.id),
         columns: true,
-        emptyLabel: '暂时没有点赞',
+        emptyLabel: context.tr('暂时没有点赞', 'No likes yet'),
         load: (page) => controller.anilist.fetchLikes(
           id: post.id,
           type: post.likeType,
@@ -562,7 +587,9 @@ class _Reaction extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              tooltip: selected ? '取消点赞' : '点赞',
+              tooltip: selected
+                  ? context.tr('取消点赞', 'Unlike')
+                  : context.tr('点赞', 'Like'),
               onPressed: busy ? null : () => _toggle(context),
               icon: busy
                   ? const SizedBox.square(
@@ -579,13 +606,13 @@ class _Reaction extends StatelessWidget {
             ),
             if (reaction.likeCount > 0)
               Tooltip(
-                message: '查看点赞用户',
+                message: context.tr('查看点赞用户', 'View likes'),
                 child: PrismPress(
                   onTap: () => _likes(context),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(2, 10, 10, 10),
                     child: Text(
-                      aniListCount(reaction.likeCount),
+                      aniListCount(context, reaction.likeCount),
                       style: Theme.of(
                         context,
                       ).textTheme.labelMedium?.copyWith(color: scheme.primary),

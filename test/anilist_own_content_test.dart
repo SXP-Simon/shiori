@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/community.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -164,7 +165,7 @@ class _Community {
     bool thread = false,
     bool signedIn = true,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
     api.respond = respond;
     t.view.physicalSize = Size(370, thread ? 1740 : 830);
     t.view.devicePixelRatio = 1;
@@ -175,6 +176,9 @@ class _Community {
     });
     await t.pumpWidget(
       MaterialApp(
+        locale: AppLanguage.zh.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
         theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.light),
         home: Scaffold(
           body: feed

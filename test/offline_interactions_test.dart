@@ -9,6 +9,7 @@ import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/settings_subpages.dart';
@@ -464,166 +465,202 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Batch selection requeues partial episodes only on the selected track',
-    (tester) async {
-      final store = LocalShelfStore();
-      final resolver = _Resolver();
-      late Directory cache;
-      late File partial;
-      late File failed;
-      final downloads = HlsDownloadManager(
-        store: store,
-        resolver: resolver,
-        rootDirProvider: () async => cache,
-      );
-      final controller = AppController(
-        store: store,
-        resolver: resolver,
-        downloads: downloads,
-      );
-      addTearDown(controller.dispose);
-      await tester.runAsync(() async {
-        cache = await _temporaryCache();
-        partial = await _segment(cache, 1);
-        failed = await _segment(cache, 2);
-        final playlist = await File.fromUri(
-          cache.uri.resolve('fixture_ep3_sub/index.m3u8'),
-        ).create(recursive: true);
-        await store.init();
-        await store.saveDownloads([
-          _task(
-            1,
-            dir: partial.parent.path,
-          ).copyWith(status: DownloadStatus.canceled),
-          _task(2, dir: failed.parent.path),
-          _task(3, dir: playlist.parent.path, playlist: playlist.path),
-        ]);
-        downloads.loadPersisted();
-        await _enqueue(downloads, 5);
-        await _enqueue(downloads, 1, AudioTrack.dub);
-      });
-      const detail = AnimeDetail(
-        slug: 'fixture',
-        infoUrl: 'info',
-        enTitle: 'test',
-        jpTitle: '',
-        posterUrl: '',
-        episodes: [
-          EpisodeItem(number: 1, title: '1', watchUrl: 'fresh-1', hasDub: true),
-          EpisodeItem(number: 2, title: '2', watchUrl: 'fresh-2'),
-          EpisodeItem(number: 3, title: '3', watchUrl: 'fresh-3'),
-          EpisodeItem(
-            number: 4,
-            title: '4',
-            watchUrl: 'fresh-4',
-            hasSub: false,
-            hasDub: true,
-          ),
-          EpisodeItem(number: 5, title: '5', watchUrl: 'fresh-5'),
-        ],
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showEpisodeDownloadSheet(
-                  context,
-                  controller: controller,
-                  detail: detail,
+  for (final language in AppLanguage.values) {
+    final tr = language.tr;
+    testWidgets(
+      'Batch selection requeues partial episodes only on the selected track (${language.name})',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = LocalShelfStore();
+        final resolver = _Resolver();
+        late Directory cache;
+        late File partial;
+        late File failed;
+        final downloads = HlsDownloadManager(
+          store: store,
+          resolver: resolver,
+          rootDirProvider: () async => cache,
+        );
+        final controller = AppController(
+          store: store,
+          resolver: resolver,
+          downloads: downloads,
+        );
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          cache = await _temporaryCache();
+          partial = await _segment(cache, 1);
+          failed = await _segment(cache, 2);
+          final playlist = await File.fromUri(
+            cache.uri.resolve('fixture_ep3_sub/index.m3u8'),
+          ).create(recursive: true);
+          await store.init();
+          await store.saveDownloads([
+            _task(
+              1,
+              dir: partial.parent.path,
+            ).copyWith(status: DownloadStatus.canceled),
+            _task(2, dir: failed.parent.path),
+            _task(3, dir: playlist.parent.path, playlist: playlist.path),
+          ]);
+          downloads.loadPersisted();
+          await _enqueue(downloads, 5);
+          await _enqueue(downloads, 1, AudioTrack.dub);
+        });
+        const detail = AnimeDetail(
+          slug: 'fixture',
+          infoUrl: 'info',
+          enTitle: 'test',
+          jpTitle: '',
+          posterUrl: '',
+          episodes: [
+            EpisodeItem(
+              number: 1,
+              title: '1',
+              watchUrl: 'fresh-1',
+              hasDub: true,
+            ),
+            EpisodeItem(number: 2, title: '2', watchUrl: 'fresh-2'),
+            EpisodeItem(number: 3, title: '3', watchUrl: 'fresh-3'),
+            EpisodeItem(
+              number: 4,
+              title: '4',
+              watchUrl: 'fresh-4',
+              hasSub: false,
+              hasDub: true,
+            ),
+            EpisodeItem(number: 5, title: '5', watchUrl: 'fresh-5'),
+          ],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: language.locale,
+            localizationsDelegates: AppLanguage.localizationsDelegates,
+            supportedLocales: AppLanguage.supportedLocales,
+            theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showEpisodeDownloadSheet(
+                    context,
+                    controller: controller,
+                    detail: detail,
+                  ),
+                  child: const Text('选集'),
                 ),
-                child: const Text('选集'),
               ),
             ),
           ),
-        ),
-      );
-      await _tap(tester, find.text('选集'));
-      await _tap(tester, find.text('全选未缓存'));
-      expect(find.text('开始缓存（2 集）'), findsOneWidget);
-      await _tap(tester, find.text('DUB'));
-      expect(find.text('请选择集数'), findsOneWidget);
-      await _tap(tester, find.text('全选未缓存'));
-      expect(find.text('开始缓存（1 集）'), findsOneWidget);
-      await _tap(tester, find.text('SUB'));
-      await _tap(tester, find.text('全选未缓存'));
-      await _tap(tester, find.text('开始缓存（2 集）'));
-      for (final number in [1, 2]) {
-        final queued = downloads.taskFor('fixture', number, AudioTrack.sub)!;
-        expect(queued.status, DownloadStatus.queued);
-        expect(queued.watchUrl, 'fresh-$number');
+        );
+        await _tap(tester, find.text('选集'));
+        await _tap(tester, find.text(tr('全选未缓存', 'Select all available')));
         expect(
-          queued.localDirPath,
-          (number == 1 ? partial : failed).parent.path,
+          find.text(tr('开始缓存（2 集）', 'Download 2 episodes')),
+          findsOneWidget,
         );
-      }
-      expect(
-        downloads.taskFor('fixture', 1, AudioTrack.dub)?.watchUrl,
-        'new-1',
-      );
-      expect(downloads.taskFor('fixture', 4, AudioTrack.sub), isNull);
-      expect(downloads.isEpisodeCached('fixture', 3, AudioTrack.sub), isTrue);
-      await tester.runAsync(downloads.clearAllDownloads);
-      expect(partial.existsSync(), isFalse);
-      expect(failed.existsSync(), isFalse);
-      expect(store.loadDownloads(), isEmpty);
-      expect(resolver.requests, hasLength(1));
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  for (final settings in [true, false]) {
-    testWidgets(
-      'Offline deletion requires confirmation and respects cancel in ${settings ? 'settings' : 'the shelf'}',
-      (tester) async {
-        tester.view.physicalSize = const Size(310, 760);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final controller = AppController();
-        await tester.runAsync(() async {
-          await controller.bootstrap(fetchRemote: false);
-          await controller.store.saveDownloads([_task(1), _task(2)]);
-          controller.downloads.loadPersisted();
-        });
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(1.5)),
-              child: child!,
-            ),
-            home: settings
-                ? PlaybackStorageSettingsScreen(controller: controller)
-                : Scaffold(
-                    body: ShelfScreen(
-                      controller: controller,
-                      paneNotifier: ValueNotifier(2),
-                    ),
-                  ),
-          ),
+        await _tap(tester, find.text('DUB'));
+        expect(find.text(tr('请选择集数', 'Select episodes')), findsOneWidget);
+        await _tap(tester, find.text(tr('全选未缓存', 'Select all available')));
+        expect(
+          find.text(tr('开始缓存（1 集）', 'Download 1 episode')),
+          findsOneWidget,
         );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        if (!settings) {
-          await _tap(tester, find.byTooltip('删除缓存').first);
-          expect(find.text('删除本集缓存？'), findsOneWidget);
-          await _tap(tester, find.text('保留缓存'));
+        await _tap(tester, find.text('SUB'));
+        await _tap(tester, find.text(tr('全选未缓存', 'Select all available')));
+        await _tap(tester, find.text(tr('开始缓存（2 集）', 'Download 2 episodes')));
+        for (final number in [1, 2]) {
+          final queued = downloads.taskFor('fixture', number, AudioTrack.sub)!;
+          expect(queued.status, DownloadStatus.queued);
+          expect(queued.watchUrl, 'fresh-$number');
+          expect(
+            queued.localDirPath,
+            (number == 1 ? partial : failed).parent.path,
+          );
         }
-        final button = find.text(settings ? '清空' : '清空全部离线缓存');
-        await _tap(tester, button);
-        expect(find.text('清空全部离线缓存？'), findsOneWidget);
-        await _tap(tester, find.text('保留缓存'));
-        expect(controller.downloads.allTasks.length, 2);
-        await _tap(tester, button);
-        await _tap(tester, find.text('确认清空'));
-        expect(controller.downloads.allTasks, isEmpty);
-        expect(controller.store.loadDownloads(), isEmpty);
+        expect(
+          downloads.taskFor('fixture', 1, AudioTrack.dub)?.watchUrl,
+          'new-1',
+        );
+        expect(downloads.taskFor('fixture', 4, AudioTrack.sub), isNull);
+        expect(downloads.isEpisodeCached('fixture', 3, AudioTrack.sub), isTrue);
+        await tester.runAsync(downloads.clearAllDownloads);
+        expect(partial.existsSync(), isFalse);
+        expect(failed.existsSync(), isFalse);
+        expect(store.loadDownloads(), isEmpty);
+        expect(resolver.requests, hasLength(1));
         expect(tester.takeException(), isNull);
       },
     );
+
+    for (final settings in [true, false]) {
+      testWidgets(
+        'Offline deletion requires confirmation and respects cancel in ${settings ? 'settings' : 'the shelf'} (${language.name})',
+        (tester) async {
+          tester.view.physicalSize = const Size(310, 760);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final controller = AppController();
+          await tester.runAsync(() async {
+            await controller.bootstrap(fetchRemote: false);
+            await controller.store.saveDownloads([_task(1), _task(2)]);
+            controller.downloads.loadPersisted();
+          });
+          await tester.pumpWidget(
+            MaterialApp(
+              locale: language.locale,
+              localizationsDelegates: AppLanguage.localizationsDelegates,
+              supportedLocales: AppLanguage.supportedLocales,
+              theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(1.5)),
+                child: child!,
+              ),
+              home: settings
+                  ? PlaybackStorageSettingsScreen(controller: controller)
+                  : Scaffold(
+                      body: ShelfScreen(
+                        controller: controller,
+                        paneNotifier: ValueNotifier(2),
+                      ),
+                    ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          if (!settings) {
+            await _tap(
+              tester,
+              find.byTooltip(tr('删除缓存', 'Remove download')).first,
+            );
+            expect(
+              find.text(tr('删除本集缓存？', 'Remove download?')),
+              findsOneWidget,
+            );
+            await _tap(tester, find.text(tr('保留缓存', 'Keep downloads')));
+          }
+          final button = find.text(
+            settings
+                ? tr('清空', 'Clear all')
+                : tr('清空全部离线缓存', 'Remove all downloads'),
+          );
+          await _tap(tester, button);
+          expect(
+            find.text(tr('清空全部离线缓存？', 'Remove all downloads?')),
+            findsOneWidget,
+          );
+          await _tap(tester, find.text(tr('保留缓存', 'Keep downloads')));
+          expect(controller.downloads.allTasks.length, 2);
+          await _tap(tester, button);
+          await _tap(tester, find.text(tr('确认清空', 'Remove all')));
+          expect(controller.downloads.allTasks, isEmpty);
+          expect(controller.store.loadDownloads(), isEmpty);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   }
 }

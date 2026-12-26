@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/l10n/app_language.dart';
 
 /// A post can specify a pixel width or a percentage. Cap the decoded size as
 /// well as the layout size so a grid of large GIFs does not fill the cache.
@@ -58,7 +59,9 @@ class AniListInlineImage extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: w, maxHeight: h),
           child: Semantics(
             image: true,
-            label: alt.isEmpty ? '帖子配图，轻触放大' : '$alt，轻触放大',
+            label: alt.isEmpty
+                ? context.tr('帖子配图，轻触放大', 'Post image. Tap to zoom.')
+                : (context.isChinese ? '$alt，轻触放大' : '$alt. Tap to zoom.'),
             child: PrismPress(
               borderRadius: BorderRadius.circular(w < 64 ? 6 : 14),
               onTap: () => showAniListImage(
@@ -134,7 +137,7 @@ class _PictureState extends State<_Picture> {
               child: Icon(
                 Icons.refresh_rounded,
                 size: math.min(w * .4, 22),
-                semanticLabel: '重新加载图片',
+                semanticLabel: context.tr('重新加载图片', 'Reload image'),
               ),
             ),
           );
@@ -150,15 +153,21 @@ class _PictureState extends State<_Picture> {
                   color: scheme.onSurfaceVariant,
                 ),
                 const SizedBox(height: 4),
-                Text('图片加载失败', style: Theme.of(context).textTheme.labelMedium),
+                Text(
+                  context.tr('图片加载失败', 'Couldn’t load image'),
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TextButton(onPressed: _retry, child: const Text('重试')),
+                    TextButton(
+                      onPressed: _retry,
+                      child: Text(context.tr('重试', 'Retry')),
+                    ),
                     TextButton(
                       onPressed: () =>
                           ShioriShare.openWithFeedback(context, widget.url),
-                      child: const Text('打开原图'),
+                      child: Text(context.tr('打开原图', 'Open original')),
                     ),
                   ],
                 ),
@@ -218,9 +227,11 @@ class _GalleryState extends State<_Gallery> {
       setState(() => _copied = page);
     } on PlatformException {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('无法复制图片链接')));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(context.tr('无法复制图片链接', 'Couldn’t copy image link')),
+        ),
+      );
     }
   }
 
@@ -276,7 +287,7 @@ class _GalleryState extends State<_Gallery> {
                   Positioned(
                     left: 8,
                     child: IconButton.filledTonal(
-                      tooltip: '上一张',
+                      tooltip: context.tr('上一张', 'Previous image'),
                       onPressed: () => _move(-1),
                       icon: const Icon(Icons.chevron_left_rounded),
                     ),
@@ -285,7 +296,7 @@ class _GalleryState extends State<_Gallery> {
                   Positioned(
                     right: 8,
                     child: IconButton.filledTonal(
-                      tooltip: '下一张',
+                      tooltip: context.tr('下一张', 'Next image'),
                       onPressed: () => _move(1),
                       icon: const Icon(Icons.chevron_right_rounded),
                     ),
@@ -294,7 +305,9 @@ class _GalleryState extends State<_Gallery> {
                   top: 8,
                   left: 8,
                   child: IconButton.filledTonal(
-                    tooltip: _copied == _index ? '已复制图片链接' : '复制图片链接',
+                    tooltip: _copied == _index
+                        ? context.tr('已复制图片链接', 'Image link copied')
+                        : context.tr('复制图片链接', 'Copy image link'),
                     onPressed: _copy,
                     icon: Icon(
                       _copied == _index
@@ -307,7 +320,7 @@ class _GalleryState extends State<_Gallery> {
                   top: 8,
                   right: 8,
                   child: IconButton.filledTonal(
-                    tooltip: '关闭',
+                    tooltip: context.tr('关闭', 'Close'),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded),
                   ),

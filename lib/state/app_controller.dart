@@ -12,6 +12,8 @@ import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/storage/anilist_account.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/state/anilist_session.dart';
@@ -51,6 +53,7 @@ class AppController extends ChangeNotifier {
 
   BotanicalPalette _palette = BotanicalPalette.celadon;
   ThemeMode _themeMode = ThemeMode.system;
+  AppLanguage _appLanguage = AppLanguage.en;
   TitleLanguage _titleLanguage = TitleLanguage.en;
   AudioTrack _preferredAudio = AudioTrack.sub;
 
@@ -76,6 +79,7 @@ class AppController extends ChangeNotifier {
 
   BotanicalPalette get palette => _palette;
   ThemeMode get themeMode => _themeMode;
+  AppLanguage get appLanguage => _appLanguage;
   TitleLanguage get titleLanguage => _titleLanguage;
   AudioTrack get preferredAudio => _preferredAudio;
 
@@ -140,6 +144,7 @@ class AppController extends ChangeNotifier {
     if (tIdx >= 0 && tIdx < ThemeMode.values.length) {
       _themeMode = ThemeMode.values[tIdx];
     }
+    _appLanguage = store.loadAppLanguage();
     _titleLanguage = store.loadTitleLanguage();
     _preferredAudio = store.loadPreferredAudio();
 
@@ -231,6 +236,13 @@ class AppController extends ChangeNotifier {
     await store.saveThemeModeIndex(value.index);
   }
 
+  Future<void> setAppLanguage(AppLanguage value) async {
+    if (_appLanguage == value) return;
+    _appLanguage = value;
+    notifyListeners();
+    await store.saveAppLanguage(value);
+  }
+
   Future<void> setTitleLanguage(TitleLanguage value) async {
     if (_titleLanguage == value) return;
     _titleLanguage = value;
@@ -299,11 +311,11 @@ class AppController extends ChangeNotifier {
     final request = ++_accountRequest;
     final user = await anilist.fetchViewer(clean);
     if (_accountRequest != request || isActive?.call() == false) {
-      throw StateError('登录已取消');
+      throw LocalizedStateError('登录已取消', 'Sign-in canceled.');
     }
     final account = await AniListAccount.authorized(user, clean);
     if (_accountRequest != request || isActive?.call() == false) {
-      throw StateError('登录已取消');
+      throw LocalizedStateError('登录已取消', 'Sign-in canceled.');
     }
     _authorizationExpired = false;
     _anilistToken = account.token;
@@ -320,12 +332,12 @@ class AppController extends ChangeNotifier {
   }) async {
     final clean = username.trim();
     if (clean.isEmpty) {
-      throw ArgumentError('用户名不能为空');
+      throw LocalizedArgumentError('用户名不能为空', 'Enter a username.');
     }
     final request = ++_accountRequest;
     final user = await anilist.fetchPublicUser(clean);
     if (_accountRequest != request || isActive?.call() == false) {
-      throw StateError('连接已取消');
+      throw LocalizedStateError('连接已取消', 'Connection canceled.');
     }
     _authorizationExpired = false;
     _anilistToken = '';
@@ -341,7 +353,12 @@ class AppController extends ChangeNotifier {
     if (_anilistToken.isNotEmpty) {
       final user = await anilist.fetchViewer(_anilistToken);
       if (epoch != aniListSession.epoch) return null;
-      if (user.id != _anilistUser?.id) throw StateError('账号已变更，请重新连接 AniList');
+      if (user.id != _anilistUser?.id) {
+        throw LocalizedStateError(
+          '账号已变更，请重新连接 AniList',
+          'Your account changed. Reconnect to AniList.',
+        );
+      }
       _anilistUser = user;
       notifyListeners();
       await store.saveAniListUser(user);
@@ -350,7 +367,12 @@ class AppController extends ChangeNotifier {
     if (_anilistUser != null && _anilistUser!.name.isNotEmpty) {
       final user = await anilist.fetchPublicUser(_anilistUser!.name);
       if (epoch != aniListSession.epoch) return null;
-      if (user.id != _anilistUser?.id) throw StateError('账号已变更，请重新连接 AniList');
+      if (user.id != _anilistUser?.id) {
+        throw LocalizedStateError(
+          '账号已变更，请重新连接 AniList',
+          'Your account changed. Reconnect to AniList.',
+        );
+      }
       _anilistUser = user;
       notifyListeners();
       await store.saveAniListUser(user);
@@ -475,7 +497,10 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteAniListEntry(AniListMediaListEntry entry) async {
     if (!isAniListAuthenticated || entry.id <= 0) {
-      throw StateError('请重新连接 AniList 账号');
+      throw LocalizedStateError(
+        '请重新连接 AniList 账号',
+        'Please reconnect to AniList.',
+      );
     }
     await aniListSession.editEntry(entry.mediaId, () async {
       if (aniListSession.wasRemoved(entry.id)) return;

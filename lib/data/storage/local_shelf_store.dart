@@ -6,6 +6,8 @@ import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/storage/anilist_account.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 
 /// Persistent local store backed by [SharedPreferences] for bookmarks,
@@ -17,6 +19,7 @@ class LocalShelfStore {
   static const String _kCustomRules = 'shiori_custom_rules_v1';
   static const String _kPaletteIndex = 'shiori_palette_index_v1';
   static const String _kThemeModeIndex = 'shiori_theme_mode_index_v1';
+  static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
   static const String _kPreferredSources = 'shiori_preferred_sources_v1';
@@ -54,11 +57,18 @@ class LocalShelfStore {
       if (legacy.isEmpty) {
         await saveAniListAccount(AniListAccount.reader(user));
       } else {
-        if (user == null) throw StateError('账号信息缺失');
+        if (user == null) {
+          throw LocalizedStateError('账号信息缺失', 'Account details are missing.');
+        }
         // Keep the legacy record until a round trip and durable write succeed.
         final next = await AniListAccount.authorized(user, legacy);
         final verified = await AniListAccount.restore(next.encode());
-        if (verified.token != legacy) throw StateError('无法验证本机授权');
+        if (verified.token != legacy) {
+          throw LocalizedStateError(
+            '无法验证本机授权',
+            'Could not verify the saved authorization.',
+          );
+        }
         await saveAniListAccount(verified);
       }
     } catch (_) {
@@ -175,6 +185,13 @@ class LocalShelfStore {
     await _store.setInt(_kThemeModeIndex, index);
   }
 
+  AppLanguage loadAppLanguage() =>
+      AppLanguage.fromCode(_store.get(_kAppLanguage));
+
+  Future<void> saveAppLanguage(AppLanguage language) async {
+    await _store.setString(_kAppLanguage, language.name);
+  }
+
   TitleLanguage loadTitleLanguage() {
     final raw = _store.getString(_kTitleLanguage);
     return raw == TitleLanguage.jp.name ? TitleLanguage.jp : TitleLanguage.en;
@@ -251,7 +268,10 @@ class LocalShelfStore {
     _account = account;
     _accountUnavailable = false;
     if (!await _store.setString(_kAniListAccount, account.encode())) {
-      throw StateError('无法保存 AniList 账号，请检查设备存储空间');
+      throw LocalizedStateError(
+        '无法保存 AniList 账号，请检查设备存储空间',
+        'Could not save your AniList account. Check the available storage.',
+      );
     }
     await _removeLegacyAccount();
   }

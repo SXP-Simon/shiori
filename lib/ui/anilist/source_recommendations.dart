@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
@@ -64,7 +66,7 @@ class _AniListSourceRecommendationsState
     final choice = await Navigator.of(context).push<AniListRef>(
       MaterialPageRoute(
         builder: (picker) => AniListPageScaffold(
-          title: '选择动画查看推荐',
+          title: context.tr('选择动画查看推荐', 'Choose an anime for recommendations'),
           child: AniListDiscover(
             controller: controller,
             initialQuery: {'search': title},
@@ -88,7 +90,7 @@ class _AniListSourceRecommendationsState
           match.id != choice.id ||
           match.isManga ||
           match.isAdult) {
-        throw StateError('未找到对应的动画作品');
+        throw LocalizedStateError('未找到对应的动画作品', 'Anime not found');
       }
       setState(() {
         _preview = match;
@@ -96,7 +98,7 @@ class _AniListSourceRecommendationsState
       });
     } catch (e) {
       if (mounted && generation == _generation) {
-        aniListToast(context, aniListError(e));
+        aniListToast(context, aniListError(context, e));
       }
     } finally {
       if (current()) setState(() => _choosing = false);
@@ -197,22 +199,30 @@ class _AniListSourceRecommendationsState
         Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
           child: PrismSectionHeader(
-            title: '相似推荐',
+            title: context.tr('相似推荐', 'You might also like'),
             icon: source ? Icons.auto_awesome_rounded : ShioriIcons.anilist,
             badge: source
-                ? '片源推荐'
+                ? context.tr('片源推荐', 'From the source')
                 : !community && items.isNotEmpty
-                ? 'AniList · 同题材'
+                ? context.tr('AniList · 同题材', 'AniList · Similar themes')
                 : 'AniList',
             trailing: retry != null
-                ? NouveauSectionLinkPill(label: '重试 AniList', onTap: retry)
+                ? NouveauSectionLinkPill(
+                    label: context.tr('重试 AniList', 'Retry AniList'),
+                    onTap: retry,
+                  )
                 : canChoose
-                ? NouveauSectionLinkPill(label: '查找作品', onTap: _choose)
+                ? NouveauSectionLinkPill(
+                    label: context.tr('查找作品', 'Find a title'),
+                    onTap: _choose,
+                  )
                 : media == null ||
                       (media.details.recommendationBlocked && !community)
                 ? null
                 : NouveauSectionLinkPill(
-                    label: community ? '全部' : '社区推荐',
+                    label: community
+                        ? context.tr('全部', 'All')
+                        : context.tr('社区推荐', 'Community picks'),
                     onTap: () {
                       widget.beforeOpen?.call();
                       pushAniListPage(
@@ -236,12 +246,17 @@ class _AniListSourceRecommendationsState
               children: [
                 Expanded(
                   child: Text(
-                    '仅查看《${_preview!.bestTitle}》的推荐，不同步进度',
+                    (context.isChinese
+                        ? '仅查看《${_preview!.bestTitle}》的推荐，不同步进度'
+                        : 'Previewing recommendations for ${_preview!.bestTitle}. Progress sync is off.'),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
                 const SizedBox(width: 6),
-                NouveauSectionLinkPill(label: '换一部', onTap: _choose),
+                NouveauSectionLinkPill(
+                  label: context.tr('换一部', 'Change title'),
+                  onTap: _choose,
+                ),
               ],
             ),
           ),
@@ -255,10 +270,16 @@ class _AniListSourceRecommendationsState
             padding: EdgeInsets.symmetric(horizontal: inset),
             child: Text(
               retry != null
-                  ? 'AniList 推荐加载失败，请稍后重试'
+                  ? context.tr(
+                      'AniList 推荐加载失败，请稍后重试',
+                      'Couldn’t load AniList recommendations. Try again later.',
+                    )
                   : canChoose
-                  ? '暂未匹配到唯一作品，可手动选择动画查看推荐。'
-                  : '这部作品暂时没有相关推荐',
+                  ? context.tr(
+                      '暂未匹配到唯一作品，可手动选择动画查看推荐。',
+                      'No unique match. Choose an anime to preview recommendations.',
+                    )
+                  : context.tr('这部作品暂时没有相关推荐', 'No recommendations yet'),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: context.nouveau.scheme.onSurfaceVariant,
               ),

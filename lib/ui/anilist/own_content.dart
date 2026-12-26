@@ -25,9 +25,12 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
   bool _loading = false;
 
   String get _label => switch (widget.post.kind) {
-    'comment' => '论坛评论',
-    'reply' => widget.root?.isPrivate == true ? '私密回复' : '动态回复',
-    _ => '文字动态',
+    'comment' => context.tr('论坛评论', 'forum comment'),
+    'reply' =>
+      widget.root?.isPrivate == true
+          ? context.tr('私密回复', 'private reply')
+          : context.tr('动态回复', 'reply'),
+    _ => context.tr('文字动态', 'post'),
   };
 
   Future<_ContentAction?> _choose(int epoch, {bool confirm = false}) {
@@ -36,7 +39,9 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
     bool closed = false;
     return showNouveauGlassBottomSheet<_ContentAction>(
       context: context,
-      title: confirm ? '删除$label？' : '管理$label',
+      title: confirm
+          ? (context.isChinese ? '删除$label？' : 'Delete $label?')
+          : (context.isChinese ? '管理$label' : 'Manage $label'),
       titleIcon: confirm
           ? Icons.delete_outline_rounded
           : Icons.more_horiz_rounded,
@@ -56,31 +61,47 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (!current)
-                const Text('账号已变更，请重新打开')
+                Text(
+                  context.tr(
+                    '账号已变更，请重新打开',
+                    'Your account changed. Reopen this page.',
+                  ),
+                )
               else if (confirm) ...[
-                Text('这条$label将从 AniList 删除。删除后无法恢复。'),
+                Text(
+                  (context.isChinese
+                      ? '这条$label将从 AniList 删除。删除后无法恢复。'
+                      : 'This will permanently delete your $label from AniList.'),
+                ),
                 const SizedBox(height: 16),
                 NouveauVineButton(
-                  label: '确认删除',
+                  label: context.tr('确认删除', 'Delete'),
                   icon: Icons.delete_outline_rounded,
                   onPressed: () => close(_ContentAction.delete),
                 ),
               ] else ...[
                 NouveauVineButton(
-                  label: '编辑$label',
+                  label: (context.isChinese ? '编辑$label' : 'Edit $label'),
                   icon: Icons.edit_outlined,
                   onPressed: () => close(_ContentAction.edit),
                 ),
                 const SizedBox(height: 10),
                 NouveauVineButton(
-                  label: '删除$label',
+                  label: (context.isChinese ? '删除$label' : 'Delete $label'),
                   secondary: true,
                   icon: Icons.delete_outline_rounded,
                   onPressed: () => close(_ContentAction.delete),
                 ),
               ],
               const SizedBox(height: 6),
-              TextButton(onPressed: close, child: Text(current ? '取消' : '关闭')),
+              TextButton(
+                onPressed: close,
+                child: Text(
+                  current
+                      ? context.tr('取消', 'Cancel')
+                      : context.tr('关闭', 'Close'),
+                ),
+              ),
             ],
           );
         },
@@ -140,15 +161,30 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
           context,
           controller,
           defaultText: markdown,
-          editTitle: '编辑$label',
+          editTitle: (context.isChinese ? '编辑$label' : 'Edit $label'),
           privateMessage: root?.isPrivate == true,
           send: (text) async {
-            if (!mounted || !current()) throw StateError('账号已变更，请重新打开');
+            if (!mounted || !current()) {
+              throw LocalizedStateError(
+                '账号已变更，请重新打开',
+                'Your account changed. Reopen this page.',
+              );
+            }
             // The parent could have changed visibility or been locked while
             // the editor was open. Do not overwrite a newer edit either.
             final latest = await source();
-            if (!mounted || !current()) throw StateError('账号已变更，请重新打开');
-            if (latest != markdown) throw StateError('原文已更改，请重新打开编辑器');
+            if (!mounted || !current()) {
+              throw LocalizedStateError(
+                '账号已变更，请重新打开',
+                'Your account changed. Reopen this page.',
+              );
+            }
+            if (latest != markdown) {
+              throw LocalizedStateError(
+                '原文已更改，请重新打开编辑器',
+                'The original has changed. Reopen the editor.',
+              );
+            }
             rendered = await controller.anilist.editOwnContent(
               token: token,
               userId: user,
@@ -167,11 +203,16 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
         session.recordReply(root, epoch, delta: -1);
       }
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-        aniListToast(context, delete ? '已删除$label' : '已保存修改');
+        aniListToast(
+          context,
+          delete
+              ? (context.isChinese ? '已删除$label' : 'Deleted $label')
+              : context.tr('已保存修改', 'Changes saved'),
+        );
       }
       onChanged?.call(rendered);
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(e));
+      if (mounted && current()) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) {
         setState(() {
@@ -184,7 +225,7 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: '管理$_label',
+    tooltip: (context.isChinese ? '管理$_label' : 'Manage $_label'),
     onPressed: _busy ? null : _manage,
     icon: _loading
         ? const SizedBox.square(

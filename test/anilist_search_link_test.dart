@@ -9,6 +9,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/discover.dart';
@@ -67,7 +68,7 @@ class _App {
     bool custom = false,
     ValueChanged<AniListMediaInfo>? select,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
     await t.runAsync(() async {
       await controller.bootstrap(fetchRemote: false);
       if (custom) {
@@ -91,6 +92,9 @@ class _App {
     };
     await t.pumpWidget(
       MaterialApp(
+        locale: AppLanguage.zh.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
         theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
         home: Scaffold(
           body: root

@@ -11,8 +11,9 @@ List<String> summarizeReleaseNotes(String source, {int maxItems = 6}) {
     if (match == null) continue;
     final cleaned = _cleanMarkdownLine(match.group(1)!);
     if (cleaned.isEmpty || cleaned.contains('https://')) continue;
-    final clipped =
-        cleaned.length > 140 ? '${cleaned.substring(0, 140)}…' : cleaned;
+    final clipped = cleaned.length > 140
+        ? '${cleaned.substring(0, 140)}…'
+        : cleaned;
     if (!result.contains(clipped)) {
       result.add(clipped);
     }
@@ -22,7 +23,7 @@ List<String> summarizeReleaseNotes(String source, {int maxItems = 6}) {
 }
 
 /// Cleans full GitHub release notes into readable plain sections for the
-/// expandable "完整更新日志" view without raw HTML/image/table clutter.
+/// expanded notes view without raw HTML/image/table clutter.
 String formatFullReleaseNotes(String source) {
   final lines = <String>[];
   var skippingSection = false;
@@ -57,21 +58,14 @@ String formatFullReleaseNotes(String source) {
 }
 
 bool _isBoilerplateHeading(String trimmed) => RegExp(
-      r'^#{1,6}\s*(?:下载|选择安装包|安装|校验|界面预览|Download|Install|Assets|Checksums|Preview)',
-      caseSensitive: false,
-    ).hasMatch(trimmed);
+  r'^#{1,6}\s*(?:下载|选择安装包|安装|校验|界面预览|Download|Install|Assets|Checksums|Preview)',
+  caseSensitive: false,
+).hasMatch(trimmed);
 
 String _cleanMarkdownLine(String input) {
   return input
       .replaceAll(RegExp(r'\s*\(?\[[a-f0-9]{7,40}\]\([^)]*\)\)?'), '')
-      .replaceAllMapped(
-        RegExp(r'\[([^\]]+)\]\([^)]*\)'),
-        (m) => m.group(1)!,
-      )
-      .replaceAllMapped(
-        RegExp(r'^\*\*([^*]+)\*\*\s*[:：]?\s*'),
-        (m) => '${m.group(1)!}：',
-      )
+      .replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]*\)'), (m) => m.group(1)!)
       .replaceAll(RegExp(r'[`*_]'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/library.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -51,7 +52,7 @@ Future<AppController> _boot(
   bool login = false,
   Size size = const Size(800, 1000),
 }) async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
   final controller = AppController(anilist: api.client);
   addTearDown(controller.dispose);
   tester.view.physicalSize = size;
@@ -65,6 +66,9 @@ Future<AppController> _boot(
 }
 
 Widget _app(Widget home) => MaterialApp(
+  locale: AppLanguage.zh.locale,
+  supportedLocales: AppLanguage.supportedLocales,
+  localizationsDelegates: AppLanguage.localizationsDelegates,
   theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
   home: home,
 );

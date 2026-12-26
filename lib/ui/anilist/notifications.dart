@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
@@ -22,7 +23,7 @@ class AniListNotificationsScreen extends StatefulWidget {
 class _AniListNotificationsScreenState
     extends State<AniListNotificationsScreen> {
   static const _types = <String, List<String>>{
-    '互动': [
+    'social': [
       'ACTIVITY_REPLY',
       'ACTIVITY_MESSAGE',
       'ACTIVITY_MENTION',
@@ -31,28 +32,28 @@ class _AniListNotificationsScreenState
       'THREAD_SUBSCRIBED',
       'THREAD_COMMENT_REPLY',
     ],
-    '点赞': [
+    'likes': [
       'ACTIVITY_LIKE',
       'ACTIVITY_REPLY_LIKE',
       'THREAD_LIKE',
       'THREAD_COMMENT_LIKE',
     ],
-    '关注': ['FOLLOWING', 'FOLLOW_REQUEST', 'FOLLOW_REQUEST_ACCEPTED'],
-    '开播': ['AIRING'],
-    '资料审核': [
+    'following': ['FOLLOWING', 'FOLLOW_REQUEST', 'FOLLOW_REQUEST_ACCEPTED'],
+    'airing': ['AIRING'],
+    'moderation': [
       'MEDIA_SUBMISSION_UPDATE',
       'STAFF_SUBMISSION_UPDATE',
       'CHARACTER_SUBMISSION_UPDATE',
     ],
-    '作品更新': [
+    'titles': [
       'RELATED_MEDIA_ADDITION',
       'MEDIA_DATA_CHANGE',
       'MEDIA_MERGE',
       'MEDIA_DELETION',
     ],
   };
-  static const _requests = '关注申请';
-  String _filter = '全部';
+  static const _requests = 'requests';
+  String _filter = 'all';
   Object? _markingFor;
   AppController get controller => widget.controller;
   Object get _account => (controller, controller.aniListSession.epoch);
@@ -64,11 +65,14 @@ class _AniListNotificationsScreenState
     try {
       await controller.markAniListNotificationsRead();
       if (mounted && account == _account) {
-        aniListToast(context, '已将全部通知标为已读');
+        aniListToast(
+          context,
+          context.tr('已将全部通知标为已读', 'Marked all notifications as read'),
+        );
       }
     } catch (e) {
       if (mounted && account == _account) {
-        aniListToast(context, aniListError(e));
+        aniListToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted && _markingFor == account) setState(() => _markingFor = null);
@@ -81,19 +85,19 @@ class _AniListNotificationsScreenState
     builder: (context, _) {
       final signedIn = controller.isAniListAuthenticated;
       return AniListPageScaffold(
-        title: '通知',
+        title: context.tr('通知', 'Notifications'),
         actions: [
           if (signedIn)
             IconButton(
-              tooltip: '全部标为已读',
+              tooltip: context.tr('全部标为已读', 'Mark all as read'),
               onPressed: _markingFor == _account ? null : _markRead,
               icon: const Icon(Icons.done_all_rounded),
             ),
         ],
         child: !signedIn
             ? NouveauCrestEmptyState(
-                title: '授权后查看通知',
-                actionLabel: '连接 AniList',
+                title: context.tr('授权后查看通知', 'Sign in to see notifications'),
+                actionLabel: context.tr('连接 AniList', 'Connect AniList'),
                 actionIcon: Icons.link_rounded,
                 onAction: () => showAniListConnectSheet(context, controller),
               )
@@ -101,11 +105,17 @@ class _AniListNotificationsScreenState
                 builder: (context, box) {
                   final viewer = controller.anilistUser?.id ?? 0;
                   final options = {
-                    '全部': '全部',
-                    if (viewer > 0) _requests: _requests,
-                    for (final key in _types.keys) key: key,
+                    'all': context.tr('全部', 'All'),
+                    if (viewer > 0)
+                      _requests: context.tr('关注申请', 'Follow requests'),
+                    'social': context.tr('互动', 'Social'),
+                    'likes': context.tr('点赞', 'Likes'),
+                    'following': context.tr('关注', 'Follows'),
+                    'airing': context.tr('开播', 'Airing'),
+                    'moderation': context.tr('资料审核', 'Moderation'),
+                    'titles': context.tr('作品更新', 'Title updates'),
                   };
-                  final filter = options.containsKey(_filter) ? _filter : '全部';
+                  final filter = options.containsKey(_filter) ? _filter : 'all';
                   final tabs = AniListTabs<String>(
                     key: const PageStorageKey('notificationCategories'),
                     padding: EdgeInsets.fromLTRB(
@@ -128,7 +138,7 @@ class _AniListNotificationsScreenState
                   }
                   return AniListPagedView<AniListNotification>(
                     requestKey: (_account, filter),
-                    emptyLabel: '暂无此类通知',
+                    emptyLabel: context.tr('暂无此类通知', 'No notifications here'),
                     header: tabs,
                     load: (page) => controller.anilist.fetchNotifications(
                       token: controller.anilistToken,
@@ -164,7 +174,10 @@ class _AniListNotificationsScreenState
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(item.text, style: text.titleSmall),
+                                  Text(
+                                    item.textFor(chinese: context.isChinese),
+                                    style: text.titleSmall,
+                                  ),
                                   if (item.detail.isNotEmpty) ...[
                                     const SizedBox(height: 5),
                                     Text(
@@ -176,7 +189,7 @@ class _AniListNotificationsScreenState
                                   ],
                                   const SizedBox(height: 5),
                                   Text(
-                                    aniListTime(item.createdAt),
+                                    aniListTime(context, item.createdAt),
                                     style: text.labelSmall?.copyWith(
                                       color: context
                                           .nouveau

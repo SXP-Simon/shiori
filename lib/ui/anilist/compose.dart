@@ -74,19 +74,19 @@ class _CommunityEditorState extends State<_CommunityEditor> {
     if (_saving) return;
     final discard = await showNouveauGlassBottomSheet<bool>(
       context: context,
-      title: '放弃未保存的修改？',
+      title: context.tr('放弃未保存的修改？', 'Discard unsaved changes?'),
       titleIcon: Icons.edit_note_rounded,
       child: Builder(
         builder: (sheet) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             NouveauVineButton(
-              label: '继续编辑',
+              label: context.tr('继续编辑', 'Keep editing'),
               onPressed: () => Navigator.pop(sheet, false),
             ),
             const SizedBox(height: 10),
             NouveauVineButton(
-              label: '放弃修改',
+              label: context.tr('放弃修改', 'Discard'),
               secondary: true,
               onPressed: () => Navigator.pop(sheet, true),
             ),
@@ -100,16 +100,27 @@ class _CommunityEditorState extends State<_CommunityEditor> {
   Future<void> _save() async {
     if (_saving) return;
     if (_heading.text.trim().isEmpty || _body.text.trim().isEmpty) {
-      setState(() => _error = _review ? '请填写摘要和正文' : '请填写标题和正文');
+      setState(
+        () => _error = _review
+            ? context.tr('请填写摘要和正文', 'Add a summary and a review')
+            : context.tr('请填写标题和正文', 'Enter a title and a message'),
+      );
       return;
     }
     if (!_review && _category.isEmpty) {
-      setState(() => _error = '请选择讨论分类');
+      setState(
+        () => _error = context.tr('请选择讨论分类', 'Select a thread category'),
+      );
       return;
     }
     if (_epoch != controller.aniListSession.epoch ||
         !controller.isAniListAuthenticated) {
-      setState(() => _error = '账号已变更，请重新打开');
+      setState(
+        () => _error = context.tr(
+          '账号已变更，请重新打开',
+          'Your account changed. Reopen this page.',
+        ),
+      );
       return;
     }
     setState(() {
@@ -142,14 +153,17 @@ class _CommunityEditorState extends State<_CommunityEditor> {
       }
       if (!mounted) return;
       if (controller.aniListSession.epoch != _epoch) {
-        throw StateError('账号已变更，请重新打开');
+        throw LocalizedStateError(
+          '账号已变更，请重新打开',
+          'Your account changed. Reopen this page.',
+        );
       }
       Navigator.pop(context, id);
     } catch (e) {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = aniListError(e);
+          _error = aniListError(context, e);
         });
       }
     }
@@ -158,18 +172,25 @@ class _CommunityEditorState extends State<_CommunityEditor> {
   @override
   Widget build(BuildContext context) {
     if (_epoch != controller.aniListSession.epoch) {
-      return const AniListPageScaffold(
-        title: '编辑',
-        child: Center(child: Text('账号已变更，请重新打开')),
+      return AniListPageScaffold(
+        title: context.tr('编辑', 'Edit'),
+        child: Center(
+          child: Text(
+            context.tr(
+              '账号已变更，请重新打开',
+              'Your account changed. Reopen this page.',
+            ),
+          ),
+        ),
       );
     }
     final theme = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
     final title = _review
         ? widget.previous == null
-              ? '写长评'
-              : '编辑长评'
-        : '发起讨论';
+              ? context.tr('写长评', 'Write a review')
+              : context.tr('编辑长评', 'Edit review')
+        : context.tr('发起讨论', 'New thread');
     return PopScope<int>(
       canPop: !_saving && !_changed,
       onPopInvokedWithResult: (popped, _) {
@@ -193,18 +214,26 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                   Wrap(
                     children: [
                       AniListPicker(
-                        title: '讨论分类',
+                        title: context.tr('讨论分类', 'Category'),
                         icon: Icons.forum_outlined,
                         selected: _category,
-                        values: {..._forumCategories, '': '选择分类'},
+                        values: {
+                          ..._forumCategories(context),
+                          '': context.tr('选择分类', 'Choose a category'),
+                        },
                         onChanged: (v) => setState(() => _category = v),
                       ),
                     ],
                   ),
                   if (widget.threadMediaId != null)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 10),
-                      child: Text('讨论将同时关联到当前作品。'),
+                      child: Text(
+                        context.tr(
+                          '讨论将同时关联到当前作品。',
+                          'This thread will also appear on the title’s page.',
+                        ),
+                      ),
                     ),
                   const SizedBox(height: 14),
                 ],
@@ -216,7 +245,12 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     onChanged: (_) => setState(() {}),
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      hintText: _review ? '一句话概括这篇长评' : '讨论标题',
+                      hintText: _review
+                          ? context.tr(
+                              '一句话概括这篇长评',
+                              'Summarize your review in a sentence',
+                            )
+                          : context.tr('讨论标题', 'Thread title'),
                       border: InputBorder.none,
                       isDense: true,
                       filled: false,
@@ -235,8 +269,11 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
                     onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      hintText: '正文，支持 AniList Markdown',
+                    decoration: InputDecoration(
+                      hintText: context.tr(
+                        '正文，支持 AniList Markdown',
+                        'Write a message using AniList Markdown',
+                      ),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
@@ -253,12 +290,19 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                   onChanged: () => setState(() {}),
                 ),
                 Text(
-                  '${_body.text.characters.length} 字符',
+                  (context.isChinese
+                      ? '${_body.text.characters.length} 字符'
+                      : '${_body.text.characters.length} characters'),
                   style: theme.labelSmall,
                   textAlign: TextAlign.end,
                 ),
                 if (_review) ...[
-                  Text('我的评分 · $_score / 100', style: theme.labelLarge),
+                  Text(
+                    (context.isChinese
+                        ? '我的评分 · $_score / 100'
+                        : 'My score · $_score / 100'),
+                    style: theme.labelLarge,
+                  ),
                   Slider(
                     value: _score.toDouble(),
                     max: 100,
@@ -270,10 +314,16 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                   ),
                   PrismListRow(
                     padding: const EdgeInsets.symmetric(vertical: 10),
-                    title: '仅自己可见',
+                    title: context.tr('仅自己可见', 'Only me'),
                     subtitle: _private
-                        ? '保存为 AniList 私密长评'
-                        : '这篇长评将公开显示在 AniList',
+                        ? context.tr(
+                            '保存为 AniList 私密长评',
+                            'Save as a private review on AniList',
+                          )
+                        : context.tr(
+                            '这篇长评将公开显示在 AniList',
+                            'This review will be public on AniList',
+                          ),
                     trailing: Switch.adaptive(
                       value: _private,
                       onChanged: _saving
@@ -294,12 +344,12 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                       ? Icons.lock_outline_rounded
                       : Icons.send_outlined,
                   label: _saving
-                      ? '保存中…'
+                      ? context.tr('保存中…', 'Saving…')
                       : _review
                       ? _private
-                            ? '保存私密长评'
-                            : '公开发布长评'
-                      : '公开发布讨论',
+                            ? context.tr('保存私密长评', 'Save private review')
+                            : context.tr('公开发布长评', 'Publish review')
+                      : context.tr('公开发布讨论', 'Publish thread'),
                 ),
               ],
             );
@@ -332,9 +382,17 @@ Future<int?> _editReview(
       return null;
     }
     if (reviewId != null && previous?.id != reviewId) {
-      throw StateError('找不到原长评，请刷新后重试');
+      throw LocalizedStateError(
+        '找不到原长评，请刷新后重试',
+        'Review not found. Refresh and try again.',
+      );
     }
-    if (previous?.reviewBlocked == true) throw StateError('这部作品暂不接受长评');
+    if (previous?.reviewBlocked == true) {
+      throw LocalizedStateError(
+        '这部作品暂不接受长评',
+        'This title isn’t accepting reviews.',
+      );
+    }
     return await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => _CommunityEditor(
@@ -345,7 +403,7 @@ Future<int?> _editReview(
       ),
     );
   } catch (e) {
-    if (context.mounted) aniListToast(context, aniListError(e));
+    if (context.mounted) aniListToast(context, aniListError(context, e));
     return null;
   }
 }

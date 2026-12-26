@@ -6,6 +6,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 
 /// PiliPlus-inspired lightweight native sharing & external link helper.
@@ -81,7 +82,9 @@ class ShioriShare {
 
   static Future<void> openWithFeedback(BuildContext context, String url) async {
     final opened = await openExternalUrl(url);
-    if (!opened && context.mounted) _toast(context, '无法打开这个链接');
+    if (!opened && context.mounted) {
+      _toast(context, context.tr('无法打开这个链接', 'Could not open this link'));
+    }
   }
 
   /// Shows the native share actions inside a [NouveauGlassBottomSheet].
@@ -96,8 +99,9 @@ class ShioriShare {
     String? malUrl,
     VoidCallback? onPostToAniList,
     VoidCallback? onOpenAniList,
-    String subject = '番剧',
+    String? subject,
   }) async {
+    subject ??= context.tr('番剧', 'anime');
     final shareUrl = (anilistUrl != null && anilistUrl.isNotEmpty)
         ? anilistUrl
         : primaryUrl;
@@ -116,7 +120,12 @@ class ShioriShare {
         Navigator.of(sheet).pop();
         if (context.mounted) _toast(context, message);
       } on PlatformException {
-        if (context.mounted) _toast(context, '无法写入剪贴板');
+        if (context.mounted) {
+          _toast(
+            context,
+            sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'),
+          );
+        }
       }
     }
 
@@ -127,15 +136,18 @@ class ShioriShare {
       isScrollControlled: true,
       builder: (sheetCtx) {
         return NouveauGlassBottomSheet(
-          title: '分享与链接',
+          title: context.tr('分享与链接', 'Share & links'),
           titleIcon: Icons.share_rounded,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               PrismListRow(
                 leading: const PrismGlyphBadge(icon: Icons.ios_share_rounded),
-                title: '系统分享',
-                subtitle: '调用系统分享面板发送到社交应用',
+                title: context.tr('系统分享', 'Share'),
+                subtitle: context.tr(
+                  '调用系统分享面板发送到社交应用',
+                  'Choose an app to share with',
+                ),
                 onTap: () async {
                   Navigator.of(sheetCtx).pop();
                   final success = await shareText(
@@ -143,29 +155,51 @@ class ShioriShare {
                     title: title,
                   );
                   if (!success && context.mounted) {
-                    _toast(context, '无法打开系统分享，请尝试复制链接');
+                    _toast(
+                      context,
+                      context.tr(
+                        '无法打开系统分享，请尝试复制链接',
+                        'Sharing is unavailable. Try copying the link instead.',
+                      ),
+                    );
                   }
                 },
               ),
               PrismListRow(
                 leading: const PrismGlyphBadge(icon: Icons.link_rounded),
-                title: '复制链接',
+                title: context.tr('复制链接', 'Copy link'),
                 subtitle: shareUrl,
-                onTap: () => copy(sheetCtx, shareUrl, '已复制链接'),
+                onTap: () => copy(
+                  sheetCtx,
+                  shareUrl,
+                  context.tr('已复制链接', 'Link copied'),
+                ),
               ),
               PrismListRow(
                 leading: const PrismGlyphBadge(
                   icon: Icons.content_copy_rounded,
                 ),
-                title: '复制$subject信息',
-                subtitle: score?.isNotEmpty == true ? '标题、评分与链接' : '标题与链接',
-                onTap: () => copy(sheetCtx, formattedText, '已复制$subject信息'),
+                title: (context.isChinese ? '复制$subject信息' : 'Copy details'),
+                subtitle: score?.isNotEmpty == true
+                    ? context.tr('标题、评分与链接', 'Title, score and link')
+                    : context.tr('标题与链接', 'Title and link'),
+                onTap: () => copy(
+                  sheetCtx,
+                  formattedText,
+                  (context.isChinese ? '已复制$subject信息' : 'Details copied'),
+                ),
               ),
               if (onPostToAniList != null)
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
-                  title: '发布到 AniList 公开动态',
-                  subtitle: '编辑内容后发布到你的 AniList 主页',
+                  title: context.tr(
+                    '发布到 AniList 公开动态',
+                    'Post publicly on AniList',
+                  ),
+                  subtitle: context.tr(
+                    '编辑内容后发布到你的 AniList 主页',
+                    'Edit your post before sharing it on your profile',
+                  ),
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     onPostToAniList();
@@ -174,7 +208,10 @@ class ShioriShare {
               if (onOpenAniList != null)
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
-                  title: '在 Shiori 查看 AniList 详情',
+                  title: context.tr(
+                    '在 Shiori 查看 AniList 详情',
+                    'View AniList details in Shiori',
+                  ),
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     onOpenAniList();
@@ -183,7 +220,7 @@ class ShioriShare {
               if (anilistUrl != null && anilistUrl.isNotEmpty)
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
-                  title: '在浏览器查看 AniList',
+                  title: context.tr('在浏览器查看 AniList', 'View on AniList'),
                   subtitle: anilistUrl,
                   onTap: () async {
                     Navigator.of(sheetCtx).pop();
@@ -195,7 +232,7 @@ class ShioriShare {
                   leading: const PrismGlyphBadge(
                     icon: Icons.open_in_new_rounded,
                   ),
-                  title: '在 MyAnimeList 打开',
+                  title: context.tr('在 MyAnimeList 打开', 'Open MyAnimeList'),
                   subtitle: malUrl,
                   onTap: () async {
                     Navigator.of(sheetCtx).pop();

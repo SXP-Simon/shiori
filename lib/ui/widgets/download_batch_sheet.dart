@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 
@@ -17,30 +18,48 @@ Future<void> confirmRemoveDownloads(
   if (tasks.isEmpty) return;
   final active = tasks.where((item) => item.isActive).length;
   final single = task != null;
-  final message = single
-      ? '将移除《${task.titleFor(controller.titleLanguage)}》第 ${task.episodeNumber} 集（${task.audio.name.toUpperCase()}）的缓存和任务记录。'
-      : '将移除 ${tasks.length} 条任务记录和全部离线文件（${downloads.formattedTotalSize}）。';
-  final confirmed = await showNouveauGlassBottomSheet<bool>(
+  final confirmed = await showModalBottomSheet<bool>(
     context: context,
-    title: single ? '删除本集缓存？' : '清空全部离线缓存？',
-    titleIcon: Icons.delete_outline_rounded,
-    titleIconColor: context.nouveau.scheme.error,
-    child: Builder(
-      builder: (sheet) => Column(
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheet) => NouveauGlassBottomSheet(
+      title: single
+          ? sheet.tr('删除本集缓存？', 'Remove download?')
+          : sheet.tr('清空全部离线缓存？', 'Remove all downloads?'),
+      titleIcon: Icons.delete_outline_rounded,
+      titleIconColor: sheet.nouveau.scheme.error,
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             [
-              message,
-              if (active > 0) '其中 $active 个进行中的任务会被取消。',
-              '追番、观看历史和 AniList 记录会保留。',
-            ].join(),
+              if (task != null)
+                sheet.tr(
+                  '将移除《${task.titleFor(controller.titleLanguage)}》第 ${task.episodeNumber} 集（${task.audio.name.toUpperCase()}）的缓存和任务记录。',
+                  'This removes episode ${task.episodeNumber} of ${task.titleFor(controller.titleLanguage)} (${task.audio.name.toUpperCase()}) and its download record.',
+                )
+              else
+                sheet.tr(
+                  '将移除 ${tasks.length} 条任务记录和全部离线文件（${downloads.formattedTotalSize}）。',
+                  'This removes all offline files (${downloads.formattedTotalSize}) and ${tasks.length} download ${tasks.length == 1 ? 'record' : 'records'}.',
+                ),
+              if (active > 0)
+                sheet.tr(
+                  '其中 $active 个进行中的任务会被取消。',
+                  '$active active ${active == 1 ? 'download' : 'downloads'} will be canceled.',
+                ),
+              sheet.tr(
+                '追番、观看历史和 AniList 记录会保留。',
+                'Your bookmarks, watch history and AniList entries will be kept.',
+              ),
+            ].join(sheet.isChinese ? '' : ' '),
           ),
           const SizedBox(height: 16),
           NouveauVineButton(
             onPressed: () => Navigator.pop(sheet, false),
-            label: '保留缓存',
+            label: sheet.tr('保留缓存', 'Keep downloads'),
           ),
           const SizedBox(height: 6),
           TextButton(
@@ -48,25 +67,36 @@ Future<void> confirmRemoveDownloads(
               foregroundColor: sheet.nouveau.scheme.error,
             ),
             onPressed: () => Navigator.pop(sheet, true),
-            child: Text(single ? '确认删除' : '确认清空'),
+            child: Text(
+              single
+                  ? sheet.tr('确认删除', 'Remove')
+                  : sheet.tr('确认清空', 'Remove all'),
+            ),
           ),
         ],
       ),
     ),
   );
   if (confirmed != true || !context.mounted) return;
-  String result;
+  var failed = false;
   try {
     if (task == null) {
       await downloads.clearAllDownloads();
     } else {
       await downloads.deleteTask(task.id);
     }
-    result = single ? '已移除本集缓存' : '已清空离线缓存';
   } catch (_) {
-    result = '部分文件无法移除，请关闭播放后重试';
+    failed = true;
   }
   if (context.mounted) {
+    final result = failed
+        ? context.tr(
+            '部分文件无法移除，请关闭播放后重试',
+            'Some files could not be removed. Stop playback and try again.',
+          )
+        : single
+        ? context.tr('已移除本集缓存', 'Download removed')
+        : context.tr('已清空离线缓存', 'All downloads removed');
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(result), behavior: SnackBarBehavior.floating),
     );
@@ -158,12 +188,22 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
         _selected.remove(number);
       }
       if (!mounted) return;
-      _message('已加入离线缓存队列（$queued 集）');
+      _message(
+        context.tr(
+          '已加入离线缓存队列（$queued 集）',
+          'Queued $queued ${queued == 1 ? 'episode' : 'episodes'}.',
+        ),
+      );
       Navigator.of(context).pop();
     } catch (_) {
       if (mounted) {
         setState(() => _busy = false);
-        _message('已加入 $queued 集，其余集数加入失败，请检查存储空间后重试');
+        _message(
+          context.tr(
+            '已加入 $queued 集，其余集数加入失败，请检查存储空间后重试',
+            'Queued $queued ${queued == 1 ? 'episode' : 'episodes'}. Check the available storage and try the rest again.',
+          ),
+        );
       }
     }
   }
@@ -173,9 +213,18 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
     setState(() => _busy = true);
     try {
       await Future.wait(ids.map(widget.controller.downloads.cancelTask));
-      if (mounted) _message('已取消 ${ids.length} 集缓存任务');
+      if (mounted) {
+        _message(
+          context.tr(
+            '已取消 ${ids.length} 集缓存任务',
+            'Canceled ${ids.length} ${ids.length == 1 ? 'download' : 'downloads'}.',
+          ),
+        );
+      }
     } catch (_) {
-      if (mounted) _message('取消缓存任务失败，请重试');
+      if (mounted) {
+        _message(context.tr('取消缓存任务失败，请重试', 'Could not cancel. Try again.'));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -209,7 +258,7 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
         final allSelected =
             available.isNotEmpty && selection.length == available.length;
         return NouveauGlassBottomSheet(
-          title: '离线缓存选集',
+          title: context.tr('离线缓存选集', 'Download episodes'),
           titleIcon: Icons.download_rounded,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -249,7 +298,10 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                               active.values.map((t) => t.id).toList(),
                             ),
                       child: Text(
-                        '取消进行中 (${active.length})',
+                        context.tr(
+                          '取消进行中 (${active.length})',
+                          'Cancel active (${active.length})',
+                        ),
                         style: TextStyle(color: scheme.error),
                       ),
                     ),
@@ -263,15 +315,28 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                                 if (!allSelected) _selected.addAll(available);
                               });
                             },
-                      child: Text(allSelected ? '取消全选' : '全选未缓存'),
+                      child: Text(
+                        allSelected
+                            ? context.tr('取消全选', 'Deselect all')
+                            : context.tr('全选未缓存', 'Select all available'),
+                      ),
                     ),
                 ],
               ),
               if (!episodes.any(_supports))
-                Text('该音轨暂无可缓存的剧集', style: textTheme.bodySmall)
+                Text(
+                  context.tr(
+                    '该音轨暂无可缓存的剧集',
+                    'No episodes available for this audio track.',
+                  ),
+                  style: textTheme.bodySmall,
+                )
               else if (active.isNotEmpty)
                 Text(
-                  '点击正在缓存的剧集可立即取消',
+                  context.tr(
+                    '点击正在缓存的剧集可立即取消',
+                    'Tap an episode to cancel its download.',
+                  ),
                   style: textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -309,35 +374,35 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                         scheme.onSecondaryContainer,
                         scheme.secondary.withValues(alpha: .45),
                         '$number ✓',
-                        '已缓存',
+                        context.tr('已缓存', 'Downloaded'),
                       ),
                       (_, final t?, _, _) => (
                         scheme.primaryContainer,
                         scheme.onPrimaryContainer,
                         scheme.primary.withValues(alpha: .55),
                         '$number · ${(t.progress * 100).round()}% ✕',
-                        '正在缓存，点击取消',
+                        context.tr('正在缓存，点击取消', 'Downloading, tap to cancel'),
                       ),
                       (_, _, false, _) => (
                         scheme.surfaceContainerLow,
                         scheme.onSurfaceVariant.withValues(alpha: .55),
                         context.nouveau.hairline,
                         '$number —',
-                        '无此音轨',
+                        context.tr('无此音轨', 'Audio track unavailable'),
                       ),
                       (_, _, _, true) => (
                         context.nouveau.accentHighlight,
                         context.nouveau.accentInk,
                         context.nouveau.accentStroke,
                         '$number',
-                        '已选',
+                        context.tr('已选', 'Selected'),
                       ),
                       _ => (
                         scheme.surfaceContainer,
                         scheme.onSurface,
                         context.nouveau.hairline,
                         '$number',
-                        '未选',
+                        context.tr('未选', 'Not selected'),
                       ),
                     };
                     return PrismPress(
@@ -366,7 +431,10 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                           fit: BoxFit.scaleDown,
                           child: Text(
                             label,
-                            semanticsLabel: '第 $number 集，$state',
+                            semanticsLabel: context.tr(
+                              '第 $number 集，$state',
+                              'Episode $number, $state',
+                            ),
                             style: textTheme.labelMedium?.copyWith(
                               color: foreground,
                               fontWeight: FontWeight.w600,
@@ -387,10 +455,13 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                       : () => _startSelected(selection),
                   icon: Icons.download_for_offline_rounded,
                   label: _busy
-                      ? '处理中…'
+                      ? context.tr('处理中…', 'Working…')
                       : selection.isEmpty
-                      ? '请选择集数'
-                      : '开始缓存（${selection.length} 集）',
+                      ? context.tr('请选择集数', 'Select episodes')
+                      : context.tr(
+                          '开始缓存（${selection.length} 集）',
+                          'Download ${selection.length} ${selection.length == 1 ? 'episode' : 'episodes'}',
+                        ),
                 ),
               ),
             ],

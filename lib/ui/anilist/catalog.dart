@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
@@ -16,15 +18,17 @@ import 'navigation.dart';
 part 'media_recommendations.dart';
 
 enum AniListMediaTab {
-  characters('角色与声优', Icons.people_outline_rounded),
-  staff('制作人员', Icons.movie_creation_outlined),
-  reviews('长评', Icons.rate_review_outlined),
-  stats('统计', Icons.bar_chart_rounded),
-  social('动态与讨论', Icons.forum_outlined),
-  recommendations('社区推荐', Icons.auto_awesome_outlined);
+  characters('角色与声优', 'Characters & voices', Icons.people_outline_rounded),
+  staff('制作人员', 'Staff', Icons.movie_creation_outlined),
+  reviews('长评', 'Reviews', Icons.rate_review_outlined),
+  stats('统计', 'Stats', Icons.bar_chart_rounded),
+  social('动态与讨论', 'Activity & discussions', Icons.forum_outlined),
+  recommendations('社区推荐', 'Community picks', Icons.auto_awesome_outlined);
 
-  const AniListMediaTab(this.label, this.icon);
-  final String label;
+  const AniListMediaTab(this._zh, this._en, this.icon);
+  final String _zh;
+  final String _en;
+  String label(BuildContext context) => context.tr(_zh, _en);
   final IconData icon;
 }
 
@@ -80,7 +84,9 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
           id: media.id,
           token: controller.anilistToken,
         );
-        if (work == null) throw StateError('找不到这部作品');
+        if (work == null) {
+          throw LocalizedStateError('找不到这部作品', 'Title not found');
+        }
         return work;
       },
       builder: (_, work, _) => section(
@@ -97,14 +103,14 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
     final tab = widget.tab;
     final label =
         media.kind == AniListKind.manga && tab == AniListMediaTab.characters
-        ? '角色'
-        : tab.label;
+        ? context.tr('角色', 'Characters')
+        : tab.label(context);
     return AniListPageScaffold(
       title: media.name.isEmpty ? label : '$label · ${media.name}',
       actions: [
         if (media.name.isEmpty)
           IconButton(
-            tooltip: '作品详情',
+            tooltip: context.tr('作品详情', 'Details'),
             onPressed: () => openAniListRef(context, controller, media),
             icon: const Icon(Icons.auto_stories_outlined),
           ),
@@ -138,13 +144,13 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                             onChanged: (v) => setState(() => _language = v),
                           ),
                         AniListPicker(
-                          title: '角色类型',
+                          title: context.tr('角色类型', 'Role'),
                           icon: Icons.theater_comedy_outlined,
-                          values: const {
-                            '': '全部角色',
-                            'MAIN': '主角',
-                            'SUPPORTING': '配角',
-                            'BACKGROUND': '背景角色',
+                          values: {
+                            '': context.tr('全部角色', 'All roles'),
+                            'MAIN': context.tr('主角', 'Main'),
+                            'SUPPORTING': context.tr('配角', 'Supporting'),
+                            'BACKGROUND': context.tr('背景角色', 'Background'),
                           },
                           selected: _role,
                           onChanged: (v) => setState(() => _role = v),
@@ -165,14 +171,17 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                     secondary: character.voiceActors,
                     emptyActor: isAnime && _language.isNotEmpty,
                   ),
-                  emptyLabel: '暂无此类角色',
+                  emptyLabel: context.tr(
+                    '暂无此类角色',
+                    'No characters in this role',
+                  ),
                 );
               },
             ),
             AniListMediaTab.staff => AniListPagedView<AniListRef>(
               requestKey: epoch,
               columns: true,
-              emptyLabel: '暂无制作人员记录',
+              emptyLabel: context.tr('暂无制作人员记录', 'No staff credits available'),
               load: (page) => controller.anilist.fetchStaff(
                 mediaId: media.id,
                 page: page,
@@ -204,13 +213,14 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                         if (data.statuses.isNotEmpty)
                           AniListDistribution(
                             title: media.kind == AniListKind.manga
-                                ? '阅读状态'
-                                : '追番状态',
+                                ? context.tr('阅读状态', 'Reading status')
+                                : context.tr('追番状态', 'Watch status'),
                             values: {
                               for (final entry in data.statuses.entries)
-                                AniListMediaStatus.fromApi(
-                                          entry.key,
-                                        )?.labelFor(media.kind) ??
+                                AniListMediaStatus.fromApi(entry.key)?.labelFor(
+                                          media.kind,
+                                          chinese: context.isChinese,
+                                        ) ??
                                         entry.key:
                                     entry.value,
                             },
@@ -218,17 +228,23 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                         if (data.scores.isNotEmpty) ...[
                           const SizedBox(height: 22),
                           AniListDistribution(
-                            title: '评分分布',
+                            title: context.tr('评分分布', 'Score distribution'),
                             values: {
                               for (final key
                                   in data.scores.keys.toList()
                                     ..sort((a, b) => b.compareTo(a)))
-                                '$key 分': data.scores[key]!,
+                                (context.isChinese ? '$key 分' : '$key'):
+                                    data.scores[key]!,
                             },
                           ),
                         ],
                         if (data.statuses.isEmpty && data.scores.isEmpty)
-                          const NouveauCrestEmptyState(title: '暂无统计数据'),
+                          NouveauCrestEmptyState(
+                            title: context.tr(
+                              '暂无统计数据',
+                              'No statistics available',
+                            ),
+                          ),
                       ],
                     ),
                   );
@@ -376,15 +392,15 @@ class _AniListRecommendationsState extends State<AniListRecommendations> {
             widget.userId == null && controller.isAniListAuthenticated;
         return AniListPagedView<AniListRecommendation>(
           requestKey: (epoch, _order, widget.refresh, widget.userId),
-          emptyLabel: '暂无推荐作品',
+          emptyLabel: context.tr('暂无推荐作品', 'No recommendations yet'),
           columns: true,
           bottom: widget.bottom,
           header: AniListTabs<String>(
             values: {
-              'rating': '高票推荐',
-              'recent': '最近推荐',
-              'lowest': '低票优先',
-              if (canFilter) 'mine': '基于我的列表',
+              'rating': context.tr('高票推荐', 'Top rated'),
+              'recent': context.tr('最近推荐', 'Recent'),
+              'lowest': context.tr('低票优先', 'Lowest rated'),
+              if (canFilter) 'mine': context.tr('基于我的列表', 'From my list'),
             },
             value: !canFilter && _order == 'mine' ? 'rating' : _order,
             onChanged: (v) => setState(() => _order = v),
@@ -462,7 +478,7 @@ class _RecommendationRowState extends State<_RecommendationRow> {
         epoch,
       );
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(e));
+      if (mounted) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -473,7 +489,9 @@ class _RecommendationRowState extends State<_RecommendationRow> {
     final scheme = context.nouveau.scheme;
     final score = _item.rating ?? 0;
     Widget button(String value, IconData icon, String label) => IconButton(
-      tooltip: _item.userRating == value ? '取消投票' : label,
+      tooltip: _item.userRating == value
+          ? context.tr('取消投票', 'Remove vote')
+          : label,
       onPressed: _busy ? null : () => _vote(value),
       color: _item.userRating == value
           ? scheme.primary
@@ -499,7 +517,9 @@ class _RecommendationRowState extends State<_RecommendationRow> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '喜欢《${source.name}》的人也推荐',
+                      (context.isChinese
+                          ? '喜欢《${source.name}》的人也推荐'
+                          : 'Fans of ${source.name} also recommend'),
                       style: Theme.of(context).textTheme.bodySmall,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -540,7 +560,7 @@ class _RecommendationRowState extends State<_RecommendationRow> {
                     const SizedBox(height: 4),
                     Text(
                       [
-                        aniListLabel(_item.format),
+                        aniListLabel(_item.format, chinese: context.isChinese),
                         if (_item.averageScore != null)
                           '★ ${_item.averageScore}%',
                       ].join(' · '),
@@ -550,14 +570,22 @@ class _RecommendationRowState extends State<_RecommendationRow> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (!widget.blocked)
-                          button('RATE_UP', Icons.thumb_up_outlined, '推荐'),
+                          button(
+                            'RATE_UP',
+                            Icons.thumb_up_outlined,
+                            context.tr('推荐', 'Recommend'),
+                          ),
                         Text(
                           '${score > 0 ? '+' : ''}$score',
                           style: Theme.of(context).textTheme.labelLarge
                               ?.copyWith(color: scheme.primary),
                         ),
                         if (!widget.blocked)
-                          button('RATE_DOWN', Icons.thumb_down_outlined, '不推荐'),
+                          button(
+                            'RATE_DOWN',
+                            Icons.thumb_down_outlined,
+                            context.tr('不推荐', 'Not recommended'),
+                          ),
                       ],
                     ),
                   ],

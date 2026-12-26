@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/notifications.dart';
 import 'package:shiori/ui/anilist/user.dart';
@@ -115,7 +116,7 @@ class _Social {
     Size size = const Size(360, 710),
     double scale = 1.3,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
     api.respond = respond;
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
@@ -127,6 +128,9 @@ class _Social {
     });
     await t.pumpWidget(
       MaterialApp(
+        locale: AppLanguage.zh.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
         theme: buildNouveauTheme(palette, Brightness.dark),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(

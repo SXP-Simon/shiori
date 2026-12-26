@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   crypto: ^3.0.6
   dio: ^5.7.0
   html: ^0.15.5
@@ -29,7 +31,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: 17da45b6aad8c59603f3669278031f17916df6de
+      ref: ad2f772e5e851a6569d2c0fd0f6a30cb757fed4a
 
 dev_dependencies:
   flutter_test:

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/localized_error.dart';
 
 part 'anilist_catalog_api.dart';
 part 'anilist_community_api.dart';
@@ -23,21 +24,34 @@ const _accountFields =
   statistics { anime { count episodesWatched minutesWatched meanScore } }
 ''';
 
-AniListJson _node(Object? value, [String message = '未找到这条 AniList 记录']) {
-  if (value is! Map) throw StateError(message);
+AniListJson _node(Object? value, [(String, String)? message]) {
+  if (value is! Map) {
+    final (zh, en) =
+        message ?? ('未找到这条 AniList 记录', 'AniList could not find this item');
+    throw LocalizedStateError(zh, en);
+  }
   return Map<String, dynamic>.from(value);
 }
 
 bool _publicMedia(AniListJson map) =>
     map['isAdult'] != true && map['id'] is int && (map['id'] as int) > 0;
 
-class AniListAuthorizationError extends StateError {
+class AniListAuthorizationError extends LocalizedStateError {
   AniListAuthorizationError({bool viewer = false})
-    : super(viewer ? 'AniList 授权已失效，请重新连接账号' : '当前账号没有访问权限或授权已过期');
+    : super(
+        viewer ? 'AniList 授权已失效，请重新连接账号' : '当前账号没有访问权限或授权已过期',
+        viewer
+            ? 'Your authorization expired. Reconnect to AniList.'
+            : 'This account lacks access or its authorization has expired.',
+      );
 }
 
-class _AniListNotFound extends StateError {
-  _AniListNotFound() : super('未找到这条 AniList 记录，可能已移除或设为私密');
+class _AniListNotFound extends LocalizedStateError {
+  _AniListNotFound()
+    : super(
+        '未找到这条 AniList 记录，可能已移除或设为私密',
+        'This AniList item may be private or no longer available.',
+      );
 }
 
 abstract class _AniListTransport {
@@ -64,11 +78,19 @@ abstract class _AniListTransport {
   }) async {
     final remaining = _retryAt?.difference(DateTime.now()).inSeconds;
     if (remaining != null && remaining >= 0) {
-      throw StateError('AniList 请求较多，请在 ${remaining + 1} 秒后重试');
+      throw LocalizedStateError(
+        'AniList 请求较多，请在 ${remaining + 1} 秒后重试',
+        'AniList is busy. Try again in ${remaining + 1}s.',
+      );
     }
     final auth = token?.trim() ?? '';
     final mutation = query.trimLeft().startsWith('mutation');
-    if (auth.isEmpty && mutation) throw StateError('请先授权 AniList');
+    if (auth.isEmpty && mutation) {
+      throw LocalizedStateError(
+        '请先授权 AniList',
+        'Connect your AniList account first',
+      );
+    }
 
     // Stacked routes often request the same record at the same time. Coalesce
     // only in-flight reads with identical credentials. Even a query may be a
@@ -112,30 +134,45 @@ abstract class _AniListTransport {
       );
     } on DioException catch (e) {
       if (e.response?.statusCode != null) {
-        throw StateError('AniList 暂时无法访问（${e.response!.statusCode}），请稍后重试');
+        throw LocalizedStateError(
+          'AniList 暂时无法访问（${e.response!.statusCode}），请稍后重试',
+          'AniList is unavailable (${e.response!.statusCode}). Try again later.',
+        );
       }
-      throw StateError('无法连接 AniList，请检查网络后重试');
+      throw LocalizedStateError(
+        '无法连接 AniList，请检查网络后重试',
+        'Could not reach AniList. Check your connection and try again.',
+      );
     }
     final status = response.statusCode;
     if (status == 429) {
       final seconds =
           int.tryParse(response.headers.value('retry-after') ?? '') ?? 60;
       _retryAt = DateTime.now().add(Duration(seconds: seconds));
-      throw StateError('AniList 请求较多，请在 $seconds 秒后重试');
+      throw LocalizedStateError(
+        'AniList 请求较多，请在 $seconds 秒后重试',
+        'AniList is busy. Try again in ${seconds}s.',
+      );
     }
     if (status == 401) {
       if (auth.isNotEmpty) onUnauthorized?.call(auth);
       throw AniListAuthorizationError();
     }
     if (status == 404) throw _AniListNotFound();
-    final body = _node(response.data, 'AniList 返回了无法识别的内容（$status）');
+    final body = _node(response.data, (
+      'AniList 返回了无法识别的内容（$status）',
+      'Unexpected response from AniList ($status)',
+    ));
     final errors = body['errors'];
     if (errors is List && errors.isNotEmpty) {
       final first = errors.first;
       final message = first is Map ? first['message'] : first;
-      throw StateError('AniList · ${message ?? '请求失败，请重试'}');
+      throw LocalizedStateError(
+        'AniList · ${message ?? '请求失败，请重试'}',
+        'AniList · ${message ?? 'Request failed. Try again.'}',
+      );
     }
-    return _node(body['data'], 'AniList 暂无数据');
+    return _node(body['data'], ('AniList 暂无数据', 'AniList returned no data'));
   }
 }
 
@@ -152,9 +189,17 @@ class AniListClient extends _AniListTransport
   /// pasted URL, or include the sensitive input in an exception.
   static String tokenFromInput(String raw) {
     var value = raw.trim();
-    if (value.isEmpty) throw ArgumentError('Access Token 不能为空');
-    const invalid = '请粘贴完整的 Access Token 或 AniList 授权返回地址';
-    if (value.length > 16384) throw ArgumentError(invalid);
+    if (value.isEmpty) {
+      throw LocalizedArgumentError(
+        'Access Token 不能为空',
+        'Enter an access token',
+      );
+    }
+    LocalizedArgumentError invalid() => LocalizedArgumentError(
+      '请粘贴完整的 Access Token 或 AniList 授权返回地址',
+      'Paste the complete access token or the AniList authorization redirect URL',
+    );
+    if (value.length > 16384) throw invalid();
     if (value.contains('://')) {
       final uri = Uri.tryParse(value);
       final pin = Uri.parse(pinRedirectUrl);
@@ -165,12 +210,12 @@ class AniListClient extends _AniListTransport
           uri.userInfo.isNotEmpty ||
           uri.hasPort ||
           uri.hasQuery) {
-        throw ArgumentError(invalid);
+        throw invalid();
       }
       try {
         value = Uri.splitQueryString(uri.fragment)['access_token'] ?? '';
       } on FormatException {
-        throw ArgumentError(invalid);
+        throw invalid();
       }
     } else {
       value = value.replaceFirst(
@@ -179,7 +224,7 @@ class AniListClient extends _AniListTransport
       );
     }
     if (!isAniListAccessToken(value)) {
-      throw ArgumentError(invalid);
+      throw invalid();
     }
     return value;
   }
@@ -195,7 +240,12 @@ class AniListClient extends _AniListTransport
         'query { Viewer { $_accountFields unreadNotificationCount } }',
         token: token,
       );
-      return AniListUser.fromGraphQl(_node(data['Viewer'], '无法读取账号，请检查 Token'));
+      return AniListUser.fromGraphQl(
+        _node(data['Viewer'], (
+          '无法读取账号，请检查 Token',
+          'Could not load the account. Check your token.',
+        )),
+      );
     } on AniListAuthorizationError {
       throw AniListAuthorizationError(viewer: true);
     }
@@ -206,7 +256,9 @@ class AniListClient extends _AniListTransport
       'query (\$name: String!) { User(name: \$name) { $_accountFields } }',
       variables: {'name': username.trim()},
     );
-    return AniListUser.fromGraphQl(_node(data['User'], '未找到该 AniList 用户'));
+    return AniListUser.fromGraphQl(
+      _node(data['User'], ('未找到该 AniList 用户', 'AniList user not found')),
+    );
   }
 
   Future<AniListMediaListEntry> saveMediaListEntry({
@@ -241,7 +293,10 @@ class AniListClient extends _AniListTransport
       },
     );
     return AniListMediaListEntry.fromGraphQl(
-      _node(data['SaveMediaListEntry'], 'AniList 同步失败'),
+      _node(data['SaveMediaListEntry'], (
+        'AniList 同步失败',
+        'Could not sync with AniList',
+      )),
     );
   }
 
@@ -255,7 +310,7 @@ class AniListClient extends _AniListTransport
       variables: {'id': entryId},
     );
     if (_node(data['DeleteMediaListEntry'])['deleted'] != true) {
-      throw StateError('未能从列表移除');
+      throw LocalizedStateError('未能从列表移除', 'Could not remove this entry');
     }
   }
 
@@ -264,7 +319,12 @@ class AniListClient extends _AniListTransport
     required AniListKind kind,
     required int id,
   }) async {
-    if (kind == AniListKind.user || id <= 0) throw ArgumentError('无效的喜欢对象');
+    if (kind == AniListKind.user || id <= 0) {
+      throw LocalizedArgumentError(
+        '无效的喜欢对象',
+        'This item cannot be added to favorites',
+      );
+    }
     // The returned connection is paginated. Membership in page one is not
     // authoritative for users with a large collection.
     final data = await _query(
@@ -272,7 +332,7 @@ class AniListClient extends _AniListTransport
       token: token,
       variables: {'id': id},
     );
-    _node(data['ToggleFavourite'], '未能更新喜欢状态');
+    _node(data['ToggleFavourite'], ('未能更新喜欢状态', 'Could not update favorites'));
   }
 
   Future<AniListPage<AniListRef>> fetchFavourites({
@@ -285,7 +345,10 @@ class AniListClient extends _AniListTransport
       AniListKind.anime || AniListKind.manga => _cardFields,
       AniListKind.character || AniListKind.staff => _personFields,
       AniListKind.studio => 'id name',
-      AniListKind.user => throw ArgumentError('用户请使用关注列表'),
+      AniListKind.user => throw LocalizedArgumentError(
+        '用户请使用关注列表',
+        'Open Following to see users',
+      ),
     };
     final query =
         '''
@@ -303,7 +366,10 @@ class AniListClient extends _AniListTransport
       token: token,
       variables: {'user': userId, 'page': page},
     );
-    final fav = _node(_node(data['User'])['favourites'], '无法读取喜欢列表');
+    final fav = _node(_node(data['User'])['favourites'], (
+      '无法读取喜欢列表',
+      'Could not load favorites',
+    ));
     return AniListPage.parse(
       fav['items'],
       'nodes',
@@ -318,7 +384,12 @@ class AniListClient extends _AniListTransport
     AniListMediaStatus? status,
     AniListKind kind = AniListKind.anime,
   }) async {
-    if (!kind.isMedia) throw ArgumentError('列表仅支持动画和漫画');
+    if (!kind.isMedia) {
+      throw LocalizedArgumentError(
+        '列表仅支持动画和漫画',
+        'Lists support anime and manga only',
+      );
+    }
     const query = r'''
       query ($user:Int!, $status:MediaListStatus, $type:MediaType!, $chunk:Int!) {
         MediaListCollection(userId:$user,type:$type,status:$status,chunk:$chunk,
@@ -359,7 +430,10 @@ class AniListClient extends _AniListTransport
           'chunk': chunk,
         },
       );
-      final collection = _node(data['MediaListCollection'], '无法访问这个列表');
+      final collection = _node(data['MediaListCollection'], (
+        '无法访问这个列表',
+        'This list is unavailable',
+      ));
       final more = collection['hasNextChunk'] == true;
       final ids = StringBuffer();
       for (final entry in entries(collection['lists'])) {
@@ -394,7 +468,10 @@ class AniListClient extends _AniListTransport
       }
       if (!more) break;
       if (!seenChunks.add(ids.toString())) {
-        throw StateError('AniList 返回了重复的列表页，请稍后重试');
+        throw LocalizedStateError(
+          'AniList 返回了重复的列表页，请稍后重试',
+          'AniList returned the same page twice. Try again later.',
+        );
       }
     }
     final items = byMedia.values.toList();

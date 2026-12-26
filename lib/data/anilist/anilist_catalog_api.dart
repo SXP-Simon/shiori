@@ -13,7 +13,7 @@ String _entityName(AniListKind kind) => switch (kind) {
   AniListKind.character => 'Character',
   AniListKind.staff => 'Staff',
   AniListKind.studio => 'Studio',
-  _ => throw ArgumentError('无效的人员或制作公司'),
+  _ => throw LocalizedArgumentError('无效的人员或制作公司', 'Invalid person or studio'),
 };
 
 mixin _CatalogQueries on _AniListTransport {
@@ -180,7 +180,10 @@ mixin _CatalogQueries on _AniListTransport {
       AniListKind.character => '$_personFields favourites',
       AniListKind.staff => '$_personFields languageV2 favourites',
       AniListKind.studio => 'id name favourites',
-      _ => throw ArgumentError('请使用作品搜索'),
+      _ => throw LocalizedArgumentError(
+        '请使用作品搜索',
+        'Use the anime or manga search',
+      ),
     };
     final query =
         '''
@@ -292,7 +295,7 @@ mixin _CatalogQueries on _AniListTransport {
         staffMedia(page:1,perPage:1) { edges { id } }
       ''',
       AniListKind.studio => 'id name isAnimationStudio',
-      _ => throw ArgumentError('不是人员或公司'),
+      _ => throw LocalizedArgumentError('不是人员或公司', 'Select a person or studio'),
     };
     final query =
         '''
@@ -356,7 +359,10 @@ mixin _CatalogQueries on _AniListTransport {
     ''';
     final data = await _query(query, token: token, variables: {'id': mediaId});
     return AniListDistributions.fromGraphQl(
-      _node(_node(data['Media'])['stats'], '暂无统计数据'),
+      _node(_node(data['Media'])['stats'], (
+        '暂无统计数据',
+        'No statistics available',
+      )),
     );
   }
 
@@ -540,7 +546,7 @@ mixin _CatalogQueries on _AniListTransport {
     required String rating,
   }) async {
     if (mediaId == relatedId || mediaId <= 0 || relatedId <= 0) {
-      throw ArgumentError('请选择另一部作品');
+      throw LocalizedArgumentError('请选择另一部作品', 'Select a different title');
     }
     const mutation =
         '''
@@ -553,10 +559,19 @@ mixin _CatalogQueries on _AniListTransport {
       token: token,
       variables: {'id': mediaId, 'other': relatedId, 'rating': rating},
     );
-    final saved = _node(data['SaveRecommendation'], '推荐投票失败');
-    final work = _node(saved['mediaRecommendation'], '推荐作品暂不可用');
+    final saved = _node(data['SaveRecommendation'], (
+      '推荐投票失败',
+      'Could not submit your vote',
+    ));
+    final work = _node(saved['mediaRecommendation'], (
+      '推荐作品暂不可用',
+      'This recommendation is unavailable',
+    ));
     if (work['id'] != relatedId || !_publicMedia(work)) {
-      throw StateError('推荐作品已变更，请刷新重试');
+      throw LocalizedStateError(
+        '推荐作品已变更，请刷新重试',
+        'This recommendation changed. Refresh and try again.',
+      );
     }
     return AniListRelatedItem.fromEdge(saved);
   }
@@ -566,8 +581,13 @@ mixin _CatalogQueries on _AniListTransport {
     required String token,
     int page = 1,
   }) async {
-    if (token.trim().isEmpty) throw StateError('请先授权 AniList');
-    if (userId <= 0) throw ArgumentError('无效的用户');
+    if (token.trim().isEmpty) {
+      throw LocalizedStateError(
+        '请先授权 AniList',
+        'Connect your AniList account first',
+      );
+    }
+    if (userId <= 0) throw LocalizedArgumentError('无效的用户', 'Invalid user');
     const query =
         '''
       query (\$id:Int!, \$page:Int!) {
@@ -598,7 +618,12 @@ mixin _CatalogQueries on _AniListTransport {
     bool sent = false,
     int page = 1,
   }) async {
-    if (token.trim().isEmpty || viewerId <= 0) throw StateError('请先授权 AniList');
+    if (token.trim().isEmpty || viewerId <= 0) {
+      throw LocalizedStateError(
+        '请先授权 AniList',
+        'Connect your AniList account first',
+      );
+    }
     final field = sent ? 'sentFollowRequests' : 'followRequests';
     final query =
         '''
@@ -612,10 +637,18 @@ mixin _CatalogQueries on _AniListTransport {
     ''';
     final data = await _query(query, token: token, variables: {'page': page});
     if (_node(data['Viewer'])['id'] != viewerId) {
-      throw StateError('账号已变更，请重新连接 AniList');
+      throw LocalizedStateError(
+        '账号已变更，请重新连接 AniList',
+        'Your account changed. Reconnect to AniList.',
+      );
     }
     final result = _node(data['Page']);
-    if (result[field] is! List) throw StateError('未能读取关注申请，请重试');
+    if (result[field] is! List) {
+      throw LocalizedStateError(
+        '未能读取关注申请，请重试',
+        'Could not load follow requests. Try again.',
+      );
+    }
     return AniListPage.parse(
       result,
       field,
@@ -634,7 +667,7 @@ mixin _CatalogQueries on _AniListTransport {
     required int userId,
     required String note,
   }) async {
-    if (userId <= 0) throw ArgumentError('无效的用户');
+    if (userId <= 0) throw LocalizedArgumentError('无效的用户', 'Invalid user');
     const mutation = r'''
       mutation ($id:Int!, $note:String) {
         ToggleFollow(userId:$id,note:$note) { id isFollowing isFollowRequested }
@@ -648,10 +681,16 @@ mixin _CatalogQueries on _AniListTransport {
         if (note.trim().isNotEmpty) 'note': note.trim(),
       },
     );
-    final user = _node(data['ToggleFollow'], '发送关注申请失败');
+    final user = _node(data['ToggleFollow'], (
+      '发送关注申请失败',
+      'Could not send the follow request',
+    ));
     if (user['id'] != userId ||
         (user['isFollowing'] != true && user['isFollowRequested'] != true)) {
-      throw StateError('未能确认申请状态，请刷新主页');
+      throw LocalizedStateError(
+        '未能确认申请状态，请刷新主页',
+        'Could not confirm the request. Refresh the profile.',
+      );
     }
     return (
       following: user['isFollowing'] == true,
@@ -665,7 +704,7 @@ mixin _CatalogQueries on _AniListTransport {
     required String token,
     required int userId,
   }) async {
-    if (userId <= 0) throw ArgumentError('无效的用户');
+    if (userId <= 0) throw LocalizedArgumentError('无效的用户', 'Invalid user');
     const mutation = r'''
       mutation ($id:Int!) {
         CancelFollowRequest(userId:$id) { id isFollowing isFollowRequested }
@@ -676,9 +715,15 @@ mixin _CatalogQueries on _AniListTransport {
       token: token,
       variables: {'id': userId},
     );
-    final user = _node(data['CancelFollowRequest'], '撤回关注申请失败');
+    final user = _node(data['CancelFollowRequest'], (
+      '撤回关注申请失败',
+      'Could not withdraw the follow request',
+    ));
     if (user['id'] != userId || user['isFollowRequested'] != false) {
-      throw StateError('未能确认撤回结果，请刷新后重试');
+      throw LocalizedStateError(
+        '未能确认撤回结果，请刷新后重试',
+        'Could not confirm the withdrawal. Refresh and try again.',
+      );
     }
     return (following: user['isFollowing'] == true, requested: false);
   }
@@ -689,16 +734,22 @@ mixin _CatalogQueries on _AniListTransport {
     required int userId,
     required bool approve,
   }) async {
-    if (userId <= 0) throw ArgumentError('无效的用户');
+    if (userId <= 0) throw LocalizedArgumentError('无效的用户', 'Invalid user');
     final field = approve ? 'ApproveFollowRequest' : 'DeclineFollowRequest';
     final data = await _query(
       'mutation (\$id:Int!) { $field(userId:\$id) { id isFollower } }',
       token: token,
       variables: {'id': userId},
     );
-    final user = _node(data[field], '处理关注申请失败');
+    final user = _node(data[field], (
+      '处理关注申请失败',
+      'Could not process the follow request',
+    ));
     if (user['id'] != userId || user['isFollower'] != approve) {
-      throw StateError('未能确认申请状态，请刷新后重试');
+      throw LocalizedStateError(
+        '未能确认申请状态，请刷新后重试',
+        'Could not confirm the request. Refresh and try again.',
+      );
     }
   }
 }
