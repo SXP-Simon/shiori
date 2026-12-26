@@ -10,8 +10,10 @@ import 'package:crypto/crypto.dart';
 // Only process the exact stripped ELF64 inputs that we have verified. A Flutter,
 // NDK or media_kit update builds with the stock libraries until revalidated.
 // Each original SHA-256 maps to its independently checked APS2 result.
-const _arm64Mpv =
+const _stockArm64 =
     'adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1';
+const _fixedArm64 =
+    '74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2';
 const _stockX64 =
     'f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5';
 const _fixedX64 =
@@ -22,7 +24,10 @@ const _verified = {
   // arm64-v8a: libflutter, libmpv, libmediakitandroidhelper.
   'ac977ad375350cf07a9cb88b60530f2e035423eb22932af48c60426d5010ac20':
       '87aff410a049705d942ccac4f501dc7590d09637382ed746ff1415cf6bf0a799',
-  _arm64Mpv: 'e8c502e3bf0bb8a13634bf6ea247c05c0522c974d996ed4cedfcb7adb3573ee8',
+  _fixedArm64:
+      '5142c2f2be6742b85a2d67a1f56c874e0118df664350cff82fb5bcb4b6d2c917',
+  _stockArm64:
+      'e8c502e3bf0bb8a13634bf6ea247c05c0522c974d996ed4cedfcb7adb3573ee8',
   'ab55b1d34665dba8fa7a451e82c466ee71b9698e7da6c9a3cb68a7c0ee7610d4':
       'a2abc0e1e46b301beae29354422a94d5ac7aa365169fa9e9cafde474d5d1e985',
   // x86_64, same order.
@@ -34,35 +39,47 @@ const _verified = {
       '1ac7981e0a15ca52ac498ea917f04e470f3cc2567d2a9785453c6986fa384e0a',
 };
 
-/// Optionally use the source-built x86_64 library with mpv's upstream EGL
-/// fallback. Both the upstream input AND the local build must match exactly.
+/// Optionally apply mpv's upstream EGL fallback. Verify both the previously
+/// packaged input and the locally compiled replacement for the selected ABI.
 void main(List<String> arguments) {
-  const flag = '--mpv-x64=';
-  File? patched;
-  if (arguments.isNotEmpty && arguments.first.startsWith(flag)) {
-    patched = File(arguments.first.substring(flag.length));
-    arguments = arguments.sublist(1);
-  }
+  final replacements = <String, File>{};
   for (final path in arguments) {
+    if (path.startsWith('--mpv-')) {
+      final separator = path.indexOf('=');
+      if (separator < 0 || separator == path.length - 1) {
+        throw ArgumentError('Missing player path: $path');
+      }
+      final abi = switch (path.substring(0, separator)) {
+        '--mpv-arm64' => 'arm64-v8a',
+        '--mpv-x64' => 'x86_64',
+        _ => throw ArgumentError('Unknown player option: $path'),
+      };
+      replacements[abi] = File(path.substring(separator + 1));
+      continue;
+    }
     final file = File(path);
     var input = file.readAsBytesSync();
     var digest = sha256.convert(input).toString();
-    if (patched != null && file.uri.path.endsWith('/x86_64/libmpv.so')) {
-      final alreadyFixed = digest == _verified[_fixedX64];
-      if (!alreadyFixed &&
-          digest != _stockX64 &&
-          digest != _verified[_stockX64]) {
+    final segments = file.uri.pathSegments;
+    final abi = segments.length < 2 ? '' : segments[segments.length - 2];
+    final patched = segments.last == 'libmpv.so' ? replacements[abi] : null;
+    if (patched != null) {
+      final (stock, fixed) = abi == 'arm64-v8a'
+          ? (_stockArm64, _fixedArm64)
+          : (_stockX64, _fixedX64);
+      final alreadyFixed = digest == _verified[fixed];
+      if (!alreadyFixed && digest != stock && digest != _verified[stock]) {
         throw StateError(
-          'Revalidate the x86_64 mpv source before replacing $path',
+          'Revalidate the $abi mpv source before replacing $path',
         );
       }
       final replacement = patched.readAsBytesSync();
-      if (sha256.convert(replacement).toString() != _fixedX64) {
-        throw StateError('Unexpected x86_64 mpv build');
+      if (sha256.convert(replacement).toString() != fixed) {
+        throw StateError('Unexpected $abi mpv build');
       }
       if (alreadyFixed) continue;
       input = replacement;
-      digest = _fixedX64;
+      digest = fixed;
     }
     final expected = _verified[digest];
     if (expected == null) {
@@ -71,7 +88,10 @@ void main(List<String> arguments) {
       }
       continue;
     }
-    final result = _pack(input, trimFfmpegInternals: digest == _arm64Mpv);
+    final result = _pack(
+      input,
+      trimFfmpegInternals: digest == _stockArm64 || digest == _fixedArm64,
+    );
     if (sha256.convert(result).toString() != expected) {
       throw StateError('Unexpected APS2 output for $path');
     }

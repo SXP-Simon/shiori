@@ -127,7 +127,10 @@ val toolsVersion = android.buildToolsVersion
 val zipalign = androidComponents.sdkComponents.sdkDirectory.map {
     it.file("build-tools/$toolsVersion/zipalign$executableSuffix")
 }
-val patchedMpv = providers.gradleProperty("shioriX64Mpv").orNull?.let { file(it) }
+val patchedMpv = listOf("arm64" to "shioriArm64Mpv", "x64" to "shioriX64Mpv")
+    .mapNotNull { (target, key) ->
+        providers.gradleProperty(key).orNull?.let { target to file(it) }
+    }
 val supportsPackedRelocations = (android.defaultConfig.minSdk ?: 1) >= 23
 
 tasks.withType<Copy>().configureEach {
@@ -145,7 +148,7 @@ tasks.withType<Copy>().configureEach {
 tasks.configureEach {
     if (name == "stripReleaseDebugSymbols" && supportsPackedRelocations) {
         inputs.file(packLibraries)
-        if (patchedMpv != null) inputs.file(patchedMpv)
+        patchedMpv.forEach { (target, library) -> inputs.file(library).withPropertyName("mpv-$target") }
         doLast {
             releaseTools.workers.await()
             val libraries = outputs.files.asFileTree.matching {
@@ -159,7 +162,9 @@ tasks.configureEach {
             }
             releaseTools.processes.exec {
                 commandLine(dart, packLibraries)
-                if (patchedMpv != null) args("--mpv-x64=${patchedMpv.absolutePath}")
+                patchedMpv.forEach { (target, library) ->
+                    args("--mpv-$target=${library.absolutePath}")
+                }
                 args(libraries.files)
             }
         }

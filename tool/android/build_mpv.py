@@ -1,4 +1,4 @@
-"""Backport mpv 6b8bd807 for the x86_64 media-kit v1.1.7 default library."""
+"""Backport mpv 6b8bd807 for media-kit v1.1.7 default on ARM64 and x86_64."""
 
 import argparse
 import hashlib
@@ -8,10 +8,30 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
-STOCK_HASH = "f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5"
-PATCHED_HASH = "16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f"
 
+class Target(NamedTuple):
+    cpu: str
+    timestamp: str
+    stock: str
+    patched: str
+
+
+TARGETS = {
+    "arm64-v8a": Target(
+        "aarch64",
+        "Oct  4 2025 13:05:44",
+        "adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1",
+        "74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2",
+    ),
+    "x86_64": Target(
+        "x86_64",
+        "Oct  4 2025 13:11:32",
+        "f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5",
+        "16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f",
+    ),
+}
 NDK = "25.2.9519653"
 REVISION = "78d43740f52db817d98bcf24fb30a76ab6fa13ff"
 MEDIA_KIT = "fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768"
@@ -83,7 +103,7 @@ def fetch(cache: Path, sources=SOURCES) -> None:
         check_hash(source, digest)
 
 
-def prepare(cache: Path, prefix: Path):
+def prepare(cache: Path, prefix: Path, target: Target):
     def untar(name, dest, *files, strip=1):
         dest.mkdir(exist_ok=True, parents=True)
         run(
@@ -109,11 +129,11 @@ def prepare(cache: Path, prefix: Path):
         "*/libass/ass_types.h",
         strip=2,
     )
-    # Public FFmpeg ABI settings for little-endian x86-64.
+    # FFmpeg sets these public ABI flags identically on both targets.
     (include / "libavutil/avconfig.h").write_text(
         "#pragma once\n#define AV_HAVE_BIGENDIAN 0\n#define AV_HAVE_FAST_UNALIGNED 1\n"
     )
-    run("unzip", "-q", cache / "debug-symbols-default.zip", "prefix/x86_64/lib/*")
+    run("unzip", "-q", cache / "debug-symbols-default.zip", f"prefix/{prefix.name}/lib/*")
     run("unzip", "-q", cache / MESON, "-d", "tools")
     # Upstream .pc files use /usr/local.
     (prefix / "usr").mkdir()
@@ -121,7 +141,7 @@ def prepare(cache: Path, prefix: Path):
     for name in ("include", "lib"):
         (prefix / "usr/local" / name).symlink_to(prefix / name, target_is_directory=True)
     run("llvm-strip", "--strip-all", prefix / "lib/libmpv.so", "-o", "upstream.so")
-    check_hash(Path("upstream.so"), STOCK_HASH)
+    check_hash(Path("upstream.so"), target.stock)
     apply(Path("kit/buildscripts/patches/mpv/mpv_lavc_set_java_vm.patch"))
 
 
@@ -130,7 +150,7 @@ def apply(patch: Path):
         run("patch", "--batch", "--fuzz=0", "-p1", cwd="mpv", stdin=stream)
 
 
-def configure(prefix: Path):
+def configure(prefix: Path, target: Target):
     # Restore the archived version metadata. The release tarball lacks Git tags
     # and the r25c compiler does not honor SOURCE_DATE_EPOCH for __DATE__.
     def replace(file, old, new):
@@ -140,28 +160,28 @@ def configure(prefix: Path):
             raise ValueError(f"Unexpected metadata in {path}")
         path.write_text(text.replace(old, new))
 
-    replace("common/version.h.in", '__DATE__ " " __TIME__', '"Oct  4 2025 13:11:32"')
+    replace("common/version.h.in", '__DATE__ " " __TIME__', f'"{target.timestamp}"')
     replace(
         "common/meson.build",
         "['git', 'describe', '--always', '--tags', '--dirty']",
         "['printf', 'v0.36.0-549-g78d43740f5-dirty']",
     )
     cross = prefix / "crossfile.txt"
-    cross.write_text("""[built-in options]
+    cross.write_text(f"""[built-in options]
 buildtype = 'release'
 wrap_mode = 'nodownload'
 c_link_args = ['-Wl,-O1,--icf=safe', '-Wl,-z,max-page-size=16384', '-Wl,--threads=1']
 [binaries]
-c = 'x86_64-linux-android21-clang'
-cpp = 'x86_64-linux-android21-clang++'
+c = '{target.cpu}-linux-android21-clang'
+cpp = '{target.cpu}-linux-android21-clang++'
 ar = 'llvm-ar'
 nm = 'llvm-nm'
 strip = 'llvm-strip'
 pkg-config = 'pkg-config'
 [host_machine]
 system = 'android'
-cpu_family = 'x86_64'
-cpu = 'x86_64'
+cpu_family = '{target.cpu}'
+cpu = '{target.cpu}'
 endian = 'little'
 """)
     flags = (
@@ -185,7 +205,7 @@ endian = 'little'
         "_build/config.h",
         str(cross),
         "/home/runner/work/libmpv-android-video-build/libmpv-android-video-build/"
-        "buildscripts/prefix/x86_64/crossfile.txt",
+        f"buildscripts/prefix/{prefix.name}/crossfile.txt",
     )
     # Normalize pkgconf's libm order to the original Ubuntu linker invocation.
     ninja = Path("mpv/_build/build.ninja")
@@ -202,25 +222,30 @@ endian = 'little'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New output directory")
+    parser.add_argument("--abi", choices=TARGETS, default="x86_64")
+    parser.add_argument(
+        "--unstripped", action="store_true", help="Keep matching unstripped libraries"
+    )
     parser.add_argument("--cache", type=Path, help="Optional persistent archive cache")
     parser.add_argument("--ndk", type=Path, help=f"Linux x86_64 NDK {NDK}")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--verify-control", action="store_true", help="Also rebuild stock libmpv")
     args = parser.parse_args()
     output = args.output.resolve()
+    target = TARGETS[args.abi]
     if args.jobs < 1 or output.exists():
         parser.error("Use a new output directory and at least one job")
     ndk = (args.ndk or Path(os.environ["ANDROID_HOME"]) / "ndk" / NDK).resolve()
     tools = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
     if f"Pkg.Revision = {NDK}" not in (ndk / "source.properties").read_text().splitlines():
         parser.error(f"Expected NDK {NDK} in {ndk}")
-    if not (tools / "x86_64-linux-android21-clang").is_file():
+    if not (tools / f"{target.cpu}-linux-android21-clang").is_file():
         parser.error(f"Missing Linux x86_64 NDK binaries in {tools}")
     with tempfile.TemporaryDirectory(prefix="shiori-mpv-") as work:
         root = Path(work).resolve()
         cache = args.cache.resolve() if args.cache else root / "inputs"
         fetch(cache)
-        prefix = root / "prefix/x86_64"
+        prefix = root / "prefix" / args.abi
         for key in [
             "PKG_CONFIG_PATH",
             "CFLAGS",
@@ -246,26 +271,32 @@ def main():
             TMPDIR=str(root),
         )
         os.chdir(root)
-        prepare(cache, prefix)
-        configure(prefix)
+        prepare(cache, prefix, target)
+        configure(prefix, target)
 
-        def build(name, expected):
-            run("ninja", "-C", "mpv/_build", "-j", str(args.jobs), "libmpv.so")
-            run("llvm-strip", "--strip-all", "mpv/_build/libmpv.so", "-o", name)
-            check_hash(Path(name), expected)
-            print(f"{expected}  {name}")
+        artifacts = []
+
+        def build(stem, expected):
+            library = Path("mpv/_build/libmpv.so")
+            stripped = Path(f"{stem}.so")
+            run("ninja", "-C", library.parent, "-j", str(args.jobs), library.name)
+            run("llvm-strip", "--strip-all", library, "-o", stripped)
+            check_hash(stripped, expected)
+            print(f"{expected}  {stripped}")
+            artifacts.append(stripped)
+            if args.unstripped:
+                unstripped = Path(f"{stem}-unstripped.so")
+                shutil.copyfile(library, unstripped)
+                artifacts.append(unstripped)
 
         if args.verify_control:
-            build("rebuilt.so", STOCK_HASH)
+            artifacts.append(Path("upstream.so"))
+            build("rebuilt", target.stock)
         apply(cache / "egl.diff")
-        build("fallback.so", PATCHED_HASH)
+        build("fallback", target.patched)
         output.mkdir(parents=True)
-        for name in (
-            ("upstream.so", "rebuilt.so", "fallback.so")
-            if args.verify_control
-            else ("fallback.so",)
-        ):
-            shutil.copyfile(name, output / name)
+        for artifact in artifacts:
+            shutil.copyfile(artifact, output / artifact.name)
 
 
 if __name__ == "__main__":

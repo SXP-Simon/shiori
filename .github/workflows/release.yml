@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   android:
-    if: github.ref_type != 'branch' || inputs.candidate_run == ''
+    if: inputs.candidate_run == '' && (github.ref_type == 'branch' || inputs.compare_run == '')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -64,7 +64,7 @@ jobs:
           flutter config --no-analytics
           flutter pub get --enforce-lockfile
 
-      - name: Prepare the x86_64 EGL fallback and matching player sources
+      - name: Rebuild ARM64 and x86_64 mpv with the upstream EGL fallback
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
@@ -72,19 +72,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;25.2.9519653'
           cache="$RUNNER_TEMP/mpv-inputs"
           output="$RUNNER_TEMP/shiori-mpv"
-          python3 tool/android/build_mpv_x64.py "$output" --cache "$cache" --jobs 2
+          tools="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for abi in arm64-v8a x86_64; do
+            python3 tool/android/build_mpv.py "$output/$abi" --abi "$abi" \
+              --cache "$cache" --jobs 2 --unstripped
+            # Preserve symbols from this exact link. Even a small EGL change
+            # can move FFmpeg frames relative to media-kit's debug archive.
+            "$tools/llvm-objcopy" --only-keep-debug "$output/$abi/fallback-unstripped.so" \
+              "$output/libmpv.$abi.debug"
+          done
+          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -f 0x95f388 | grep -Fx ff_mov_read_stsd_entries
+          echo "ORG_GRADLE_PROJECT_shioriArm64Mpv=$output/arm64-v8a/fallback.so" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/x86_64/fallback.so" >> "$GITHUB_ENV"
           python3 tool/android/collect_native_sources.py \
             "dist/Shiori-$TAG-android-player-sources.zip" --cache "$cache"
-          echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/fallback.so" >> "$GITHUB_ENV"
-
-          # The packing pass preserves all code addresses. Keep the original
-          # ARM64 debug information for private FFmpeg frames outside the APK.
-          tools="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          unzip -p "$cache/debug-symbols-default.zip" prefix/arm64-v8a/lib/libmpv.so > "$output/arm64.so"
-          "$tools/llvm-strip" --strip-all "$output/arm64.so" -o "$output/stripped.so"
-          echo "adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1  $output/stripped.so" | sha256sum -c -
-          "$tools/llvm-objcopy" --only-keep-debug "$output/arm64.so" "$output/libmpv.arm64.debug"
-          "$tools/llvm-addr2line" -e "$output/libmpv.arm64.debug" -f 0x95f388 | grep -Fx ff_mov_read_stsd_entries
 
       - name: Decode shared Android release keystore
         env:
@@ -116,7 +117,7 @@ jobs:
           done
           flutter build apk --release --no-pub --split-debug-info="$symbols"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-$TAG-universal.apk"
-          cp "$RUNNER_TEMP/shiori-mpv/libmpv.arm64.debug" "$symbols/"
+          cp "$RUNNER_TEMP/shiori-mpv/"libmpv.*.debug "$symbols/"
 
       - name: Clean up keystore
         if: always()
@@ -175,7 +176,7 @@ jobs:
               # Also catch an AGP task rename that skips both transformations.
               case "$abi/$lib" in
                 x86_64/libmpv) expected=c851768d1fefa117eca9c68e2e23354e53e0ea15053c2962b5e8b135af20684a ;;
-                arm64-v8a/libmpv) expected=e8c502e3bf0bb8a13634bf6ea247c05c0522c974d996ed4cedfcb7adb3573ee8 ;;
+                arm64-v8a/libmpv) expected=5142c2f2be6742b85a2d67a1f56c874e0118df664350cff82fb5bcb4b6d2c917 ;;
                 *) continue ;;
               esac
               echo "$expected  $RUNNER_TEMP/checked.so" | sha256sum -c -
@@ -355,7 +356,7 @@ jobs:
             ${{ runner.temp }}/device.log
 
   windows:
-    if: github.ref_type != 'branch' || inputs.candidate_run == ''
+    if: inputs.candidate_run == '' && (github.ref_type == 'branch' || inputs.compare_run == '')
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
@@ -445,7 +446,8 @@ jobs:
           }
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Test inputs must never publish, even on a manually selected tag.
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.candidate_run == '' && inputs.compare_run == ''
     needs: [android, windows]
     runs-on: ubuntu-latest
     permissions:

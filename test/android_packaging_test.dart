@@ -70,13 +70,25 @@ void main() {
     expect(lib.readAsBytesSync(), bytes);
   });
 
-  test('an explicit x86_64 fix cannot silently replace a new mpv version', () {
-    final lib = file('x86_64/libmpv.so')..writeAsStringSync('new version');
-    final patch = file('fallback.so');
-    expect(
-      () => libraries.main(['--mpv-x64=${patch.path}', lib.path]),
-      throwsStateError,
-    );
-    expect(lib.readAsStringSync(), 'new version');
+  for (final (abi, flag) in [
+    ('x86_64', '--mpv-x64'),
+    ('arm64-v8a', '--mpv-arm64'),
+  ]) {
+    test('an explicit $abi fix cannot silently replace a new mpv version', () {
+      final lib = file('$abi/libmpv.so')..writeAsStringSync('new version');
+      final patch = file('fallback.so');
+      expect(
+        () => libraries.main(['$flag=${patch.path}', lib.path]),
+        throwsStateError,
+      );
+      expect(lib.readAsStringSync(), 'new version');
+    });
+  }
+
+  test('a player override is confined to its own ABI', () {
+    final lib = file('armeabi-v7a/libmpv.so')..writeAsStringSync('other ABI');
+    libraries.main(['--mpv-arm64=unused.so', '--mpv-x64=unused.so', lib.path]);
+    expect(lib.readAsStringSync(), 'other ABI');
+    expect(() => libraries.main(['--mpv-arm64=']), throwsArgumentError);
   });
 }

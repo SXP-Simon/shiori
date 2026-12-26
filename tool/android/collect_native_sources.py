@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from build_mpv_x64 import SOURCES, fetch
+from build_mpv import SOURCES, fetch
 
 # media-kit v1.1.7, buildscripts/include/depinfo.sh, default branch of
 # the dependency tree. The optional encoders-gpl inputs are not linked.
@@ -72,7 +72,7 @@ def main():
     files = {
         "NOTICES": notices,
         "tool/android/README.md": guide,
-        "tool/android/build_mpv_x64.py": here / "build_mpv_x64.py",
+        "tool/android/build_mpv.py": here / "build_mpv.py",
         "tool/android/collect_native_sources.py": Path(__file__).resolve(),
     }
     pack = args.pack or here / "pack_libraries.dart"

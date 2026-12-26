@@ -1,6 +1,6 @@
 # Android Release 构建与验证
 
-在项目根目录使用 Flutter 3.44.8、JDK 17 和 Android SDK 36。需要重现 CI 的 x86_64 或通用包时，先按下节准备播放器。只构建 arm64-v8a 时不需要该步骤。
+在项目根目录使用 Flutter 3.44.8、JDK 17 和 Android SDK 36。复现 CI 的 arm64-v8a、x86_64 或通用包时，先按下文的 EGL 修复步骤准备播放器。构建 armeabi-v7a 无需该步骤。
 
 ```bash
 flutter pub get --enforce-lockfile
@@ -28,15 +28,15 @@ Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit
 
 `pack_libraries.dart` 对已知 ELF64 库保留 GNU 哈希，移除冗余的 SysV 哈希表，并按原顺序写入 [Android 6.0 起支持的 APS2](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)。ARM64 的 `libmpv.so` 还从动态符号表移除 2,960 个 [FFmpeg n6.0 的库内私有定义](https://github.com/FFmpeg/FFmpeg/blob/ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2/doc/developer.texi#L196-L222)（`ff_` 前缀）。保留代码、数据的虚拟地址、公开接口、导入索引和异常展开信息。
 
-现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对原始播放器，从同一份上游 ELF 生成 `libmpv.arm64.debug`，与 Dart 符号一起单独归档。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。
+现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对播放器，并从此次链接的 ELF 生成 `libmpv.arm64-v8a.debug` 和 `libmpv.x86_64.debug`，与 Dart 符号一起单独归档。EGL 修复可能改变原库中的函数地址，请勿混用上游调试文件。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。
 
 ```bash
-llvm-symbolizer --obj=libmpv.arm64.debug --inlines 0x95f384
+llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x95f384
 ```
 
 上例的地址来自 Android tombstone 的相对 PC。也可用运行时 PC 减 `dlpi_addr` 得到相对 PC。若日志提供的是 PC 减 `dli_fbase`，需加回首个 LOAD 段的虚拟地址。用 `llvm-readelf -lW` 查看对应包内的库。本版 ARM64 的 mpv、Flutter、media_kit helper 依次为 `0x9c000`、`0xa0000`、`0x8000`。
 
-只有已核对的输入和输出 SHA-256 可以通过处理。未知库原样保留。显式指定 x86_64 替换库时，上游或本地库摘要不匹配会终止构建。升级依赖时，先在隔离构建中对照解码后的全部重定位三元组、动态符号、段对齐、代码和展开表，再用最低 API 和 16 KiB 页设备测试加载、回溯与播放，最后更新摘要。不要只复制一次构建打印出的哈希。
+只有已核对的输入和输出 SHA-256 可以通过处理。未知库原样保留。显式指定替换库时，上游或本地库摘要不匹配会终止构建。升级依赖时，先在隔离构建中对照解码后的全部重定位三元组、动态符号、段对齐、代码和展开表，再用最低 API 和 16 KiB 页设备测试加载、回溯与播放，最后更新摘要。不要只复制一次构建打印出的哈希。
 
 ## 体积与设备对比
 
@@ -46,7 +46,7 @@ llvm-symbolizer --obj=libmpv.arm64.debug --inlines 0x95f384
 python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 ```
 
-在工作分支手动运行 Release 工作流不会发布版本。引用的同仓库 Release 运行需保有 `Shiori-android-apks` 产物。
+在工作分支手动运行 Release 工作流不会发布版本。指定对比或候选运行 ID 时请选择分支，标签上的此类测试会跳过构建和发布。引用的同仓库 Release 运行需保有 `Shiori-android-apks` 产物。可用 `emulator_gpu` 指定测试机的渲染方式。默认在 Xvfb 中使用 Mesa llvmpipe，也可选模拟器自带的 SwiftShader。此项仅影响设备检查。
 
 | `compare_run` | `candidate_run` | 工作分支的行为 |
 | --- | --- | --- |
@@ -65,27 +65,33 @@ python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 - Pillow 检查截屏中的运动。测试还要求应用写回正数进度与片长。首次检出时间包含轮询和截图延迟。测试工具与样片不进入 APK。音轨切换检查针对同一集的两个本地版本，不涉及实际扬声器输出。
 - Windows 作业在启用对比时使用系统工具展开 ZIP，检查首次绘制后窗口可见且能响应。
 
-## 可选的 x86_64 EGL 修复
+## ARM64 和 x86_64 的 EGL 修复
 
-部分 Android 模拟器拒绝值为零的 `EGL_CONTEXT_FLAGS_KHR`。上游 [mpv 6b8bd807](https://github.com/mpv-player/mpv/commit/6b8bd8072fc2abcc14183f91e31f5823481e5614) 在首次创建上下文失败后，去掉该属性再试一次。修复保留 GPU 渲染和原有解码配置。仅在配置 `shioriX64Mpv` 时供含 x86_64 的构建使用。ARM、Windows 和默认本地构建无需运行此脚本。
+部分 Android 模拟器拒绝值为零的 `EGL_CONTEXT_FLAGS_KHR`。上游 [mpv 6b8bd807](https://github.com/mpv-player/mpv/commit/6b8bd8072fc2abcc14183f91e31f5823481e5614) 在首次创建上下文失败后，去掉该属性再试一次。修复保留 GPU 渲染和原有解码配置。CI 为 arm64-v8a 和 x86_64 指定重建库。armeabi-v7a 和 Windows 不受影响。本地未指定时使用插件自带的库，部分 Android 15 模拟器上可能只有声音或进度而无视频。
 
 在 Linux x86_64 上从仓库根目录运行。使用 Python 3.12、Ninja、pkg-config、GNU tar、patch、curl、unzip、系统 C 编译器和 Android SDK 命令行工具。NDK r25c 只用于复建该播放器，应用本身仍使用 Flutter 指定的 NDK。
 
 ```bash
 sdkmanager 'ndk;25.2.9519653'
 work="$(mktemp -d)"
-python3 tool/android/build_mpv_x64.py "$work/mpv" --jobs 2
-export ORG_GRADLE_PROJECT_shioriX64Mpv="$work/mpv/fallback.so"
+for abi in arm64-v8a x86_64; do
+  python3 tool/android/build_mpv.py "$work/$abi" --abi "$abi" \
+    --cache "$work/inputs" --jobs 2 --unstripped
+done
+export ORG_GRADLE_PROJECT_shioriArm64Mpv="$work/arm64-v8a/fallback.so"
+export ORG_GRADLE_PROJECT_shioriX64Mpv="$work/x86_64/fallback.so"
 ```
 
-保持环境变量并按常规流程构建 Release APK。取消变量后恢复随包提供的播放器。macOS 和 Windows 主机可在 Linux x86_64 容器或 WSL 中生成该文件，再把变量设为主机构建可以访问的绝对路径。脚本使用独立临时目录，输出目录必须尚不存在。可通过 `--cache` 指定下载缓存，所有输入均校验 SHA-256。
+保持环境变量并按常规流程构建 Release APK。取消变量后恢复随包提供的播放器。macOS 和 Windows 主机可在 Linux x86_64 容器或 WSL 中生成对应文件，再把变量设为主机构建可以访问的绝对路径。脚本使用独立临时目录，输出目录必须尚不存在。可通过 `--cache` 指定下载缓存，所有输入均校验 SHA-256。
 
 脚本从 [mpv 78d4374](https://github.com/mpv-player/mpv/tree/78d43740f52db817d98bcf24fb30a76ab6fa13ff) 编译，复用官方 `debug-symbols-default.zip` 内的静态依赖，应用 media-kit 源码中的 JavaVM 补丁，保留原始构建的版本、时间和配置文本供逐字节比对。加入 `--verify-control` 可额外生成 `upstream.so` 和未回移 EGL 补丁的 `rebuilt.so`。脚本校验对照库与官方库的 SHA-256 完全一致。下列摘要对应 APS2 处理之前的文件。
 
-| x86_64 libmpv | 字节 | SHA-256 |
+| libmpv | 字节 | SHA-256 |
 | --- | ---: | --- |
-| 官方与对照 | 15,816,336 | `f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5` |
-| EGL 修复 | 15,816,368 | `16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f` |
+| ARM64 官方与对照 | 12,369,680 | `adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1` |
+| ARM64 EGL 修复 | 12,369,680 | `74340ba30c7bca3bb3b4fb5b6dedff25a4d68cb16f122d066041d8c1e3deb9e2` |
+| x86_64 官方与对照 | 15,816,336 | `f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5` |
+| x86_64 EGL 修复 | 15,816,368 | `16404ebe8c02a9982326fc6e083302efa1f8727456f1564e4b1914f2e0b7484f` |
 
 ## 对应源码与重新链接
 
@@ -97,6 +103,55 @@ export ORG_GRADLE_PROJECT_shioriX64Mpv="$work/mpv/fallback.so"
 python3 tool/android/collect_native_sources.py /tmp/shiori-native-sources.zip
 ```
 
-1. 使用对应版本的 Shiori 代码和源包内 `sources` 目录。在仓库外的全新临时目录解压源码。不要直接调用上游 `patch.sh` 和 `bundle_default.sh`，它们会重置 Git 工作树或清空构建目录。手工应用 `buildscripts/patches` 中 mpv 的 JavaVM 补丁以及 FFmpeg 的 HLS 分片定位和 DASH 基地址补丁。`buildscripts/flavors/default.sh`、`include/depinfo.sh` 和 `scripts` 记录了编译参数及依赖顺序。
-2. 替换或修改库时，在自己的构建副本中应用源码改动，按上述脚本重新编译目标 ABI 的静态依赖与共享库，保留 `libmpv.so` 的公开接口和 `mpv_lavc_set_java_vm`。若仅修改 x86_64 的 mpv，可复用上述 Python 脚本中的编译与链接步骤，按改动更新本地校验值。
-3. 在自己的 Shiori 构建副本中，将 `media_kit_libs_android_video` 指向本地插件副本。插件 Android 构建脚本可改用包含替换库的本地 JAR，保留原有 `lib/<ABI>/libmediakitandroidhelper.so` 和其他 ABI。取消 `shioriX64Mpv` 并在副本中停用针对预置文件摘要的打包处理，即可直接打包自行编译的库。用自己的密钥签名并在独立设备安装。官方签名的已安装应用无法直接升级为不同密钥签名的构建。
+### 从播放器源码包重建 ARM64 库
+
+使用 Linux x86_64、Bash、GNU tar、patch、GCC/G++、Make、Perl、Autoconf、Automake、autotools-dev、Libtool、m4、pkg-config、Python 3、Meson 1.2.3、Ninja 和 Android NDK r25c。`$ANDROID_HOME` 应为 SDK 的绝对路径，路径中不要有空格。从解压后的播放器源码包根目录运行。请用仓库外的新临时目录，不要运行上游的 `bundle_default.sh` 或 `patch.sh`。它们会删除已有目录或重置外层 Git 仓库。
+
+```bash
+set -euo pipefail
+sha256sum -c SHA256SUMS.txt
+src="$PWD/sources"
+work=$(mktemp -d)
+tar -xzf "$src"/libmpv-android-video-build-*.tar.gz --strip-components=1 -C "$work"
+cd "$work/buildscripts"
+mkdir deps sdk
+ln -s "$ANDROID_HOME" sdk/android-sdk-linux
+for dep in mbedtls dav1d libxml2 FFmpeg freetype fribidi harfbuzz libass mpv; do
+  mkdir "deps/${dep,,}"
+  tar -xzf "$src/$dep"-*.tar.gz --strip-components=1 -C "deps/${dep,,}"
+done
+for dep in ffmpeg mpv; do
+  for diff in patches/"$dep"/*.patch; do
+    patch --batch --fuzz=0 -p1 -d "deps/$dep" < "$diff"
+  done
+done
+# 生成带上游 EGL 回移的 ARM64 版本时执行下一行。重建官方未回移版本时跳过。
+patch --batch --fuzz=0 -p1 -d deps/mpv < "$src/egl.diff"
+cp flavors/default.sh scripts/ffmpeg.sh
+sed -i 's/sudo chmod/chmod/' build.sh
+unset ENCODERS_GPL
+export NOCONFIGURE=1 cores=2 MAKEFLAGS=-j2
+bash -e build.sh --arch arm64
+ndk="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
+"$ndk/llvm-strip" --strip-all prefix/arm64-v8a/lib/libmpv.so -o "$work/libmpv.so"
+printf '%s\n' "$work/libmpv.so"
+```
+
+默认配置保留 mpv 的 `-Dgpl=false`，FFmpeg 使用 `--disable-gpl --disable-nonfree --enable-version3`。重建播放器时无需编译独立的 `media-kit-android-helper`。
+
+修改 mpv 后可在同一 `buildscripts` 工作目录执行 `bash -e build.sh --arch arm64 --clean -n mpv`，仅清理临时树中的 mpv 构建目录并复用已编译的静态依赖。再执行上面的剥离命令。省略 `--clean` 可能因交叉文件中的静态库默认值而只更新 `libmpv.a`。编译路径、时间和版本元数据等可能不同，不应要求与官方预置库逐字节相同。
+
+### 用自己的播放器构建 APK
+
+使用与源码包对应的 Shiori 代码。保留 `libmpv.so` 的公开接口和 `mpv_lavc_set_java_vm`。自编译的库可以按下列步骤打包。
+
+1. 在仓库外复制一份 `media_kit_libs_android_video 1.3.8`，不要编辑 pub 缓存。把所需架构的 JAR 放入副本的 `android/libs`。每个架构保留 `lib/<ABI>/libmediakitandroidhelper.so` 并替换同一目录内的 `libmpv.so`，每个路径只保留一份。
+2. 在副本的 `android/build.gradle` 中，将 `implementation fileTree(dir: "$buildDir/output", include: "*.jar")` 的目录改为 `"libs"`。移除 `task downloadDependencies` 整个任务及 `assemble.dependsOn(downloadDependencies)`。在应用根目录创建仅用于本次构建的 `pubspec_overrides.yaml`，填写副本的绝对路径。
+
+   ```yaml
+   dependency_overrides:
+     media_kit_libs_android_video:
+       path: /absolute/path/to/media_kit_libs_android_video
+   ```
+
+3. 取消上文的两个 `ORG_GRADLE_PROJECT_shiori…Mpv` 变量，执行 `flutter clean` 和 `flutter pub get`，然后运行文首的 APK 构建命令。构建工具会原样保留未知摘要的播放器，无需改动白名单。解包检查各架构库及版本，使用自己的密钥签名并在独立设备安装。官方签名的应用无法直接升级为不同密钥签名的构建。
