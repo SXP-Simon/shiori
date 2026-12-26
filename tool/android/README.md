@@ -24,17 +24,18 @@ Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROI
 - 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/SXP-Simon/shiori-ui/blob/f95ba0d3b666bb8b93149b59d5f9f6205c98164d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对 Flutter 资源（包括字体、图标和着色器）重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
 - 本地化委托使用 Flutter 提供的中英文实现。更新 intl 或新增界面语言时，检查 `lib/l10n/framework_localizations.dart` 和 `tool/generate_date_formats.dart`，运行 `dart tool/generate_date_formats.dart`，再用 `flutter test test/framework_localizations_test.dart` 对照 Flutter 的默认实现。
 
-Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit/libmpv-android-video-build/tree/fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/buildscripts)。Android Release 可对已验证的 ARM64 和 x86_64 库采用 APS2 动态重定位表。原生库在 APK 对齐和签名前处理。
+Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit/libmpv-android-video-build/tree/fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/buildscripts)。构建流程在 APK 对齐和签名前处理原生库。Android 6.0 起支持 [APS2 动态重定位表](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)与 GNU 哈希，本项目最低版本为 Android 7.0。
 
-`pack_libraries.dart` 对已知 ELF64 库保留 GNU 哈希，移除冗余的 SysV 哈希表，并按原顺序写入 [Android 6.0 起支持的 APS2](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)。ARM64 的 `libmpv.so` 还从动态符号表移除 2,960 个 [FFmpeg n6.0 的库内私有定义](https://github.com/FFmpeg/FFmpeg/blob/ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2/doc/developer.texi#L196-L222)（`ff_` 前缀）。保留代码、数据的虚拟地址、公开接口、导入索引和异常展开信息。
+- CI 的三个 Android 播放器由 NDK LLD 在链接时直接生成 APS2 与 GNU 哈希。保留 mpv 编译优化级别和安全的相同代码折叠。按函数和数据分段，启用链接器 `--gc-sections` 与 `-O2`，用版本脚本只将 [FFmpeg 私有定义](https://github.com/FFmpeg/FFmpeg/blob/ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2/doc/developer.texi#L196-L222)（`ff_*`）设为局部。FFmpeg 的公开接口及 mpv、JNI 导出保留。
+- 对预编译的 ARM64 和 x86_64 Flutter、media_kit helper 及未指定替换库时的原版播放器，`pack_libraries.dart` 保留 GNU 哈希，移除冗余的 SysV 哈希表，按原有顺序写入 APS2。保留可执行代码、数据虚拟地址、导入索引和异常展开信息。LLD 生成的播放器只核对并复制。
 
 现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对播放器，并从此次链接的 ELF 为各架构生成 `libmpv.<ABI>.debug`，与 Dart 符号一起单独归档。播放器修复可能改变原库中的函数地址，请勿混用上游调试文件。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。
 
 ```bash
-llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x95f40c
+llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x8b3174
 ```
 
-上例使用的是本版 `ff_mov_read_stsd_entries` 的相对地址。排查崩溃时，请替换成 Android tombstone 中的相对 PC。也可用运行时 PC 减 `dlpi_addr` 得到相对 PC。若日志提供的是 PC 减 `dli_fbase`，需加回首个 LOAD 段的虚拟地址。用 `llvm-readelf -lW` 查看对应包内的库。本版 ARM64 的 mpv、Flutter、media_kit helper 依次为 `0x9c000`、`0xa0000`、`0x8000`。
+上例使用的是本版 `ff_mov_read_stsd_entries` 的相对地址。排查崩溃时，请替换成 Android tombstone 中的相对 PC。也可用运行时 PC 减 `dlpi_addr` 得到相对 PC。若日志提供的是 PC 减 `dli_fbase`，需加回首个 LOAD 段的虚拟地址。用 `llvm-readelf -lW` 查看对应包内的库。CI 生成的 ARM64 播放器首段地址为 `0`，同包内的 Flutter、media_kit helper 依次为 `0xa0000`、`0x8000`。
 
 只有已核对的输入和输出 SHA-256 可以通过处理。未知库原样保留。显式指定替换库时，上游或本地库摘要不匹配会终止构建。升级依赖时，先在隔离构建中对照解码后的全部重定位三元组、动态符号、段对齐、代码和展开表，再用最低 API 和 16 KiB 页设备测试加载、回溯与播放，最后更新摘要。不要只复制一次构建打印出的哈希。
 
@@ -74,9 +75,9 @@ python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 
 Android 切换到视频输出时，mpv 可能从首帧前一秒开始重新读流。原版 FFmpeg n6.0 的 HLS 解复用器可能拒绝早于首段的时间，造成暂停在零秒。fMP4 切换或拖动时，过期的片段索引还可能使播放直接结束。[FFmpeg 补丁](ffmpeg-hls.patch)回移了上游的起点处理、关键帧时间修正和 MOV 分片索引重置及释放逻辑。它不修改解码器、画面输出方式或应用的播放状态。
 
-CI 为 arm64-v8a、armeabi-v7a 和 x86_64 指定重建库。ARMv7 保留原库的 ELF32 重定位格式。Windows 使用原来的播放器。本地未指定重建库时仍使用插件自带的播放器，可能在部分设备上遇到上述问题。
+CI 为 arm64-v8a、armeabi-v7a 和 x86_64 指定重建库。Windows 使用原来的播放器。本地未指定重建库时仍使用插件自带的播放器，可能在部分设备上遇到上述问题。
 
-在 Linux x86_64 上从仓库根目录运行。使用 Python 3.12、Make、Ninja、pkg-config、GNU tar、patch、curl、unzip、系统 C 编译器和 Android SDK 命令行工具。NDK r25c 只用于复建该播放器，应用本身仍使用 Flutter 指定的 NDK。
+在 Linux x86_64 上从仓库根目录运行。使用 Python 3.12、GNU Make、Ninja、pkg-config、GNU tar、patch、curl、unzip、系统 C 编译器和 Android SDK 命令行工具。NDK r25c 只用于复建该播放器，应用本身仍使用 Flutter 指定的 NDK。
 
 ```bash
 sdkmanager 'ndk;25.2.9519653'
@@ -94,16 +95,16 @@ export ORG_GRADLE_PROJECT_shioriX64Mpv="$work/x86_64/fallback.so"
 
 脚本从 [mpv 78d4374](https://github.com/mpv-player/mpv/tree/78d43740f52db817d98bcf24fb30a76ab6fa13ff) 编译，复用官方 `debug-symbols-default.zip` 内的静态依赖，应用 media-kit 源码中的 JavaVM 补丁，保留原始构建的版本、时间和配置文本供逐字节比对。
 
-构建时只重编 FFmpeg 的 `libavformat/hls.o` 与 `libavformat/mov.o`。脚本先应用 media-kit 的原始补丁，校验这两个目标文件剥离调试信息后与官方静态库里的文件逐字节相同，再应用 Shiori 的补丁并替换这两个成员。其余成员及解码器、协议、格式注册表均沿用原版。加入 `--verify-control` 可额外生成 `upstream.so` 和未回移 EGL、HLS 修复的 `rebuilt.so`。脚本校验对照库与官方库的 SHA-256 完全一致。下列摘要对应 APS2 处理之前的文件。
+构建时只重编 FFmpeg 的 `libavformat/hls.o` 与 `libavformat/mov.o`。脚本先应用 media-kit 的原始补丁，校验这两个目标文件剥离调试信息后与官方静态库里的文件逐字节相同，再应用 Shiori 的补丁并替换这两个成员。其余成员及解码器、协议、格式注册表均沿用原版。加入 `--verify-control` 可额外生成 `upstream.so` 和未引入上述改动的 `rebuilt.so`。脚本校验对照库与官方库的 SHA-256 完全一致。下列摘要对应剥离调试信息后的动态库。CI 要求修复版与 APK 内的播放器完全一致。
 
 | libmpv | 字节 | SHA-256 |
 | --- | ---: | --- |
 | ARMv7 官方与对照 | 11,746,532 | `8aa2b23d16d941a8d685b8eb995b1cb31677ed3e28c55c776954eb1618ab1a2e` |
-| ARMv7 修复版 | 11,747,268 | `4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3` |
+| ARMv7 修复版 | 11,337,444 | `fa9e8dae2cefe58d085f199616ad11724699784a45c3e764764db8ba9de5cee8` |
 | ARM64 官方与对照 | 12,369,680 | `adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1` |
-| ARM64 修复版 | 12,370,080 | `83c252a50302a94b3cfa5de0e50598d40c27caaa397fe7921c161d68b79ae69b` |
+| ARM64 修复版 | 11,659,480 | `7d8ee6d1d34b81bb07ffa5c6b5e56e415e236432391341c68297567d680bda4f` |
 | x86_64 官方与对照 | 15,816,336 | `f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5` |
-| x86_64 修复版 | 15,816,816 | `60fa5842a05284b35a7b4963750145e012729dd1dcf6164a14568ddc683d4016` |
+| x86_64 修复版 | 15,106,304 | `6ddfb89e68a7c2ee5743a449f8ee588344a17de4cda644e58ae48a1ea207c671` |
 
 ## 对应源码与重新链接
 
@@ -140,7 +141,8 @@ done
 # 下列两行使用 Shiori 的播放器修复。重建上游原版时跳过。
 patch --batch --fuzz=0 -p1 -d deps/ffmpeg < "$src/../tool/android/ffmpeg-hls.patch"
 patch --batch --fuzz=0 -p1 -d deps/mpv < "$src/egl.diff"
-cp flavors/default.sh scripts/ffmpeg.sh
+# r25c 提供 llvm-nm，不依赖兼容工具的别名。
+sed 's/--ar=\$AR /--nm=llvm-nm --ar=$AR /' flavors/default.sh > scripts/ffmpeg.sh
 sed -i 's/sudo chmod/chmod/' build.sh
 unset ENCODERS_GPL
 export NOCONFIGURE=1 cores=2 MAKEFLAGS=-j2
@@ -148,6 +150,13 @@ bash -e build.sh --arch arm64
 ndk="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
 "$ndk/llvm-strip" --strip-all prefix/arm64-v8a/lib/libmpv.so -o "$work/libmpv.so"
 printf '%s\n' "$work/libmpv.so"
+```
+
+上例用于从所有库的源代码生成可替换的播放器。若要使用和 Shiori 相同的链接策略，在 `scripts/mpv.sh` 的 `meson setup` 前将下面的配置追加到其交叉文件的 `[built-in options]` 段。只在 mpv 这一步添加。将绝对路径替换为实际的版本脚本路径。脚本内容为 `{ local: ff_*; };`。
+
+```ini
+c_args = ['-ffunction-sections', '-fdata-sections']
+c_link_args = ['-Wl,-O2,--icf=safe', '-Wl,-z,max-page-size=16384', '-Wl,--threads=1', '-Wl,--hash-style=gnu,--pack-dyn-relocs=android,--gc-sections', '-Wl,--version-script=/absolute/path/to/private.map']
 ```
 
 默认配置保留 mpv 的 `-Dgpl=false`，FFmpeg 使用 `--disable-gpl --disable-nonfree --enable-version3`。重建播放器时无需编译独立的 `media-kit-android-helper`。

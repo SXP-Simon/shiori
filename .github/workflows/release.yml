@@ -76,7 +76,7 @@ jobs:
           flutter config --no-analytics
           flutter pub get --enforce-lockfile
 
-      - name: Rebuild Android players with upstream EGL and HLS fixes
+      - name: Link Android players with APS2 and upstream EGL and HLS fixes
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
@@ -93,7 +93,7 @@ jobs:
             "$tools/llvm-objcopy" --only-keep-debug "$output/$abi/fallback-unstripped.so" \
               "$output/libmpv.$abi.debug"
           done
-          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -fi 0x95f40c | grep -Fx ff_mov_read_stsd_entries
+          "$tools/llvm-addr2line" -e "$output/libmpv.arm64-v8a.debug" -fi 0x8b3174 | grep -Fx ff_mov_read_stsd_entries
           echo "ORG_GRADLE_PROJECT_shioriArmMpv=$output/armeabi-v7a/fallback.so" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_shioriArm64Mpv=$output/arm64-v8a/fallback.so" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_shioriX64Mpv=$output/x86_64/fallback.so" >> "$GITHUB_ENV"
@@ -243,9 +243,13 @@ jobs:
               unzip -p "dist/Shiori-$TAG-universal.apk" "$entry" | cmp - "$RUNNER_TEMP/checked.so"
               # Also catch an AGP task rename that skips both transformations.
               case "$abi/$lib" in
-                armeabi-v7a/libmpv) expected=4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3 ;;
-                x86_64/libmpv) expected=35ca25a73b7a7823a53260205b28fe0bfa8084fe5680cb2d7073680622473bb8 ;;
-                arm64-v8a/libmpv) expected=5e38fae41eaa3d924915234014dd680f23b209bc097009b9fd4f57b85384a027 ;;
+                arm64-v8a/libflutter) expected=87aff410a049705d942ccac4f501dc7590d09637382ed746ff1415cf6bf0a799 ;;
+                arm64-v8a/libmediakitandroidhelper) expected=a2abc0e1e46b301beae29354422a94d5ac7aa365169fa9e9cafde474d5d1e985 ;;
+                x86_64/libflutter) expected=03b9ae377d4361003739ec3c3ff0428250b226dc2a26ae2f4cbd7c9df71e63a0 ;;
+                x86_64/libmediakitandroidhelper) expected=1ac7981e0a15ca52ac498ea917f04e470f3cc2567d2a9785453c6986fa384e0a ;;
+                armeabi-v7a/libmpv) expected=fa9e8dae2cefe58d085f199616ad11724699784a45c3e764764db8ba9de5cee8 ;;
+                x86_64/libmpv) expected=6ddfb89e68a7c2ee5743a449f8ee588344a17de4cda644e58ae48a1ea207c671 ;;
+                arm64-v8a/libmpv) expected=7d8ee6d1d34b81bb07ffa5c6b5e56e415e236432391341c68297567d680bda4f ;;
                 *) continue ;;
               esac
               echo "$expected  $RUNNER_TEMP/checked.so" | sha256sum -c -

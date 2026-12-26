@@ -1,4 +1,4 @@
-"""Rebuild media-kit v1.1.7 default with the upstream EGL and HLS fixes."""
+"""Link media-kit v1.1.7 default with Android packed relocations and EGL/HLS fixes."""
 
 import argparse
 import hashlib
@@ -29,19 +29,19 @@ TARGETS = {
         "arm",
         "Oct  4 2025 13:03:24",
         "8aa2b23d16d941a8d685b8eb995b1cb31677ed3e28c55c776954eb1618ab1a2e",
-        "4c8eb439204ad25f6116860f65f5861ed4720fd044bfc29957ebe2f5ba4c14f3",
+        "fa9e8dae2cefe58d085f199616ad11724699784a45c3e764764db8ba9de5cee8",
     ),
     "arm64-v8a": Target(
         "aarch64",
         "Oct  4 2025 13:05:44",
         "adf83fde58a9f6751ce6e83b9b187f651425d53ec0e20da04deb8dfb4aa775e1",
-        "83c252a50302a94b3cfa5de0e50598d40c27caaa397fe7921c161d68b79ae69b",
+        "7d8ee6d1d34b81bb07ffa5c6b5e56e415e236432391341c68297567d680bda4f",
     ),
     "x86_64": Target(
         "x86_64",
         "Oct  4 2025 13:11:32",
         "f030e9a1a4d4664e89d7160a3d4528cd5875ee023ff6262e16e95aac28ffaec5",
-        "60fa5842a05284b35a7b4963750145e012729dd1dcf6164a14568ddc683d4016",
+        "6ddfb89e68a7c2ee5743a449f8ee588344a17de4cda644e58ae48a1ea207c671",
     ),
 }
 HLS_PATCH = Path(__file__).resolve().with_name("ffmpeg-hls.patch")
@@ -169,10 +169,11 @@ def prepare_demuxers(prefix: Path, target: Target, jobs: int):
     build.mkdir()
     cpu = {"arm": "armv7-a", "aarch64": "armv8-a", "x86_64": "generic"}[target.cpu]
     triple = f"{target.cpu}-linux-android"
-    extra = []
+    # Keep the random build path out of the matching debug archive.
+    extra = ["-fdebug-compilation-dir=."]
     if target.cpu == "arm":
         triple += "eabi"
-        extra.append("--extra-cflags=-mfpu=neon -mcpu=cortex-a8")
+        extra.extend(["-mfpu=neon", "-mcpu=cortex-a8"])
     flags = (
         "--target-os=android --enable-cross-compile --ar=llvm-ar --nm=llvm-nm "
         "--ranlib=llvm-ranlib --pkg-config=pkg-config --disable-x86asm "
@@ -188,7 +189,7 @@ def prepare_demuxers(prefix: Path, target: Target, jobs: int):
         "../configure",
         f"--cross-prefix={triple}-",
         f"--cc={target.compiler}",
-        *extra,
+        "--extra-cflags=" + " ".join(extra),
         f"--arch={target.cpu}",
         f"--cpu={cpu}",
         *flags.split(),
@@ -227,27 +228,47 @@ def prepare_demuxers(prefix: Path, target: Target, jobs: int):
     return rebuild
 
 
-def configure(prefix: Path, target: Target):
+def replace_mpv_text(file, old, new):
+    path = Path("mpv") / file
+    text = path.read_text()
+    if text.count(old) != 1:
+        raise ValueError(f"Unexpected metadata in {path}")
+    path.write_text(text.replace(old, new))
+
+
+def restore_version(target: Target):
     # Restore the archived version metadata. The release tarball lacks Git tags
     # and the r25c compiler does not honor SOURCE_DATE_EPOCH for __DATE__.
-    def replace(file, old, new):
-        path = Path("mpv") / file
-        text = path.read_text()
-        if text.count(old) != 1:
-            raise ValueError(f"Unexpected metadata in {path}")
-        path.write_text(text.replace(old, new))
-
-    replace("common/version.h.in", '__DATE__ " " __TIME__', f'"{target.timestamp}"')
-    replace(
+    replace_mpv_text("common/version.h.in", '__DATE__ " " __TIME__', f'"{target.timestamp}"')
+    replace_mpv_text(
         "common/meson.build",
         "['git', 'describe', '--always', '--tags', '--dirty']",
         "['printf', 'v0.36.0-549-g78d43740f5-dirty']",
     )
+
+
+def configure(prefix: Path, target: Target, *, optimized: bool):
+    compile_args = []
+    level = 2 if optimized else 1
+    link_args = [f"-Wl,-O{level},--icf=safe", "-Wl,-z,max-page-size=16384", "-Wl,--threads=1"]
+    if optimized:
+        # Let LLD emit APS2 and GNU hash directly. Only hide FFmpeg's private
+        # namespace. Keep the media-kit codec registry and all public APIs.
+        local = prefix / "private.map"
+        local.write_text("{ local: ff_*; };\n")
+        compile_args = ["-ffunction-sections", "-fdata-sections"]
+        link_args.extend(
+            [
+                "-Wl,--hash-style=gnu,--pack-dyn-relocs=android,--gc-sections",
+                f"-Wl,--version-script={local}",
+            ]
+        )
     cross = prefix / "crossfile.txt"
     cross.write_text(f"""[built-in options]
 buildtype = 'release'
 wrap_mode = 'nodownload'
-c_link_args = ['-Wl,-O1,--icf=safe', '-Wl,-z,max-page-size=16384', '-Wl,--threads=1']
+c_args = {compile_args!r}
+c_link_args = {link_args!r}
 [binaries]
 c = '{target.compiler}'
 cpp = '{target.compiler}++'
@@ -278,7 +299,7 @@ endian = 'little'
         cwd="mpv",
     )
     # Normalize the path in the informational configuration string only.
-    replace(
+    replace_mpv_text(
         "_build/config.h",
         str(cross),
         "/home/runner/work/libmpv-android-video-build/libmpv-android-video-build/"
@@ -349,8 +370,8 @@ def main():
         )
         os.chdir(root)
         prepare(cache, prefix, target)
+        restore_version(target)
         rebuild_demuxers = prepare_demuxers(prefix, target, args.jobs)
-        configure(prefix, target)
 
         artifacts = []
 
@@ -368,11 +389,14 @@ def main():
                 artifacts.append(unstripped)
 
         if args.verify_control:
+            configure(prefix, target, optimized=False)
             artifacts.append(Path("upstream.so"))
             build("rebuilt", target.stock)
+            Path("mpv/_build").rename("mpv/_control")
         apply(HLS_PATCH, "ffmpeg")
         rebuild_demuxers()
         apply(cache / "egl.diff")
+        configure(prefix, target, optimized=True)
         build("fallback", target.patched)
         output.mkdir(parents=True)
         for artifact in artifacts:
