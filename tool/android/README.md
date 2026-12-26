@@ -46,7 +46,14 @@ llvm-symbolizer --obj=libmpv.arm64.debug --inlines 0x95f384
 python3 tool/android/apk_sizes.py before.apk after.apk build/size/arm64-v8a
 ```
 
-在工作分支手动运行 Release 工作流，将同仓库旧版 Release 工作流的运行 ID 填入 `compare_run`。留空可跳过对比。若另填 `candidate_run`，则复用该次运行的候选包，只执行设备对比，跳过两端构建和签名。引用的运行需保有 `Shiori-android-apks` 产物。手动运行工作分支不会发布版本。
+在工作分支手动运行 Release 工作流不会发布版本。引用的同仓库 Release 运行需保有 `Shiori-android-apks` 产物。
+
+| `compare_run` | `candidate_run` | 工作分支的行为 |
+| --- | --- | --- |
+| 留空 | 留空 | 常规 Android、Windows 构建 |
+| 基准运行 ID | 留空 | 构建当前代码，执行设备对比和 Windows 启动检查 |
+| 基准运行 ID | 候选运行 ID | 复用两组签名 APK 执行设备对比 |
+| 留空 | 候选运行 ID | 只测已有候选包的启动和离线播放，每台设备预热一次并测量一次 |
 
 工作流会为每个 ABI 新建一台 SDK 模拟器，依次安装同签名的旧通用包、旧分架构包和新分架构包。若两个分包版本码相同，追加新旧、旧新两轮，观察顺序的影响。Android 11 和 Android 15 的 Google APIs 镜像分别使用 ARM32 和 ARM64 指令翻译，Android 15 的 AOSP 镜像直接执行 x86_64。每次安装后记录目录占用、八次进程冷启动、首屏截图和进程内存，首轮单列。`am start -W` 的 TotalTime 反映系统启动计时，首页是否可用需要另看截图。模拟器结果仅适合在同一环境中比较。
 

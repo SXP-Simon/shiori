@@ -320,8 +320,15 @@ def check_playback(serial: str, output: Path):
         except Exception:
             with suppress(subprocess.SubprocessError):
                 (output / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))
-                log = shell(
-                    "logcat -d -t 400 | grep -iE 'shiori|flutter|mpv|egl|AndroidRuntime' || true"
-                )
-                (output / "logcat.txt").write_text(log + "\n")
+            # Inspect the stalled process only after the playback deadline.
+            # A visible first frame does not imply the audio clock is running.
+            for name, command in {
+                "logcat": "logcat -d -t 4000 | grep -iE "
+                "'shiori|flutter|mpv|egl|AndroidRuntime|audio|codec|BufferQueue' || true",
+                "audio": "dumpsys media.audio_flinger",
+                "codecs": "dumpsys media.codec",
+                "threads": f"pid=$(pidof -s {PACKAGE}) && debuggerd -b $pid 2>&1",
+            }.items():
+                with suppress(subprocess.SubprocessError):
+                    (output / f"{name}.txt").write_bytes(adb("shell", command))
             raise

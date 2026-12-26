@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       candidate_run:
-        description: Optional existing candidate run ID to repeat only the device comparison
+        description: Test existing signed APKs only. Omit compare_run for a quick playback check.
         required: false
         type: string
   push:
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   android:
-    if: github.ref_type != 'branch' || inputs.compare_run == '' || inputs.candidate_run == ''
+    if: github.ref_type != 'branch' || inputs.candidate_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -202,8 +202,8 @@ jobs:
   compare-android:
     if: >-
       !cancelled() && github.event_name == 'workflow_dispatch' &&
-      github.ref_type == 'branch' && inputs.compare_run != '' &&
-      (needs.android.result == 'success' || inputs.candidate_run != '')
+      github.ref_type == 'branch' && (inputs.candidate_run != '' ||
+      (inputs.compare_run != '' && needs.android.result == 'success'))
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -230,6 +230,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
+        if: inputs.compare_run != ''
         with:
           name: Shiori-android-apks
           run-id: ${{ inputs.compare_run }}
@@ -241,9 +242,10 @@ jobs:
           run-id: ${{ inputs.candidate_run || github.run_id }}
           github-token: ${{ github.token }}
           path: after
-      - name: Compare cold starts and memory on a fresh emulator
+      - name: Check startup and offline playback on a fresh emulator
         env:
           ABI: ${{ matrix.abi }}
+          COMPARE_RUN: ${{ inputs.compare_run }}
           IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
           CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
         run: |
@@ -253,21 +255,29 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-pil
           sdkmanager 'emulator' 'platform-tools' 'build-tools;36.0.0' "$IMAGE"
           # Install only signed Shiori builds, including the earlier run's APKs.
-          apks=(before/*-universal.apk before/*-"$ABI.apk" after/*-"$ABI.apk")
+          apks=(after/*-"$ABI.apk")
+          options=(--playback)
+          if [[ -n "$COMPARE_RUN" ]]; then
+            apks=(before/*-universal.apk before/*-"$ABI.apk" "${apks[@]}")
+          else
+            options+=(--rounds 1)
+          fi
           for apk in "${apks[@]}"; do
             certs=$(apksigner verify --print-certs "$apk")
             digest=$(awk '/Signer.*certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs" | sort -u)
             test "$digest" = "$CERT_SHA256"
           done
-          /usr/bin/python3 tool/android/apk_sizes.py "${apks[1]}" "${apks[2]}" "apk-sizes/$ABI"
           # Reverse one pair to expose order effects. Android accepts both
           # directions only at the same versionCode. Never force a downgrade.
           version_code() {
             aapt dump badging "$1" | awk -F"'" '/^package:/ {print $4}'
           }
-          old_code=$(version_code "${apks[1]}")
-          if [[ -n "$old_code" && "$old_code" = "$(version_code "${apks[2]}")" ]]; then
-            apks+=("${apks[2]}" "${apks[1]}" "${apks[1]}" "${apks[2]}")
+          if [[ -n "$COMPARE_RUN" ]]; then
+            /usr/bin/python3 tool/android/apk_sizes.py "${apks[1]}" "${apks[2]}" "apk-sizes/$ABI"
+            old_code=$(version_code "${apks[1]}")
+            if [[ -n "$old_code" && "$old_code" = "$(version_code "${apks[2]}")" ]]; then
+              apks+=("${apks[2]}" "${apks[1]}" "${apks[1]}" "${apks[2]}")
+            fi
           fi
           sudo chown "$USER" /dev/kvm
           # Keep cmdline-tools and emulator on the same AVD directory, even
@@ -301,8 +311,9 @@ jobs:
           timeout 60 adb -s emulator-5554 wait-for-device
           # Keep device diagnostics even if the host renderer exits with the AVD.
           adb -s emulator-5554 logcat -T 1 -s flutter:I mpv:I AndroidRuntime:E libc:F DEBUG:F \
+            AudioTrack:I AAudio:I AudioFlinger:W MediaCodec:W CCodec:W EGL_emulation:W \
             > "$RUNNER_TEMP/device.log" 2>&1 &
-          /usr/bin/python3 tool/android/compare_releases.py --playback emulator-5554 "$ABI" measurements "${apks[@]}" || {
+          /usr/bin/python3 tool/android/compare_releases.py "${options[@]}" emulator-5554 "$ABI" measurements "${apks[@]}" || {
             if ! kill -0 "$pid" 2>/dev/null; then
               wait "$pid" || echo "Emulator process exited with status $?"
             fi
@@ -319,7 +330,7 @@ jobs:
             ${{ runner.temp }}/device.log
 
   windows:
-    if: github.ref_type != 'branch' || inputs.compare_run == '' || inputs.candidate_run == ''
+    if: github.ref_type != 'branch' || inputs.candidate_run == ''
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
