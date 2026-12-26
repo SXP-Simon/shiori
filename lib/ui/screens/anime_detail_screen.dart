@@ -283,38 +283,6 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                     ),
                   ),
-                  if (detail != null && detail.watchOrder.length > 1) ...[
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                        child: PrismSectionHeader(
-                          title: '系列观看顺序',
-                          icon: Icons.timeline_rounded,
-                          badge: '共 ${detail.watchOrder.length} 部',
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: NouveauSeasonStrip(
-                        horizontalPadding: hPad,
-                        items: detail.watchOrder
-                            .map(
-                              (season) => NouveauSeasonItem(
-                                order: season.order,
-                                title: season.title,
-                                caption: season.year.isNotEmpty
-                                    ? season.year
-                                    : season.title,
-                                posterUrl: season.posterUrl,
-                                isCurrent: season.isCurrent,
-                              ),
-                            )
-                            .toList(),
-                        onSelect: (index) =>
-                            _openDetail(detail.watchOrder[index].infoUrl),
-                      ),
-                    ),
-                  ],
                   if (detail != null && detail.synopsis.trim().isNotEmpty) ...[
                     SliverToBoxAdapter(
                       child: Padding(
@@ -402,6 +370,38 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             );
                           },
                         ),
+                      ),
+                    ),
+                  ],
+                  if (detail != null && detail.watchOrder.length > 1) ...[
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
+                        child: PrismSectionHeader(
+                          title: '系列观看顺序',
+                          icon: Icons.timeline_rounded,
+                          badge: '共 ${detail.watchOrder.length} 部',
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: NouveauSeasonStrip(
+                        horizontalPadding: hPad,
+                        items: detail.watchOrder
+                            .map(
+                              (season) => NouveauSeasonItem(
+                                order: season.order,
+                                title: season.title,
+                                caption: season.year.isNotEmpty
+                                    ? season.year
+                                    : season.title,
+                                posterUrl: season.posterUrl,
+                                isCurrent: season.isCurrent,
+                              ),
+                            )
+                            .toList(),
+                        onSelect: (index) =>
+                            _openDetail(detail.watchOrder[index].infoUrl),
                       ),
                     ),
                   ],
