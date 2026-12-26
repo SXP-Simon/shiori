@@ -1,0 +1,28 @@
+# Shiori iOS 安装指南
+
+Shiori 支持 iOS 和 iPadOS 13.0 及以上版本。请在 [GitHub Releases](https://github.com/SXP-Simon/shiori/releases) 下载 `Shiori-<标签>-ios-unsigned.ipa`。这是供个人签名的真机安装包，需要在自己的设备上签名后安装。请按下列路径之一操作。免费 Apple 账户即可使用个人开发签名，无需购买 Apple Developer Program 会员资格。
+
+## 推荐途径
+
+- **使用现成的 IPA（macOS 或 Windows）**。按 [AltStore Classic 官方指南](https://faq.altstore.io/altstore-classic/how-to-install-altstore-classic) 为电脑安装 AltServer，再为已解锁的 iPhone 或 iPad 安装 AltStore。按屏幕提示信任电脑和开发者，并在 iOS/iPadOS 16 或更新版本的「设置 → 隐私与安全性 → 开发者模式」中开启开发者模式。然后在 AltStore 的「My Apps」里点「+」，选择之前下载的 IPA。Windows 的 Apple 软件依赖等前置条件以 AltStore 官方指南为准。
+- **使用源码（macOS）**。将设备连接到 Mac，安装 Xcode 和 CocoaPods，并使用仓库 CI 指定的 Flutter 版本。在仓库根目录运行 `flutter build ios --debug --config-only --no-codesign`，然后用 Xcode 打开 `ios/Runner.xcworkspace`。选择 Runner target 的「Signing & Capabilities」，启用自动签名并选择 Apple 账户的 Personal Team。若 Xcode 提示标识符已被占用，把 Bundle Identifier 改成自己的唯一值。选择真机后运行。
+
+免费签名的描述文件通常在签发后 **7 天** 到期。AltStore 用户可在同一网络下让 AltServer 保持运行，并在「My Apps」中刷新。Xcode 用户可连接设备后再次运行。更新时请继续使用同一签名账户、工具和 Bundle Identifier，以保留当前安装和本地数据。免费账户的设备、App ID 和应用数量也受 Apple 配额限制。[查看 Apple 的免费账户限制](https://developer.apple.com/support/compare-memberships/)
+
+## xtool（Linux、WSL 或 macOS）
+
+xtool 可以为已有的 `.ipa` 自动配置描述文件、重新签名并安装到已连接的设备。**请使用已经构建好的 Shiori IPA**。Shiori 的源码构建使用 Flutter、Xcode 和 CocoaPods。
+
+1. 按 xtool 的[安装文档](https://xtool.sh/)完成环境准备。Linux 需要 usbmuxd，Windows 可在 WSL 中使用，并按文档配置 USB 转发。根据 xtool 版本与平台，`xtool setup` 可能会要求从 Apple 下载 Xcode.xip 以配置 SDK。使用免费 Apple 账户时，选择 Password 登录方式，并在本机完成密码和双重验证。此方式依赖 Apple 的非公开服务，若接口变更或签名失败，请使用上面的 AltStore 或 Xcode 路径。
+2. 通过 USB 连接已解锁的设备并信任电脑，按设备系统提示启用开发者模式，然后运行以下命令，将文件名换成实际下载的版本。
+
+   ```sh
+   xtool setup
+   xtool install 'Shiori-v0.0.5-pre.1-ios-unsigned.ipa'
+   ```
+
+3. 到期前使用同一账户重新执行 `xtool install`，并确认系统允许安装。xtool 路径已核对上游文档和重新签名代码，仍需在目标设备上验证。
+
+## 真机检查
+
+首次打开后，可尝试进入播放页，选择网络源并开始播放，测试全屏与旋转。播放器截图通过系统文件选择器导出。在 Safari 打开 `shiori://anilist/anime/1` 可以检查 AniList 内容链接，AniList 登录使用应用内已有的 PIN 流程。播放器的许可、对应源码与更换方法见 [Apple 播放器源码说明](../tool/apple/README.md)。

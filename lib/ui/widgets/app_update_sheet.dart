@@ -228,6 +228,8 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                         icon: Icons.install_mobile_rounded,
                         label: c.opening
                             ? context.tr('打开中…', 'Opening…')
+                            : c.installed?.target.os == 'ios'
+                            ? context.tr('导出 IPA', 'Export IPA')
                             : c.installed?.target.os == 'android'
                             ? context.tr('立即安装', 'Install now')
                             : context.tr('打开安装包', 'Open package'),
@@ -237,7 +239,9 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                       NouveauVineButton(
                         key: const ValueKey('update-sheet-now'),
                         icon: Icons.download_rounded,
-                        label: context.tr('立即更新', 'Update now'),
+                        label: c.installed?.target.os == 'ios'
+                            ? context.tr('下载未签名 IPA', 'Download unsigned IPA')
+                            : context.tr('立即更新', 'Update now'),
                         onPressed: () => c.downloadAndOpen(),
                       )
                     else

@@ -161,7 +161,10 @@ class UpdateRepository {
 
     final sumsAsset = release.asset('SHA256SUMS.txt');
     if (sumsAsset == null) {
-      if (release.assets.any((item) => item.name == 'SHA256SUMS.txt')) {
+      // Older Android and Windows releases predate checksum manifests.
+      // Every package for the additional platforms must have a manifest.
+      if (target.os != 'android' && target.os != 'windows' ||
+          release.assets.any((item) => item.name == 'SHA256SUMS.txt')) {
         throw const UpdateException(UpdateProblem.verification);
       }
       return VerifiedPackage(asset);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -63,8 +64,22 @@ class _ShioriAppState extends State<ShioriApp> {
     super.initState();
     if (widget.initialize) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_start());
+        if (!mounted) return;
+        if (Platform.isMacOS) unawaited(_acceptDesktopLinks());
+        unawaited(_start());
       });
+    }
+  }
+
+  // macOS can receive an open-URL event before the Navigator exists.
+  Future<void> _acceptDesktopLinks() async {
+    try {
+      const channel = MethodChannel('io.shiori.nouveau.shiori/deep_links');
+      await channel.invokeMethod<void>('ready');
+    } on MissingPluginException {
+      // A standalone Flutter host may not provide URL activation.
+    } on PlatformException {
+      // An unavailable link handler must never block startup.
     }
   }
 

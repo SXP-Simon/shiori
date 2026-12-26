@@ -133,6 +133,49 @@ AppRelease _releaseWithFiles(
 }, allowPrerelease: false)!;
 
 void main() {
+  test('each platform selects only usable app assets for its own CPU', () {
+    const tag = 'v0.0.5';
+    final release = _releaseWithFiles(tag, [
+      for (final suffix in [
+        'macos-universal.zip',
+        'linux-x64.deb',
+        'macos-x64.zip',
+        'macos-arm64.zip',
+        'ios-unsigned.ipa',
+        'apple-player-sources.zip',
+        'windows-x64.zip',
+      ])
+        'Shiori-$tag-$suffix',
+    ]);
+    for (final (os, arch, suffix) in [
+      ('macos', 'arm64', 'macos-arm64.zip'),
+      ('macos', 'x64', 'macos-x64.zip'),
+      ('linux', 'x64', 'linux-x64.deb'),
+      ('ios', 'arm64', 'ios-unsigned.ipa'),
+      ('windows', 'x64', 'windows-x64.zip'),
+    ]) {
+      final target = UpdateTarget(os, arch);
+      final package = release.packageFor(target)!;
+      expect(package.name, 'Shiori-$tag-$suffix');
+      expect(release.gzipFor(target, package), isNull);
+    }
+    for (final target in const [
+      UpdateTarget('linux', 'arm64'),
+      UpdateTarget('ios', 'x64'),
+      UpdateTarget('macos', 'unknown'),
+      UpdateTarget('android', 'arm64-v8a'),
+    ]) {
+      expect(release.packageFor(target), isNull, reason: target.platform);
+    }
+    final fallback = _releaseWithFiles(tag, [
+      'Shiori-$tag-macos-universal.zip',
+    ]);
+    expect(
+      fallback.packageFor(const UpdateTarget('macos', 'arm64'))!.name,
+      'Shiori-$tag-macos-universal.zip',
+    );
+  });
+
   test(
     'release notes parser extracts concise highlights and skips install tables',
     () {

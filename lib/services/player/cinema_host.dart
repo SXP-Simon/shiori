@@ -97,9 +97,9 @@ Future<Directory> captureDirectory() async {
 }
 
 /// Android 10+ writes a pending MediaStore entry. Older Android versions
-/// present the platform document picker. Windows uses Downloads/Shiori.
+/// and iOS present a document picker. Desktop platforms use Downloads/Shiori.
 Future<bool> saveFrame(File file) async {
-  if (Platform.isAndroid) {
+  if (Platform.isAndroid || Platform.isIOS) {
     return await _channel.invokeMethod<bool>('save', {'path': file.path}) ??
         false;
   }

@@ -48,11 +48,19 @@ class NativeUpdateHost implements UpdateHost {
 
     final arch = switch (Abi.current()) {
       Abi.windowsX64 || Abi.linuxX64 || Abi.macosX64 => 'x64',
-      Abi.windowsArm64 || Abi.linuxArm64 || Abi.macosArm64 => 'arm64',
+      Abi.windowsArm64 ||
+      Abi.linuxArm64 ||
+      Abi.macosArm64 ||
+      Abi.iosArm64 => 'arm64',
       _ => 'unknown',
     };
+    // Apple's bundle short version is numeric. Keep the pre-release suffix
+    // for semantic ordering so an eventual stable build is still offered.
+    const releaseVersion = String.fromEnvironment('SHIORI_VERSION');
     return InstalledApp(
-      info.version,
+      (Platform.isIOS || Platform.isMacOS) && releaseVersion.isNotEmpty
+          ? releaseVersion
+          : info.version,
       UpdateTarget(Platform.operatingSystem, arch),
       buildNumber: buildNum,
     );
@@ -217,6 +225,10 @@ class NativeUpdateHost implements UpdateHost {
           'path': path,
           'sha256': expected,
         });
+      } else if (Platform.isIOS) {
+        // The Files picker hands off a verified IPA only. Provisioning and
+        // signing remain with the user and their chosen sideloading tool.
+        await _channel.invokeMethod<bool>('export', {'path': path});
       } else {
         final opened = await launchUrl(
           Uri.file(path),

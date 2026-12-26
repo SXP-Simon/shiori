@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Shiori
+Comment=Browse anime and track your lists with AniList
+Exec=shiori %u
+Icon=io.shiori.nouveau.shiori
+Terminal=false
+Categories=AudioVideo;Video;
+MimeType=x-scheme-handler/shiori;
+StartupWMClass=io.shiori.nouveau.shiori

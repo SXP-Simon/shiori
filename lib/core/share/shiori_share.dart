@@ -40,9 +40,28 @@ class ShioriShare {
     return lines.join('\n');
   }
 
-  static Future<bool> shareText({required String text, String? title}) async {
+  /// The Apple share sheet needs a non-empty popover anchor inside its view.
+  static Rect? origin(BuildContext context) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return null;
+    final center = box.localToGlobal(box.size.center(Offset.zero));
+    final viewport = Offset.zero & MediaQuery.sizeOf(context);
+    return Rect.fromCenter(
+      center: viewport.contains(center) ? center : viewport.center,
+      width: 1,
+      height: 1,
+    );
+  }
+
+  static Future<bool> shareText({
+    required String text,
+    String? title,
+    Rect? origin,
+  }) async {
     try {
-      await SharePlus.instance.share(ShareParams(text: text, title: title));
+      await SharePlus.instance.share(
+        ShareParams(text: text, title: title, sharePositionOrigin: origin),
+      );
       return true;
     } on PlatformException {
       return false;
@@ -149,8 +168,10 @@ class ShioriShare {
                   'Choose an app to share with',
                 ),
                 onTap: () async {
+                  final anchor = origin(sheetCtx);
                   Navigator.of(sheetCtx).pop();
                   final success = await shareText(
+                    origin: anchor,
                     text: formattedText,
                     title: title,
                   );

@@ -58,6 +58,12 @@ class UpdateTarget {
       'universal.apk',
     ],
     'windows' when arch == 'x64' => const ['windows-x64.zip'],
+    'linux' when arch == 'x64' => const ['linux-x64.deb'],
+    'macos' when arch == 'x64' || arch == 'arm64' => [
+      'macos-$arch.zip',
+      'macos-universal.zip',
+    ],
+    'ios' when arch == 'arm64' => const ['ios-unsigned.ipa'],
     _ => const [],
   };
 }

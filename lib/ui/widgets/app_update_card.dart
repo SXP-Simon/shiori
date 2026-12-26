@@ -225,6 +225,8 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                           highlighted: true,
                           label: c.opening
                               ? context.tr('打开中…', 'Opening…')
+                              : c.installed?.target.os == 'ios'
+                              ? context.tr('导出 IPA', 'Export IPA')
                               : c.installed?.target.os == 'android'
                               ? context.tr('安装更新', 'Install update')
                               : context.tr('打开安装包', 'Open package'),
@@ -235,7 +237,9 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                           key: const ValueKey('download-update-button'),
                           icon: Icons.download_rounded,
                           highlighted: true,
-                          label: c.installed?.target.os == 'android'
+                          label: c.installed?.target.os == 'ios'
+                              ? context.tr('下载未签名 IPA', 'Download unsigned IPA')
+                              : c.installed?.target.os == 'android'
                               ? context.tr('下载并安装', 'Download and install')
                               : context.tr('下载安装包', 'Download package'),
                           onTap: () => c.downloadAndOpen(),
@@ -365,6 +369,25 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
       return context.tr(
         '下载安装包后自动校验 SHA-256 并拉起系统安装器',
         'Shiori verifies the SHA-256 checksum before opening the installer.',
+      );
+    }
+    if (c.installed?.target.os == 'ios') {
+      return context.tr(
+        '导出到“文件”后，需用自己的 Apple 账户签名并侧载。',
+        'Save the IPA to Files, then sign and sideload with your Apple Account.',
+      );
+    }
+    if (c.installed?.target.os == 'macos') {
+      return context.tr(
+        '按 Mac 处理器选择压缩包并校验，解压后替换应用。',
+        'Shiori verifies the archive for your Mac. Unzip it to replace the app.',
+      );
+    }
+    if (c.installed?.target.os == 'linux' &&
+        c.installed?.target.arch == 'x64') {
+      return context.tr(
+        '下载并校验 x64 DEB 包，再用系统软件安装器打开。',
+        'Shiori verifies the x64 DEB and opens it with your package installer.',
       );
     }
     if (c.installed?.target.os == 'windows') {

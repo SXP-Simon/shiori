@@ -9,6 +9,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
@@ -823,6 +824,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
   }
 
+  bool get _supportsWebPlayer =>
+      Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+
   List<_ServerOption> _buildServerOptions(WatchSession session) {
     final out = <_ServerOption>[];
 
@@ -843,7 +847,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       );
     }
 
-    if (Platform.isAndroid) {
+    if (_supportsWebPlayer) {
       // Prioritize Web fallback ahead of WebView sniffers (Ion / Torch)
       final webUrl =
           session.embedUrls['main'] ??
@@ -940,16 +944,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
         await _openNativeSource(sources[srcIdx]);
         _startProbeTimer(timeout: const Duration(seconds: 10));
       case _PlaybackMode.sniffer:
-        if (!Platform.isAndroid) return;
+        if (!_supportsWebPlayer) return;
         final embedUrl = option.embedUrl;
         if (embedUrl == null || embedUrl.isEmpty) return;
-        await _openAndroidWebView(embedUrl, autoSwitchOnSniff: true);
+        await _openWebView(embedUrl, autoSwitchOnSniff: true);
         _startProbeTimer(timeout: const Duration(seconds: 12));
       case _PlaybackMode.webView:
-        if (!Platform.isAndroid) return;
+        if (!_supportsWebPlayer) return;
         final embedUrl = option.embedUrl;
         if (embedUrl == null || embedUrl.isEmpty) return;
-        await _openAndroidWebView(embedUrl, autoSwitchOnSniff: false);
+        await _openWebView(embedUrl, autoSwitchOnSniff: false);
     }
   }
 
@@ -1137,49 +1141,57 @@ class _TheaterScreenState extends State<TheaterScreen> {
     return false;
   }
 
-  Future<void> _openAndroidWebView(
+  Future<void> _openWebView(
     String url, {
     required bool autoSwitchOnSniff,
   }) async {
-    if (!Platform.isAndroid) return;
+    if (!_supportsWebPlayer) return;
     try {
       await _player.stop();
     } catch (_) {}
 
-    final controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setUserAgent(StreamResolver.mobileUserAgent)
-      ..setBackgroundColor(Colors.black)
-      ..addJavaScriptChannel(
-        'ShioriSniffer',
-        onMessageReceived: (JavaScriptMessage message) {
-          final candidate = message.message.trim();
-          if (candidate.isEmpty || !candidate.startsWith('http')) return;
-          if (!mounted) return;
-          if (_sniffedM3u8 == candidate) return;
-          setState(() => _sniffedM3u8 = candidate);
-          _cancelProbeTimer();
-          if (autoSwitchOnSniff && _webViewActive) {
-            _openSniffedNative(candidate, referer: url);
-          }
-        },
-      )
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onNavigationRequest: (NavigationRequest request) {
-            if (_isAllowedHost(request.url)) {
-              return NavigationDecision.navigate;
-            }
-            return NavigationDecision.prevent;
-          },
-          onPageStarted: (_) {
-            _webController?.runJavaScript(_snifferScript);
-          },
-          onPageFinished: (_) {
-            _webController?.runJavaScript(_snifferScript);
-          },
-        ),
-      );
+    final controller =
+        (Platform.isIOS || Platform.isMacOS
+              ? WebViewController.fromPlatformCreationParams(
+                  WebKitWebViewControllerCreationParams(
+                    allowsInlineMediaPlayback: true,
+                    mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+                  ),
+                )
+              : WebViewController())
+          ..setJavaScriptMode(JavaScriptMode.unrestricted)
+          ..setUserAgent(StreamResolver.mobileUserAgent)
+          ..setBackgroundColor(Colors.black)
+          ..addJavaScriptChannel(
+            'ShioriSniffer',
+            onMessageReceived: (JavaScriptMessage message) {
+              final candidate = message.message.trim();
+              if (candidate.isEmpty || !candidate.startsWith('http')) return;
+              if (!mounted) return;
+              if (_sniffedM3u8 == candidate) return;
+              setState(() => _sniffedM3u8 = candidate);
+              _cancelProbeTimer();
+              if (autoSwitchOnSniff && _webViewActive) {
+                _openSniffedNative(candidate, referer: url);
+              }
+            },
+          )
+          ..setNavigationDelegate(
+            NavigationDelegate(
+              onNavigationRequest: (NavigationRequest request) {
+                if (_isAllowedHost(request.url)) {
+                  return NavigationDecision.navigate;
+                }
+                return NavigationDecision.prevent;
+              },
+              onPageStarted: (_) {
+                _webController?.runJavaScript(_snifferScript);
+              },
+              onPageFinished: (_) {
+                _webController?.runJavaScript(_snifferScript);
+              },
+            ),
+          );
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       try {

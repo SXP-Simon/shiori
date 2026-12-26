@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
@@ -74,7 +75,10 @@ class _FrameDialogState extends State<FrameDialog> {
       if (!mounted) return;
       if (share) {
         final result = await SharePlus.instance.share(
-          ShareParams(files: [XFile(file.path, mimeType: 'image/png')]),
+          ShareParams(
+            files: [XFile(file.path, mimeType: 'image/png')],
+            sharePositionOrigin: ShioriShare.origin(context),
+          ),
         );
         if (result.status == ShareResultStatus.unavailable && mounted) {
           _error = context.tr(
@@ -191,11 +195,12 @@ class _FrameDialogState extends State<FrameDialog> {
               ),
               onPressed: _busy || saved ? null : () => _output(share: false),
             ),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.share_outlined),
-              label: Text(context.tr('分享', 'Share')),
-              onPressed: _busy ? null : () => _output(share: true),
-            ),
+            if (!Platform.isLinux)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.share_outlined),
+                label: Text(context.tr('分享', 'Share')),
+                onPressed: _busy ? null : () => _output(share: true),
+              ),
           ],
         ),
         if (_busy)
@@ -210,7 +215,7 @@ class _FrameDialogState extends State<FrameDialog> {
               liveRegion: true,
               child: Text(
                 _error ??
-                    (Platform.isWindows
+                    (Platform.isWindows || Platform.isMacOS || Platform.isLinux
                         ? context.tr(
                             '已保存到下载文件夹中的 Shiori 目录',
                             'Saved to Downloads/Shiori',
