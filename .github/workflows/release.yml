@@ -11,6 +11,10 @@ on:
         description: Optional baseline Release run ID for installed APK comparisons on branches
         required: false
         type: string
+      candidate_run:
+        description: Optional existing candidate run ID to repeat only the device comparison
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -20,6 +24,7 @@ permissions:
 
 jobs:
   android:
+    if: github.ref_type != 'branch' || inputs.compare_run == '' || inputs.candidate_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -181,7 +186,10 @@ jobs:
           if-no-files-found: error
 
   compare-android:
-    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.compare_run != ''
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'branch' && inputs.compare_run != '' &&
+      (needs.android.result == 'success' || inputs.candidate_run != '')
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -214,6 +222,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Shiori-android-apks
+          run-id: ${{ inputs.candidate_run || github.run_id }}
+          github-token: ${{ github.token }}
           path: after
       - name: Compare cold starts and memory on a fresh emulator
         env:
@@ -244,13 +254,31 @@ jobs:
             apks+=("${apks[2]}" "${apks[1]}" "${apks[1]}" "${apks[2]}")
           fi
           sudo chown "$USER" /dev/kvm
-          echo no | avdmanager create avd -n shiori -k "$IMAGE" -d 'Nexus 4'
+          # Keep cmdline-tools and emulator on the same AVD directory, even
+          # when the runner changes their respective default home paths.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/shiori-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/shiori.avd"
+          echo no | avdmanager create avd -n shiori -p "$avd" -k "$IMAGE" -d 'Nexus 4'
+          test -s "$avd/config.ini"
+          if [[ ! -s "$ANDROID_AVD_HOME/shiori.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$avd" "${{ matrix.api }}" > "$ANDROID_AVD_HOME/shiori.ini"
+          fi
+          emulator -list-avds | grep -Fx shiori
+          adb start-server
           emulator -avd shiori -port 5554 -accel on -gpu swiftshader -feature -Vulkan \
             -memory 3072 -no-metrics -camera-back none -camera-front none \
             -no-window -no-audio -no-boot-anim -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
           trap 'adb -s emulator-5554 emu kill || true' EXIT
-          timeout 300 adb -s emulator-5554 wait-for-device
-          timeout 300 adb -s emulator-5554 shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+          start=$SECONDS
+          until [[ "$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null)" == 1 ]]; do
+            if ! kill -0 "$pid" 2>/dev/null || (( SECONDS - start > 300 )); then
+              tail -50 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
           # The two scratch SDK images are userdebug builds. This lets du
           # include extracted libraries and ART's files under /data/app.
           adb -s emulator-5554 root
@@ -266,6 +294,7 @@ jobs:
             ${{ runner.temp }}/emulator.log
 
   windows:
+    if: github.ref_type != 'branch' || inputs.compare_run == '' || inputs.candidate_run == ''
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
