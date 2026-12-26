@@ -88,6 +88,10 @@ def main():
     shell("svc", "wifi", "disable")
     if shell("settings", "get", "global", "airplane_mode_on") != "1":
         raise RuntimeError("Could not put emulator in airplane mode")
+    # A new Google APIs image still runs package setup and BOOT_COMPLETED
+    # receivers after sys.boot_completed. Let this work drain before timing.
+    shell("am", "wait-for-broadcast-idle")
+    time.sleep(30)
     for number, apk in enumerate(args.packages, start=1):
         label = f"{number}-{apk.stem}"
         out = args.output / label
@@ -129,11 +133,8 @@ def main():
                 with suppress(subprocess.SubprocessError):
                     crash = shell("logcat", "-d", "-b", "crash")
                     (out / "crash.txt").write_text(crash + "\n")
-                    log = shell(
-                        "logcat -d -t 2000 | grep -iE "
-                        "'shiori|flutter|mpv|egl|AndroidRuntime|native.bridge|linker' || true"
-                    )
-                    (out / "startup.txt").write_text(log + "\n")
+                    data = subprocess.check_output((*adb, "logcat", "-d", "-t", "2000"), timeout=30)
+                    (out / "startup.txt").write_bytes(data)
                 raise RuntimeError(start)
             if args.playback and index == 0:
                 sample_home(adb, out, started, args.settle)

@@ -15,6 +15,14 @@ on:
         description: Test existing signed APKs only. Omit compare_run for a quick playback check.
         required: false
         type: string
+      emulator_gpu:
+        description: Software renderer for optional SDK emulator checks
+        type: choice
+        default: lavapipe
+        options:
+          - lavapipe
+          - swangle
+          - swiftshader
   push:
     tags:
       - 'v*'
@@ -246,6 +254,7 @@ jobs:
         env:
           ABI: ${{ matrix.abi }}
           COMPARE_RUN: ${{ inputs.compare_run }}
+          RENDERER: ${{ inputs.emulator_gpu || 'lavapipe' }}
           IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
           CERT_SHA256: 15466f89659c25263e9d0d4cc8e2a6e6c694ab84fa9aa564b7d702825d9c8903
         run: |
@@ -292,7 +301,7 @@ jobs:
           fi
           emulator -list-avds | grep -Fx shiori
           adb start-server
-          emulator -avd shiori -port 5554 -accel on -gpu swiftshader -feature -Vulkan \
+          emulator -avd shiori -port 5554 -accel on -gpu "$RENDERER" -feature -Vulkan \
             -memory 3072 -no-metrics -camera-back none -camera-front none \
             -no-window -no-audio -no-boot-anim -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!

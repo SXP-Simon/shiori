@@ -323,11 +323,12 @@ def check_playback(serial: str, output: Path):
             # Inspect the stalled process only after the playback deadline.
             # A visible first frame does not imply the audio clock is running.
             for name, command in {
-                "logcat": "logcat -d -t 4000 | grep -iE "
-                "'shiori|flutter|mpv|egl|AndroidRuntime|audio|codec|BufferQueue' || true",
+                "logcat": "logcat -d -t 4000",
                 "audio": "dumpsys media.audio_flinger",
+                "policy": "dumpsys media.audio_policy",
                 "codecs": "dumpsys media.codec",
                 "threads": f"pid=$(pidof -s {PACKAGE}) && debuggerd -b $pid 2>&1",
+                "audio-later": "dumpsys media.audio_flinger",
             }.items():
                 with suppress(subprocess.SubprocessError):
                     (output / f"{name}.txt").write_bytes(adb("shell", command))
