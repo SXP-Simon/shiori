@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -104,16 +105,35 @@ def observe(process, prefs, task):
         if not owned(hwnd) or not visible(hwnd):
             raise RuntimeError("Lost the launched Shiori window")
 
-    view = None
-    deadline = time.monotonic() + 30
+    window_class = bind(user, "GetClassNameW", integer, ptr, ptr, integer)
+    reported = set()
+
+    def inspect(parent=None):
+        hwnd = None
+        while hwnd := find(parent, hwnd, None, None):
+            if not owned(hwnd):
+                continue
+            name = c.create_unicode_buffer(256)
+            if not window_class(hwnd, name, 256):
+                continue
+            if (name.value, visible(hwnd)) not in reported:
+                reported.add((name.value, visible(hwnd)))
+                print("App window class", name.value, bool(parent), bool(visible(hwnd)), flush=True)
+            if visible(hwnd):
+                yield hwnd, name.value
+
+    top = view = None
+    deadline = time.monotonic() + 25
     while time.monotonic() < deadline and not view:
-        top = None
-        while top := find(None, top, "FLUTTER_RUNNER_WIN32_WINDOW", "Shiori"):
-            if owned(top) and visible(top):
-                view = find(top, None, "FLUTTER_HOST_WINDOW", None)
-                if owned(view) and visible(view):
+        for candidate, name in inspect():
+            if not name.startswith("FLUTTER_RUNNER_WIN32_WINDOW"):
+                continue
+            for child, childname in inspect(candidate):
+                if childname.startswith("FLUTTER_HOST_WINDOW"):
+                    top, view = candidate, child
                     break
-                view = None
+            if view:
+                break
         if not view:
             time.sleep(0.2)
     require(top)
@@ -142,12 +162,6 @@ def observe(process, prefs, task):
             time.sleep(0.06)
         time.sleep(1)
 
-    # NouveauAdaptiveShell compact dock, last PrismSegmentedPill, first PrismListRow.
-    print("client", width, height, "scale", factor, "pid", process.pid, flush=True)
-    tap("Library", width / 2 + 72 * factor, height - 47 * factor)
-    tap("Offline", width - 66 * factor, 42 * factor)
-    tap("Open local episode", width / 2, 157 * factor)
-
     # Optional pixel evidence confined to this process's client. A compositor
     # can return blank pixels for a D3D swapchain, so report it separately.
     dc = bind(gdi, "CreateCompatibleDC", ptr, ptr)(None)
@@ -158,6 +172,45 @@ def observe(process, prefs, task):
     bmi = c.create_string_buffer(struct.pack("<IiiHH6I", 40, width, -height, 1, 32, *([0] * 6)))
     bitmap = dib(dc, bmi, 0, c.byref(pixels), None, 0)
     old = select(dc, bitmap) if bitmap else None
+
+    def snap(tag):
+        require(view)
+        if not (old and pixels and (capture(view, dc, 3) or capture(top, dc, 3))):
+            return
+
+        def chunk(t, block):
+            return (
+                struct.pack(">I", len(block)) + t + block + struct.pack(">I", zlib.crc32(t + block))
+            )
+
+        source = c.string_at(pixels.value, width * height * 4)
+        image = bytearray()
+        for y in range(height):
+            row = source[y * width * 4 : (y + 1) * width * 4]
+            rgb = bytearray(width * 3)
+            rgb[0::3], rgb[1::3], rgb[2::3] = row[2::4], row[1::4], row[0::4]
+            image.append(0)
+            image.extend(rgb)
+        header = struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0)
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(image))
+            + chunk(b"IEND", b"")
+        )
+        Path("app-" + tag + ".png").write_bytes(png)
+        print("App screenshot", tag, len(png), flush=True)
+
+    # NouveauAdaptiveShell compact dock, last PrismSegmentedPill, first PrismListRow.
+    print("client", width, height, "scale", factor, "pid", process.pid, flush=True)
+    snap("home")
+    tap("Library", width / 2 + 72 * factor, height - 47 * factor)
+    snap("library")
+    tap("Offline", width - 66 * factor, 42 * factor)
+    snap("offline")
+    tap("Open local episode", width / 2, 157 * factor)
+
+    snap("theater")
 
     def marker():
         if not (old and pixels and capture(view, dc, 3)):
@@ -199,6 +252,7 @@ def observe(process, prefs, task):
                 and updated > 0
                 and (not seen or updated > seen[-1][1])
             ):
+                snap("progress-" + str(pos))
                 seen.append([pos, updated])
                 print("checkpoint", seen[-1], flush=True)
                 if pos >= seen[0][0] + 3:

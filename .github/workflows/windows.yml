@@ -49,6 +49,12 @@ jobs:
         run: |
           $folder = Join-Path $env:RUNNER_TEMP 'shiori-extracted'
           python -I -B tool/windows_offline.py $folder
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-frame-check
+          path: app-*.png
+          retention-days: 1
 
   windows:
     if: ${{ !inputs.check_renderer }}
