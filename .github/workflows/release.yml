@@ -90,7 +90,13 @@ jobs:
           test -x "$signer"
           for apk in "dist/Shiori-$TAG-arm64-v8a.apk" "dist/Shiori-$TAG-universal.apk"; do
             certs=$("$signer" verify --print-certs "$apk")
-            digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs")
+            # Build Tools 36 prints "Signer #1", while 37 uses "V2 Signer:".
+            # Multiple signing schemes must all report the same certificate.
+            digest=$(awk '/Signer.*certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs" | sort -u)
+            if [[ -z "$digest" ]]; then
+              echo "::error::apksigner did not report a certificate fingerprint for $apk"
+              exit 1
+            fi
             if [[ "$digest" != "$CERT_SHA256" ]]; then
               echo "::error::Unexpected signing certificate for $apk"
               exit 1
