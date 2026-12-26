@@ -7,6 +7,10 @@ on:
         description: Release tag (e.g. v0.0.3 or v0.0.3-pre.2)
         required: false
         type: string
+      ports_only:
+        description: Build and test Linux, macOS and iOS without publishing
+        type: boolean
+        default: false
       compare_run:
         description: Optional baseline Release run ID for installed APK comparisons on branches
         required: false
@@ -36,7 +40,7 @@ permissions:
 jobs:
   android:
     if: >-
-      inputs.candidate_run == '' && (github.ref_type == 'branch' ||
+      !inputs.ports_only && inputs.candidate_run == '' && (github.ref_type == 'branch' ||
       (inputs.compare_run == '' && !inputs.compare_packaging))
     outputs:
       control_certificate: ${{ steps.controls.outputs.certificate }}
@@ -278,7 +282,7 @@ jobs:
 
   compare-android:
     if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      !cancelled() && !inputs.ports_only && github.event_name == 'workflow_dispatch' &&
       github.ref_type == 'branch' && ((!inputs.compare_packaging && inputs.candidate_run != '') ||
       ((inputs.compare_run != '' || inputs.compare_packaging) && needs.android.result == 'success'))
     needs: android
@@ -442,7 +446,7 @@ jobs:
 
   windows:
     if: >-
-      inputs.candidate_run == '' && !inputs.compare_packaging &&
+      !inputs.ports_only && inputs.candidate_run == '' && !inputs.compare_packaging &&
       (github.ref_type == 'branch' || inputs.compare_run == '')
     runs-on: windows-2022
     timeout-minutes: 35
@@ -532,12 +536,20 @@ jobs:
             if (!$app.HasExited) { $app.Kill() }
           }
 
+  platforms:
+    if: >-
+      inputs.candidate_run == '' && !inputs.compare_packaging &&
+      (inputs.compare_run == '' || inputs.ports_only)
+    uses: ./.github/workflows/platforms.yml
+    with:
+      tag: ${{ inputs.tag || '' }}
+
   publish:
     # Test inputs must never publish, even on a manually selected tag.
     if: >-
-      startsWith(github.ref, 'refs/tags/v') && !inputs.compare_packaging &&
+      startsWith(github.ref, 'refs/tags/v') && !inputs.ports_only && !inputs.compare_packaging &&
       inputs.candidate_run == '' && inputs.compare_run == ''
-    needs: [android, windows]
+    needs: [android, windows, platforms]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -554,10 +566,15 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cd release-assets
+          for suffix in arm64-v8a.apk armeabi-v7a.apk x86_64.apk universal.apk windows-x64.zip \
+              linux-x64.deb macos-arm64.zip macos-x64.zip ios-unsigned.ipa \
+              android-player-sources.zip apple-player-sources.zip; do
+            test -s "Shiori-$TAG-$suffix"
+          done
           sha256sum Shiori-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          player="Shiori for Android uses libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later)."
-          sources="See Shiori-$TAG-android-player-sources.zip for player sources, notices and relinking instructions. Use the app source from this tag."
+          player="Shiori for Android, macOS and iOS includes libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later)."
+          sources="See Shiori-$TAG-android-player-sources.zip and Shiori-$TAG-apple-player-sources.zip for corresponding sources, notices and relinking instructions. Use the app source from this tag."
           FLAGS=(--title "Shiori ${TAG}" --generate-notes --notes "$player $sources")
           if [[ "$TAG" == *-* ]]; then
             FLAGS+=(--prerelease)
