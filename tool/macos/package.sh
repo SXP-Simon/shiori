@@ -68,8 +68,9 @@ for arch in arm64 x86_64; do
         split(s, parts, "[.]")
         return parts[1] * 10000 + parts[2] * 100 + parts[3]
       }
-      $1 == "cmd" { check = $2 == "LC_BUILD_VERSION" || $2 == "LC_VERSION_MIN_MACOSX" }
-      check && ($1 == "minos" || $1 == "version") { os = $2 }
+      $1 == "cmd" { command = $2 }
+      command == "LC_BUILD_VERSION" && $1 == "minos" { os = $2 }
+      command == "LC_VERSION_MIN_MACOSX" && $1 == "version" { os = $2 }
       END {
         if (!os || version(os) > version(limit)) {
           print name, "requires", os, "expected macOS", limit, "or earlier" > "/dev/stderr"
