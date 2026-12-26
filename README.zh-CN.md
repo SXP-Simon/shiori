@@ -13,7 +13,7 @@ Android 和 Windows 安装包可在[最新稳定版](https://github.com/SXP-Simo
 - **Android**　大多数手机选 `arm64-v8a`，32 位 ARM 设备选 `armeabi-v7a`，64 位 x86 设备和模拟器选 `x86_64`。`universal` 通用包兼容这三种架构。手动安装请选择 `.apk`，按系统提示允许浏览器或文件管理器安装应用。`.apk.gz` 供应用内更新使用。
 - **Windows**　完整解压 `windows-x64.zip` 后运行 `shiori.exe`。
 - **Linux**　兼容的 Debian 或 Ubuntu amd64 桌面系统可下载 `Shiori-<标签>-linux-x64.deb`。安装包在 Ubuntu 24.04 上构建。在下载目录运行 `sudo apt install "./Shiori-<标签>-linux-x64.deb"`，将文件名换成实际下载的版本。APT 会安装 GTK 3、OpenSSL、Secret Service 和系统 libmpv（`libmpv2`）等依赖。保存 AniList 授权需要已解锁的 Secret Service 密钥环，例如 GNOME Keyring。
-- **macOS**　Apple 芯片选 `macos-arm64.zip`，Intel 芯片选 `macos-x64.zip`。解压后将 `Shiori.app` 移到「应用程序」。安装包使用 ad hoc 签名，未经 Apple 公证。若首次启动被拦截，请先核对下载文件，再按系统提示前往「系统设置 → 隐私与安全性 → 仍要打开」。
+- **macOS**　Apple 芯片选 `macos-arm64.zip`，Intel 芯片选 `macos-x64.zip`。解压后将 `Shiori.app` 移到「应用程序」。安装包使用 ad hoc 签名，未经 Apple 公证。若首次启动被拦截，请先核对下载文件，再按系统提示前往「系统设置 → 隐私与安全性 → 仍要打开」。升级后，macOS 可能提示新版访问已有应用数据。请先核对安装包，再决定是否授权。
 - **iOS 与 iPadOS**　iOS 或 iPadOS 13 及以上真机可下载 `ios-unsigned.ipa`。安装前需用自己的 Apple 账户签名。[iOS 安装指南](docs/ios.zh-CN.md)介绍 AltStore、Xcode、xtool 和免费签名续期方法。
 
 要在应用内检查后续测试版，请在「设置」的更新选项中打开「接收预发布版本」。

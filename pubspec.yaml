@@ -18,6 +18,9 @@ dependencies:
   markdown: ^7.3.1
   package_info_plus: ^10.2.2
   path_provider: ^2.1.5
+  # The FFI backend from 2.6.0 bundles an objective_c framework built for
+  # macOS 13 in Flutter 3.44.8. Keep the Swift plugin for 10.15+ support.
+  path_provider_foundation: 2.5.1
   pub_semver: ^2.2.0
   share_plus: ^13.3.1
   shared_preferences: ^2.5.0
@@ -35,7 +38,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: fafc8b506b11a3c6c3b07029fa9a1408f38e015a
+      ref: ef622394677791cfd5be8fd515696188d360e00f
 
 dev_dependencies:
   flutter_test:

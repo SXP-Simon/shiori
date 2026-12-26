@@ -56,6 +56,28 @@ for arch in arm64 x86_64; do
       "$frameworks/FlutterMacOS.framework/FlutterMacOS" "$frameworks/Mpv.framework/Mpv"; do
     test "$(lipo -archs "$binary")" = "$arch"
   done
+  # A transitive native asset can otherwise silently require a newer OS
+  # than the app advertises. Apple silicon starts at Big Sur.
+  minimum=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$plist")
+  if [[ "$arch" == arm64 && "$minimum" == 10.* ]]; then minimum=11.0; fi
+  for framework in "$frameworks"/*.framework; do
+    binary="$framework/$(basename "$framework" .framework)"
+    test "$(lipo -archs "$binary")" = "$arch"
+    xcrun otool -l "$binary" | awk -v name="$binary" -v limit="$minimum" '
+      function version(s, parts) {
+        split(s, parts, "[.]")
+        return parts[1] * 10000 + parts[2] * 100 + parts[3]
+      }
+      $1 == "cmd" { check = $2 == "LC_BUILD_VERSION" || $2 == "LC_VERSION_MIN_MACOSX" }
+      check && ($1 == "minos" || $1 == "version") { os = $2 }
+      END {
+        if (!os || version(os) > version(limit)) {
+          print name, "requires", os, "expected macOS", limit, "or earlier" > "/dev/stderr"
+          exit 1
+        }
+      }
+    '
+  done
   mv -f "$scratch/$name" "$destination/$name"
   shasum -a 256 "$destination/$name"
 done
