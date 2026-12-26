@@ -452,7 +452,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
               Text(
                 _score > 0 ? '${_score.toStringAsFixed(1)} / 10' : '未评分',
                 style: textTheme.labelMedium?.copyWith(
-                  color: NouveauColors.gold,
+                  color: scheme.primary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -828,7 +828,7 @@ class _AniListHubSheetState extends State<_AniListHubSheet> {
                                     : Icons.chat_bubble_outline_rounded,
                                 color: act.kind == 'list'
                                     ? scheme.primary
-                                    : NouveauColors.gold,
+                                    : scheme.secondary,
                               ),
                               title: act.mediaTitle.isNotEmpty
                                   ? act.mediaTitle

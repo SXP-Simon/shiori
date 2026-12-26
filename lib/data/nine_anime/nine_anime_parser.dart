@@ -309,7 +309,13 @@ class NineAnimeParser {
           final numMatch = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(val);
           score = numMatch?.group(1) ?? val;
         } else if (key == 'rated' || key.contains('rating')) {
-          rated = val;
+          final lowerVal = val.toLowerCase();
+          if (lowerVal != 'none' &&
+              lowerVal != 'n/a' &&
+              lowerVal != 'unknown' &&
+              lowerVal != '-') {
+            rated = val;
+          }
         } else if (key.contains('aired') || key.contains('released')) {
           aired = val;
           if (year.isEmpty) {
@@ -389,13 +395,17 @@ class NineAnimeParser {
           doc.querySelector('.ix-story')?.text,
     );
 
-    // Genres
+    // Genres — strictly scoped to #ix-t-about / dl.ix-facts so we never
+    // accidentally scrape the site-wide footer or nav genre directory.
     final genres = <String>[];
     final seenGenres = <String>{};
-    for (final g in doc.querySelectorAll('a[href*="/genre/"]')) {
-      final text = _cleanText(g.text);
-      if (text.isNotEmpty && seenGenres.add(text.toLowerCase())) {
-        genres.add(text);
+    final genreScope = factsDl ?? doc.querySelector('#ix-t-about');
+    if (genreScope != null) {
+      for (final g in genreScope.querySelectorAll('a[href*="/genre/"]')) {
+        final text = _cleanText(g.text);
+        if (text.isNotEmpty && seenGenres.add(text.toLowerCase())) {
+          genres.add(text);
+        }
       }
     }
 

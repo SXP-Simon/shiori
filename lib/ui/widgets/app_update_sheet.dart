@@ -115,7 +115,7 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                                 Text(
                                   '•  ',
                                   style: textTheme.bodySmall?.copyWith(
-                                    color: NouveauColors.gold,
+                                    color: scheme.primary,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),

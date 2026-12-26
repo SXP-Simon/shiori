@@ -1612,7 +1612,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         : currentDownload.isCompleted
             ? '已缓存'
             : currentDownload.isActive
-                ? '缓存 ${(currentDownload.progress * 100).round()}%'
+                ? '取消 ${(currentDownload.progress * 100).round()}%'
                 : '重试缓存';
 
     return SingleChildScrollView(
@@ -1699,13 +1699,19 @@ class _TheaterScreenState extends State<TheaterScreen> {
                       NouveauTheaterRoutePill(
                         icon: currentDownload?.isCompleted == true
                             ? Icons.offline_pin_rounded
-                            : Icons.download_rounded,
-                        goldAccent: currentDownload?.isCompleted == true,
+                            : currentDownload?.isActive == true
+                                ? Icons.close_rounded
+                                : Icons.download_rounded,
+                        iconColor: currentDownload?.isActive == true
+                            ? scheme.error
+                            : scheme.primary,
                         label: cacheLabel,
-                        onTap: (currentDownload?.isCompleted == true ||
-                                currentDownload?.isActive == true)
+                        onTap: currentDownload?.isCompleted == true
                             ? null
-                            : () {
+                            : currentDownload?.isActive == true
+                                ? () => widget.controller.downloads
+                                    .cancelTask(currentDownload!.id)
+                                : () {
                                 final prev = widget.controller
                                         .progressFor(_effectiveSlug) ??
                                     widget.initialProgress;

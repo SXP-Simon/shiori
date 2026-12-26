@@ -45,6 +45,10 @@ const String _sampleDetailHtml = '''
   <section id="ix-t-eps">
     <a class="ix-ep" href="/watch-ep-1" data-ep="1" data-name="Episode 1"><i class="ix-tag s">SUB</i><i class="ix-tag d">DUB</i></a>
   </section>
+  <footer>
+    <a href="/genre/cars-anime">Cars</a>
+    <a href="/genre/mecha-anime">Mecha</a>
+  </footer>
 </body></html>
 ''';
 
@@ -202,6 +206,13 @@ https://cdn.example.com/hls/high/part2.ts
     expect(find.text('分享'), findsOneWidget);
 
     await tester.scrollUntilVisible(
+      find.text('选集列表'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final epsTop = tester.getTopLeft(find.text('选集列表')).dy;
+
+    await tester.scrollUntilVisible(
       find.text('番剧档案'),
       220,
       scrollable: find.byType(Scrollable).first,
@@ -211,6 +222,8 @@ https://cdn.example.com/hls/high/part2.ts
     expect(find.text('Fall 2026'), findsOneWidget);
     expect(find.text('GeyeG Pictures'), findsWidgets);
     expect(find.text('MyAnimeList'), findsOneWidget);
+    expect(find.text('Cars'), findsNothing);
+    expect(epsTop, isNonNegative);
     expect(tester.takeException(), isNull);
   });
 
@@ -249,12 +262,15 @@ https://cdn.example.com/hls/high/part2.ts
     await tester.pump(const Duration(milliseconds: 400));
 
     await tester.scrollUntilVisible(
-      find.text('AniList 生态与同步'),
+      find.text('AniList 生态'),
       220,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('AniList 生态与同步'), findsOneWidget);
-    expect(find.text('连接 AniList 账号'), findsOneWidget);
+    expect(find.text('AniList 生态'), findsOneWidget);
+    await tester.tap(find.text('AniList 生态'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('连接 AniList 生态'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

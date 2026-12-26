@@ -73,6 +73,22 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
     );
   }
 
+  Future<void> _cancelAllActiveForShow() async {
+    final active = widget.controller.downloads.activeTasks
+        .where((t) => t.animeSlug == widget.detail.slug && t.audio == _audio)
+        .toList();
+    for (final t in active) {
+      await widget.controller.downloads.cancelTask(t.id);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text('已取消 ${active.length} 集缓存任务'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.nouveau;
@@ -85,6 +101,9 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
         final episodes = widget.detail.episodes;
         final cached = widget.controller.downloads
             .cachedEpisodesFor(widget.detail.slug, _audio);
+        final activeTasksForShow = widget.controller.downloads.activeTasks
+            .where((t) => t.animeSlug == widget.detail.slug && t.audio == _audio)
+            .toList();
 
         return NouveauGlassBottomSheet(
           title: '离线缓存选集',
@@ -108,26 +127,44 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                     ],
                   ),
                   const Spacer(),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        final available = episodes
-                            .map((e) => e.number)
-                            .where((n) => !cached.contains(n))
-                            .toSet();
-                        if (_selectedNumbers.length == available.length) {
-                          _selectedNumbers.clear();
-                        } else {
-                          _selectedNumbers
-                            ..clear()
-                            ..addAll(available);
-                        }
-                      });
-                    },
-                    child: const Text('全选未缓存'),
-                  ),
+                  if (activeTasksForShow.isNotEmpty)
+                    TextButton(
+                      onPressed: _cancelAllActiveForShow,
+                      child: Text(
+                        '取消进行中 (${activeTasksForShow.length})',
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          final available = episodes
+                              .map((e) => e.number)
+                              .where((n) => !cached.contains(n))
+                              .toSet();
+                          if (_selectedNumbers.length == available.length) {
+                            _selectedNumbers.clear();
+                          } else {
+                            _selectedNumbers
+                              ..clear()
+                              ..addAll(available);
+                          }
+                        });
+                      },
+                      child: const Text('全选未缓存'),
+                    ),
                 ],
               ),
+              if (activeTasksForShow.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '点击正在缓存的剧集可立即取消',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 280),
@@ -139,7 +176,7 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                     crossAxisCount: 4,
                     mainAxisSpacing: 8,
                     crossAxisSpacing: 8,
-                    childAspectRatio: 2.1,
+                    childAspectRatio: 2.05,
                   ),
                   itemBuilder: (context, index) {
                     final ep = episodes[index];
@@ -154,50 +191,62 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
 
                     Color bg;
                     Color fg;
+                    Color border;
                     if (isDone) {
-                      bg = NouveauColors.gold.withValues(alpha: 0.16);
-                      fg = palette.brassInk;
-                    } else if (selected) {
-                      bg = scheme.primary;
-                      fg = scheme.onPrimary;
+                      bg = scheme.secondaryContainer.withValues(alpha: 0.72);
+                      fg = scheme.onSecondaryContainer;
+                      border = scheme.secondary.withValues(alpha: 0.45);
                     } else if (isActive) {
                       bg = scheme.primaryContainer;
                       fg = scheme.onPrimaryContainer;
+                      border = scheme.primary.withValues(alpha: 0.55);
+                    } else if (selected) {
+                      bg = scheme.primary;
+                      fg = scheme.onPrimary;
+                      border = scheme.primary;
                     } else {
                       bg = scheme.surfaceContainer;
                       fg = scheme.onSurface;
+                      border = palette.goldStroke;
                     }
 
                     final label = isDone
                         ? '${ep.number} ✓'
                         : isActive
-                            ? '${(task.progress * 100).round()}%'
+                            ? '${(task.progress * 100).round()}% ✕'
                             : '${ep.number}';
 
                     return PrismPress(
-                      onTap: (isDone || isActive)
+                      onTap: isDone
                           ? null
-                          : () => setState(() {
-                                if (selected) {
-                                  _selectedNumbers.remove(ep.number);
-                                } else {
-                                  _selectedNumbers.add(ep.number);
+                          : isActive
+                              ? () async {
+                                  await widget.controller.downloads
+                                      .cancelTask(task.id);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.maybeOf(context)
+                                      ?.showSnackBar(
+                                    SnackBar(
+                                      content: Text('已取消 EP ${ep.number} 缓存'),
+                                      behavior: SnackBarBehavior.floating,
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
                                 }
-                              }),
+                              : () => setState(() {
+                                    if (selected) {
+                                      _selectedNumbers.remove(ep.number);
+                                    } else {
+                                      _selectedNumbers.add(ep.number);
+                                    }
+                                  }),
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: bg,
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: selected
-                                ? scheme.primary
-                                : isDone
-                                    ? NouveauColors.gold.withValues(alpha: 0.5)
-                                    : palette.goldStroke,
-                            width: 0.9,
-                          ),
+                          border: Border.all(color: border, width: 0.9),
                         ),
                         child: Text(
                           label,

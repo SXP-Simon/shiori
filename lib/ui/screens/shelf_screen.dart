@@ -6,14 +6,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
-import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/anilist_screen.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/screens/settings_subpages.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
-import 'package:shiori/ui/widgets/anilist_sheets.dart';
-import 'package:shiori/ui/widgets/app_update_card.dart';
+import 'package:shiori/ui/widgets/anilist_icon.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -377,7 +377,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget _buildAtelierPane(BuildContext context) {
     final controller = widget.controller;
     final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final user = controller.anilistUser;
+    final cachedCount = controller.downloads.completedTasks.length;
+    final activeCount = controller.downloads.activeTasks.length;
 
     return Center(
       child: ConstrainedBox(
@@ -404,7 +406,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 },
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             PrismGroupedCard(
               header: const PrismSectionHeader(
                 title: '外观与主题',
@@ -450,348 +452,109 @@ class _ShelfScreenState extends State<ShelfScreen> {
             const SizedBox(height: 20),
             PrismGroupedCard(
               header: const PrismSectionHeader(
-                title: '播放与语言',
-                icon: Icons.play_circle_outline_rounded,
+                title: '功能与生态',
+                icon: Icons.tune_rounded,
               ),
               children: [
                 PrismListRow(
-                  leading: const PrismGlyphBadge(
-                    icon: Icons.headphones_rounded,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          PlaybackStorageSettingsScreen(controller: controller),
+                    ),
                   ),
-                  title: '默认音轨',
-                  subtitle: '优先加载原声字幕或英语配音',
-                  trailing: PrismSegmentedPill<AudioTrack>(
-                    compact: true,
-                    selected: controller.preferredAudio,
-                    onChanged: controller.setPreferredAudio,
-                    options: const [
-                      PillOption(value: AudioTrack.sub, label: 'SUB'),
-                      PillOption(value: AudioTrack.dub, label: 'DUB'),
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.play_circle_outline_rounded,
+                  ),
+                  title: '播放与缓存',
+                  subtitle: [
+                    controller.preferredAudio.name.toUpperCase(),
+                    controller.titleLanguage == TitleLanguage.en ? 'EN' : '日本語',
+                    if (activeCount > 0)
+                      '缓存中 $activeCount 集'
+                    else if (cachedCount > 0)
+                      '已缓存 $cachedCount 集',
+                  ].join(' · '),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                ),
+                PrismListRow(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AniListScreen(controller: controller),
+                    ),
+                  ),
+                  leading: user != null && user.avatarUrl.isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: NouveauNetworkImage(
+                              url: user.avatarUrl,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        )
+                      : const AniListGlyphBadge(),
+                  title: 'AniList 生态',
+                  subtitle: user != null
+                      ? '${user.name} · ${user.animeCount} 部 · ${user.episodesWatched} 集'
+                      : '追番同步、公开动态与网页体验',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (controller.isAniListAuthenticated)
+                        const NouveauFactPill(label: '已授权'),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded, size: 18),
                     ],
                   ),
                 ),
                 PrismListRow(
-                  leading: const PrismGlyphBadge(icon: Icons.translate_rounded),
-                  title: '标题语言',
-                  subtitle: '英文译名 / 日语罗马音',
-                  trailing: PrismSegmentedPill<TitleLanguage>(
-                    compact: true,
-                    selected: controller.titleLanguage,
-                    onChanged: controller.setTitleLanguage,
-                    options: const [
-                      PillOption(value: TitleLanguage.en, label: 'EN'),
-                      PillOption(value: TitleLanguage.jp, label: '日本語'),
-                    ],
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RuleSourcesSettingsScreen(
+                        controller: controller,
+                        onOpenRuleSheet: _openRuleSheet,
+                      ),
+                    ),
                   ),
-                ),
-                PrismListRow(
                   leading: const PrismGlyphBadge(
-                    icon: Icons.download_for_offline_rounded,
+                    icon: Icons.extension_rounded,
                   ),
-                  title: '离线缓存空间',
+                  title: '规则源管理',
                   subtitle:
-                      '已缓存 ${controller.downloads.completedTasks.length} 集 · ${controller.downloads.formattedTotalSize}',
-                  trailing: controller.downloads.allTasks.isEmpty
-                      ? null
-                      : TextButton(
-                          onPressed: controller.downloads.clearAllDownloads,
-                          child: Text(
-                            '清空',
-                            style: TextStyle(color: scheme.error),
-                          ),
-                        ),
+                      '${controller.activeRule?.name ?? '默认规则'} · 共 ${controller.rules.length} 条',
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                ),
+                PrismListRow(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          AppUpdatesSettingsScreen(controller: controller),
+                    ),
+                  ),
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.system_update_rounded,
+                  ),
+                  title: '版本与更新',
+                  subtitle: controller.updates.hasAvailableUpdate
+                      ? '发现新版本 ${controller.updates.release!.tagName}'
+                      : '检查更新日志与安装包校验',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (controller.updates.hasAvailableUpdate)
+                        const NouveauFactPill(label: '新版本'),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded, size: 18),
+                    ],
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            PrismGroupedCard(
-              header: PrismSectionHeader(
-                title: 'AniList 生态与同步',
-                icon: Icons.sync_rounded,
-                iconColor: NouveauColors.gold,
-                badge: controller.isAniListAuthenticated
-                    ? '已授权'
-                    : controller.hasAniListProfile
-                        ? '公开主页'
-                        : null,
-              ),
-              children: [
-                if (controller.anilistUser != null) ...[
-                  PrismListRow(
-                    onTap: () => showAniListHubSheet(context, controller),
-                    leading: controller.anilistUser!.avatarUrl.isNotEmpty
-                        ? ClipOval(
-                            child: SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: NouveauNetworkImage(
-                                url: controller.anilistUser!.avatarUrl,
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                            ),
-                          )
-                        : const PrismGlyphBadge(
-                            icon: Icons.person_rounded,
-                            color: NouveauColors.gold,
-                          ),
-                    title: controller.anilistUser!.name,
-                    subtitle:
-                        '已看 ${controller.anilistUser!.animeCount} 部 · ${controller.anilistUser!.episodesWatched} 集 · 均分 ${controller.anilistUser!.meanScore.toStringAsFixed(0)}',
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (controller.anilistUser!.siteUrl.isNotEmpty)
-                          IconButton(
-                            tooltip: '打开 AniList 主页',
-                            onPressed: () => ShioriShare.openExternalUrl(
-                              controller.anilistUser!.siteUrl,
-                            ),
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 18,
-                            ),
-                          ),
-                        const Icon(Icons.chevron_right_rounded, size: 18),
-                      ],
-                    ),
-                  ),
-                  if (controller.isAniListAuthenticated) ...[
-                    PrismListRow(
-                      leading: const PrismGlyphBadge(
-                        icon: Icons.auto_mode_rounded,
-                      ),
-                      title: '播放自动同步进度',
-                      subtitle: '观看超过 80% 时自动更新 AniList 集数',
-                      trailing: Switch.adaptive(
-                        value: controller.anilistAutoSync,
-                        onChanged: controller.setAniListAutoSync,
-                      ),
-                    ),
-                    PrismListRow(
-                      leading: const PrismGlyphBadge(
-                        icon: Icons.public_rounded,
-                      ),
-                      title: '同步时公开到动态流',
-                      subtitle: '关闭后仅更新列表，不公开展示观看动态',
-                      trailing: Switch.adaptive(
-                        value: controller.anilistPublicUpdates,
-                        onChanged: controller.setAniListPublicUpdates,
-                      ),
-                    ),
-                  ],
-                  PrismListRow(
-                    leading: const PrismGlyphBadge(
-                      icon: Icons.logout_rounded,
-                    ),
-                    title: '切换或断开 AniList',
-                    subtitle: controller.isAniListAuthenticated
-                        ? '清除本地 Access Token'
-                        : '绑定授权 Token 以启用进度与动态同步',
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton(
-                          onPressed: () =>
-                              showAniListConnectSheet(context, controller),
-                          child: const Text('重新连接'),
-                        ),
-                        TextButton(
-                          onPressed: controller.disconnectAniList,
-                          child: Text(
-                            '断开',
-                            style: TextStyle(color: scheme.error),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ] else
-                  PrismListRow(
-                    onTap: () => showAniListConnectSheet(context, controller),
-                    leading: const PrismGlyphBadge(
-                      icon: Icons.link_rounded,
-                      color: NouveauColors.gold,
-                    ),
-                    title: '连接 AniList 账号',
-                    subtitle: '同步追番列表、公布观看记录与动态',
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            PrismGroupedCard(
-              header: PrismSectionHeader(
-                title: '规则源管理',
-                icon: Icons.extension_rounded,
-                iconColor: NouveauColors.gold,
-                badge: '${controller.rules.length}',
-                trailing: PrismPress(
-                  onTap: () => _openRuleSheet(),
-                  scaleDown: 0.94,
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: NouveauColors.gold.withValues(alpha: 0.6),
-                        width: 0.9,
-                      ),
-                    ),
-                    child: Text(
-                      '+ 导入规则',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: scheme.onPrimary,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              children: [
-                for (var i = 0; i < controller.rules.length; i++)
-                  _RuleListRow(
-                    rule: controller.rules[i],
-                    active: i == controller.activeRuleIndex,
-                    onTap: () {
-                      controller.selectRule(i);
-                      _openRuleSheet(existing: controller.rules[i]);
-                    },
-                    onDelete: controller.rules[i].builtIn
-                        ? null
-                        : () => controller.removeCustomRule(
-                            controller.rules[i].name,
-                          ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            AppUpdateCard(controller: controller.updates),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _RuleListRow extends StatelessWidget {
-  const _RuleListRow({
-    required this.rule,
-    required this.active,
-    required this.onTap,
-    this.onDelete,
-  });
-
-  final KazumiRule rule;
-  final bool active;
-  final VoidCallback onTap;
-  final VoidCallback? onDelete;
-
-  String get _cleanDomain {
-    final uri = Uri.tryParse(rule.baseURL);
-    if (uri != null && uri.host.isNotEmpty) {
-      return uri.host;
-    }
-    return rule.baseURL;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return PrismListRow(
-      onTap: onTap,
-      leading: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          PrismGlyphBadge(
-            icon: rule.builtIn
-                ? Icons.auto_awesome_rounded
-                : Icons.extension_rounded,
-            color: active ? NouveauColors.gold : scheme.primary,
-          ),
-          if (active)
-            Positioned(
-              right: -2,
-              top: -2,
-              child: Container(
-                width: 9,
-                height: 9,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: NouveauColors.gold,
-                  border: Border.all(
-                    color: scheme.surfaceContainerLow,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      title: rule.name,
-      subtitle: '$_cleanDomain · v${rule.version}',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: active
-                  ? NouveauColors.gold.withValues(alpha: 0.16)
-                  : scheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: active
-                    ? NouveauColors.gold.withValues(alpha: 0.58)
-                    : palette.goldStroke,
-                width: 0.8,
-              ),
-            ),
-            child: Text(
-              'XPath + HLS',
-              maxLines: 1,
-              style: textTheme.labelSmall?.copyWith(
-                color: active ? palette.brassInk : scheme.onSurfaceVariant,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          if (onDelete != null) ...[
-            const SizedBox(width: 4),
-            Tooltip(
-              message: '删除规则',
-              child: PrismPress(
-                onTap: onDelete,
-                scaleDown: 0.9,
-                borderRadius: BorderRadius.circular(999),
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 18,
-                    color: scheme.error,
-                  ),
-                ),
-              ),
-            ),
-          ] else ...[
-            const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-            ),
-          ],
-        ],
       ),
     );
   }

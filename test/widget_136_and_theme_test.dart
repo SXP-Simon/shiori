@@ -588,10 +588,14 @@ void main() {
       expect(find.byType(NouveauBotanicalOrb), findsNWidgets(4));
 
       await tester.scrollUntilVisible(
-        find.text('+ 导入规则'),
+        find.text('规则源管理'),
         240,
         scrollable: find.byType(Scrollable).last,
       );
+      await tester.tap(find.text('规则源管理'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+
       await tester.tap(find.text('+ 导入规则'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));

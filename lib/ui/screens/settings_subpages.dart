@@ -1,0 +1,292 @@
+import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/core/rules/kazumi_rule.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/app_update_card.dart';
+
+/// Dedicated sub-page for playback defaults & offline storage management.
+class PlaybackStorageSettingsScreen extends StatelessWidget {
+  const PlaybackStorageSettingsScreen({
+    super.key,
+    required this.controller,
+  });
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        return Scaffold(
+          backgroundColor: scheme.surface,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            title: const Text('播放与缓存'),
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+                children: [
+                  PrismGroupedCard(
+                    header: const PrismSectionHeader(
+                      title: '语言与音轨',
+                      icon: Icons.play_circle_outline_rounded,
+                    ),
+                    children: [
+                      PrismListRow(
+                        leading: const PrismGlyphBadge(
+                          icon: Icons.headphones_rounded,
+                        ),
+                        title: '默认音轨',
+                        subtitle: '优先加载原声字幕或英语配音',
+                        trailing: PrismSegmentedPill<AudioTrack>(
+                          compact: true,
+                          selected: controller.preferredAudio,
+                          onChanged: controller.setPreferredAudio,
+                          options: const [
+                            PillOption(value: AudioTrack.sub, label: 'SUB'),
+                            PillOption(value: AudioTrack.dub, label: 'DUB'),
+                          ],
+                        ),
+                      ),
+                      PrismListRow(
+                        leading: const PrismGlyphBadge(
+                          icon: Icons.translate_rounded,
+                        ),
+                        title: '标题语言',
+                        subtitle: '英文译名 / 日语罗马音',
+                        trailing: PrismSegmentedPill<TitleLanguage>(
+                          compact: true,
+                          selected: controller.titleLanguage,
+                          onChanged: controller.setTitleLanguage,
+                          options: const [
+                            PillOption(value: TitleLanguage.en, label: 'EN'),
+                            PillOption(value: TitleLanguage.jp, label: '日本語'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  PrismGroupedCard(
+                    header: const PrismSectionHeader(
+                      title: '离线缓存空间',
+                      icon: Icons.download_for_offline_rounded,
+                    ),
+                    children: [
+                      PrismListRow(
+                        leading: const PrismGlyphBadge(
+                          icon: Icons.folder_zip_rounded,
+                        ),
+                        title: '已缓存剧集',
+                        subtitle:
+                            '${controller.downloads.completedTasks.length} 集已完成 · ${controller.downloads.activeTasks.length} 集进行中 · 共 ${controller.downloads.formattedTotalSize}',
+                        trailing: controller.downloads.allTasks.isEmpty
+                            ? null
+                            : TextButton(
+                                onPressed:
+                                    controller.downloads.clearAllDownloads,
+                                child: Text(
+                                  '清空',
+                                  style: TextStyle(color: scheme.error),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Dedicated sub-page for KazumiRules rule source management.
+class RuleSourcesSettingsScreen extends StatelessWidget {
+  const RuleSourcesSettingsScreen({
+    super.key,
+    required this.controller,
+    required this.onOpenRuleSheet,
+  });
+
+  final AppController controller;
+  final void Function({KazumiRule? existing}) onOpenRuleSheet;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final palette = context.nouveau;
+        final scheme = palette.scheme;
+        final textTheme = Theme.of(context).textTheme;
+
+        return Scaffold(
+          backgroundColor: scheme.surface,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            title: const Text('规则源管理'),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: NouveauTheaterPrimaryPill(
+                  label: '+ 导入规则',
+                  onTap: () => onOpenRuleSheet(),
+                ),
+              ),
+            ],
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: ListView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+                children: [
+                  PrismGroupedCard(
+                    header: PrismSectionHeader(
+                      title: '已加载规则源',
+                      icon: Icons.extension_rounded,
+                      badge: '${controller.rules.length}',
+                    ),
+                    children: [
+                      for (var i = 0; i < controller.rules.length; i++)
+                        _RuleEntryRow(
+                          rule: controller.rules[i],
+                          active: i == controller.activeRuleIndex,
+                          palette: palette,
+                          textTheme: textTheme,
+                          onTap: () {
+                            controller.selectRule(i);
+                            onOpenRuleSheet(existing: controller.rules[i]);
+                          },
+                          onDelete: controller.rules[i].builtIn
+                              ? null
+                              : () => controller
+                                  .removeCustomRule(controller.rules[i].name),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RuleEntryRow extends StatelessWidget {
+  const _RuleEntryRow({
+    required this.rule,
+    required this.active,
+    required this.palette,
+    required this.textTheme,
+    required this.onTap,
+    this.onDelete,
+  });
+
+  final KazumiRule rule;
+  final bool active;
+  final NouveauPalette palette;
+  final TextTheme textTheme;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
+
+  String get _cleanDomain {
+    final uri = Uri.tryParse(rule.baseURL);
+    return (uri != null && uri.host.isNotEmpty) ? uri.host : rule.baseURL;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = palette.scheme;
+    return PrismListRow(
+      onTap: onTap,
+      leading: PrismGlyphBadge(
+        icon: rule.builtIn
+            ? Icons.auto_awesome_rounded
+            : Icons.extension_rounded,
+        color: scheme.primary,
+      ),
+      title: rule.name,
+      subtitle: '$_cleanDomain · v${rule.version}',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          NouveauFactPill(label: active ? '当前启用' : 'XPath'),
+          if (onDelete != null) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: '删除规则',
+              onPressed: onDelete,
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: scheme.error,
+              ),
+            ),
+          ] else ...[
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Dedicated sub-page for version info, changelog, and release updates.
+class AppUpdatesSettingsScreen extends StatelessWidget {
+  const AppUpdatesSettingsScreen({
+    super.key,
+    required this.controller,
+  });
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: scheme.surface,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: const Text('版本与更新'),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+            children: [
+              AppUpdateCard(controller: controller.updates),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

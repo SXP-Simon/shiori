@@ -4,6 +4,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:shiori/ui/widgets/anilist_icon.dart';
+
 /// PiliPlus-inspired lightweight native sharing & external link helper.
 ///
 /// Delegates actual social distribution to the OS share ecosystem via
@@ -121,10 +123,7 @@ class ShioriShare {
               ),
               if (onPostToAniList != null)
                 PrismListRow(
-                  leading: const PrismGlyphBadge(
-                    icon: Icons.campaign_rounded,
-                    color: NouveauColors.gold,
-                  ),
+                  leading: const AniListGlyphBadge(),
                   title: '发布到 AniList 公开动态',
                   subtitle: '将当前观看记录分享到你的 AniList 主页',
                   onTap: () {
@@ -134,7 +133,7 @@ class ShioriShare {
                 ),
               if (anilistUrl != null && anilistUrl.isNotEmpty)
                 PrismListRow(
-                  leading: const PrismGlyphBadge(icon: Icons.open_in_new_rounded),
+                  leading: const AniListGlyphBadge(),
                   title: '在 AniList 打开',
                   subtitle: anilistUrl,
                   onTap: () async {

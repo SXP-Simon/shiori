@@ -45,9 +45,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
           header: PrismSectionHeader(
             title: '版本与更新',
             icon: Icons.system_update_rounded,
-            iconColor: c.hasAvailableUpdate
-                ? NouveauColors.gold
-                : scheme.primary,
+            iconColor: scheme.primary,
             badge: _statusBadge(c),
           ),
           children: [
@@ -163,7 +161,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                                     Text(
                                       '•  ',
                                       style: textTheme.bodySmall?.copyWith(
-                                        color: NouveauColors.gold,
+                                        color: scheme.primary,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
