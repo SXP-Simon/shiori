@@ -59,11 +59,7 @@ class MainActivity : FlutterActivity() {
         cinema?.detach()
         cinema = CinemaHost(this, flutterEngine.dartExecutor.binaryMessenger)
         verifyExecutor = Executors.newSingleThreadExecutor()
-        val channel =
-            MethodChannel(
-                flutterEngine.dartExecutor.binaryMessenger,
-                UPDATES_CHANNEL,
-            )
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATES_CHANNEL)
         updatesChannel = channel
         channel.setMethodCallHandler { call, result ->
             if (updatesChannel !== channel) {
@@ -209,12 +205,15 @@ class MainActivity : FlutterActivity() {
         result?.error("install_unavailable", error.message, null)
     }
 
-    @Deprecated("Android activity permission flow delivers this callback")
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         cinema?.modeChanged(isInPictureInPictureMode)
     }
 
+    @Deprecated("Android activity permission flow delivers this callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == CinemaHost.CREATE_PNG) {
