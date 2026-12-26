@@ -9,6 +9,17 @@ screenshots=build/ios-smoke
 mkdir -p "$screenshots"
 rm -f "$screenshots"/{cold,warm,failed,original,captioned}.png
 
+# Booting a new simulator concurrently can stall Xcode's settings query on
+# a hosted Mac. Complete the simulator build before starting CoreSimulator.
+build_simulator() {
+  flutter build ios --simulator --debug --no-pub --target=tool/ios/simulator_smoke.dart
+}
+if ! build_simulator 2>&1 | tee "$screenshots/build.log"; then
+  grep -Fq 'missing expected TARGET_BUILD_DIR' "$screenshots/build.log" || exit 1
+  echo "Retrying the transient Xcode build settings query"
+  build_simulator
+fi
+
 # Use a disposable simulator. The host's installed apps and link preferences
 # must not be changed by a test, even when running locally.
 read -r model runtime < <(xcrun simctl list devices available -j | python3 -c '
@@ -54,10 +65,10 @@ finish() {
 }
 trap finish EXIT
 
-xcrun simctl bootstatus "$device" -b >"$screenshots/boot.log" 2>&1 &
-boot_pid=$!
-flutter build ios --simulator --debug --no-pub --target=tool/ios/simulator_smoke.dart
-wait "$boot_pid" || { tail -20 "$screenshots/boot.log"; exit 1; }
+xcrun simctl bootstatus "$device" -b >"$screenshots/boot.log" 2>&1 || {
+  tail -20 "$screenshots/boot.log"
+  exit 1
+}
 xcrun simctl install "$device" build/ios/iphonesimulator/Runner.app
 container=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
 evidence="$container/tmp/shiori-smoke"
