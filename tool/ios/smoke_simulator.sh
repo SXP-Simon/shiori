@@ -19,8 +19,33 @@ sys.exit("No available iPhone Simulator")
 ')
 bundle_id=io.shiori.nouveau.shiori
 
+# The caller is installed only on the test simulator. It never enters the IPA.
+caller_id=io.shiori.smoke.caller
+caller=build/ios-smoke/LinkCaller.app
+mkdir -p "$caller"
+xcrun simctl bootstatus "$device" -b >build/ios-smoke/boot.log 2>&1 &
+boot_pid=$!
 flutter build ios --simulator --debug --no-pub --target=tool/ios/simulator_smoke.dart
-xcrun simctl bootstatus "$device" -b
+xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios15.0-simulator" \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  tool/ios/simulator_link.swift -o "$caller/LinkCaller"
+cat >"$caller/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>LinkCaller</string>
+  <key>CFBundleIdentifier</key><string>$caller_id</string>
+  <key>CFBundleName</key><string>LinkCaller</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>MinimumOSVersion</key><string>15.0</string>
+  <key>UIDeviceFamily</key><array><integer>1</integer></array>
+  <key>UILaunchScreen</key><dict/>
+</dict></plist>
+PLIST
+codesign --force --sign - "$caller"
+wait "$boot_pid" || { tail -20 build/ios-smoke/boot.log; exit 1; }
+xcrun simctl install "$device" "$caller"
 xcrun simctl install "$device" build/ios/iphonesimulator/Runner.app
 container=$(xcrun simctl get_app_container "$device" "$bundle_id" data)
 evidence="$container/tmp/shiori-smoke"
@@ -46,15 +71,17 @@ finish() {
     done
     xcrun simctl io "$device" screenshot "$screenshots/failed.png" >&2 || true
     xcrun simctl spawn "$device" log show --last 2m --style compact \
-      --predicate 'process == "Runner" AND eventMessage CONTAINS "Shiori iOS smoke"' >&2 || true
+      --predicate 'process == "LinkCaller" OR (process == "Runner" AND (eventMessage CONTAINS "Shiori" OR messageType == error OR messageType == fault))' \
+      | tail -60 >&2 || true
   fi
   xcrun simctl terminate "$device" "$bundle_id" >/dev/null 2>&1 || true
+  xcrun simctl uninstall "$device" "$caller_id" >/dev/null 2>&1 || true
 }
 trap finish EXIT
 
 await_evidence() {
   local event=$1
-  for ((attempt = 0; attempt < 45; attempt++)); do
+  for ((attempt = 0; attempt < 90; attempt++)); do
     if [[ -s "$evidence-capture-error" ]]; then
       cat "$evidence-capture-error" >&2
       return 1
@@ -74,13 +101,13 @@ rm -f "$evidence"-{started,cold,warm,capture,capture-error,capture-stage,capture
 xcrun swift tool/ios/simulator_fixture.swift "$evidence-fixture.mp4"
 
 # Only the incoming URL may start the app in the cold test.
-xcrun simctl openurl "$device" 'shiori://anilist/anime/1'
+xcrun simctl launch "$device" "$caller_id" cold
 pid=$(await_evidence cold)
 [[ "$pid" =~ ^[0-9]+$ && "$pid" == "$(cat "$evidence-started")" ]]
 kill -0 "$pid"
 xcrun simctl io "$device" screenshot "$screenshots/cold.png"
 
-xcrun simctl openurl "$device" 'shiori://anilist/character/1'
+xcrun simctl launch --terminate-running-process "$device" "$caller_id" warm
 [[ "$(await_evidence warm)" == "$pid" ]]
 kill -0 "$pid"
 xcrun simctl io "$device" screenshot "$screenshots/warm.png"
