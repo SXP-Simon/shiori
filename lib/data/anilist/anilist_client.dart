@@ -145,6 +145,7 @@ query ($name: String) {
     int? malId,
     String? search,
     String? token,
+    bool includeRichDetails = false,
   }) async {
     final hasToken = (token?.trim().isNotEmpty ?? false);
     final vars = <String, dynamic>{};
@@ -175,6 +176,43 @@ query ($name: String) {
 '''
         : '';
 
+    final richFields = includeRichDetails
+        ? '''
+    description(asHtml: false)
+    characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 10) {
+      edges {
+        role
+        node { name { full } image { large medium } }
+        voiceActors(language: JAPANESE, sort: RELEVANCE) { name { full } }
+      }
+    }
+    relations {
+      edges {
+        relationType
+        node {
+          id
+          type
+          format
+          averageScore
+          title { english romaji native }
+          coverImage { large medium }
+        }
+      }
+    }
+    recommendations(sort: RATING_DESC, page: 1, perPage: 10) {
+      nodes {
+        mediaRecommendation {
+          id
+          format
+          averageScore
+          title { english romaji native }
+          coverImage { large medium }
+        }
+      }
+    }
+'''
+        : '';
+
     final q = '''
 query (\$id: Int, \$idMal: Int, \$search: String) {
   Media(id: \$id, idMal: \$idMal, search: \$search, type: ANIME) {
@@ -200,6 +238,7 @@ query (\$id: Int, \$idMal: Int, \$search: String) {
     tags { name isMediaSpoiler }
     nextAiringEpisode { episode airingAt }
     trailer { id site }
+$richFields
 $authFields
   }
 }
@@ -208,6 +247,90 @@ $authFields
     final media = data['Media'];
     if (media is! Map) return null;
     return AniListMediaInfo.fromGraphQl(Map<String, dynamic>.from(media));
+  }
+
+  /// Native AniList catalog browse/search (`TRENDING_DESC`, `POPULARITY_DESC`,
+  /// `SCORE_DESC`, or free-text `search`).
+  Future<List<AniListMediaInfo>> browseAnime({
+    String sort = 'TRENDING_DESC',
+    String? search,
+    String? season,
+    int? seasonYear,
+    int page = 1,
+    int perPage = 24,
+    String? token,
+  }) async {
+    const q = r'''
+query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String, $season: MediaSeason, $seasonYear: Int) {
+  Page(page: $page, perPage: $perPage) {
+    media(
+      type: ANIME
+      sort: $sort
+      search: $search
+      season: $season
+      seasonYear: $seasonYear
+      isAdult: false
+    ) {
+      id
+      idMal
+      siteUrl
+      title { romaji english native }
+      coverImage { large medium }
+      bannerImage
+      format
+      status
+      season
+      seasonYear
+      episodes
+      duration
+      averageScore
+      popularity
+      favourites
+      genres
+      studios(isMain: true) { nodes { name } }
+    }
+  }
+}
+''';
+    final cleanSearch = search?.trim() ?? '';
+    final vars = <String, dynamic>{
+      'page': page,
+      'perPage': perPage,
+      'sort': cleanSearch.isNotEmpty ? ['SEARCH_MATCH', 'POPULARITY_DESC'] : [sort],
+      if (cleanSearch.isNotEmpty) 'search': cleanSearch,
+      'season': ?season,
+      'seasonYear': ?seasonYear,
+    };
+    final data = await _query(q, variables: vars, token: token);
+    final pageMap = data['Page'];
+    if (pageMap is! Map || pageMap['media'] is! List) return const [];
+    return (pageMap['media'] as List)
+        .whereType<Map>()
+        .map((m) => AniListMediaInfo.fromGraphQl(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<({bool isLiked, int likeCount})> toggleActivityLike({
+    required String token,
+    required int activityId,
+  }) async {
+    const m = r'''
+mutation ($id: Int) {
+  ToggleLikeV2(id: $id, type: ACTIVITY) {
+    ... on ListActivity { isLiked likeCount }
+    ... on TextActivity { isLiked likeCount }
+  }
+}
+''';
+    final data = await _query(m, variables: {'id': activityId}, token: token);
+    final res = data['ToggleLikeV2'];
+    if (res is Map) {
+      return (
+        isLiked: res['isLiked'] == true,
+        likeCount: (res['likeCount'] as int?) ?? 0,
+      );
+    }
+    return (isLiked: false, likeCount: 0);
   }
 
   Future<AniListMediaListEntry> saveMediaListEntry({
@@ -399,22 +522,26 @@ query ($userId: Int, $status: MediaListStatus) {
   }
 
   Future<List<AniListActivityItem>> fetchUserActivities({
-    required int userId,
+    int? userId,
     String? token,
-    int perPage = 12,
+    int perPage = 16,
   }) async {
     const q = r'''
 query ($userId: Int, $perPage: Int) {
   Page(page: 1, perPage: $perPage) {
-    activities(userId: $userId, sort: ID_DESC) {
+    activities(userId: $userId, type_in: [ANIME_LIST, TEXT], sort: ID_DESC) {
       __typename
       ... on ListActivity {
         id
         status
         progress
+        likeCount
+        isLiked
         siteUrl
         createdAt
+        user { name avatar { medium } }
         media {
+          id
           title { english romaji native }
           coverImage { medium large }
         }
@@ -422,8 +549,11 @@ query ($userId: Int, $perPage: Int) {
       ... on TextActivity {
         id
         text
+        likeCount
+        isLiked
         siteUrl
         createdAt
+        user { name avatar { medium } }
       }
     }
   }
@@ -431,7 +561,7 @@ query ($userId: Int, $perPage: Int) {
 ''';
     final data = await _query(
       q,
-      variables: {'userId': userId, 'perPage': perPage},
+      variables: {'userId': ?userId, 'perPage': perPage},
       token: token,
     );
     final page = data['Page'];
@@ -441,6 +571,12 @@ query ($userId: Int, $perPage: Int) {
     for (final raw in page['activities'] as List) {
       if (raw is! Map) continue;
       final typeName = (raw['__typename'] ?? '').toString();
+      final userMap = raw['user'] is Map ? raw['user'] as Map : const {};
+      final userAvatar = userMap['avatar'] is Map
+          ? ((userMap['avatar'] as Map)['medium'] ?? '').toString()
+          : '';
+      final userName = (userMap['name'] ?? '').toString();
+
       if (typeName == 'ListActivity') {
         final media = raw['media'] is Map ? raw['media'] as Map : const {};
         final titleMap =
@@ -461,9 +597,14 @@ query ($userId: Int, $perPage: Int) {
             id: (raw['id'] as int?) ?? 0,
             kind: 'list',
             summary: summary.trim(),
+            mediaId: media['id'] is int ? media['id'] as int : null,
             mediaTitle: title,
             mediaCoverUrl:
                 (coverMap['medium'] ?? coverMap['large'] ?? '').toString(),
+            userName: userName,
+            userAvatarUrl: userAvatar,
+            likeCount: (raw['likeCount'] as int?) ?? 0,
+            isLiked: raw['isLiked'] == true,
             siteUrl: (raw['siteUrl'] ?? '').toString(),
             createdAt: (raw['createdAt'] as int?) ?? 0,
           ),
@@ -474,6 +615,10 @@ query ($userId: Int, $perPage: Int) {
             id: (raw['id'] as int?) ?? 0,
             kind: 'text',
             summary: (raw['text'] ?? '').toString().trim(),
+            userName: userName,
+            userAvatarUrl: userAvatar,
+            likeCount: (raw['likeCount'] as int?) ?? 0,
+            isLiked: raw['isLiked'] == true,
             siteUrl: (raw['siteUrl'] ?? '').toString(),
             createdAt: (raw['createdAt'] as int?) ?? 0,
           ),

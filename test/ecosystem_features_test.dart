@@ -68,6 +68,7 @@ class _StubAniListClient extends AniListClient {
     int? malId,
     String? search,
     String? token,
+    bool includeRichDetails = false,
   }) async {
     return const AniListMediaInfo(
       id: 185756,

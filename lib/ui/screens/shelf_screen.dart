@@ -499,7 +499,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   title: 'AniList 生态',
                   subtitle: user != null
                       ? '${user.name} · ${user.animeCount} 部 · ${user.episodesWatched} 集'
-                      : '追番同步、公开动态与网页体验',
+                      : '追番列表、公开动态与热播发现',
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

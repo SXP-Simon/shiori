@@ -134,6 +134,38 @@ class AniListMediaListEntry {
   }
 }
 
+class AniListCharacterItem {
+  const AniListCharacterItem({
+    required this.name,
+    this.role = '',
+    this.imageUrl = '',
+    this.vaName = '',
+  });
+
+  final String name;
+  final String role;
+  final String imageUrl;
+  final String vaName;
+}
+
+class AniListRelatedItem {
+  const AniListRelatedItem({
+    required this.id,
+    required this.title,
+    this.coverUrl = '',
+    this.relationType = '',
+    this.format = '',
+    this.averageScore,
+  });
+
+  final int id;
+  final String title;
+  final String coverUrl;
+  final String relationType;
+  final String format;
+  final int? averageScore;
+}
+
 class AniListMediaInfo {
   const AniListMediaInfo({
     required this.id,
@@ -142,6 +174,7 @@ class AniListMediaInfo {
     this.romajiTitle = '',
     this.englishTitle = '',
     this.nativeTitle = '',
+    this.description = '',
     this.coverUrl = '',
     this.bannerUrl = '',
     this.format = '',
@@ -164,6 +197,9 @@ class AniListMediaInfo {
     this.mediaListEntry,
     this.trailerSite = '',
     this.trailerId = '',
+    this.characters = const [],
+    this.relations = const [],
+    this.recommendations = const [],
   });
 
   final int id;
@@ -172,6 +208,7 @@ class AniListMediaInfo {
   final String romajiTitle;
   final String englishTitle;
   final String nativeTitle;
+  final String description;
   final String coverUrl;
   final String bannerUrl;
   final String format;
@@ -194,6 +231,9 @@ class AniListMediaInfo {
   final AniListMediaListEntry? mediaListEntry;
   final String trailerSite;
   final String trailerId;
+  final List<AniListCharacterItem> characters;
+  final List<AniListRelatedItem> relations;
+  final List<AniListRelatedItem> recommendations;
 
   String get bestTitle => englishTitle.isNotEmpty
       ? englishTitle
@@ -221,6 +261,7 @@ class AniListMediaInfo {
         romajiTitle: romajiTitle,
         englishTitle: englishTitle,
         nativeTitle: nativeTitle,
+        description: description,
         coverUrl: coverUrl,
         bannerUrl: bannerUrl,
         format: format,
@@ -243,6 +284,9 @@ class AniListMediaInfo {
         mediaListEntry: mediaListEntry ?? this.mediaListEntry,
         trailerSite: trailerSite,
         trailerId: trailerId,
+        characters: characters,
+        relations: relations,
+        recommendations: recommendations,
       );
 
   factory AniListMediaInfo.fromGraphQl(Map<String, dynamic> map) {
@@ -290,6 +334,96 @@ class AniListMediaInfo {
         ? Map<String, dynamic>.from(map['mediaListEntry'] as Map)
         : null;
 
+    final characters = <AniListCharacterItem>[];
+    if (map['characters'] is Map && (map['characters'] as Map)['edges'] is List) {
+      for (final edge in (map['characters'] as Map)['edges'] as List) {
+        if (edge is! Map || edge['node'] is! Map) continue;
+        final node = edge['node'] as Map;
+        final nameMap = node['name'] is Map ? node['name'] as Map : const {};
+        final imgMap = node['image'] is Map ? node['image'] as Map : const {};
+        final vas = edge['voiceActors'] is List ? edge['voiceActors'] as List : const [];
+        String vaName = '';
+        if (vas.isNotEmpty && vas.first is Map) {
+          final vaN = (vas.first as Map)['name'];
+          if (vaN is Map) vaName = (vaN['full'] ?? '').toString().trim();
+        }
+        final full = (nameMap['full'] ?? '').toString().trim();
+        if (full.isEmpty) continue;
+        characters.add(
+          AniListCharacterItem(
+            name: full,
+            role: (edge['role'] ?? '').toString().trim(),
+            imageUrl: (imgMap['large'] ?? imgMap['medium'] ?? '').toString().trim(),
+            vaName: vaName,
+          ),
+        );
+      }
+    }
+
+    final relations = <AniListRelatedItem>[];
+    if (map['relations'] is Map && (map['relations'] as Map)['edges'] is List) {
+      for (final edge in (map['relations'] as Map)['edges'] as List) {
+        if (edge is! Map || edge['node'] is! Map) continue;
+        final node = edge['node'] as Map;
+        if ((node['type'] ?? 'ANIME').toString() != 'ANIME') continue;
+        final nid = _asInt(node['id']);
+        if (nid <= 0) continue;
+        final tMap = node['title'] is Map ? node['title'] as Map : const {};
+        final cMap = node['coverImage'] is Map ? node['coverImage'] as Map : const {};
+        final rTitle = (tMap['english'] ?? tMap['romaji'] ?? tMap['native'] ?? '')
+            .toString()
+            .trim();
+        if (rTitle.isEmpty) continue;
+        relations.add(
+          AniListRelatedItem(
+            id: nid,
+            title: rTitle,
+            coverUrl: (cMap['large'] ?? cMap['medium'] ?? '').toString().trim(),
+            relationType: (edge['relationType'] ?? '').toString().trim(),
+            format: (node['format'] ?? '').toString().trim(),
+            averageScore: node['averageScore'] is int ? node['averageScore'] as int : null,
+          ),
+        );
+      }
+    }
+
+    final recommendations = <AniListRelatedItem>[];
+    if (map['recommendations'] is Map &&
+        (map['recommendations'] as Map)['nodes'] is List) {
+      for (final n in (map['recommendations'] as Map)['nodes'] as List) {
+        if (n is! Map || n['mediaRecommendation'] is! Map) continue;
+        final rec = n['mediaRecommendation'] as Map;
+        final rid = _asInt(rec['id']);
+        if (rid <= 0) continue;
+        final tMap = rec['title'] is Map ? rec['title'] as Map : const {};
+        final cMap = rec['coverImage'] is Map ? rec['coverImage'] as Map : const {};
+        final rTitle = (tMap['english'] ?? tMap['romaji'] ?? tMap['native'] ?? '')
+            .toString()
+            .trim();
+        if (rTitle.isEmpty) continue;
+        recommendations.add(
+          AniListRelatedItem(
+            id: rid,
+            title: rTitle,
+            coverUrl: (cMap['large'] ?? cMap['medium'] ?? '').toString().trim(),
+            format: (rec['format'] ?? '').toString().trim(),
+            averageScore: rec['averageScore'] is int ? rec['averageScore'] as int : null,
+          ),
+        );
+      }
+    }
+
+    final rawDesc = (map['description'] ?? '').toString();
+    final cleanDesc = rawDesc
+        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'<[^>]+>'), '')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+
     final id = _asInt(map['id']);
     return AniListMediaInfo(
       id: id,
@@ -298,6 +432,7 @@ class AniListMediaInfo {
       romajiTitle: (title['romaji'] ?? '').toString().trim(),
       englishTitle: (title['english'] ?? '').toString().trim(),
       nativeTitle: (title['native'] ?? '').toString().trim(),
+      description: cleanDesc,
       coverUrl:
           (cover['large'] ?? cover['medium'] ?? '').toString().trim(),
       bannerUrl: (map['bannerImage'] ?? '').toString().trim(),
@@ -327,6 +462,9 @@ class AniListMediaInfo {
           : null,
       trailerSite: (trailer['site'] ?? '').toString().trim(),
       trailerId: (trailer['id'] ?? '').toString().trim(),
+      characters: characters,
+      relations: relations,
+      recommendations: recommendations,
     );
   }
 }
@@ -362,8 +500,13 @@ class AniListActivityItem {
     required this.id,
     required this.kind,
     required this.summary,
+    this.mediaId,
     this.mediaTitle = '',
     this.mediaCoverUrl = '',
+    this.userName = '',
+    this.userAvatarUrl = '',
+    this.likeCount = 0,
+    this.isLiked = false,
     this.siteUrl = '',
     this.createdAt = 0,
   });
@@ -371,10 +514,34 @@ class AniListActivityItem {
   final int id;
   final String kind; // 'list' | 'text'
   final String summary;
+  final int? mediaId;
   final String mediaTitle;
   final String mediaCoverUrl;
+  final String userName;
+  final String userAvatarUrl;
+  final int likeCount;
+  final bool isLiked;
   final String siteUrl;
   final int createdAt;
+
+  AniListActivityItem copyWith({
+    int? likeCount,
+    bool? isLiked,
+  }) =>
+      AniListActivityItem(
+        id: id,
+        kind: kind,
+        summary: summary,
+        mediaId: mediaId,
+        mediaTitle: mediaTitle,
+        mediaCoverUrl: mediaCoverUrl,
+        userName: userName,
+        userAvatarUrl: userAvatarUrl,
+        likeCount: likeCount ?? this.likeCount,
+        isLiked: isLiked ?? this.isLiked,
+        siteUrl: siteUrl,
+        createdAt: createdAt,
+      );
 }
 
 int _asInt(Object? v) {
