@@ -41,11 +41,7 @@ class AniListInlineImage extends StatelessWidget {
           ? box.maxWidth * n / 100
           : n;
       final w = math.min(desired, limit);
-      final h = preview
-          ? 350.0
-          : math
-                .max(460.0, MediaQuery.sizeOf(context).height * .82)
-                .clamp(460.0, 900.0);
+      final h = math.min(w * .68, preview ? 280.0 : 460.0);
       final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
       final provider = ResizeImage(
         NetworkImage(url),
@@ -55,8 +51,9 @@ class AniListInlineImage extends StatelessWidget {
       );
       return Align(
         alignment: centered ? Alignment.center : Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: w, maxHeight: h),
+        child: SizedBox(
+          width: w,
+          height: h,
           child: Semantics(
             image: true,
             label: alt.isEmpty
@@ -76,6 +73,7 @@ class AniListInlineImage extends StatelessWidget {
                 provider: provider,
                 url: url,
                 width: w,
+                height: h,
                 fit: BoxFit.contain,
               ),
             ),
@@ -92,11 +90,13 @@ class _Picture extends StatefulWidget {
     required this.provider,
     required this.url,
     this.width,
+    this.height,
     required this.fit,
   });
   final ImageProvider provider;
   final String url;
   final double? width;
+  final double? height;
   final BoxFit fit;
   @override
   State<_Picture> createState() => _PictureState();
@@ -116,7 +116,7 @@ class _PictureState extends State<_Picture> {
     Widget box(Widget child) => Container(
       alignment: Alignment.center,
       width: w,
-      height: w == null ? 150 : math.min(w * .68, 170),
+      height: widget.height ?? 150,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(w != null && w < 64 ? 6 : 14),
@@ -133,13 +133,14 @@ class _PictureState extends State<_Picture> {
           )
         : NouveauStreamingShimmer(
             width: w,
-            height: math.min(w * .68, 280),
+            height: widget.height,
             radius: w < 64 ? 6 : 14,
           );
     return Image(
       key: ValueKey(_attempt),
       image: widget.provider,
       width: w,
+      height: widget.height,
       fit: widget.fit,
       frameBuilder: (context, child, frame, sync) =>
           NouveauImageReveal.frame(context, child, frame, sync, loading),

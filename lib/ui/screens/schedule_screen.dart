@@ -221,6 +221,21 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         PinnedHeaderSliver(child: header)
                       else
                         SliverToBoxAdapter(child: header),
+                      if (_hasError && entries.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                            child: PrismListRow(
+                              title: context.tr(
+                                '无法刷新放送表，正在显示上次排期',
+                                'Could not refresh the schedule. Showing previous listings.',
+                              ),
+                              trailing: const Icon(Icons.refresh_rounded),
+                              onTap: () =>
+                                  _loadForDay(selectedDate, forceRefresh: true),
+                            ),
+                          ),
+                        ),
                       _timeline(entries, activeIndex, lang),
                     ],
                   ),

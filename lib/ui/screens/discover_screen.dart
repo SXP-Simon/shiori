@@ -33,6 +33,14 @@ class DiscoverScreen extends StatefulWidget {
   State<DiscoverScreen> createState() => _DiscoverScreenState();
 }
 
+enum _SearchFailure { refresh, append }
+
+typedef _SearchSelection = ({
+  String? query,
+  BrowseFilter filter,
+  KazumiRule? rule,
+});
+
 class _DiscoverScreenState extends State<DiscoverScreen>
     with SingleTickerProviderStateMixin {
   static const List<({String label, String value})> _audioOptions = [
@@ -79,7 +87,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   bool _filtersOpen = false;
   bool _loading = false;
   bool _loadingMore = false;
-  bool _failed = false;
+  _SearchFailure? _failure;
+  _SearchSelection? _requestIdentity;
+  KazumiRule? _activeRule;
   bool _hasMore = true;
   bool _pickingRandom = false;
   int _page = 1;
@@ -102,13 +112,29 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     super.initState();
     _input = AniListSearchInput.parse(widget.initialQuery);
     if (!_input.sensitive) _queryController.text = widget.initialQuery.trim();
+    _activeRule = widget.controller.activeRule;
+    widget.controller.addListener(_sourceChanged);
     _scrollController.addListener(_onScroll);
     _fetch(reset: true);
   }
 
   @override
+  void didUpdateWidget(covariant DiscoverScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      oldWidget.controller.removeListener(_sourceChanged);
+      _activeRule = widget.controller.activeRule;
+      widget.controller.addListener(_sourceChanged);
+      _requestIdentity = null;
+      _debounce?.cancel();
+      _fetch(reset: true);
+    }
+  }
+
+  @override
   void dispose() {
     _debounce?.cancel();
+    widget.controller.removeListener(_sourceChanged);
     _diceController.dispose();
     _queryController.dispose();
     _scrollController.dispose();
@@ -119,6 +145,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     if (_loading ||
         _loadingMore ||
         !_hasMore ||
+        _failure != null ||
         (_debounce?.isActive ?? false)) {
       return;
     }
@@ -130,15 +157,21 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   void _onQueryChanged(String value) {
-    // Invalidate results for the previous query even during the debounce.
+    final previous = _input.keyword;
+    _input = AniListSearchInput.parse(value);
+    if (_input.keyword != null && _input.keyword == previous) return;
+    // Stop previous results being opened under the new query during debounce.
     _requestToken++;
     _debounce?.cancel();
-    _input = AniListSearchInput.parse(value);
     if (_input.keyword == null) {
       if (_input.sensitive) _queryController.clear();
       setState(_stopSourceSearch);
       return;
     }
+    setState(() {
+      _stopSourceSearch();
+      _loading = true;
+    });
     _debounce = Timer(const Duration(milliseconds: 320), () {
       _fetch(reset: true);
     });
@@ -166,7 +199,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   void _stopSourceSearch() {
     _clearResults();
-    _failed = _loading = _loadingMore = _hasMore = false;
+    _requestIdentity = null;
+    _failure = null;
+    _loading = _loadingMore = _hasMore = false;
   }
 
   void _clearQuery() {
@@ -192,8 +227,12 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     _fetch(reset: true);
   }
 
-  void _selectRule(int index) {
-    widget.controller.selectRule(index);
+  void _selectRule(int index) => widget.controller.selectRule(index);
+
+  void _sourceChanged() {
+    final rule = widget.controller.activeRule;
+    if (rule == _activeRule) return;
+    _activeRule = rule;
     _debounce?.cancel();
     _fetch(reset: true);
   }
@@ -203,40 +242,41 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     return rule != null && !rule.builtIn;
   }
 
+  _SearchSelection get _selection =>
+      (query: _input.keyword, filter: _filter, rule: _activeRule);
+
   Future<void> _fetch({required bool reset}) async {
+    if (!reset && (_loading || _loadingMore || !_hasMore)) return;
     final token = ++_requestToken;
-    final query = _input.keyword;
-    // Never pass AniList links (including private message IDs) to a
-    // configured source. Pasting offers an action, submitting opens it.
+    final selection = _selection;
+    final (:query, :filter, rule: activeRule) = selection;
+    // Never pass AniList links (including private message IDs) to a source.
     if (query == null) {
       setState(_stopSourceSearch);
       return;
     }
-    final targetPage = reset ? 1 : _page + 1;
+    final changed = selection != _requestIdentity;
+    final restart = reset || changed;
+    final targetPage = restart ? 1 : _page + 1;
 
-    if (reset) {
-      if (mounted) {
-        setState(() {
-          _loading = true;
-          _failed = false;
-          _loadingMore = false;
-          _hasMore = true;
-          _page = 1;
-        });
-        if (_scrollController.hasClients && _scrollController.offset > 0) {
-          _scrollController.jumpTo(0);
-        }
+    setState(() {
+      if (changed) {
+        _clearResults();
+        _hasMore = false;
       }
-    } else {
-      if (mounted) {
-        setState(() => _loadingMore = true);
-      }
+      _requestIdentity = selection;
+      _loading = restart;
+      _loadingMore = !restart;
+      _failure = null;
+    });
+    if (changed &&
+        _scrollController.hasClients &&
+        _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
     }
 
     try {
       List<AnimeCardItem> fetched;
-      final activeRule = widget.controller.activeRule;
-
       if (activeRule != null && !activeRule.builtIn) {
         if (query.isEmpty) {
           fetched = const <AnimeCardItem>[];
@@ -247,22 +287,21 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           );
           fetched = ruleItems.map(_mapRuleResult).toList();
         }
-      } else if (query.isNotEmpty && !_filter.hasActiveFilters) {
+      } else if (query.isNotEmpty && !filter.hasActiveFilters) {
         fetched = await widget.controller.client.search(
           query,
           page: targetPage,
         );
       } else {
         fetched = await widget.controller.client.browse(
-          _filter.copyWith(query: query, page: targetPage),
+          filter.copyWith(query: query, page: targetPage),
         );
       }
 
-      if (!mounted || token != _requestToken) return;
+      if (!mounted || token != _requestToken || selection != _selection) return;
 
       setState(() {
-        // Keep the old grid visible until the replacement request wins.
-        if (reset) _clearResults();
+        if (restart) _clearResults();
         final previousLength = _results.length;
         for (final item in fetched) {
           if (_seenInfoUrls.add(item.infoUrl)) _results.add(item);
@@ -274,13 +313,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         _loadingMore = false;
       });
     } catch (_) {
-      if (!mounted || token != _requestToken) return;
+      if (!mounted || token != _requestToken || selection != _selection) return;
       setState(() {
-        if (reset) {
-          _clearResults();
-          _failed = true;
-        }
-        _hasMore = false;
+        _failure = restart ? _SearchFailure.refresh : _SearchFailure.append;
         _loading = false;
         _loadingMore = false;
       });
@@ -341,16 +376,19 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   void _openDetail(AnimeCardItem item) {
+    if (_requestIdentity != _selection || !_results.contains(item)) return;
+    final origin =
+        _requestIdentity?.query ==
+            AniListSearchInput.parse(widget.initialQuery).keyword
+        ? widget.aniListOrigin
+        : null;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AnimeDetailScreen(
           controller: widget.controller,
           infoUrl: item.infoUrl,
           initialItem: item,
-          aniListOrigin:
-              _queryController.text.trim() == widget.initialQuery.trim()
-              ? widget.aniListOrigin
-              : null,
+          aniListOrigin: origin,
         ),
       ),
     );
@@ -578,9 +616,21 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     ),
                   ),
                 ),
-                if (_loading && _results.isNotEmpty)
-                  const LinearProgressIndicator(minHeight: 2),
-                Expanded(child: _buildGridArea(context, lang)),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _buildGridArea(context, lang),
+                      if (_loading && _results.isNotEmpty)
+                        const Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          child: LinearProgressIndicator(minHeight: 2),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             );
           },
@@ -608,7 +658,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       return const NouveauPosterGridSkeleton();
     }
 
-    if (_failed) {
+    if (_failure != null && _results.isEmpty) {
       return NouveauCrestEmptyState(
         title: context.tr('暂时无法加载番剧', 'Could not load anime'),
         actionIcon: Icons.refresh_rounded,
@@ -646,6 +696,17 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               parent: AlwaysScrollableScrollPhysics(),
             ),
             slivers: [
+              if (_failure == _SearchFailure.refresh)
+                SliverToBoxAdapter(
+                  child: _retryRow(
+                    hPad,
+                    context.tr(
+                      '无法刷新，正在显示上次结果',
+                      'Could not refresh. Showing previous results.',
+                    ),
+                    reset: true,
+                  ),
+                ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
                 sliver: SliverGrid(
@@ -672,6 +733,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                   gridDelegate: layout.grid,
                 ),
               ),
+              if (_failure == _SearchFailure.append)
+                SliverToBoxAdapter(
+                  child: _retryRow(
+                    hPad,
+                    context.tr('无法加载更多番剧', 'Could not load more anime'),
+                    reset: false,
+                  ),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: 112)),
             ],
           ),
@@ -679,4 +748,14 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       },
     );
   }
+
+  Widget _retryRow(double inset, String label, {required bool reset}) =>
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
+        child: PrismListRow(
+          title: label,
+          trailing: const Icon(Icons.refresh_rounded),
+          onTap: () => _fetch(reset: reset),
+        ),
+      );
 }

@@ -176,6 +176,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 slivers: [
                   SliverToBoxAdapter(child: _header(context, hPad)),
+                  if (!feed.isEmpty && controller.homeError != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 8),
+                        child: PrismListRow(
+                          title: context.tr(
+                            '无法刷新首页，正在显示上次内容',
+                            'Could not refresh Home. Showing previous content.',
+                          ),
+                          trailing: const Icon(Icons.refresh_rounded),
+                          onTap: controller.refreshHome,
+                        ),
+                      ),
+                    ),
                   if (loading || feed.featured.isNotEmpty)
                     SliverToBoxAdapter(
                       child: Padding(
