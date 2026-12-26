@@ -129,7 +129,7 @@ def observe(process, prefs, task):
             if not name.startswith("FLUTTER_RUNNER_WIN32_WINDOW"):
                 continue
             for child, childname in inspect(candidate):
-                if childname.startswith("FLUTTER_HOST_WINDOW"):
+                if childname.startswith(("FLUTTERVIEW", "FLUTTER_HOST_WINDOW")):
                     top, view = candidate, child
                     break
             if view:
