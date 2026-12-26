@@ -11,10 +11,14 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/anilist_media_detail_screen.dart';
+import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 enum _PlaybackMode { localFile, nativeHls, sniffer, webView }
@@ -275,6 +279,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   late AudioTrack _currentAudio;
   AnimeDetail? _detail;
   WatchSession? _session;
+  List<AniListRelatedItem> _anilistRecs = const [];
+  bool _recsRequested = false;
   List<_ServerOption> _options = const [];
   int _selectedOptionIndex = 0;
 
@@ -319,21 +325,71 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _startProgressTimer();
     _loadDetailIfMissing();
     _resolveAndPlay(preservePositionSeconds: null);
+    if (_detail != null) {
+      _loadAniListRecommendations();
+    }
   }
 
-  Future<void> _loadDetailIfMissing() async {
-    if (_detail != null) return;
+  Future<void> _loadAniListRecommendations() async {
+    if (_recsRequested) return;
+    final alId = _session?.anilistId ?? _detail?.anilistId;
+    final malId = _detail?.malId;
+    final title = _detail?.enTitle ??
+        _session?.enTitle ??
+        widget.initialProgress?.enTitle ??
+        '';
+    if (alId == null && malId == null && title.trim().isEmpty) return;
+    _recsRequested = true;
+    try {
+      final token = widget.controller.anilistToken;
+      final media = await widget.controller.anilist.fetchMedia(
+        id: alId,
+        malId: malId,
+        search: (alId == null && malId == null) ? title.trim() : null,
+        token: token.isNotEmpty ? token : null,
+        includeRecommendations: true,
+      );
+      if (!mounted || media == null || media.recommendations.isEmpty) return;
+      setState(() => _anilistRecs = media.recommendations);
+    } catch (_) {}
+  }
+
+  String _resolveInfoUrl() {
     final candidates = <String>[
+      (_detail?.infoUrl ?? '').trim(),
       (widget.infoUrl ?? '').trim(),
       (widget.initialProgress?.infoUrl ?? '').trim(),
     ];
-    final infoUrl = candidates.firstWhere(
+    return candidates.firstWhere(
       (u) => u.isNotEmpty,
       orElse: () {
         final slug = _effectiveSlug.trim();
         return slug.isNotEmpty ? 'https://9anime.ms/info/$slug' : '';
       },
     );
+  }
+
+  void _openAnimeDetail() {
+    final infoUrl = _resolveInfoUrl();
+    if (infoUrl.isEmpty) return;
+    _persistProgressNow();
+    try {
+      _player.pause();
+    } catch (_) {}
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AnimeDetailScreen(
+          controller: widget.controller,
+          infoUrl: infoUrl,
+          initialItem: _detail?.toCardItem(),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _loadDetailIfMissing() async {
+    if (_detail != null) return;
+    final infoUrl = _resolveInfoUrl();
     if (infoUrl.isEmpty) return;
     try {
       final fetched = await widget.controller.client.fetchDetail(infoUrl);
@@ -342,6 +398,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _detail = fetched;
       });
       _syncControlNotifiers();
+      _loadAniListRecommendations();
     } catch (_) {}
   }
 
@@ -678,6 +735,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _resolving = false;
       });
       _syncControlNotifiers();
+      _loadAniListRecommendations();
 
       if (options.isEmpty) {
         setState(() => _resolveError = '暂无可用播放源');
@@ -1538,40 +1596,97 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Widget _buildDesktopBottomBar(BuildContext context) {
     final scheme = context.nouveau.scheme;
+    final textTheme = Theme.of(context).textTheme;
     final lang = widget.controller.titleLanguage;
     final showTitle = _session?.titleFor(lang) ??
         widget.animeDetail?.titleFor(lang) ??
         widget.initialProgress?.titleFor(lang) ??
         '';
     final epNum = _currentEpisodeNumber;
+    final canOpenDetail = _resolveInfoUrl().isNotEmpty;
 
-    return NouveauTheaterDesktopBar(
-      title: showTitle,
-      subtitle: '第 $epNum 集',
-      actions: [
-        PrismSegmentedPill<AudioTrack>(
-          compact: true,
-          selected: _currentAudio,
-          onChanged: _switchAudio,
-          options: const [
-            PillOption(value: AudioTrack.sub, label: 'SUB'),
-            PillOption(value: AudioTrack.dub, label: 'DUB'),
-          ],
-        ),
-        NouveauTheaterRoutePill(
-          icon: Icons.dns_rounded,
-          iconColor: scheme.primary,
-          label: '线路',
-          onTap: _options.isEmpty ? null : _openServerSheet,
-        ),
-        NouveauTheaterRoutePill(
-          icon: Icons.view_sidebar_rounded,
-          iconColor: scheme.primary,
-          highlighted: _sidebarOpen,
-          label: _sidebarOpen ? '收起选集' : '展开选集',
-          onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: canOpenDetail ? _openAnimeDetail : null,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showTitle.isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              showTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (canOpenDetail) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ],
+                        ],
+                      ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '第 $epNum 集',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              PrismSegmentedPill<AudioTrack>(
+                compact: true,
+                selected: _currentAudio,
+                onChanged: _switchAudio,
+                options: const [
+                  PillOption(value: AudioTrack.sub, label: 'SUB'),
+                  PillOption(value: AudioTrack.dub, label: 'DUB'),
+                ],
+              ),
+              NouveauTheaterRoutePill(
+                icon: Icons.dns_rounded,
+                iconColor: scheme.primary,
+                label: '线路',
+                onTap: _options.isEmpty ? null : _openServerSheet,
+              ),
+              NouveauTheaterRoutePill(
+                icon: Icons.view_sidebar_rounded,
+                iconColor: scheme.primary,
+                highlighted: _sidebarOpen,
+                label: _sidebarOpen ? '收起选集' : '展开选集',
+                onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1628,11 +1743,33 @@ class _TheaterScreenState extends State<TheaterScreen> {
         children: [
           if (showTitleHeader) ...[
             if (showTitle.isNotEmpty)
-              Text(
-                showTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.titleLarge?.copyWith(fontSize: 22),
+              InkWell(
+                onTap: _resolveInfoUrl().isNotEmpty ? _openAnimeDetail : null,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          showTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleLarge?.copyWith(fontSize: 22),
+                        ),
+                      ),
+                      if (_resolveInfoUrl().isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 22,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             const SizedBox(height: 4),
             Text(
@@ -1812,6 +1949,98 @@ class _TheaterScreenState extends State<TheaterScreen> {
               maxColumns: 6,
               onSelectEpisode: (item) =>
                   _switchEpisode((item.data as EpisodeItem).watchUrl),
+            ),
+          ],
+
+          if (_anilistRecs.isNotEmpty ||
+              (_detail?.similar.isNotEmpty ?? false)) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: NouveauWaveDivider(),
+            ),
+            PrismSectionHeader(
+              title: '相似推荐',
+              icon: _anilistRecs.isNotEmpty
+                  ? ShioriIcons.anilist
+                  : Icons.auto_awesome_rounded,
+              badge: _anilistRecs.isNotEmpty ? 'AniList' : null,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 112 / .67 + NouveauPosterLayout.captionHeight(context),
+              child: NouveauDragScroll(
+                child: _anilistRecs.isNotEmpty
+                    ? ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: _anilistRecs.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) {
+                          final rec = _anilistRecs[index];
+                          return SizedBox(
+                            width: 112,
+                            child: NouveauPosterCard(
+                              title: rec.title,
+                              posterUrl: rec.coverUrl,
+                              badgeFallback: rec.averageScore != null
+                                  ? '★ ${rec.averageScore}%'
+                                  : rec.format,
+                              onTap: () {
+                                _persistProgressNow();
+                                try {
+                                  _player.pause();
+                                } catch (_) {}
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AniListMediaDetailScreen(
+                                      controller: widget.controller,
+                                      mediaId: rec.id,
+                                      initialTitle: rec.title,
+                                      initialCoverUrl: rec.coverUrl,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      )
+                    : ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: _detail!.similar.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) {
+                          final item = _detail!.similar[index];
+                          return SizedBox(
+                            width: 112,
+                            child: NouveauPosterCard(
+                              title: item.titleFor(lang),
+                              posterUrl: item.posterUrl,
+                              fallbackUrl: item.backdropUrl,
+                              subCount: item.subCount,
+                              dubCount: item.dubCount,
+                              badgeFallback: item.latestEp,
+                              onTap: () {
+                                _persistProgressNow();
+                                try {
+                                  _player.pause();
+                                } catch (_) {}
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AnimeDetailScreen(
+                                      controller: widget.controller,
+                                      infoUrl: item.infoUrl,
+                                      initialItem: item,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ),
           ],
         ],

@@ -69,6 +69,7 @@ class _StubAniListClient extends AniListClient {
     String? search,
     String? token,
     bool includeRichDetails = false,
+    bool includeRecommendations = false,
   }) async {
     return const AniListMediaInfo(
       id: 185756,
@@ -85,6 +86,14 @@ class _StubAniListClient extends AniListClient {
       source: 'LIGHT_NOVEL',
       studios: ['GeyeG Pictures'],
       genres: ['Adventure', 'Fantasy'],
+      recommendations: [
+        AniListRelatedItem(
+          id: 154587,
+          title: 'Frieren: Beyond Journey\'s End',
+          averageScore: 91,
+          format: 'TV',
+        ),
+      ],
     );
   }
 }

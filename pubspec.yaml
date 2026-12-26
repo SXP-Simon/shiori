@@ -39,3 +39,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/rules/9anime_ms.json
+  fonts:
+    - family: ShioriIcons
+      fonts:
+        - asset: assets/fonts/ShioriIcons.ttf

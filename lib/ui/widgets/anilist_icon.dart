@@ -1,5 +1,15 @@
 import 'package:flutter/material.dart';
 
+/// Custom icon font data containing the crisp geometric AniList "AL" glyph.
+class ShioriIcons {
+  const ShioriIcons._();
+
+  static const IconData anilist = IconData(
+    0xE900,
+    fontFamily: 'ShioriIcons',
+  );
+}
+
 /// Crisp geometric AniList "AL" emblem rendered with theme-harmonized colors
 /// so AniList entry points are immediately recognizable without clashing hues.
 class AniListIcon extends StatelessWidget {

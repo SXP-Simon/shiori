@@ -5,6 +5,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/anilist_media_detail_screen.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
@@ -72,6 +73,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             ? detail.enTitle
             : null,
         token: token.isNotEmpty ? token : null,
+        includeRecommendations: true,
       );
       if (!mounted || media == null) return;
       setState(() => _anilistMedia = media);
@@ -414,7 +416,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                       ),
                     ),
-                  if (detail != null && detail.similar.isNotEmpty) ...[
+                  if ((_anilistMedia?.recommendations.isNotEmpty ?? false) ||
+                      (detail != null && detail.similar.isNotEmpty)) ...[
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 14),
@@ -424,9 +427,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 12),
-                        child: const PrismSectionHeader(
+                        child: PrismSectionHeader(
                           title: '相似推荐',
-                          icon: Icons.auto_awesome_rounded,
+                          icon: (_anilistMedia?.recommendations.isNotEmpty ??
+                                  false)
+                              ? ShioriIcons.anilist
+                              : Icons.auto_awesome_rounded,
+                          badge: (_anilistMedia?.recommendations.isNotEmpty ??
+                                  false)
+                              ? 'AniList'
+                              : null,
                         ),
                       ),
                     ),
@@ -436,32 +446,72 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             124 / .67 +
                             NouveauPosterLayout.captionHeight(context),
                         child: NouveauDragScroll(
-                          child: ListView.separated(
-                            padding: EdgeInsets.symmetric(horizontal: hPad),
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            itemCount: detail.similar.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 14),
-                            itemBuilder: (context, index) {
-                              final item = detail.similar[index];
-                              return SizedBox(
-                                width: 124,
-                                child: NouveauPosterCard(
-                                  title: item.titleFor(lang),
-                                  posterUrl: item.posterUrl,
-                                  fallbackUrl: item.backdropUrl,
-                                  subCount: item.subCount,
-                                  dubCount: item.dubCount,
-                                  badgeFallback: item.latestEp,
-                                  onTap: () => _openDetail(
-                                    item.infoUrl,
-                                    initialItem: item,
+                          child: (_anilistMedia?.recommendations.isNotEmpty ??
+                                  false)
+                              ? ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: hPad,
                                   ),
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount:
+                                      _anilistMedia!.recommendations.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 14),
+                                  itemBuilder: (context, index) {
+                                    final rec =
+                                        _anilistMedia!.recommendations[index];
+                                    return SizedBox(
+                                      width: 124,
+                                      child: NouveauPosterCard(
+                                        title: rec.title,
+                                        posterUrl: rec.coverUrl,
+                                        badgeFallback: rec.averageScore != null
+                                            ? '★ ${rec.averageScore}%'
+                                            : rec.format,
+                                        onTap: () => Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                AniListMediaDetailScreen(
+                                              controller: widget.controller,
+                                              mediaId: rec.id,
+                                              initialTitle: rec.title,
+                                              initialCoverUrl: rec.coverUrl,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: hPad,
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount: detail!.similar.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 14),
+                                  itemBuilder: (context, index) {
+                                    final item = detail.similar[index];
+                                    return SizedBox(
+                                      width: 124,
+                                      child: NouveauPosterCard(
+                                        title: item.titleFor(lang),
+                                        posterUrl: item.posterUrl,
+                                        fallbackUrl: item.backdropUrl,
+                                        subCount: item.subCount,
+                                        dubCount: item.dubCount,
+                                        badgeFallback: item.latestEp,
+                                        onTap: () => _openDetail(
+                                          item.infoUrl,
+                                          initialItem: item,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                              );
-                            },
-                          ),
                         ),
                       ),
                     ),

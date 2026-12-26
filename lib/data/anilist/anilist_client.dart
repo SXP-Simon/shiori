@@ -146,6 +146,7 @@ query ($name: String) {
     String? search,
     String? token,
     bool includeRichDetails = false,
+    bool includeRecommendations = false,
   }) async {
     final hasToken = (token?.trim().isNotEmpty ?? false);
     final vars = <String, dynamic>{};
@@ -176,6 +177,22 @@ query ($name: String) {
 '''
         : '';
 
+    final recFields = (includeRichDetails || includeRecommendations)
+        ? '''
+    recommendations(sort: RATING_DESC, page: 1, perPage: 12) {
+      nodes {
+        mediaRecommendation {
+          id
+          format
+          averageScore
+          title { english romaji native }
+          coverImage { large medium }
+        }
+      }
+    }
+'''
+        : '';
+
     final richFields = includeRichDetails
         ? '''
     description(asHtml: false)
@@ -192,17 +209,6 @@ query ($name: String) {
         node {
           id
           type
-          format
-          averageScore
-          title { english romaji native }
-          coverImage { large medium }
-        }
-      }
-    }
-    recommendations(sort: RATING_DESC, page: 1, perPage: 10) {
-      nodes {
-        mediaRecommendation {
-          id
           format
           averageScore
           title { english romaji native }
@@ -238,6 +244,7 @@ query (\$id: Int, \$idMal: Int, \$search: String) {
     tags { name isMediaSpoiler }
     nextAiringEpisode { episode airingAt }
     trailer { id site }
+$recFields
 $richFields
 $authFields
   }

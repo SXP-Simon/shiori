@@ -8,6 +8,7 @@ import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori/ui/screens/schedule_screen.dart';
 import 'package:shiori/ui/screens/shelf_screen.dart';
+import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/app_update_sheet.dart';
 
 class RootShell extends StatefulWidget {
@@ -23,7 +24,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   static const List<IconData> _dockIcons = <IconData>[
     Icons.home_rounded,
     Icons.schedule_rounded,
-    Icons.auto_awesome_rounded,
+    ShioriIcons.anilist,
     Icons.bookmark_rounded,
     Icons.tune_rounded,
   ];
