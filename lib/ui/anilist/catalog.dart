@@ -130,7 +130,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
               builder: (context, box) {
                 final isAnime = media.kind == AniListKind.anime;
                 return AniListPagedView<AniListCharacterItem>(
-                  skeleton: const AniListSkeleton.credit(paired: true),
+                  skeleton: AniListSkeleton.credit(paired: isAnime),
                   requestKey: (epoch, _language, _role),
                   columns: true,
                   header: Padding(

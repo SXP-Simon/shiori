@@ -88,7 +88,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   bool _loading = false;
   bool _loadingMore = false;
   _SearchFailure? _failure;
-  _SearchSelection? _requestIdentity;
+  _SearchSelection? _displayed;
   KazumiRule? _activeRule;
   bool _hasMore = true;
   bool _pickingRandom = false;
@@ -125,7 +125,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       oldWidget.controller.removeListener(_sourceChanged);
       _activeRule = widget.controller.activeRule;
       widget.controller.addListener(_sourceChanged);
-      _requestIdentity = null;
+      _stopSourceSearch();
       _debounce?.cancel();
       _fetch(reset: true);
     }
@@ -160,7 +160,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     final previous = _input.keyword;
     _input = AniListSearchInput.parse(value);
     if (_input.keyword != null && _input.keyword == previous) return;
-    // Stop previous results being opened under the new query during debounce.
+    // Keep the current grid steady while typing. A tap still belongs to
+    // the displayed search, even when the next request is in flight.
     _requestToken++;
     _debounce?.cancel();
     if (_input.keyword == null) {
@@ -169,7 +170,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       return;
     }
     setState(() {
-      _stopSourceSearch();
+      _failure = null;
+      _loadingMore = false;
       _loading = true;
     });
     _debounce = Timer(const Duration(milliseconds: 320), () {
@@ -199,7 +201,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   void _stopSourceSearch() {
     _clearResults();
-    _requestIdentity = null;
+    _displayed = null;
     _failure = null;
     _loading = _loadingMore = _hasMore = false;
   }
@@ -255,16 +257,18 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       setState(_stopSourceSearch);
       return;
     }
-    final changed = selection != _requestIdentity;
+    final changed = selection != _displayed;
     final restart = reset || changed;
     final targetPage = restart ? 1 : _page + 1;
 
     setState(() {
-      if (changed) {
+      // Cross-source and filter changes invalidate the cards immediately.
+      // For a new keyword on the same source, replace the grid atomically.
+      if (_displayed?.rule != activeRule || _displayed?.filter != filter) {
         _clearResults();
+        _displayed = null;
         _hasMore = false;
       }
-      _requestIdentity = selection;
       _loading = restart;
       _loadingMore = !restart;
       _failure = null;
@@ -302,6 +306,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
       setState(() {
         if (restart) _clearResults();
+        _displayed = selection;
         final previousLength = _results.length;
         for (final item in fetched) {
           if (_seenInfoUrls.add(item.infoUrl)) _results.add(item);
@@ -315,6 +320,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     } catch (_) {
       if (!mounted || token != _requestToken || selection != _selection) return;
       setState(() {
+        if (changed) {
+          _clearResults();
+          _displayed = null;
+          _hasMore = false;
+        }
         _failure = restart ? _SearchFailure.refresh : _SearchFailure.append;
         _loading = false;
         _loadingMore = false;
@@ -376,9 +386,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   void _openDetail(AnimeCardItem item) {
-    if (_requestIdentity != _selection || !_results.contains(item)) return;
+    if (_displayed?.rule != _activeRule || !_results.contains(item)) return;
     final origin =
-        _requestIdentity?.query ==
+        _displayed?.query ==
             AniListSearchInput.parse(widget.initialQuery).keyword
         ? widget.aniListOrigin
         : null;

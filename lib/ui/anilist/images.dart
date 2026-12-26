@@ -113,16 +113,27 @@ class _PictureState extends State<_Picture> {
   Widget build(BuildContext context) {
     final scheme = context.nouveau.scheme;
     final w = widget.width;
-    Widget box(Widget child) => Container(
-      alignment: Alignment.center,
-      width: w,
-      height: widget.height ?? 150,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(w != null && w < 64 ? 6 : 14),
-      ),
-      child: child,
-    );
+    final gallery = w == null;
+    final foreground = gallery ? Colors.white : scheme.onSurface;
+    final buttonStyle = gallery
+        ? TextButton.styleFrom(foregroundColor: foreground)
+        : null;
+    Widget box(Widget child) {
+      final panel = Container(
+        alignment: Alignment.center,
+        width: w ?? 300,
+        height: widget.height ?? 150,
+        decoration: BoxDecoration(
+          color: gallery
+              ? const Color(0xFF101617)
+              : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(w != null && w < 64 ? 6 : 14),
+        ),
+        child: child,
+      );
+      return gallery ? Center(child: panel) : panel;
+    }
+
     final loading = w == null
         ? const Center(
             child: FractionallySizedBox(
@@ -165,21 +176,25 @@ class _PictureState extends State<_Picture> {
               children: [
                 Icon(
                   Icons.broken_image_outlined,
-                  color: scheme.onSurfaceVariant,
+                  color: gallery ? Colors.white70 : scheme.onSurfaceVariant,
                 ),
                 const SizedBox(height: 4),
                 Text(
                   context.tr('图片加载失败', 'Couldn’t load image'),
-                  style: Theme.of(context).textTheme.labelMedium,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelMedium?.copyWith(color: foreground),
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     TextButton(
+                      style: buttonStyle,
                       onPressed: _retry,
                       child: Text(context.tr('重试', 'Retry')),
                     ),
                     TextButton(
+                      style: buttonStyle,
                       onPressed: () =>
                           ShioriShare.openWithFeedback(context, widget.url),
                       child: Text(context.tr('打开原图', 'Open original')),

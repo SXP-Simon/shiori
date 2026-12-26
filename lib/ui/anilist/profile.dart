@@ -29,6 +29,9 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
   bool _aliases = false;
   bool _selectedType = false;
   AppController get controller => widget.controller;
+  bool get _pairedCredits =>
+      _type == AniListCreditType.appearances ||
+      _type == AniListCreditType.voice;
 
   @override
   void initState() {
@@ -77,7 +80,8 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
         load: _load,
         loading: LayoutBuilder(
           builder: (context, box) => AniListSkeletonList(
-            item: const AniListSkeleton.credit(paired: true),
+            item: AniListSkeleton.credit(paired: _pairedCredits),
+            columns: true,
             header: Padding(
               padding: EdgeInsets.fromLTRB(
                 aniListInset(box.maxWidth),
@@ -104,7 +108,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
             builder: (context, box) {
               final inset = aniListInset(box.maxWidth);
               return AniListPagedView<AniListCredit>(
-                skeleton: const AniListSkeleton.credit(paired: true),
+                skeleton: AniListSkeleton.credit(paired: _pairedCredits),
                 requestKey: (
                   ref.key,
                   _sort,

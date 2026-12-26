@@ -83,32 +83,35 @@ void main() {
     addTearDown(controller.dispose);
   });
 
-  testWidgets('Discover replaces stale cards as soon as the query changes', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _page(DiscoverScreen(controller: controller, initialQuery: 'Alpha')),
-    );
-    source.searches.single.$3.complete([_item('Previous card')]);
-    await tester.pumpAndSettle();
-    expect(find.text('Previous card'), findsOneWidget);
-    await _refresh(tester);
-    final stale = source.searches.last.$3;
+  testWidgets(
+    'Discover keeps the same-source grid steady and rejects a stale reply',
+    (tester) async {
+      await tester.pumpWidget(
+        _page(DiscoverScreen(controller: controller, initialQuery: 'Alpha')),
+      );
+      source.searches.single.$3.complete([_item('Previous card')]);
+      await tester.pumpAndSettle();
+      expect(find.text('Previous card'), findsOneWidget);
+      await _refresh(tester);
+      final stale = source.searches.last.$3;
 
-    await tester.enterText(find.byType(TextField), 'Beta');
-    await tester.pump();
-    expect(find.text('Previous card'), findsNothing);
-    expect(find.byType(NouveauPosterSkeleton), findsWidgets);
-    expect(source.searches, hasLength(2));
-    stale.complete([_item('Late card')]);
+      await tester.enterText(find.byType(TextField), 'Beta');
+      await tester.pump();
+      expect(find.text('Previous card'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(source.searches, hasLength(2));
+      stale.complete([_item('Late card')]);
 
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('Late card'), findsNothing);
-    expect(source.searches.last.$1, 'Beta');
-    source.searches.last.$3.complete([_item('New card')]);
-    await tester.pumpAndSettle();
-    expect(find.text('New card'), findsOneWidget);
-  });
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Late card'), findsNothing);
+      expect(source.searches.last.$1, 'Beta');
+      source.searches.last.$3.complete([_item('New card')]);
+      await tester.pumpAndSettle();
+      expect(find.text('New card'), findsOneWidget);
+      expect(find.text('Previous card'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    },
+  );
 
   testWidgets('Discover retry retains results after a failed refresh', (
     tester,

@@ -3,6 +3,9 @@ part of 'common.dart';
 bool aniListPairFits(BuildContext context, double width) =>
     width >= 310 && MediaQuery.textScalerOf(context).scale(14) < 18;
 
+bool _aniListColumnsFit(BuildContext context, double contentWidth) =>
+    contentWidth >= 770 && MediaQuery.textScalerOf(context).scale(14) <= 20;
+
 /// The image, text and action slots match the corresponding AniList rows.
 /// None of the skeletons expose a focusable or actionable placeholder.
 class AniListSkeleton extends StatelessWidget {
@@ -162,6 +165,7 @@ class AniListSkeletonList extends StatelessWidget {
     super.key,
     this.item = const AniListSkeleton.post(),
     this.count = 4,
+    this.columns = false,
     this.header,
     this.inset,
   });
@@ -169,12 +173,15 @@ class AniListSkeletonList extends StatelessWidget {
   final Widget item;
   final Widget? header;
   final int count;
+  final bool columns;
   final double? inset;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final padding = inset ?? aniListInset(box.maxWidth);
+      final wide =
+          columns && _aniListColumnsFit(context, box.maxWidth - padding * 2);
       return ListView(
         primary: false,
         padding: EdgeInsets.zero,
@@ -183,7 +190,16 @@ class AniListSkeletonList extends StatelessWidget {
           for (var i = 0; i < count; i++)
             Padding(
               padding: EdgeInsets.fromLTRB(padding, 4, padding, 8),
-              child: item,
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: item),
+                        const SizedBox(width: 14),
+                        Expanded(child: item),
+                      ],
+                    )
+                  : item,
             ),
         ],
       );

@@ -425,11 +425,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                 ? null
                 : IconButton(
                     tooltip: context.tr('查看封面', 'View cover'),
-                    icon: const Icon(
-                      Icons.fullscreen_rounded,
-                      color: Colors.white,
-                      shadows: [Shadow(blurRadius: 8)],
-                    ),
+                    icon: const Icon(Icons.fullscreen_rounded),
                     onPressed: () => showAniListImage(context, cover, title),
                   ),
           ),

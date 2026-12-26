@@ -411,8 +411,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
           (widget.posters ? layout.padding : aniListInset(box.maxWidth));
       final wide =
           widget.columns &&
-          box.maxWidth - inset * 2 >= 770 &&
-          MediaQuery.textScalerOf(context).scale(14) <= 20;
+          _aniListColumnsFit(context, box.maxWidth - inset * 2);
       // Keep loaded children mounted. Initial and subsequent pages occupy the
       // same sliver slots, including the last partial row on wide screens.
       final columns = widget.posters
