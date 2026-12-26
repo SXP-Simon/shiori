@@ -260,10 +260,10 @@ class _AniListSourceRecommendationsState
               ],
             ),
           ),
-        if (loading)
+        if (loading && count > 0)
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: inset),
-            child: const LinearProgressIndicator(minHeight: 2),
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 6),
+            child: const NouveauStreamingShimmer(height: 3, radius: 2),
           ),
         if (count == 0 && !loading)
           Padding(
@@ -285,7 +285,7 @@ class _AniListSourceRecommendationsState
               ),
             ),
           )
-        else if (count > 0)
+        else
           SizedBox(
             height: width / .67 + NouveauPosterLayout.captionHeight(context),
             child: NouveauDragScroll(
@@ -294,13 +294,17 @@ class _AniListSourceRecommendationsState
                 primary: false,
                 padding: EdgeInsets.symmetric(horizontal: inset),
                 scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: count,
+                physics: count == 0
+                    ? const NeverScrollableScrollPhysics()
+                    : const BouncingScrollPhysics(),
+                itemCount: count == 0 ? 10 : count,
                 separatorBuilder: (_, _) =>
                     SizedBox(width: widget.compact ? 12 : 14),
                 itemBuilder: (context, index) => SizedBox(
                   width: width,
-                  child: source
+                  child: count == 0
+                      ? NouveauPosterSkeleton(index: index)
+                      : source
                       ? _sourceCard(widget.fallback[index])
                       : _card(items[index]),
                 ),

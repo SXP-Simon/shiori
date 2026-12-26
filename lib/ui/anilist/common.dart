@@ -9,6 +9,8 @@ import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
+part 'skeletons.dart';
+
 String aniListError(BuildContext context, Object error) =>
     localizedErrorMessage(error, chinese: context.isChinese) ??
     context.tr('请求未完成，请稍后重试', 'Request failed. Try again later.');
@@ -293,6 +295,7 @@ class AniListPagedView<T> extends StatefulWidget {
     this.header,
     this.emptyLabel,
     this.posters = false,
+    this.skeleton = const AniListSkeleton.credit(),
     this.columns = false,
     this.bottom = 28,
     this.onRefresh,
@@ -305,6 +308,7 @@ class AniListPagedView<T> extends StatefulWidget {
   final Widget? header;
   final String? emptyLabel;
   final bool posters;
+  final Widget skeleton;
   final bool columns;
   final double bottom;
   final double? inset;
@@ -319,6 +323,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
   final _items = <T>[];
   final _scroll = ScrollController();
   bool _retryReset = false;
+  bool _appending = false;
   int _page = 0;
   int _request = 0;
   bool _more = true;
@@ -374,6 +379,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
     final page = reset ? 1 : _page + 1;
     setState(() {
       _busy = true;
+      _appending = !reset;
       _error = null;
     });
     try {
@@ -407,7 +413,25 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
           widget.columns &&
           box.maxWidth - inset * 2 >= 770 &&
           MediaQuery.textScalerOf(context).scale(14) <= 20;
-      Widget row(int i) => widget.itemBuilder(context, _items[i]);
+      // Keep loaded children mounted. Initial and subsequent pages occupy the
+      // same sliver slots, including the last partial row on wide screens.
+      final columns = widget.posters
+          ? layout.grid.crossAxisCount
+          : (wide ? 2 : 1);
+      final pending = !_busy
+          ? 0
+          : _items.isEmpty
+          ? columns * (widget.posters ? 2 : 4)
+          : _appending
+          ? columns
+          : 0;
+      final count = _items.length + pending;
+      Widget row(int i) {
+        if (i < _items.length) return widget.itemBuilder(context, _items[i]);
+        if (widget.posters) return NouveauPosterSkeleton(index: i);
+        return widget.skeleton;
+      }
+
       return RefreshIndicator(
         onRefresh: () async {
           await widget.onRefresh?.call();
@@ -421,16 +445,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
           ),
           slivers: [
             if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-            if (_items.isEmpty && _busy)
-              SliverToBoxAdapter(
-                child: widget.posters
-                    ? const NouveauPosterGridSkeleton(shrinkWrap: true)
-                    : const NouveauTimelineSkeleton(
-                        itemCount: 3,
-                        shrinkWrap: true,
-                      ),
-              )
-            else if (_items.isEmpty && _error != null)
+            if (_items.isEmpty && _error != null)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 22),
@@ -440,7 +455,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                   ),
                 ),
               )
-            else if (_items.isEmpty && !_more && widget.emptyLabel != '')
+            else if (count == 0 && !_more && widget.emptyLabel != '')
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 24),
@@ -459,13 +474,11 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                 sliver: widget.posters
                     ? SliverGrid.builder(
                         gridDelegate: layout.grid,
-                        itemCount: _items.length,
+                        itemCount: count,
                         itemBuilder: (_, i) => row(i),
                       )
                     : SliverList.separated(
-                        itemCount: wide
-                            ? (_items.length + 1) ~/ 2
-                            : _items.length,
+                        itemCount: wide ? (count + 1) ~/ 2 : count,
                         itemBuilder: (_, i) => wide
                             ? Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -473,7 +486,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                                   Expanded(child: row(i * 2)),
                                   const SizedBox(width: 14),
                                   Expanded(
-                                    child: i * 2 + 1 < _items.length
+                                    child: i * 2 + 1 < count
                                         ? row(i * 2 + 1)
                                         : const SizedBox.shrink(),
                                   ),
@@ -482,10 +495,6 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                             : row(i),
                         separatorBuilder: (_, _) => const SizedBox(height: 12),
                       ),
-              ),
-            if (_items.isNotEmpty && _busy)
-              const SliverToBoxAdapter(
-                child: LinearProgressIndicator(minHeight: 2),
               ),
             if (!_busy &&
                 (_more || _error != null) &&

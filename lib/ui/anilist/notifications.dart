@@ -137,6 +137,7 @@ class _AniListNotificationsScreenState
                     );
                   }
                   return AniListPagedView<AniListNotification>(
+                    skeleton: const AniListSkeleton.notification(),
                     requestKey: (_account, filter),
                     emptyLabel: context.tr('暂无此类通知', 'No notifications here'),
                     header: tabs,

@@ -148,6 +148,47 @@ void main() {
     },
   );
 
+  testWidgets(
+    'local watch history remains visible during a slow or failed feed',
+    (t) async {
+      const saved = WatchProgress(
+        slug: 'saved',
+        infoUrl: 'https://example.invalid/info/saved',
+        enTitle: 'Local episode',
+        jpTitle: '',
+        posterUrl: '',
+        episodeNumber: 2,
+        episodeWatchUrl: 'https://example.invalid/saved/2',
+        positionSeconds: 100,
+        durationSeconds: 1200,
+        audio: AudioTrack.sub,
+        updatedAtMs: 1,
+      );
+      SharedPreferences.setMockInitialValues({
+        'shiori_progress_v1': WatchProgress.encodeMap({'saved': saved}),
+      });
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
+      prepare();
+      store.opening.complete();
+      await launch(t);
+      await t.pump();
+      await t.pump();
+      expect(find.byType(NouveauSpotlightSkeleton), findsOneWidget);
+      expect(find.byType(ResumeBackdropCard), findsOneWidget);
+      expect(find.text('Local episode'), findsOneWidget);
+      expect(find.text('Latest updates'), findsOneWidget);
+      expect(find.byType(NouveauPosterSkeleton), findsWidgets);
+      home.response.complete(_empty);
+      await t.pumpAndSettle();
+      expect(find.byType(NouveauSpotlightSkeleton), findsNothing);
+      expect(find.byType(NouveauPosterSkeleton), findsNothing);
+      expect(find.byType(ResumeBackdropCard), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+    },
+  );
+
   testWidgets('An old empty cache still shows the skeleton until HTTP ends', (
     t,
   ) async {

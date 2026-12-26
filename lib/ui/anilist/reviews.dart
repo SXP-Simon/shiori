@@ -52,6 +52,7 @@ class _AniListReviewsState extends State<AniListReviews> {
         builder: (context, box) {
           final inset = aniListInset(box.maxWidth);
           return AniListPagedView<AniListReview>(
+            skeleton: const AniListSkeleton.review(),
             requestKey: (
               controller.aniListSession.epoch,
               controller.aniListSession.reviewRevision,
@@ -216,6 +217,10 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
   Widget build(BuildContext context) => AniListPageScaffold(
     title: context.tr('长评', 'Reviews'),
     child: AniListResource<AniListReview>(
+      loading: const AniListSkeletonList(
+        item: AniListSkeleton.review(),
+        count: 1,
+      ),
       controller: controller,
       load: () async {
         final result = await controller.anilist.fetchReview(

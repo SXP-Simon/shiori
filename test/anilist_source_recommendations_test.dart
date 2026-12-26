@@ -369,7 +369,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(page('Ghost', loading: true));
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(NouveauPosterSkeleton), findsWidgets);
       expect(find.text('查找作品'), findsNothing);
       await tester.pumpWidget(page('Ghost'));
       await tester.pumpAndSettle();
@@ -511,7 +511,7 @@ void main() {
     );
     await tester.pumpWidget(shelf(_ghost));
     await tester.pump();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.byType(NouveauPosterSkeleton), findsWidgets);
     await tester.pumpWidget(shelf({..._voted, 'id': 42}));
     pending.complete(_catalog);
     await tester.pumpAndSettle();

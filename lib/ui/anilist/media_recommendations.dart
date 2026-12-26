@@ -135,6 +135,7 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
     final added = controller.aniListSession.submissions(media.id);
     final ids = added.map((item) => item.id).toSet();
     return AniListPagedView<AniListRelatedItem>(
+      skeleton: const AniListSkeleton.recommendation(),
       requestKey: (epoch, media.id, added.length),
       emptyLabel: context.tr('暂无推荐作品', 'No recommendations yet'),
       columns: true,

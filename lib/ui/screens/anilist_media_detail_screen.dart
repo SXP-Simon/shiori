@@ -291,7 +291,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       padding: EdgeInsets.zero,
       children: [
         NouveauDetailHeroHeader(
-          title: widget.initialTitle.isEmpty
+          loading: error == null,
+          title: error != null && widget.initialTitle.isEmpty
               ? widget.initialKind.nameFor(chinese: context.isChinese)
               : widget.initialTitle,
           posterUrl: widget.initialCoverUrl,
@@ -303,8 +304,38 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         const SizedBox(height: 24),
         if (error != null)
           AniListFailure(error, retry: retry!)
-        else
-          const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        else ...[
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: aniListInset(box.maxWidth),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    NouveauStreamingShimmer(width: 98, height: 38, radius: 19),
+                    NouveauStreamingShimmer(width: 80, height: 38, radius: 19),
+                    NouveauStreamingShimmer(width: 74, height: 38, radius: 19),
+                  ],
+                ),
+                const SizedBox(height: 22),
+                PrismSectionHeader(
+                  title: context.tr('作品简介', 'Synopsis'),
+                  icon: Icons.auto_stories_rounded,
+                ),
+                const SizedBox(height: 10),
+                const NouveauParagraphSkeleton(),
+              ],
+            ),
+          ),
+          AniListCastSkeleton(
+            inset: aniListInset(box.maxWidth),
+            manga: widget.initialKind == AniListKind.manga,
+          ),
+        ],
       ],
     ),
   );

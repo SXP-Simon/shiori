@@ -75,13 +75,36 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
       child: AniListResource<AniListProfile>(
         controller: controller,
         load: _load,
-        loading: const NouveauTimelineSkeleton(itemCount: 4),
+        loading: LayoutBuilder(
+          builder: (context, box) => AniListSkeletonList(
+            item: const AniListSkeleton.credit(paired: true),
+            header: Padding(
+              padding: EdgeInsets.fromLTRB(
+                aniListInset(box.maxWidth),
+                4,
+                aniListInset(box.maxWidth),
+                12,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _header(context, AniListProfile(ref: initial), loading: true),
+                  const SizedBox(height: 18),
+                  const NouveauParagraphSkeleton(),
+                  const SizedBox(height: 18),
+                  const NouveauSkeletonLine(fraction: .62, height: 32),
+                ],
+              ),
+            ),
+          ),
+        ),
         builder: (context, profile, refresh) {
           final ref = profile.ref;
           return LayoutBuilder(
             builder: (context, box) {
               final inset = aniListInset(box.maxWidth);
               return AniListPagedView<AniListCredit>(
+                skeleton: const AniListSkeleton.credit(paired: true),
                 requestKey: (
                   ref.key,
                   _sort,
@@ -215,7 +238,11 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
     );
   }
 
-  Widget _header(BuildContext context, AniListProfile profile) {
+  Widget _header(
+    BuildContext context,
+    AniListProfile profile, {
+    bool loading = false,
+  }) {
     final palette = context.nouveau;
     final text = Theme.of(context).textTheme;
     final ref = profile.ref;
@@ -245,6 +272,12 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                   icon: Icons.apartment_rounded,
                   size: width,
                   iconSize: 32,
+                )
+              : loading && ref.imageUrl.isEmpty
+              ? NouveauStreamingShimmer(
+                  width: width,
+                  height: width * 1.42,
+                  radius: 20,
                 )
               : Tooltip(
                   message: ref.imageUrl.isEmpty
@@ -276,13 +309,14 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
           final identity = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SelectableText(
-                ref.name,
-                style: (wide ? text.headlineMedium : text.titleLarge)?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  height: 1.17,
+              if (loading && ref.name.isEmpty)
+                const NouveauSkeletonLine(fraction: .82, height: 22)
+              else
+                SelectableText(
+                  ref.name,
+                  style: (wide ? text.headlineMedium : text.titleLarge)
+                      ?.copyWith(fontWeight: FontWeight.bold, height: 1.17),
                 ),
-              ),
               if (ref.nativeName.isNotEmpty && ref.nativeName != ref.name) ...[
                 const SizedBox(height: 5),
                 SelectableText(
@@ -317,30 +351,37 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                   ),
                 ),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  AniListFavouriteButton(controller: controller, ref: ref),
-                  IconButton(
-                    tooltip: context.tr('分享', 'Share'),
-                    onPressed: () => shareAniList(
-                      context,
-                      controller,
-                      title: ref.name,
-                      url: ref.siteUrl,
-                      subject: studio
-                          ? context.tr('公司', 'Studios')
-                          : ref.kind == AniListKind.character
-                          ? context.tr('角色', 'Characters')
-                          : context.tr('人员', 'Staff'),
+              if (loading)
+                const NouveauStreamingShimmer(
+                  width: 106,
+                  height: 40,
+                  radius: 20,
+                )
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AniListFavouriteButton(controller: controller, ref: ref),
+                    IconButton(
+                      tooltip: context.tr('分享', 'Share'),
+                      onPressed: () => shareAniList(
+                        context,
+                        controller,
+                        title: ref.name,
+                        url: ref.siteUrl,
+                        subject: studio
+                            ? context.tr('公司', 'Studios')
+                            : ref.kind == AniListKind.character
+                            ? context.tr('角色', 'Characters')
+                            : context.tr('人员', 'Staff'),
+                      ),
+                      color: palette.scheme.primary,
+                      icon: const Icon(Icons.share_outlined, size: 20),
                     ),
-                    color: palette.scheme.primary,
-                    icon: const Icon(Icons.share_outlined, size: 20),
-                  ),
-                ],
-              ),
+                  ],
+                ),
               if (wide && profile.facts.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 AniListFacts(profile.factsFor(chinese: context.isChinese)),

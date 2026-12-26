@@ -115,6 +115,7 @@ class _AniListThreadsState extends State<AniListThreads> {
                 ),
               Expanded(
                 child: AniListPagedView<AniListActivityItem>(
+                  skeleton: const AniListSkeleton.post(),
                   requestKey: (
                     controller.aniListSession.epoch,
                     controller.aniListSession.threadRevision,

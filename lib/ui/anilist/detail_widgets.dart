@@ -92,8 +92,7 @@ class _AniListResourceState<T> extends State<AniListResource<T>> {
       return widget.errorBuilder?.call(context, _error!, _load) ??
           AniListFailure(_error!, retry: _load);
     }
-    return widget.loading ??
-        const Center(child: CircularProgressIndicator(strokeWidth: 2.2));
+    return widget.loading ?? const AniListSkeletonList();
   }
 }
 

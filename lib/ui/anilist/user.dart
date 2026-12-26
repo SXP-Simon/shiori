@@ -182,6 +182,14 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     }
   }
 
+  Widget _tabs(BuildContext context, double inset) => AniListTabs<String>(
+    values: _sections(context.appLanguage),
+    value: _section,
+    segmented: true,
+    padding: EdgeInsets.fromLTRB(inset, 4, inset, 12),
+    onChanged: _select,
+  );
+
   @override
   Widget build(BuildContext context) => AniListPageScaffold(
     title: widget.initial.name,
@@ -200,6 +208,94 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     ],
     child: AniListResource<AniListUserProfile>(
       key: ValueKey(_profileKey),
+      loading: LayoutBuilder(
+        builder: (context, box) {
+          final inset = aniListInset(box.maxWidth);
+          final ref = widget.initial;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _tabs(context, inset),
+              Expanded(
+                child: switch (_section) {
+                  'animelist' => const AniListSkeletonList(
+                    item: AniListSkeleton.library(),
+                  ),
+                  'activity' => const AniListSkeletonList(),
+                  'favorites' => const NouveauPosterGridSkeleton(),
+                  'reviews' => const AniListSkeletonList(
+                    item: AniListSkeleton.review(),
+                  ),
+                  'social' => const AniListSkeletonList(
+                    item: AniListSkeleton.credit(),
+                  ),
+                  'recommendations' => const AniListSkeletonList(
+                    item: AniListSkeleton.recommendation(paired: true),
+                  ),
+                  _ => ListView(
+                    padding: EdgeInsets.fromLTRB(inset, 4, inset, 34),
+                    children: [
+                      if (_section != 'stats') ...[
+                        NouveauVineCard(
+                          padding: const EdgeInsets.all(18),
+                          child: Row(
+                            children: [
+                              if (ref.imageUrl.isEmpty)
+                                const NouveauStreamingShimmer(
+                                  width: 72,
+                                  height: 72,
+                                  radius: 22,
+                                )
+                              else
+                                AniListPortrait(
+                                  ref,
+                                  width: 72,
+                                  height: 72,
+                                  radius: 22,
+                                ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (ref.name.isEmpty)
+                                      const NouveauSkeletonLine(
+                                        fraction: .74,
+                                        height: 20,
+                                      )
+                                    else
+                                      Text(
+                                        ref.name,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleLarge,
+                                      ),
+                                    const SizedBox(height: 8),
+                                    const NouveauSkeletonLine(
+                                      fraction: .55,
+                                      height: 24,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      const AniListPanel(
+                        child: NouveauParagraphSkeleton(lines: 4),
+                      ),
+                      const SizedBox(height: 20),
+                      const AniListSkeleton.distribution(),
+                    ],
+                  ),
+                },
+              ),
+            ],
+          );
+        },
+      ),
       controller: controller,
       load: () async {
         final initial = widget.initial;
@@ -222,13 +318,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AniListTabs<String>(
-                values: _sections(context.appLanguage),
-                value: _section,
-                segmented: true,
-                padding: EdgeInsets.fromLTRB(inset, 4, inset, 12),
-                onChanged: _select,
-              ),
+              _tabs(context, inset),
               Expanded(
                 child: switch (_section) {
                   'animelist' => AniListLibrary(

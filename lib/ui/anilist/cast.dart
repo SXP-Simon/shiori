@@ -70,13 +70,6 @@ class AniListCastSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = staff ? media.details.staff.length : media.characters.length;
     if (count == 0) return const SizedBox.shrink();
-    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-    final width =
-        ((MediaQuery.sizeOf(context).width < 520 ? 100.0 : 110.0) *
-                scale.clamp(1, 1.28))
-            .ceilToDouble();
-    final height = (width * 1.16).roundToDouble();
-    final textHeight = (scale * 19).ceilToDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -102,140 +95,203 @@ class AniListCastSection extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          height: height + textHeight * 3 + 20,
-          child: NouveauDragScroll(
-            child: ListView.separated(
-              primary: false,
-              padding: EdgeInsets.symmetric(horizontal: inset),
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              itemCount: count,
-              separatorBuilder: (_, _) => const SizedBox(width: 14),
-              itemBuilder: (context, index) {
-                final character = staff ? null : media.characters[index];
-                final main = character?.character ?? media.details.staff[index];
-                final actor = character?.voiceActors.firstOrNull;
-                final second =
-                    actor?.name ??
-                    (character?.vaName.isNotEmpty == true
-                        ? character!.vaName
-                        : aniListLabel(
-                            main.subtitle,
-                            chinese: context.isChinese,
-                          ));
-                final style = Theme.of(context).textTheme;
-                final scheme = context.nouveau.scheme;
-                final label = Text(
-                  second,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: style.labelSmall?.copyWith(
-                    fontSize: 11.5,
-                    height: 1.26,
-                    color: actor == null
-                        ? scheme.onSurfaceVariant
-                        : scheme.primary,
-                    fontWeight: actor == null
-                        ? FontWeight.normal
-                        : FontWeight.w600,
-                  ),
-                );
-                return SizedBox(
-                  width: width,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Tooltip(
-                        message: [
-                          main.name,
-                          main.nativeName,
-                          aniListLabel(
-                            main.subtitle,
-                            chinese: context.isChinese,
+        _CastRail(
+          inset: inset,
+          count: count,
+          itemBuilder: (context, index, width, height) {
+            final character = staff ? null : media.characters[index];
+            final main = character?.character ?? media.details.staff[index];
+            final actor = character?.voiceActors.firstOrNull;
+            final second =
+                actor?.name ??
+                (character?.vaName.isNotEmpty == true
+                    ? character!.vaName
+                    : aniListLabel(main.subtitle, chinese: context.isChinese));
+            final style = Theme.of(context).textTheme;
+            final scheme = context.nouveau.scheme;
+            final label = Text(
+              second,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: style.labelSmall?.copyWith(
+                fontSize: 11.5,
+                height: 1.26,
+                color: actor == null ? scheme.onSurfaceVariant : scheme.primary,
+                fontWeight: actor == null ? FontWeight.normal : FontWeight.w600,
+              ),
+            );
+            return SizedBox(
+              width: width,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Tooltip(
+                    message: [
+                      main.name,
+                      main.nativeName,
+                      aniListLabel(main.subtitle, chinese: context.isChinese),
+                    ].where((s) => s.isNotEmpty).join(' · '),
+                    child: PrismPress(
+                      key: ValueKey('cast-${main.kind.name}-${main.id}'),
+                      onTap: main.id <= 0
+                          ? null
+                          : () => openAniListRef(context, controller, main),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AniListPortrait(
+                            main,
+                            width: width,
+                            height: height,
+                            radius: 15,
                           ),
-                        ].where((s) => s.isNotEmpty).join(' · '),
-                        child: PrismPress(
-                          key: ValueKey('cast-${main.kind.name}-${main.id}'),
-                          onTap: main.id <= 0
-                              ? null
-                              : () => openAniListRef(context, controller, main),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              AniListPortrait(
-                                main,
-                                width: width,
-                                height: height,
-                                radius: 15,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                main.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: style.labelMedium?.copyWith(
-                                  fontSize: 13,
-                                  height: 1.25,
-                                  fontWeight: FontWeight.w700,
-                                  color: scheme.onSurface,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: 8),
+                          Text(
+                            main.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style.labelMedium?.copyWith(
+                              fontSize: 13,
+                              height: 1.25,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      if (actor != null)
-                        Expanded(
-                          child: Tooltip(
-                            message: (context.isChinese
-                                ? '声优 · ${actor.name}'
-                                : 'Voice actor · ${actor.name}'),
-                            child: PrismPress(
-                              key: ValueKey(
-                                'cast-actor-${main.id}-${actor.id}',
-                              ),
-                              onTap: () =>
-                                  openAniListRef(context, controller, actor),
-                              child: Align(
-                                alignment: Alignment.topLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: 5,
-                                    bottom: 4,
+                    ),
+                  ),
+                  if (actor != null)
+                    Expanded(
+                      child: Tooltip(
+                        message: (context.isChinese
+                            ? '声优 · ${actor.name}'
+                            : 'Voice actor · ${actor.name}'),
+                        child: PrismPress(
+                          key: ValueKey('cast-actor-${main.id}-${actor.id}'),
+                          onTap: () =>
+                              openAniListRef(context, controller, actor),
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 5, bottom: 4),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  AniListPortrait(
+                                    actor,
+                                    width: 18,
+                                    height: 18,
+                                    radius: 9,
                                   ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      AniListPortrait(
-                                        actor,
-                                        width: 18,
-                                        height: 18,
-                                        radius: 9,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Expanded(child: label),
-                                    ],
-                                  ),
-                                ),
+                                  const SizedBox(width: 4),
+                                  Expanded(child: label),
+                                ],
                               ),
                             ),
                           ),
-                        )
-                      else if (second.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 5),
-                          child: Tooltip(message: second, child: label),
                         ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
+                      ),
+                    )
+                  else if (second.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Tooltip(message: second, child: label),
+                    ),
+                ],
+              ),
+            );
+          },
         ),
       ],
+    );
+  }
+}
+
+class AniListCastSkeleton extends StatelessWidget {
+  const AniListCastSkeleton({
+    super.key,
+    required this.inset,
+    this.manga = false,
+  });
+
+  final double inset;
+  final bool manga;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: EdgeInsets.fromLTRB(inset, 22, inset, 12),
+        child: PrismSectionHeader(
+          title: manga
+              ? context.tr('角色', 'Characters')
+              : context.tr('角色与声优', 'Characters & voices'),
+          icon: Icons.people_outline_rounded,
+          trailing: const NouveauStreamingShimmer(
+            width: 62,
+            height: 32,
+            radius: 16,
+          ),
+        ),
+      ),
+      _CastRail(inset: inset, count: 12),
+    ],
+  );
+}
+
+class _CastRail extends StatelessWidget {
+  const _CastRail({required this.inset, required this.count, this.itemBuilder});
+
+  final double inset;
+  final int count;
+  final Widget Function(BuildContext, int, double, double)? itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+    final width =
+        ((MediaQuery.sizeOf(context).width < 520 ? 100.0 : 110.0) *
+                scale.clamp(1, 1.28))
+            .ceilToDouble();
+    final height = (width * 1.16).roundToDouble();
+    final textHeight = (scale * 19).ceilToDouble();
+    return SizedBox(
+      height: height + textHeight * 3 + 20,
+      child: NouveauDragScroll(
+        child: ListView.separated(
+          primary: false,
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          scrollDirection: Axis.horizontal,
+          physics: itemBuilder == null
+              ? const NeverScrollableScrollPhysics()
+              : const BouncingScrollPhysics(),
+          itemCount: count,
+          separatorBuilder: (_, _) => const SizedBox(width: 14),
+          itemBuilder: (context, index) =>
+              itemBuilder?.call(context, index, width, height) ??
+              SizedBox(
+                width: width,
+                child: Column(
+                  children: [
+                    NouveauStreamingShimmer(height: height, radius: 12),
+                    const SizedBox(height: 8),
+                    NouveauSkeletonLine(
+                      fraction: index.isEven ? .82 : .98,
+                      lineHeight: textHeight,
+                    ),
+                    const SizedBox(height: 5),
+                    NouveauSkeletonLine(
+                      fraction: .64,
+                      lineHeight: textHeight,
+                      height: 10,
+                    ),
+                  ],
+                ),
+              ),
+        ),
+      ),
     );
   }
 }
@@ -331,9 +387,7 @@ class AniListCreditCard extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       child: LayoutBuilder(
         builder: (context, box) {
-          final paired =
-              box.maxWidth >= 310 &&
-              MediaQuery.textScalerOf(context).scale(14) < 18;
+          final paired = aniListPairFits(context, box.maxWidth);
           final more = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

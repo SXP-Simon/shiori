@@ -78,6 +78,11 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
         : widget.recommendationBlocked;
     if (blocked != null) return section(media, blocked);
     return AniListResource<AniListMediaInfo>(
+      loading: AniListSkeletonList(
+        item: reviews
+            ? const AniListSkeleton.review()
+            : const AniListSkeleton.recommendation(),
+      ),
       controller: controller,
       load: () async {
         final work = await controller.anilist.fetchMedia(
@@ -125,6 +130,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
               builder: (context, box) {
                 final isAnime = media.kind == AniListKind.anime;
                 return AniListPagedView<AniListCharacterItem>(
+                  skeleton: const AniListSkeleton.credit(paired: true),
                   requestKey: (epoch, _language, _role),
                   columns: true,
                   header: Padding(
@@ -196,6 +202,10 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
               mediaId: media.id,
             ),
             AniListMediaTab.stats => AniListResource<AniListDistributions>(
+              loading: const AniListSkeletonList(
+                item: AniListSkeleton.distribution(),
+                count: 2,
+              ),
               controller: controller,
               load: () => controller.anilist.fetchStats(
                 media.id,
@@ -391,6 +401,7 @@ class _AniListRecommendationsState extends State<AniListRecommendations> {
         final canFilter =
             widget.userId == null && controller.isAniListAuthenticated;
         return AniListPagedView<AniListRecommendation>(
+          skeleton: const AniListSkeleton.recommendation(paired: true),
           requestKey: (epoch, _order, widget.refresh, widget.userId),
           emptyLabel: context.tr('暂无推荐作品', 'No recommendations yet'),
           columns: true,

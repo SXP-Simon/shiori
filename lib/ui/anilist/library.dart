@@ -262,17 +262,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   key: ValueKey((controller, widget.userId, _kind)),
                   revision: widget.refresh + (_mine ? session.listRevision : 0),
                   controller: controller,
-                  loading: compact
-                      ? ListView(
-                          children: [
-                            controls,
-                            const NouveauTimelineSkeleton(
-                              itemCount: 3,
-                              shrinkWrap: true,
-                            ),
-                          ],
-                        )
-                      : const NouveauTimelineSkeleton(itemCount: 4),
+                  loading: AniListSkeletonList(
+                    header: compact ? controls : null,
+                    inset: inset,
+                    item: const AniListSkeleton.library(),
+                  ),
                   errorBuilder: (context, error, retry) => ListView(
                     children: [
                       if (compact) controls,

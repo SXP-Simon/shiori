@@ -324,6 +324,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         final lang = widget.controller.titleLanguage;
 
         final detail = _detail;
+        final pending = _loading && detail == null;
         final initial = widget.initialItem;
         final slug = _effectiveSlug;
         final isBookmarked = widget.controller.isBookmarked(slug);
@@ -362,13 +363,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                 slivers: [
                   SliverToBoxAdapter(
                     child: NouveauDetailHeroHeader(
+                      loading: pending,
                       title: title,
                       backdropUrl: backdropUrl,
                       posterUrl: posterUrl,
                       horizontalPadding: hPad,
                       backdropHeight: viewportWidth < 620 ? 228 : 306,
                       factChips: _buildFactChips(detail, initial),
-                      primaryActionLabel: primaryAction.label,
+                      primaryActionLabel:
+                          pending && primaryAction.watchUrl.isEmpty
+                          ? null
+                          : primaryAction.label,
                       onPrimaryAction: primaryAction.watchUrl.isEmpty
                           ? null
                           : () => _openTheater(
@@ -414,7 +419,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                     ),
                   ),
-                  if (detail != null && detail.synopsis.trim().isNotEmpty) ...[
+                  if (pending ||
+                      (detail != null &&
+                          detail.synopsis.trim().isNotEmpty)) ...[
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
@@ -427,9 +434,11 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 4),
-                        child: NouveauExpandableText(
-                          text: detail.synopsis.trim(),
-                        ),
+                        child: detail == null
+                            ? const NouveauParagraphSkeleton()
+                            : NouveauExpandableText(
+                                text: detail.synopsis.trim(),
+                              ),
                       ),
                     ),
                   ],
@@ -454,20 +463,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                       ),
                     ),
-                  if (_loading && detail == null)
-                    const SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 40),
-                        child: Center(
-                          child: SizedBox(
-                            width: 26,
-                            height: 26,
-                            child: CircularProgressIndicator(strokeWidth: 2.2),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (episodes.isNotEmpty) ...[
+                  if (pending || episodes.isNotEmpty) ...[
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 14),
@@ -477,30 +473,32 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: hPad),
-                        child: NouveauEpisodePillGrid(
-                          episodes: episodes
-                              .map(
-                                (ep) => NouveauEpisodeItem(
-                                  number: ep.number,
-                                  title: ep.title,
-                                  data: ep,
-                                ),
-                              )
-                              .toList(),
-                          currentEpisodeNumber: progress?.episodeNumber,
-                          watchedEpisodes:
-                              progress?.watchedEpisodes ?? const <int>{},
-                          onSelectEpisode: (item) {
-                            final ep = item.data as EpisodeItem;
-                            _openTheater(
-                              watchUrl: ep.watchUrl,
-                              initialProgress: progress,
-                              initialAudio:
-                                  progress?.audio ??
-                                  widget.controller.preferredAudio,
-                            );
-                          },
-                        ),
+                        child: pending
+                            ? const NouveauEpisodeGridSkeleton()
+                            : NouveauEpisodePillGrid(
+                                episodes: episodes
+                                    .map(
+                                      (ep) => NouveauEpisodeItem(
+                                        number: ep.number,
+                                        title: ep.title,
+                                        data: ep,
+                                      ),
+                                    )
+                                    .toList(),
+                                currentEpisodeNumber: progress?.episodeNumber,
+                                watchedEpisodes:
+                                    progress?.watchedEpisodes ?? const <int>{},
+                                onSelectEpisode: (item) {
+                                  final ep = item.data as EpisodeItem;
+                                  _openTheater(
+                                    watchUrl: ep.watchUrl,
+                                    initialProgress: progress,
+                                    initialAudio:
+                                        progress?.audio ??
+                                        widget.controller.preferredAudio,
+                                  );
+                                },
+                              ),
                       ),
                     ),
                   ],
@@ -512,6 +510,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         inset: hPad,
                       ),
                     )
+                  else if (_matching && detail != null)
+                    SliverToBoxAdapter(child: AniListCastSkeleton(inset: hPad))
                   else if (_aniListError != null && detail != null)
                     SliverToBoxAdapter(
                       child: Padding(

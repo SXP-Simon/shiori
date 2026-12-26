@@ -353,6 +353,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
           final inset = aniListInset(box.maxWidth);
           final subscribed = _subscribed ?? post.isSubscribed;
           return AniListPagedView<AniListActivityItem>(
+            skeleton: const AniListSkeleton.post(),
             requestKey: (_target, _newest, controller.aniListSession.epoch),
             onRefresh: refresh,
             keepHeaderPosition: true,

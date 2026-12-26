@@ -117,18 +117,32 @@ class _PictureState extends State<_Picture> {
       alignment: Alignment.center,
       width: w,
       height: w == null ? 150 : math.min(w * .68, 170),
-      color: scheme.surfaceContainerHigh,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(w != null && w < 64 ? 6 : 14),
+      ),
       child: child,
     );
+    final loading = w == null
+        ? const Center(
+            child: FractionallySizedBox(
+              widthFactor: .86,
+              heightFactor: .67,
+              child: NouveauStreamingShimmer(onDark: true, radius: 16),
+            ),
+          )
+        : NouveauStreamingShimmer(
+            width: w,
+            height: math.min(w * .68, 280),
+            radius: w < 64 ? 6 : 14,
+          );
     return Image(
       key: ValueKey(_attempt),
       image: widget.provider,
       width: w,
       fit: widget.fit,
-      frameBuilder: (context, child, frame, sync) {
-        if (frame != null || sync) return child;
-        return box(const NouveauStreamingShimmer());
-      },
+      frameBuilder: (context, child, frame, sync) =>
+          NouveauImageReveal.frame(context, child, frame, sync, loading),
       errorBuilder: (context, error, stack) {
         if (w != null && w < 146) {
           return box(

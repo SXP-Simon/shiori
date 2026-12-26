@@ -649,37 +649,29 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
                 sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final item = _results[index];
-                    return NouveauPosterCard(
-                      title: item.titleFor(lang),
-                      posterUrl: item.posterUrl,
-                      fallbackUrl: item.backdropUrl,
-                      subCount: item.subCount,
-                      dubCount: item.dubCount,
-                      badgeFallback: item.latestEp,
-                      onTap: () => _openDetail(item),
-                    );
-                  }, childCount: _results.length),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      if (index >= _results.length) {
+                        return NouveauPosterSkeleton(index: index);
+                      }
+                      final item = _results[index];
+                      return NouveauPosterCard(
+                        title: item.titleFor(lang),
+                        posterUrl: item.posterUrl,
+                        fallbackUrl: item.backdropUrl,
+                        subCount: item.subCount,
+                        dubCount: item.dubCount,
+                        badgeFallback: item.latestEp,
+                        onTap: () => _openDetail(item),
+                      );
+                    },
+                    childCount:
+                        _results.length +
+                        (_loadingMore ? layout.grid.crossAxisCount : 0),
+                  ),
                   gridDelegate: layout.grid,
                 ),
               ),
-              if (_loadingMore)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 22),
-                    child: Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: NouveauColors.gold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               const SliverToBoxAdapter(child: SizedBox(height: 112)),
             ],
           ),

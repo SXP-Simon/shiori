@@ -150,6 +150,7 @@ class _AniListFeedState extends State<AniListFeed> {
                         refresh: widget.refresh,
                       )
                     : AniListPagedView<AniListActivityItem>(
+                        skeleton: const AniListSkeleton.post(),
                         requestKey: (
                           session.epoch,
                           userId,

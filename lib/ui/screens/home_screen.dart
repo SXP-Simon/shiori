@@ -129,22 +129,14 @@ class _HomeScreenState extends State<HomeScreen> {
       listenable: widget.controller,
       builder: (context, _) {
         final controller = widget.controller;
-        final feed = controller.homeFeed;
+        final loading = controller.homeFeed == null && controller.homeLoading;
+        final feed =
+            controller.homeFeed ??
+            const HomeFeed(featured: [], fresh: [], topWeek: [], topAll: []);
         final resumeList = controller.resumeList;
         final lang = controller.titleLanguage;
 
-        if (feed == null && controller.homeLoading) {
-          return LayoutBuilder(
-            builder: (context, constraints) => NouveauHomeSkeleton(
-              header: _header(
-                context,
-                NouveauPosterLayout.inset(constraints.maxWidth),
-              ),
-            ),
-          );
-        }
-
-        if (feed == null || feed.isEmpty) {
+        if (!loading && feed.isEmpty && resumeList.isEmpty) {
           return NouveauCrestEmptyState(
             title: context.tr('暂时无法加载首页内容', 'Could not load the home feed'),
             actionIcon: Icons.refresh_rounded,
@@ -184,43 +176,48 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 slivers: [
                   SliverToBoxAdapter(child: _header(context, hPad)),
-                  if (feed.featured.isNotEmpty)
+                  if (loading || feed.featured.isNotEmpty)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: hPad),
-                        child: NouveauHeroSpotlightCarousel(
-                          key: const PageStorageKey('home-spotlight'),
-                          slides: feed.featured.map((item) {
-                            final countParts = <String>[
-                              if (item.subCount > 0) 'SUB ${item.subCount}',
-                              if (item.dubCount > 0) 'DUB ${item.dubCount}',
-                            ];
-                            final badgeText = countParts.isNotEmpty
-                                ? '$featured · ${countParts.join(' / ')}'
-                                : item.latestEp.trim().isNotEmpty
-                                ? '$featured · ${item.latestEp.trim()}'
-                                : featured;
-                            return NouveauHeroSlide(
-                              subtitle:
-                                  item.jpTitle.isEmpty ||
-                                      item.jpTitle == item.enTitle
-                                  ? null
-                                  : lang == TitleLanguage.jp
-                                  ? item.enTitle
-                                  : item.jpTitle,
-                              title: item.titleFor(lang),
-                              backdropUrl: item.backdropUrl,
-                              posterUrl: item.posterUrl,
-                              badgeText: badgeText,
-                            );
-                          }).toList(),
-                          height: NouveauPosterLayout.spotlightHeight(
-                            gridWidth,
-                          ),
-                          onWatch: (index) => _watchHero(feed.featured[index]),
-                          onDetail: (index) =>
-                              _openDetail(feed.featured[index]),
-                        ),
+                        child: loading
+                            ? const NouveauHomeSkeleton.spotlight()
+                            : NouveauHeroSpotlightCarousel(
+                                key: const PageStorageKey('home-spotlight'),
+                                slides: feed.featured.map((item) {
+                                  final countParts = <String>[
+                                    if (item.subCount > 0)
+                                      'SUB ${item.subCount}',
+                                    if (item.dubCount > 0)
+                                      'DUB ${item.dubCount}',
+                                  ];
+                                  final badgeText = countParts.isNotEmpty
+                                      ? '$featured · ${countParts.join(' / ')}'
+                                      : item.latestEp.trim().isNotEmpty
+                                      ? '$featured · ${item.latestEp.trim()}'
+                                      : featured;
+                                  return NouveauHeroSlide(
+                                    subtitle:
+                                        item.jpTitle.isEmpty ||
+                                            item.jpTitle == item.enTitle
+                                        ? null
+                                        : lang == TitleLanguage.jp
+                                        ? item.enTitle
+                                        : item.jpTitle,
+                                    title: item.titleFor(lang),
+                                    backdropUrl: item.backdropUrl,
+                                    posterUrl: item.posterUrl,
+                                    badgeText: badgeText,
+                                  );
+                                }).toList(),
+                                height: NouveauPosterLayout.spotlightHeight(
+                                  gridWidth,
+                                ),
+                                onWatch: (index) =>
+                                    _watchHero(feed.featured[index]),
+                                onDetail: (index) =>
+                                    _openDetail(feed.featured[index]),
+                              ),
                       ),
                     ),
                   if (resumeList.isNotEmpty) ...[
@@ -299,22 +296,30 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
-                  if (freshItems.isNotEmpty)
+                  if (loading || freshItems.isNotEmpty)
                     SliverPadding(
                       padding: EdgeInsets.symmetric(horizontal: hPad),
                       sliver: SliverGrid(
-                        delegate: SliverChildBuilderDelegate((context, index) {
-                          final item = freshItems[index];
-                          return NouveauPosterCard(
-                            title: item.titleFor(lang),
-                            posterUrl: item.posterUrl,
-                            fallbackUrl: item.backdropUrl,
-                            subCount: item.subCount,
-                            dubCount: item.dubCount,
-                            badgeFallback: item.latestEp,
-                            onTap: () => _openDetail(item),
-                          );
-                        }, childCount: freshItems.length),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            if (loading) {
+                              return NouveauPosterSkeleton(index: index);
+                            }
+                            final item = freshItems[index];
+                            return NouveauPosterCard(
+                              title: item.titleFor(lang),
+                              posterUrl: item.posterUrl,
+                              fallbackUrl: item.backdropUrl,
+                              subCount: item.subCount,
+                              dubCount: item.dubCount,
+                              badgeFallback: item.latestEp,
+                              onTap: () => _openDetail(item),
+                            );
+                          },
+                          childCount: loading
+                              ? layout.grid.crossAxisCount * 2
+                              : freshItems.length,
+                        ),
                         gridDelegate: layout.grid,
                       ),
                     )
@@ -323,10 +328,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 36),
                         child: NouveauCrestEmptyState(
-                          title: context.tr(
-                            '当前筛选暂无更新',
-                            'No updates for this filter',
-                          ),
+                          title: feed.isEmpty
+                              ? context.tr(
+                                  '暂时无法加载首页内容',
+                                  'Could not load the home feed',
+                                )
+                              : context.tr(
+                                  '当前筛选暂无更新',
+                                  'No updates for this filter',
+                                ),
+                          onAction: feed.isEmpty
+                              ? controller.refreshHome
+                              : null,
+                          actionLabel: context.tr('重新加载', 'Retry'),
+                          actionIcon: Icons.refresh_rounded,
                           crestSize: 64,
                           bottomPadding: 0,
                         ),
