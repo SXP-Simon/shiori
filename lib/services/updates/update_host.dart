@@ -11,8 +11,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shiori/services/updates/update_model.dart';
 
 class NativeUpdateHost implements UpdateHost {
-  static const MethodChannel _channel =
-      MethodChannel('io.shiori.nouveau.shiori/updates');
+  static const MethodChannel _channel = MethodChannel(
+    'io.shiori.nouveau.shiori/updates',
+  );
 
   final Map<String, String?> _verifiedHashes = <String, String?>{};
 
@@ -24,7 +25,9 @@ class NativeUpdateHost implements UpdateHost {
     if (Platform.isAndroid) {
       List<String> abis = const [];
       try {
-        abis = await _channel.invokeListMethod<String>('supportedAbis') ?? const [];
+        abis =
+            await _channel.invokeListMethod<String>('supportedAbis') ??
+            const [];
       } catch (_) {}
       return InstalledApp(
         info.version,
@@ -66,9 +69,8 @@ class NativeUpdateHost implements UpdateHost {
     try {
       await for (final entity in root.list(followLinks: false)) {
         if (entity is Directory) {
-          final name = entity.uri.pathSegments
-              .where((p) => p.isNotEmpty)
-              .lastOrNull ??
+          final name =
+              entity.uri.pathSegments.where((p) => p.isNotEmpty).lastOrNull ??
               '';
           if (name.startsWith('download-')) {
             try {
@@ -100,7 +102,8 @@ class NativeUpdateHost implements UpdateHost {
       throw const UpdateException(UpdateProblem.verification);
     }
 
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
     client.findProxy = HttpClient.findProxyFromEnvironment;
     cancellation.abort = () => client.close(force: true);
 
@@ -110,7 +113,9 @@ class NativeUpdateHost implements UpdateHost {
       HttpClientResponse? response;
       for (var redirects = 0; redirects <= 5; redirects++) {
         cancellation.check();
-        final req = await client.getUrl(uri).timeout(const Duration(seconds: 20));
+        final req = await client
+            .getUrl(uri)
+            .timeout(const Duration(seconds: 20));
         req.followRedirects = false;
         req.headers.set(HttpHeaders.userAgentHeader, 'Shiori-Updater/1.0');
         response = await req.close().timeout(const Duration(seconds: 20));
@@ -166,7 +171,9 @@ class NativeUpdateHost implements UpdateHost {
       final fileSink = tmpFile.openWrite();
 
       try {
-        await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+        await for (final chunk in response.timeout(
+          const Duration(seconds: 30),
+        )) {
           cancellation.check();
           fileSink.add(chunk);
           hashConversion.add(chunk);

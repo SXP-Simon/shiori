@@ -9,7 +9,7 @@ import 'package:shiori/services/updates/update_model.dart';
 /// for `SXP-Simon/shiori`.
 class UpdateRepository {
   UpdateRepository({HttpClient Function()? clientFactory})
-      : _clientFactory = clientFactory ?? HttpClient.new;
+    : _clientFactory = clientFactory ?? HttpClient.new;
 
   final HttpClient Function() _clientFactory;
 
@@ -22,14 +22,21 @@ class UpdateRepository {
       ..connectionTimeout = const Duration(seconds: 15);
     client.findProxy = HttpClient.findProxyFromEnvironment;
     try {
-      final request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+      final request = await client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 15));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.userAgentHeader, 'Shiori-Updater/1.0');
       if (githubApi) {
-        request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/vnd.github+json',
+        );
         request.headers.set('X-GitHub-Api-Version', '2022-11-28');
       }
-      final response = await request.close().timeout(const Duration(seconds: 15));
+      final response = await request.close().timeout(
+        const Duration(seconds: 15),
+      );
 
       if (response.statusCode == 403 || response.statusCode == 429) {
         await response.drain<void>();
@@ -87,7 +94,10 @@ class UpdateRepository {
   Future<AppRelease> latest({bool includePrerelease = false}) async {
     if (!includePrerelease) {
       final raw = await _getText(
-        Uri.https('api.github.com', '/repos/$shioriReleaseRepository/releases/latest'),
+        Uri.https(
+          'api.github.com',
+          '/repos/$shioriReleaseRepository/releases/latest',
+        ),
         githubApi: true,
       );
       final decoded = _decodeJson(raw);
@@ -202,13 +212,15 @@ AppRelease? parseReleaseJson(
   }
 
   final publishedRaw = data['published_at'];
-  final publishedAt =
-      publishedRaw is String ? DateTime.tryParse(publishedRaw) : null;
+  final publishedAt = publishedRaw is String
+      ? DateTime.tryParse(publishedRaw)
+      : null;
 
   return AppRelease(
     version: version.toString(),
     tagName: tag.trim(),
-    title: (data['name'] is String && (data['name'] as String).trim().isNotEmpty)
+    title:
+        (data['name'] is String && (data['name'] as String).trim().isNotEmpty)
         ? (data['name'] as String).trim()
         : 'Shiori $tag',
     notes: data['body'] is String ? data['body'] as String : '',

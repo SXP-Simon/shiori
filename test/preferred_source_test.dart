@@ -27,24 +27,45 @@ void main() {
     expect(reloaded.preferredSourceFor('anime-c'), isNull);
   });
 
-  test('orderSourceOptionsByPreference promotes preferred route and keeps fallback order', () {
-    const routes = <String>['native_3', 'native_15', 'native_16', 'web', 'ion', 'torch'];
+  test(
+    'orderSourceOptionsByPreference promotes preferred route and keeps fallback order',
+    () {
+      const routes = <String>[
+        'native_3',
+        'native_15',
+        'native_16',
+        'web',
+        'ion',
+        'torch',
+      ];
 
-    expect(
-      orderSourceOptionsByPreference(routes, null, (s) => s),
-      routes,
-    );
-    expect(
-      orderSourceOptionsByPreference(routes, 'web', (s) => s),
-      const <String>['web', 'native_3', 'native_15', 'native_16', 'ion', 'torch'],
-    );
-    expect(
-      orderSourceOptionsByPreference(routes, 'native_15', (s) => s),
-      const <String>['native_15', 'native_3', 'native_16', 'web', 'ion', 'torch'],
-    );
-    expect(
-      orderSourceOptionsByPreference(routes, 'unknown', (s) => s),
-      routes,
-    );
-  });
+      expect(orderSourceOptionsByPreference(routes, null, (s) => s), routes);
+      expect(
+        orderSourceOptionsByPreference(routes, 'web', (s) => s),
+        const <String>[
+          'web',
+          'native_3',
+          'native_15',
+          'native_16',
+          'ion',
+          'torch',
+        ],
+      );
+      expect(
+        orderSourceOptionsByPreference(routes, 'native_15', (s) => s),
+        const <String>[
+          'native_15',
+          'native_3',
+          'native_16',
+          'web',
+          'ion',
+          'torch',
+        ],
+      );
+      expect(
+        orderSourceOptionsByPreference(routes, 'unknown', (s) => s),
+        routes,
+      );
+    },
+  );
 }

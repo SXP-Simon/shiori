@@ -63,7 +63,8 @@ class StreamResolver {
     final doc = html_parser.parse(html);
 
     // Extract data-ix-watch JSON
-    final article = doc.querySelector('article.ix-wp[data-ix-watch]') ??
+    final article =
+        doc.querySelector('article.ix-wp[data-ix-watch]') ??
         doc.querySelector('[data-ix-watch]');
     Map<String, dynamic> watchOpts = const {};
     final rawWatchAttr = article?.attributes['data-ix-watch'];
@@ -90,7 +91,8 @@ class StreamResolver {
     }
 
     // Titles, episode title, prev/next
-    final flip = doc.querySelector('h1.ix-wbar__h .ix-flip') ??
+    final flip =
+        doc.querySelector('h1.ix-wbar__h .ix-flip') ??
         doc.querySelector('h1 .ix-flip') ??
         doc.querySelector('h1.ix-wbar__h');
     final enTitle = (flip?.attributes['data-ix-en']?.trim().isNotEmpty == true)
@@ -106,15 +108,21 @@ class StreamResolver {
             .replaceAll(RegExp(r'\s+'), ' ');
 
     final prevHref =
-        doc.querySelector('a.ix-wbar__go[data-ix-hop="-1"]')?.attributes['href'] ??
-            '';
+        doc
+            .querySelector('a.ix-wbar__go[data-ix-hop="-1"]')
+            ?.attributes['href'] ??
+        '';
     final nextHref =
-        doc.querySelector('a.ix-wbar__go[data-ix-hop="1"]')?.attributes['href'] ??
-            '';
-    final prevWatchUrl =
-        prevHref.isNotEmpty ? NineAnimeParser.resolveUrl(prevHref) : '';
-    final nextWatchUrl =
-        nextHref.isNotEmpty ? NineAnimeParser.resolveUrl(nextHref) : '';
+        doc
+            .querySelector('a.ix-wbar__go[data-ix-hop="1"]')
+            ?.attributes['href'] ??
+        '';
+    final prevWatchUrl = prevHref.isNotEmpty
+        ? NineAnimeParser.resolveUrl(prevHref)
+        : '';
+    final nextWatchUrl = nextHref.isNotEmpty
+        ? NineAnimeParser.resolveUrl(nextHref)
+        : '';
 
     final anilistId = _asInt(watchOpts['al']);
     final effectiveSlug = animeSlug.isNotEmpty
@@ -168,8 +176,7 @@ class StreamResolver {
       enTitle: enTitle,
       jpTitle: jpTitle,
       episodeNumber: epNum,
-      episodeTitle:
-          episodeTitle.isNotEmpty ? episodeTitle : 'Episode $epNum',
+      episodeTitle: episodeTitle.isNotEmpty ? episodeTitle : 'Episode $epNum',
       lang: lang,
       anilistId: anilistId != null && anilistId > 0 ? anilistId : null,
       prevWatchUrl: prevWatchUrl,
@@ -289,14 +296,12 @@ class StreamResolver {
         responseType: ResponseType.plain,
         followRedirects: true,
         maxRedirects: 5,
-        headers: {
-          'User-Agent': mobileUserAgent,
-          'Referer': referer,
-        },
+        headers: {'User-Agent': mobileUserAgent, 'Referer': referer},
       ),
     );
     final body = response.data ?? '';
-    final match = RegExp(r'''f\.src\s*=\s*"([^"]+)"''').firstMatch(body) ??
+    final match =
+        RegExp(r'''f\.src\s*=\s*"([^"]+)"''').firstMatch(body) ??
         RegExp(r"""f\.src\s*=\s*'([^']+)'""").firstMatch(body);
     if (match == null) return null;
     final raw = match.group(1)!.replaceAll(r'\/', '/');
@@ -317,7 +322,8 @@ class StreamResolver {
       ),
     );
     final html = response.data ?? '';
-    final match = RegExp(r'data-cfg="([^"]+)"').firstMatch(html) ??
+    final match =
+        RegExp(r'data-cfg="([^"]+)"').firstMatch(html) ??
         RegExp(r"data-cfg='([^']+)'").firstMatch(html);
     if (match == null) return const [];
 
@@ -355,18 +361,18 @@ class StreamResolver {
         for (final subRaw in map['subtitles'] as List) {
           if (subRaw is! Map) continue;
           final subMap = Map<String, dynamic>.from(subRaw);
-          final subUrl = (subMap['url'] ?? subMap['file'] ?? '').toString().trim();
+          final subUrl = (subMap['url'] ?? subMap['file'] ?? '')
+              .toString()
+              .trim();
           if (subUrl.isEmpty) continue;
-          final label =
-              (subMap['label'] ?? subMap['lang'] ?? 'Subtitles').toString().trim();
-          final langCode =
-              (subMap['lang'] ?? subMap['code'] ?? label).toString().trim();
+          final label = (subMap['label'] ?? subMap['lang'] ?? 'Subtitles')
+              .toString()
+              .trim();
+          final langCode = (subMap['lang'] ?? subMap['code'] ?? label)
+              .toString()
+              .trim();
           subtitles.add(
-            SubtitleItem(
-              label: label,
-              lang: langCode,
-              url: subUrl,
-            ),
+            SubtitleItem(label: label, lang: langCode, url: subUrl),
           );
         }
       }
@@ -397,7 +403,10 @@ class StreamResolver {
 
     var targetIdx = subtitles.indexWhere((s) {
       final l = '${s.label} ${s.lang}'.toLowerCase();
-      return l.contains('english') || l == 'en' || l.startsWith('en-') || l.startsWith('en ');
+      return l.contains('english') ||
+          l == 'en' ||
+          l.startsWith('en-') ||
+          l.startsWith('en ');
     });
     if (targetIdx < 0) targetIdx = 0;
 
@@ -420,7 +429,9 @@ class StreamResolver {
     if (paths is List && paths.isNotEmpty) {
       final first = paths.first;
       if (first is Map) {
-        final pUrl = (first['url'] ?? first['proxyUrl'] ?? '').toString().trim();
+        final pUrl = (first['url'] ?? first['proxyUrl'] ?? '')
+            .toString()
+            .trim();
         if (pUrl.isNotEmpty) return pUrl;
       } else if (first is String && first.trim().isNotEmpty) {
         return first.trim();

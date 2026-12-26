@@ -80,9 +80,9 @@ class TinyXPath {
     }
 
     if (step.axis == _Axis.child) {
-      final children = _directChildElements(context)
-          .where((e) => _matchesTag(e, step.tag))
-          .toList(growable: false);
+      final children = _directChildElements(
+        context,
+      ).where((e) => _matchesTag(e, step.tag)).toList(growable: false);
       return _applyPredicates(children, step.predicates);
     }
 
@@ -101,9 +101,9 @@ class TinyXPath {
     _collectAllDescendantElements(context, parents);
 
     for (final parent in parents) {
-      final children = _directChildElements(parent)
-          .where((e) => _matchesTag(e, step.tag))
-          .toList(growable: false);
+      final children = _directChildElements(
+        parent,
+      ).where((e) => _matchesTag(e, step.tag)).toList(growable: false);
       if (children.isEmpty) continue;
       result.addAll(_applyPredicates(children, step.predicates));
     }
@@ -240,18 +240,16 @@ class TinyXPath {
 
       if (tag.isEmpty) continue;
       if (tag == '.') {
-        steps.add(const _XPathStep(
-          axis: _Axis.child,
-          tag: '.',
-          predicates: [],
-          isSelf: true,
-        ));
+        steps.add(
+          const _XPathStep(
+            axis: _Axis.child,
+            tag: '.',
+            predicates: [],
+            isSelf: true,
+          ),
+        );
       } else {
-        steps.add(_XPathStep(
-          axis: axis,
-          tag: tag,
-          predicates: predicates,
-        ));
+        steps.add(_XPathStep(axis: axis, tag: tag, predicates: predicates));
       }
     }
 
@@ -299,10 +297,7 @@ class TinyXPath {
 enum _Axis { child, descendant }
 
 class _ParsedXPath {
-  const _ParsedXPath({
-    required this.steps,
-    this.trailingAttr,
-  });
+  const _ParsedXPath({required this.steps, this.trailingAttr});
 
   final List<_XPathStep> steps;
   final String? trailingAttr;

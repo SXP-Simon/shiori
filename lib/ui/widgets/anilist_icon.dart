@@ -4,21 +4,13 @@ import 'package:flutter/material.dart';
 class ShioriIcons {
   const ShioriIcons._();
 
-  static const IconData anilist = IconData(
-    0xE900,
-    fontFamily: 'ShioriIcons',
-  );
+  static const IconData anilist = IconData(0xE900, fontFamily: 'ShioriIcons');
 }
 
 /// Crisp geometric AniList "AL" emblem rendered with theme-harmonized colors
 /// so AniList entry points are immediately recognizable without clashing hues.
 class AniListIcon extends StatelessWidget {
-  const AniListIcon({
-    super.key,
-    this.size = 18,
-    this.color,
-    this.accentColor,
-  });
+  const AniListIcon({super.key, this.size = 18, this.color, this.accentColor});
 
   final double size;
   final Color? color;
@@ -41,10 +33,7 @@ class AniListIcon extends StatelessWidget {
 
 /// Framed badge wrapper matching [PrismGlyphBadge] geometry for Settings / lists.
 class AniListGlyphBadge extends StatelessWidget {
-  const AniListGlyphBadge({
-    super.key,
-    this.size = 38,
-  });
+  const AniListGlyphBadge({super.key, this.size = 38});
 
   final double size;
 
@@ -73,10 +62,7 @@ class AniListGlyphBadge extends StatelessWidget {
 }
 
 class _AniListMarkPainter extends CustomPainter {
-  const _AniListMarkPainter({
-    required this.primary,
-    required this.secondary,
-  });
+  const _AniListMarkPainter({required this.primary, required this.secondary});
 
   final Color primary;
   final Color secondary;

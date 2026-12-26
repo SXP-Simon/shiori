@@ -34,9 +34,9 @@ class UpdateController extends ChangeNotifier {
     UpdateHost? host,
     UpdateRepository? repository,
     Future<SharedPreferences> Function()? preferences,
-  })  : host = host ?? NativeUpdateHost(),
-        repository = repository ?? UpdateRepository(),
-        _preferences = preferences ?? SharedPreferences.getInstance;
+  }) : host = host ?? NativeUpdateHost(),
+       repository = repository ?? UpdateRepository(),
+       _preferences = preferences ?? SharedPreferences.getInstance;
 
   static const String autoCheckKey = 'shiori.updates.autoCheck';
   static const String includePrereleaseKey = 'shiori.updates.includePrerelease';
@@ -232,7 +232,11 @@ class UpdateController extends ChangeNotifier {
   Future<void> downloadAndOpen({bool autoOpen = true}) async {
     final targetRelease = release;
     final currentApp = installed;
-    if (busy || opening || _disposed || targetRelease == null || currentApp == null) {
+    if (busy ||
+        opening ||
+        _disposed ||
+        targetRelease == null ||
+        currentApp == null) {
       return;
     }
 
@@ -257,19 +261,15 @@ class UpdateController extends ChangeNotifier {
       _emit();
 
       var lastEmitMs = 0;
-      final path = await host.download(
-        verified,
-        cancellation,
-        (got, expected) {
-          received = got;
-          if (expected > 0) total = expected;
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (now - lastEmitMs >= 120 || got >= total) {
-            lastEmitMs = now;
-            _emit();
-          }
-        },
-      );
+      final path = await host.download(verified, cancellation, (got, expected) {
+        received = got;
+        if (expected > 0) total = expected;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - lastEmitMs >= 120 || got >= total) {
+          lastEmitMs = now;
+          _emit();
+        }
+      });
       if (_disposed) return;
       cancellation.check();
 

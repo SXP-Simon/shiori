@@ -51,13 +51,13 @@ class UpdateTarget {
 
   /// Ordered asset suffix candidates for this platform (most specific first).
   List<String> get preferredSuffixes => switch ('$os-$arch') {
-        'android-arm64-v8a' => const ['arm64-v8a.apk', 'universal.apk'],
-        'android-armeabi-v7a' => const ['universal.apk'],
-        'android-x86_64' => const ['universal.apk'],
-        'android-unknown' => const ['universal.apk'],
-        'windows-x64' => const ['windows-x64.zip'],
-        _ => const [],
-      };
+    'android-arm64-v8a' => const ['arm64-v8a.apk', 'universal.apk'],
+    'android-armeabi-v7a' => const ['universal.apk'],
+    'android-x86_64' => const ['universal.apk'],
+    'android-unknown' => const ['universal.apk'],
+    'windows-x64' => const ['windows-x64.zip'],
+    _ => const [],
+  };
 }
 
 UpdateTarget androidUpdateTarget(List<String> abis) {
@@ -107,8 +107,10 @@ class AppRelease {
   final bool isPrerelease;
   final DateTime? publishedAt;
 
-  Uri get page =>
-      Uri.https('github.com', '/$shioriReleaseRepository/releases/tag/$tagName');
+  Uri get page => Uri.https(
+    'github.com',
+    '/$shioriReleaseRepository/releases/tag/$tagName',
+  );
 
   ReleaseAsset? asset(String name) {
     final matches = assets.where((item) => item.name == name).toList();

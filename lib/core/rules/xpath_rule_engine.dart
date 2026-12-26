@@ -45,8 +45,9 @@ class XPathRuleEngine {
       final rawCover = rule.searchCover.isNotEmpty
           ? _extractCover(item, rule.searchCover)
           : '';
-      final resolvedCover =
-          rawCover.isNotEmpty ? _resolveUrl(rule.baseURL, rawCover) : '';
+      final resolvedCover = rawCover.isNotEmpty
+          ? _resolveUrl(rule.baseURL, rawCover)
+          : '';
 
       results.add(
         RuleSearchResult(
@@ -81,10 +82,10 @@ class XPathRuleEngine {
         final name = chEl.text.trim().isNotEmpty
             ? chEl.text.trim().replaceAll(RegExp(r'\s+'), ' ')
             : (chEl.attributes['title'] ??
-                    chEl.attributes['data-name'] ??
-                    chEl.attributes['data-ep'] ??
-                    '')
-                .trim();
+                      chEl.attributes['data-name'] ??
+                      chEl.attributes['data-ep'] ??
+                      '')
+                  .trim();
 
         chapters.add(
           RuleChapterItem(
@@ -142,7 +143,12 @@ class XPathRuleEngine {
     final matches = TinyXPath.queryElements(item, xpath);
     if (matches.isEmpty) return '';
     final el = matches.first;
-    for (final attr in const ['src', 'data-src', 'data-original', 'data-lazy-src']) {
+    for (final attr in const [
+      'src',
+      'data-src',
+      'data-original',
+      'data-lazy-src',
+    ]) {
       final val = el.attributes[attr]?.trim();
       if (val != null && val.isNotEmpty && !val.startsWith('data:')) {
         return val;

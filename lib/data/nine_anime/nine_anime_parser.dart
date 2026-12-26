@@ -40,26 +40,31 @@ class NineAnimeParser {
 
     // 1. Featured Bento Tiles
     final featured = <AnimeCardItem>[];
-    for (final tile
-        in doc.querySelectorAll('section.ix-bento article.ix-bento__tile')) {
+    for (final tile in doc.querySelectorAll(
+      'section.ix-bento article.ix-bento__tile',
+    )) {
       final img = tile.querySelector('img');
       final backdropRaw = _imgSrc(img);
       final posterRaw = img?.attributes['data-ix-alt']?.trim() ?? '';
       final backdropUrl = resolveUrl(backdropRaw);
-      final posterUrl =
-          posterRaw.isNotEmpty ? resolveUrl(posterRaw) : backdropUrl;
+      final posterUrl = posterRaw.isNotEmpty
+          ? resolveUrl(posterRaw)
+          : backdropUrl;
 
-      final linkEl = tile.querySelector('a.ix-bento__hit') ??
+      final linkEl =
+          tile.querySelector('a.ix-bento__hit') ??
           tile.querySelector('h2 a') ??
           tile.querySelector('a[href*="/info/"]');
       final infoUrl = resolveUrl(linkEl?.attributes['href'] ?? '');
 
-      final flipEl = tile.querySelector('.ix-flip') ??
+      final flipEl =
+          tile.querySelector('.ix-flip') ??
           tile.querySelector('h2 a') ??
           tile.querySelector('h2');
       final titles = _extractTitles(flipEl);
 
-      final watchEl = tile.querySelector('a.ix-btn.pri') ??
+      final watchEl =
+          tile.querySelector('a.ix-btn.pri') ??
           tile.querySelector('a[href*="watch-"]');
       final directWatchUrl = resolveUrl(watchEl?.attributes['href'] ?? '');
 
@@ -90,8 +95,9 @@ class NineAnimeParser {
 
     // 2. Fresh Releases
     final fresh = <AnimeCardItem>[];
-    for (final card
-        in doc.querySelectorAll('section[data-ix-fresh] article.ix-card')) {
+    for (final card in doc.querySelectorAll(
+      'section[data-ix-fresh] article.ix-card',
+    )) {
       final parsed = _parseCardElement(card);
       if (parsed != null) fresh.add(parsed);
     }
@@ -133,7 +139,10 @@ class NineAnimeParser {
       list = decoded;
     } else if (decoded is Map) {
       final items =
-          decoded['items'] ?? decoded['data'] ?? decoded['schedule'] ?? const [];
+          decoded['items'] ??
+          decoded['data'] ??
+          decoded['schedule'] ??
+          const [];
       list = items is List ? items : const [];
     } else {
       return const [];
@@ -188,7 +197,8 @@ class NineAnimeParser {
             row.querySelector('.ix-srow__t')?.text ??
             row.querySelector('b')?.text,
       );
-      final link = row.querySelector('a[href*="/info/"]') ??
+      final link =
+          row.querySelector('a[href*="/info/"]') ??
           row.querySelector('a[href]');
       final infoUrl = resolveUrl(link?.attributes['href'] ?? '');
 
@@ -226,11 +236,11 @@ class NineAnimeParser {
     final doc = html_parser.parse(html);
     final resolvedInfoUrl = resolveUrl(infoUrl);
 
-    final backdropUrl =
-        resolveUrl(_imgSrc(doc.querySelector('.ix-cover img')));
+    final backdropUrl = resolveUrl(_imgSrc(doc.querySelector('.ix-cover img')));
     final posterUrl = resolveUrl(
-      _imgSrc(doc.querySelector('.ix-poster img'))
-          .ifEmpty(() => _imgSrc(doc.querySelector('.ix-cover img'))),
+      _imgSrc(
+        doc.querySelector('.ix-poster img'),
+      ).ifEmpty(() => _imgSrc(doc.querySelector('.ix-cover img'))),
     );
 
     final titleEl = doc.querySelector('h1.ix-flip') ?? doc.querySelector('h1');
@@ -265,7 +275,8 @@ class NineAnimeParser {
       final classes = tag.classes;
       if (classes.contains('s') || text.toUpperCase().startsWith('SUB')) {
         subCount = _parseInt(text);
-      } else if (classes.contains('d') || text.toUpperCase().startsWith('DUB')) {
+      } else if (classes.contains('d') ||
+          text.toUpperCase().startsWith('DUB')) {
         dubCount = _parseInt(text);
       } else if (RegExp(r'^\d{4}$').hasMatch(text)) {
         year = text;
@@ -275,18 +286,31 @@ class NineAnimeParser {
       } else if (RegExp(r'^\d+(\.\d+)?$').hasMatch(text) && score.isEmpty) {
         score = text;
       } else if (type.isEmpty &&
-          const {'SERIES', 'TV', 'MOVIE', 'OVA', 'ONA', 'SPECIAL', 'MUSIC'}
-              .contains(text.toUpperCase())) {
+          const {
+            'SERIES',
+            'TV',
+            'MOVIE',
+            'OVA',
+            'ONA',
+            'SPECIAL',
+            'MUSIC',
+          }.contains(text.toUpperCase())) {
         type = text;
       } else if (status.isEmpty &&
-          const {'COMPLETE', 'COMPLETED', 'AIRING', 'ONGOING', 'UPCOMING'}
-              .contains(text.toUpperCase())) {
+          const {
+            'COMPLETE',
+            'COMPLETED',
+            'AIRING',
+            'ONGOING',
+            'UPCOMING',
+          }.contains(text.toUpperCase())) {
         status = text;
       }
     }
 
     // Facts dl (#ix-t-about dl.ix-facts)
-    final factsDl = doc.querySelector('#ix-t-about dl.ix-facts') ??
+    final factsDl =
+        doc.querySelector('#ix-t-about dl.ix-facts') ??
         doc.querySelector('dl.ix-facts');
     if (factsDl != null) {
       final dts = factsDl.querySelectorAll('dt');
@@ -426,10 +450,12 @@ class NineAnimeParser {
       final number = parsedEp > 0 ? parsedEp : episodes.length + 1;
       final rawName = (epEl.attributes['data-name'] ?? '').trim();
       final title = rawName.isNotEmpty ? rawName : 'Episode $number';
-      final hasSub = epEl.querySelector('.ix-tag.s') != null ||
+      final hasSub =
+          epEl.querySelector('.ix-tag.s') != null ||
           epEl.querySelector('i.s') != null ||
           epEl.querySelector('.ix-tag.d') == null;
-      final hasDub = epEl.querySelector('.ix-tag.d') != null ||
+      final hasDub =
+          epEl.querySelector('.ix-tag.d') != null ||
           epEl.querySelector('i.d') != null;
 
       episodes.add(
@@ -456,7 +482,8 @@ class NineAnimeParser {
     final orderRows = doc.querySelectorAll('#ix-t-order tbody tr');
     for (var i = 0; i < orderRows.length; i++) {
       final row = orderRows[i];
-      final link = row.querySelector('a[href*="/info/"]') ??
+      final link =
+          row.querySelector('a[href*="/info/"]') ??
           row.querySelector('a[href]');
       final rowUrl = resolveUrl(link?.attributes['href'] ?? '');
       final rowTitle = _cleanText(
@@ -480,8 +507,14 @@ class NineAnimeParser {
         if (rowYear.isEmpty && RegExp(r'^(19|20)\d{2}$').hasMatch(ct)) {
           rowYear = ct;
         } else if (rowType.isEmpty &&
-            const {'TV', 'MOVIE', 'OVA', 'ONA', 'SPECIAL', 'MUSIC'}
-                .contains(ct.toUpperCase())) {
+            const {
+              'TV',
+              'MOVIE',
+              'OVA',
+              'ONA',
+              'SPECIAL',
+              'MUSIC',
+            }.contains(ct.toUpperCase())) {
           rowType = ct.toUpperCase();
         } else if (rowEps.isEmpty &&
             RegExp(r'^\d+\s*ep', caseSensitive: false).hasMatch(ct)) {
@@ -489,7 +522,8 @@ class NineAnimeParser {
         }
       }
 
-      final isCurrent = row.classes.contains('is-now') ||
+      final isCurrent =
+          row.classes.contains('is-now') ||
           row.classes.contains('current') ||
           row.classes.contains('active') ||
           (rowUrl.isNotEmpty &&
@@ -511,8 +545,7 @@ class NineAnimeParser {
 
     // Similar (#ix-t-similar article.ix-card)
     final similar = <AnimeCardItem>[];
-    for (final card
-        in doc.querySelectorAll('#ix-t-similar article.ix-card')) {
+    for (final card in doc.querySelectorAll('#ix-t-similar article.ix-card')) {
       final parsed = _parseCardElement(card);
       if (parsed != null) similar.add(parsed);
     }
@@ -574,10 +607,11 @@ class NineAnimeParser {
   }
 
   AnimeCardItem? _parseRankItem(Element el, {required int defaultRank}) {
-    final link = el.querySelector('a[href*="/info/"]') ??
-        el.querySelector('a[href]');
+    final link =
+        el.querySelector('a[href*="/info/"]') ?? el.querySelector('a[href]');
     final infoUrl = resolveUrl(link?.attributes['href'] ?? '');
-    final flip = el.querySelector('.ix-flip') ??
+    final flip =
+        el.querySelector('.ix-flip') ??
         el.querySelector('h3 a') ??
         el.querySelector('h4 a') ??
         link;
@@ -586,10 +620,12 @@ class NineAnimeParser {
 
     final posterUrl = resolveUrl(_imgSrc(el.querySelector('img')));
     final epText = _cleanText(el.querySelector('.ep')?.text);
-    final subCount = _parseInt(el.querySelector('.tg i.s')?.text ??
-        el.querySelector('i.s')?.text);
-    final dubCount = _parseInt(el.querySelector('.tg i.d')?.text ??
-        el.querySelector('i.d')?.text);
+    final subCount = _parseInt(
+      el.querySelector('.tg i.s')?.text ?? el.querySelector('i.s')?.text,
+    );
+    final dubCount = _parseInt(
+      el.querySelector('.tg i.d')?.text ?? el.querySelector('i.d')?.text,
+    );
     final meta = _cleanText(el.querySelector('small')?.text);
     final ref = el.attributes['data-deck-ref']?.trim() ?? '';
 
@@ -610,20 +646,23 @@ class NineAnimeParser {
 
   AnimeCardItem? _parseCardElement(Element card) {
     final posterUrl = resolveUrl(
-      _imgSrc(card.querySelector('.ix-card__art img') ??
-          card.querySelector('img')),
+      _imgSrc(
+        card.querySelector('.ix-card__art img') ?? card.querySelector('img'),
+      ),
     );
     final latestEp = _cleanText(card.querySelector('.ep')?.text);
     final subCount = _parseInt(card.querySelector('.tg i.s')?.text);
     final dubCount = _parseInt(card.querySelector('.tg i.d')?.text);
 
-    final link = card.querySelector('.ix-card__name a[href]') ??
+    final link =
+        card.querySelector('.ix-card__name a[href]') ??
         card.querySelector('a.ix-card__hit[href]') ??
         card.querySelector('h3 a[href]') ??
         card.querySelector('a[href*="/info/"]');
     final infoUrl = resolveUrl(link?.attributes['href'] ?? '');
 
-    final flip = card.querySelector('.ix-flip') ??
+    final flip =
+        card.querySelector('.ix-flip') ??
         card.querySelector('.ix-card__name a') ??
         card.querySelector('h3 a') ??
         link;
@@ -661,7 +700,12 @@ class NineAnimeParser {
 
   static String _imgSrc(Element? img) {
     if (img == null) return '';
-    for (final attr in const ['src', 'data-src', 'data-original', 'data-lazy-src']) {
+    for (final attr in const [
+      'src',
+      'data-src',
+      'data-original',
+      'data-lazy-src',
+    ]) {
       final v = img.attributes[attr]?.trim();
       if (v != null && v.isNotEmpty && !v.startsWith('data:')) {
         return v;
@@ -683,9 +727,7 @@ class NineAnimeParser {
 
   static DateTime _parseJstDateTime(String dateJst, String timeJst) {
     final timeMatch = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(timeJst);
-    final hh = timeMatch != null
-        ? timeMatch.group(1)!.padLeft(2, '0')
-        : '00';
+    final hh = timeMatch != null ? timeMatch.group(1)!.padLeft(2, '0') : '00';
     final mm = timeMatch != null ? timeMatch.group(2)! : '00';
     final parsed = DateTime.tryParse('${dateJst}T$hh:$mm:00+09:00');
     if (parsed != null) return parsed.toUtc();

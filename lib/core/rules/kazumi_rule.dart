@@ -43,29 +43,31 @@ class KazumiRule {
   final bool builtIn;
 
   Map<String, dynamic> toJson() => {
-        'api': api,
-        'type': type,
-        'name': name,
-        'version': version,
-        'muliSources': muliSources,
-        'useWebview': useWebview,
-        'useNativePlayer': useNativePlayer,
-        'adBlocker': adBlocker,
-        'userAgent': userAgent,
-        'baseURL': baseURL,
-        'searchURL': searchURL,
-        'searchList': searchList,
-        'searchName': searchName,
-        'searchResult': searchResult,
-        if (searchCover.isNotEmpty) 'searchCover': searchCover,
-        'chapterRoads': chapterRoads,
-        'chapterResult': chapterResult,
-      };
+    'api': api,
+    'type': type,
+    'name': name,
+    'version': version,
+    'muliSources': muliSources,
+    'useWebview': useWebview,
+    'useNativePlayer': useNativePlayer,
+    'adBlocker': adBlocker,
+    'userAgent': userAgent,
+    'baseURL': baseURL,
+    'searchURL': searchURL,
+    'searchList': searchList,
+    'searchName': searchName,
+    'searchResult': searchResult,
+    if (searchCover.isNotEmpty) 'searchCover': searchCover,
+    'chapterRoads': chapterRoads,
+    'chapterResult': chapterResult,
+  };
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
-  factory KazumiRule.fromJson(Map<String, dynamic> json,
-      {bool builtIn = false}) {
+  factory KazumiRule.fromJson(
+    Map<String, dynamic> json, {
+    bool builtIn = false,
+  }) {
     return KazumiRule(
       api: (json['api'] ?? '5').toString(),
       type: (json['type'] ?? 'anime').toString(),
@@ -102,10 +104,7 @@ class RuleSearchResult {
 }
 
 class RuleChapterItem {
-  const RuleChapterItem({
-    required this.name,
-    required this.url,
-  });
+  const RuleChapterItem({required this.name, required this.url});
 
   final String name;
   final String url;

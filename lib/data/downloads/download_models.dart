@@ -23,16 +23,16 @@ class CachedSubtitle {
   final String localPath;
 
   Map<String, dynamic> toJson() => {
-        'label': label,
-        'lang': lang,
-        'localPath': localPath,
-      };
+    'label': label,
+    'lang': lang,
+    'localPath': localPath,
+  };
 
   factory CachedSubtitle.fromJson(Map<String, dynamic> json) => CachedSubtitle(
-        label: (json['label'] ?? '').toString(),
-        lang: (json['lang'] ?? '').toString(),
-        localPath: (json['localPath'] ?? '').toString(),
-      );
+    label: (json['label'] ?? '').toString(),
+    lang: (json['lang'] ?? '').toString(),
+    localPath: (json['localPath'] ?? '').toString(),
+  );
 }
 
 class DownloadTaskRecord {
@@ -118,56 +118,55 @@ class DownloadTaskRecord {
     List<CachedSubtitle>? subtitles,
     String? errorMessage,
     int? updatedAtMs,
-  }) =>
-      DownloadTaskRecord(
-        id: id,
-        animeSlug: animeSlug,
-        infoUrl: infoUrl,
-        enTitle: enTitle,
-        jpTitle: jpTitle,
-        posterUrl: posterUrl,
-        backdropUrl: backdropUrl,
-        episodeNumber: episodeNumber,
-        episodeTitle: episodeTitle,
-        watchUrl: watchUrl,
-        audio: audio,
-        status: status ?? this.status,
-        progress: progress ?? this.progress,
-        downloadedSegments: downloadedSegments ?? this.downloadedSegments,
-        totalSegments: totalSegments ?? this.totalSegments,
-        bytesDownloaded: bytesDownloaded ?? this.bytesDownloaded,
-        localDirPath: localDirPath ?? this.localDirPath,
-        localPlaylistPath: localPlaylistPath ?? this.localPlaylistPath,
-        subtitles: subtitles ?? this.subtitles,
-        errorMessage: errorMessage ?? this.errorMessage,
-        createdAtMs: createdAtMs,
-        updatedAtMs: updatedAtMs ?? this.updatedAtMs,
-      );
+  }) => DownloadTaskRecord(
+    id: id,
+    animeSlug: animeSlug,
+    infoUrl: infoUrl,
+    enTitle: enTitle,
+    jpTitle: jpTitle,
+    posterUrl: posterUrl,
+    backdropUrl: backdropUrl,
+    episodeNumber: episodeNumber,
+    episodeTitle: episodeTitle,
+    watchUrl: watchUrl,
+    audio: audio,
+    status: status ?? this.status,
+    progress: progress ?? this.progress,
+    downloadedSegments: downloadedSegments ?? this.downloadedSegments,
+    totalSegments: totalSegments ?? this.totalSegments,
+    bytesDownloaded: bytesDownloaded ?? this.bytesDownloaded,
+    localDirPath: localDirPath ?? this.localDirPath,
+    localPlaylistPath: localPlaylistPath ?? this.localPlaylistPath,
+    subtitles: subtitles ?? this.subtitles,
+    errorMessage: errorMessage ?? this.errorMessage,
+    createdAtMs: createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'animeSlug': animeSlug,
-        'infoUrl': infoUrl,
-        'enTitle': enTitle,
-        'jpTitle': jpTitle,
-        'posterUrl': posterUrl,
-        'backdropUrl': backdropUrl,
-        'episodeNumber': episodeNumber,
-        'episodeTitle': episodeTitle,
-        'watchUrl': watchUrl,
-        'audio': audio.name,
-        'status': status.name,
-        'progress': progress,
-        'downloadedSegments': downloadedSegments,
-        'totalSegments': totalSegments,
-        'bytesDownloaded': bytesDownloaded,
-        'localDirPath': localDirPath,
-        'localPlaylistPath': localPlaylistPath,
-        'subtitles': subtitles.map((e) => e.toJson()).toList(),
-        'errorMessage': errorMessage,
-        'createdAtMs': createdAtMs,
-        'updatedAtMs': updatedAtMs,
-      };
+    'id': id,
+    'animeSlug': animeSlug,
+    'infoUrl': infoUrl,
+    'enTitle': enTitle,
+    'jpTitle': jpTitle,
+    'posterUrl': posterUrl,
+    'backdropUrl': backdropUrl,
+    'episodeNumber': episodeNumber,
+    'episodeTitle': episodeTitle,
+    'watchUrl': watchUrl,
+    'audio': audio.name,
+    'status': status.name,
+    'progress': progress,
+    'downloadedSegments': downloadedSegments,
+    'totalSegments': totalSegments,
+    'bytesDownloaded': bytesDownloaded,
+    'localDirPath': localDirPath,
+    'localPlaylistPath': localPlaylistPath,
+    'subtitles': subtitles.map((e) => e.toJson()).toList(),
+    'errorMessage': errorMessage,
+    'createdAtMs': createdAtMs,
+    'updatedAtMs': updatedAtMs,
+  };
 
   factory DownloadTaskRecord.fromJson(Map<String, dynamic> json) {
     final rawStatus = (json['status'] ?? 'failed').toString();
@@ -178,9 +177,9 @@ class DownloadTaskRecord {
     final rawSubs = json['subtitles'];
     final subs = rawSubs is List
         ? rawSubs
-            .whereType<Map>()
-            .map((e) => CachedSubtitle.fromJson(Map<String, dynamic>.from(e)))
-            .toList()
+              .whereType<Map>()
+              .map((e) => CachedSubtitle.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
         : const <CachedSubtitle>[];
 
     return DownloadTaskRecord(
@@ -204,8 +203,9 @@ class DownloadTaskRecord {
       downloadedSegments: (json['downloadedSegments'] is int)
           ? json['downloadedSegments'] as int
           : 0,
-      totalSegments:
-          (json['totalSegments'] is int) ? json['totalSegments'] as int : 0,
+      totalSegments: (json['totalSegments'] is int)
+          ? json['totalSegments'] as int
+          : 0,
       bytesDownloaded: (json['bytesDownloaded'] is int)
           ? json['bytesDownloaded'] as int
           : 0,
@@ -213,10 +213,12 @@ class DownloadTaskRecord {
       localPlaylistPath: (json['localPlaylistPath'] ?? '').toString(),
       subtitles: subs,
       errorMessage: (json['errorMessage'] ?? '').toString(),
-      createdAtMs:
-          (json['createdAtMs'] is int) ? json['createdAtMs'] as int : 0,
-      updatedAtMs:
-          (json['updatedAtMs'] is int) ? json['updatedAtMs'] as int : 0,
+      createdAtMs: (json['createdAtMs'] is int)
+          ? json['createdAtMs'] as int
+          : 0,
+      updatedAtMs: (json['updatedAtMs'] is int)
+          ? json['updatedAtMs'] as int
+          : 0,
     );
   }
 

@@ -38,44 +38,43 @@ class AnimeCardItem {
   String titleFor(TitleLanguage lang) =>
       lang == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
 
-  String get bestArtworkUrl =>
-      backdropUrl.isNotEmpty ? backdropUrl : posterUrl;
+  String get bestArtworkUrl => backdropUrl.isNotEmpty ? backdropUrl : posterUrl;
 
   Map<String, dynamic> toJson() => {
-        'slug': slug,
-        'infoUrl': infoUrl,
-        'enTitle': enTitle,
-        'jpTitle': jpTitle,
-        'posterUrl': posterUrl,
-        'backdropUrl': backdropUrl,
-        'latestEp': latestEp,
-        'subCount': subCount,
-        'dubCount': dubCount,
-        'meta': meta,
-        'rank': rank,
-        'directWatchUrl': directWatchUrl,
-        'ref': ref,
-      };
+    'slug': slug,
+    'infoUrl': infoUrl,
+    'enTitle': enTitle,
+    'jpTitle': jpTitle,
+    'posterUrl': posterUrl,
+    'backdropUrl': backdropUrl,
+    'latestEp': latestEp,
+    'subCount': subCount,
+    'dubCount': dubCount,
+    'meta': meta,
+    'rank': rank,
+    'directWatchUrl': directWatchUrl,
+    'ref': ref,
+  };
 
   factory AnimeCardItem.fromJson(Map<String, dynamic> json) => AnimeCardItem(
-        slug: (json['slug'] ?? '').toString(),
-        infoUrl: (json['infoUrl'] ?? '').toString(),
-        enTitle: (json['enTitle'] ?? '').toString(),
-        jpTitle: (json['jpTitle'] ?? '').toString(),
-        posterUrl: (json['posterUrl'] ?? '').toString(),
-        backdropUrl: (json['backdropUrl'] ?? '').toString(),
-        latestEp: (json['latestEp'] ?? '').toString(),
-        subCount: (json['subCount'] is int)
-            ? json['subCount'] as int
-            : int.tryParse('${json['subCount'] ?? 0}') ?? 0,
-        dubCount: (json['dubCount'] is int)
-            ? json['dubCount'] as int
-            : int.tryParse('${json['dubCount'] ?? 0}') ?? 0,
-        meta: (json['meta'] ?? '').toString(),
-        rank: json['rank'] is int ? json['rank'] as int : null,
-        directWatchUrl: (json['directWatchUrl'] ?? '').toString(),
-        ref: (json['ref'] ?? '').toString(),
-      );
+    slug: (json['slug'] ?? '').toString(),
+    infoUrl: (json['infoUrl'] ?? '').toString(),
+    enTitle: (json['enTitle'] ?? '').toString(),
+    jpTitle: (json['jpTitle'] ?? '').toString(),
+    posterUrl: (json['posterUrl'] ?? '').toString(),
+    backdropUrl: (json['backdropUrl'] ?? '').toString(),
+    latestEp: (json['latestEp'] ?? '').toString(),
+    subCount: (json['subCount'] is int)
+        ? json['subCount'] as int
+        : int.tryParse('${json['subCount'] ?? 0}') ?? 0,
+    dubCount: (json['dubCount'] is int)
+        ? json['dubCount'] as int
+        : int.tryParse('${json['dubCount'] ?? 0}') ?? 0,
+    meta: (json['meta'] ?? '').toString(),
+    rank: json['rank'] is int ? json['rank'] as int : null,
+    directWatchUrl: (json['directWatchUrl'] ?? '').toString(),
+    ref: (json['ref'] ?? '').toString(),
+  );
 }
 
 class HomeFeed {
@@ -95,18 +94,18 @@ class HomeFeed {
       featured.isEmpty && fresh.isEmpty && topWeek.isEmpty && topAll.isEmpty;
 
   Map<String, dynamic> toJson() => {
-        'featured': featured.map((e) => e.toJson()).toList(),
-        'fresh': fresh.map((e) => e.toJson()).toList(),
-        'topWeek': topWeek.map((e) => e.toJson()).toList(),
-        'topAll': topAll.map((e) => e.toJson()).toList(),
-      };
+    'featured': featured.map((e) => e.toJson()).toList(),
+    'fresh': fresh.map((e) => e.toJson()).toList(),
+    'topWeek': topWeek.map((e) => e.toJson()).toList(),
+    'topAll': topAll.map((e) => e.toJson()).toList(),
+  };
 
   factory HomeFeed.fromJson(Map<String, dynamic> json) => HomeFeed(
-        featured: _decodeCardList(json['featured']),
-        fresh: _decodeCardList(json['fresh']),
-        topWeek: _decodeCardList(json['topWeek']),
-        topAll: _decodeCardList(json['topAll']),
-      );
+    featured: _decodeCardList(json['featured']),
+    fresh: _decodeCardList(json['fresh']),
+    topWeek: _decodeCardList(json['topWeek']),
+    topAll: _decodeCardList(json['topAll']),
+  );
 
   static List<AnimeCardItem> _decodeCardList(Object? raw) {
     if (raw is! List) return const [];
@@ -200,18 +199,17 @@ class BrowseFilter {
     String? sort,
     Set<String>? genres,
     int? page,
-  }) =>
-      BrowseFilter(
-        query: query ?? this.query,
-        type: type ?? this.type,
-        status: status ?? this.status,
-        language: language ?? this.language,
-        year: year ?? this.year,
-        season: season ?? this.season,
-        sort: sort ?? this.sort,
-        genres: genres ?? this.genres,
-        page: page ?? this.page,
-      );
+  }) => BrowseFilter(
+    query: query ?? this.query,
+    type: type ?? this.type,
+    status: status ?? this.status,
+    language: language ?? this.language,
+    year: year ?? this.year,
+    season: season ?? this.season,
+    sort: sort ?? this.sort,
+    genres: genres ?? this.genres,
+    page: page ?? this.page,
+  );
 }
 
 class EpisodeItem {
@@ -333,18 +331,18 @@ class AnimeDetail {
       lang == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
 
   AnimeCardItem toCardItem() => AnimeCardItem(
-        slug: slug,
-        infoUrl: infoUrl,
-        enTitle: enTitle,
-        jpTitle: jpTitle,
-        posterUrl: posterUrl,
-        backdropUrl: backdropUrl,
-        latestEp: episodes.isNotEmpty ? 'EP ${episodes.last.number}' : '',
-        subCount: subCount,
-        dubCount: dubCount,
-        meta: [type, year].where((e) => e.isNotEmpty).join(' · '),
-        directWatchUrl: episodes.isNotEmpty ? episodes.first.watchUrl : '',
-      );
+    slug: slug,
+    infoUrl: infoUrl,
+    enTitle: enTitle,
+    jpTitle: jpTitle,
+    posterUrl: posterUrl,
+    backdropUrl: backdropUrl,
+    latestEp: episodes.isNotEmpty ? 'EP ${episodes.last.number}' : '',
+    subCount: subCount,
+    dubCount: dubCount,
+    meta: [type, year].where((e) => e.isNotEmpty).join(' · '),
+    directWatchUrl: episodes.isNotEmpty ? episodes.first.watchUrl : '',
+  );
 }
 
 class SubtitleItem {
@@ -361,11 +359,11 @@ class SubtitleItem {
   final String? vttData;
 
   SubtitleItem copyWith({String? vttData}) => SubtitleItem(
-        label: label,
-        lang: lang,
-        url: url,
-        vttData: vttData ?? this.vttData,
-      );
+    label: label,
+    lang: lang,
+    url: url,
+    vttData: vttData ?? this.vttData,
+  );
 }
 
 class HlsStreamSource {
@@ -489,67 +487,66 @@ class WatchProgress {
     AudioTrack? audio,
     int? updatedAtMs,
     Set<int>? watchedEpisodes,
-  }) =>
-      WatchProgress(
-        slug: slug,
-        infoUrl: infoUrl,
-        enTitle: enTitle,
-        jpTitle: jpTitle,
-        posterUrl: posterUrl,
-        backdropUrl: backdropUrl,
-        episodeNumber: episodeNumber ?? this.episodeNumber,
-        episodeWatchUrl: episodeWatchUrl ?? this.episodeWatchUrl,
-        positionSeconds: positionSeconds ?? this.positionSeconds,
-        durationSeconds: durationSeconds ?? this.durationSeconds,
-        audio: audio ?? this.audio,
-        updatedAtMs: updatedAtMs ?? this.updatedAtMs,
-        watchedEpisodes: watchedEpisodes ?? this.watchedEpisodes,
-      );
+  }) => WatchProgress(
+    slug: slug,
+    infoUrl: infoUrl,
+    enTitle: enTitle,
+    jpTitle: jpTitle,
+    posterUrl: posterUrl,
+    backdropUrl: backdropUrl,
+    episodeNumber: episodeNumber ?? this.episodeNumber,
+    episodeWatchUrl: episodeWatchUrl ?? this.episodeWatchUrl,
+    positionSeconds: positionSeconds ?? this.positionSeconds,
+    durationSeconds: durationSeconds ?? this.durationSeconds,
+    audio: audio ?? this.audio,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    watchedEpisodes: watchedEpisodes ?? this.watchedEpisodes,
+  );
 
   Map<String, dynamic> toJson() => {
-        'slug': slug,
-        'infoUrl': infoUrl,
-        'enTitle': enTitle,
-        'jpTitle': jpTitle,
-        'posterUrl': posterUrl,
-        'backdropUrl': backdropUrl,
-        'episodeNumber': episodeNumber,
-        'episodeWatchUrl': episodeWatchUrl,
-        'positionSeconds': positionSeconds,
-        'durationSeconds': durationSeconds,
-        'audio': audio.name,
-        'updatedAtMs': updatedAtMs,
-        'watchedEpisodes': watchedEpisodes.toList()..sort(),
-      };
+    'slug': slug,
+    'infoUrl': infoUrl,
+    'enTitle': enTitle,
+    'jpTitle': jpTitle,
+    'posterUrl': posterUrl,
+    'backdropUrl': backdropUrl,
+    'episodeNumber': episodeNumber,
+    'episodeWatchUrl': episodeWatchUrl,
+    'positionSeconds': positionSeconds,
+    'durationSeconds': durationSeconds,
+    'audio': audio.name,
+    'updatedAtMs': updatedAtMs,
+    'watchedEpisodes': watchedEpisodes.toList()..sort(),
+  };
 
   factory WatchProgress.fromJson(Map<String, dynamic> json) => WatchProgress(
-        slug: (json['slug'] ?? '').toString(),
-        infoUrl: (json['infoUrl'] ?? '').toString(),
-        enTitle: (json['enTitle'] ?? '').toString(),
-        jpTitle: (json['jpTitle'] ?? '').toString(),
-        posterUrl: (json['posterUrl'] ?? '').toString(),
-        backdropUrl: (json['backdropUrl'] ?? '').toString(),
-        episodeNumber: (json['episodeNumber'] is int)
-            ? json['episodeNumber'] as int
-            : int.tryParse('${json['episodeNumber'] ?? 1}') ?? 1,
-        episodeWatchUrl: (json['episodeWatchUrl'] ?? '').toString(),
-        positionSeconds: (json['positionSeconds'] is int)
-            ? json['positionSeconds'] as int
-            : int.tryParse('${json['positionSeconds'] ?? 0}') ?? 0,
-        durationSeconds: (json['durationSeconds'] is int)
-            ? json['durationSeconds'] as int
-            : int.tryParse('${json['durationSeconds'] ?? 0}') ?? 0,
-        audio: json['audio'] == 'dub' ? AudioTrack.dub : AudioTrack.sub,
-        updatedAtMs: (json['updatedAtMs'] is int)
-            ? json['updatedAtMs'] as int
-            : int.tryParse('${json['updatedAtMs'] ?? 0}') ?? 0,
-        watchedEpisodes: (json['watchedEpisodes'] is List)
-            ? (json['watchedEpisodes'] as List)
-                .map((e) => int.tryParse('$e'))
-                .whereType<int>()
-                .toSet()
-            : const <int>{},
-      );
+    slug: (json['slug'] ?? '').toString(),
+    infoUrl: (json['infoUrl'] ?? '').toString(),
+    enTitle: (json['enTitle'] ?? '').toString(),
+    jpTitle: (json['jpTitle'] ?? '').toString(),
+    posterUrl: (json['posterUrl'] ?? '').toString(),
+    backdropUrl: (json['backdropUrl'] ?? '').toString(),
+    episodeNumber: (json['episodeNumber'] is int)
+        ? json['episodeNumber'] as int
+        : int.tryParse('${json['episodeNumber'] ?? 1}') ?? 1,
+    episodeWatchUrl: (json['episodeWatchUrl'] ?? '').toString(),
+    positionSeconds: (json['positionSeconds'] is int)
+        ? json['positionSeconds'] as int
+        : int.tryParse('${json['positionSeconds'] ?? 0}') ?? 0,
+    durationSeconds: (json['durationSeconds'] is int)
+        ? json['durationSeconds'] as int
+        : int.tryParse('${json['durationSeconds'] ?? 0}') ?? 0,
+    audio: json['audio'] == 'dub' ? AudioTrack.dub : AudioTrack.sub,
+    updatedAtMs: (json['updatedAtMs'] is int)
+        ? json['updatedAtMs'] as int
+        : int.tryParse('${json['updatedAtMs'] ?? 0}') ?? 0,
+    watchedEpisodes: (json['watchedEpisodes'] is List)
+        ? (json['watchedEpisodes'] as List)
+              .map((e) => int.tryParse('$e'))
+              .whereType<int>()
+              .toSet()
+        : const <int>{},
+  );
 
   static String encodeMap(Map<String, WatchProgress> map) =>
       jsonEncode(map.map((k, v) => MapEntry(k, v.toJson())));

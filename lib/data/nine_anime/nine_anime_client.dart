@@ -6,11 +6,9 @@ import 'package:shiori/models/anime_models.dart';
 /// HTTP client for scraping https://9anime.ms with mobile Chrome User-Agent,
 /// 15s connect/receive timeouts, and 1 automatic retry on transient errors.
 class NineAnimeClient {
-  NineAnimeClient({
-    Dio? dio,
-    NineAnimeParser? parser,
-  })  : _dio = dio ?? _createDefaultDio(),
-        _parser = parser ?? const NineAnimeParser();
+  NineAnimeClient({Dio? dio, NineAnimeParser? parser})
+    : _dio = dio ?? _createDefaultDio(),
+      _parser = parser ?? const NineAnimeParser();
 
   static const String baseUrl = NineAnimeParser.baseUrl;
 
@@ -72,10 +70,7 @@ class NineAnimeClient {
   Future<List<AnimeCardItem>> search(String query, {int page = 1}) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
-    final params = <String, dynamic>{
-      'q': trimmed,
-      if (page > 1) 'page': page,
-    };
+    final params = <String, dynamic>{'q': trimmed, if (page > 1) 'page': page};
     final response = await _getWithRetry(
       '$baseUrl/search',
       queryParameters: params,
@@ -150,15 +145,13 @@ class NineAnimeClient {
           queryParameters: queryParameters,
           options: Options(
             responseType: ResponseType.plain,
-            headers: {
-              'User-Agent': mobileUserAgent,
-              ...?headers,
-            },
+            headers: {'User-Agent': mobileUserAgent, ...?headers},
           ),
         );
       } on DioException catch (e) {
         lastError = e;
-        final isTransient = e.type == DioExceptionType.connectionTimeout ||
+        final isTransient =
+            e.type == DioExceptionType.connectionTimeout ||
             e.type == DioExceptionType.receiveTimeout ||
             e.type == DioExceptionType.sendTimeout ||
             e.type == DioExceptionType.connectionError ||
