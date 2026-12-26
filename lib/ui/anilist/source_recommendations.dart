@@ -1,0 +1,317 @@
+import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/anilist_icon.dart';
+
+import 'catalog.dart';
+import 'common.dart';
+import 'discover.dart';
+import 'navigation.dart';
+
+/// Shared by the original detail page and both layouts of the player. Never
+/// use the results of a similarity search for a tracking or voting target.
+class AniListSourceRecommendations extends StatefulWidget {
+  const AniListSourceRecommendations({
+    super.key,
+    required this.controller,
+    required this.media,
+    required this.fallback,
+    required this.onOpenSource,
+    this.beforeOpen,
+    this.onRetry,
+    this.sourceTitle = '',
+    this.resolving = false,
+    this.inset = 0,
+    this.compact = false,
+  });
+
+  final AppController controller;
+  final AniListMediaInfo? media;
+  final List<AnimeCardItem> fallback;
+  final ValueChanged<AnimeCardItem> onOpenSource;
+  final VoidCallback? beforeOpen;
+  final VoidCallback? onRetry;
+  final String sourceTitle;
+  final bool resolving;
+  final double inset;
+  final bool compact;
+
+  @override
+  State<AniListSourceRecommendations> createState() =>
+      _AniListSourceRecommendationsState();
+}
+
+class _AniListSourceRecommendationsState
+    extends State<AniListSourceRecommendations> {
+  Future<List<AniListRelatedItem>>? _similar;
+  AniListMediaInfo? _preview;
+  AniListMediaInfo? get _media => widget.media ?? _preview;
+  int _generation = 0;
+  bool _choosing = false;
+
+  // Local to this shelf. A manual preview is never sent to playback,
+  // account tracking, the source archive or a subsequent release.
+  Future<void> _choose() async {
+    if (_choosing || widget.media != null || widget.resolving) return;
+    final generation = ++_generation;
+    bool current() => mounted && generation == _generation;
+    widget.beforeOpen?.call();
+    final controller = widget.controller;
+    final title = widget.sourceTitle;
+    final choice = await Navigator.of(context).push<AniListRef>(
+      MaterialPageRoute(
+        builder: (picker) => AniListPageScaffold(
+          title: '选择动画查看推荐',
+          child: AniListDiscover(
+            controller: controller,
+            initialQuery: {'search': title},
+            previewAnimeOnly: true,
+            onSelectMedia: (work) => Navigator.pop(picker, work.ref),
+          ),
+        ),
+      ),
+    );
+    if (!current() || choice == null || choice.kind != AniListKind.anime) {
+      return;
+    }
+    setState(() => _choosing = true);
+    try {
+      final match = await widget.controller.anilist.fetchMedia(
+        id: choice.id,
+        includeRecommendations: true,
+      );
+      if (!current()) return;
+      if (match == null ||
+          match.id != choice.id ||
+          match.isManga ||
+          match.isAdult) {
+        throw StateError('未找到对应的动画作品');
+      }
+      setState(() {
+        _preview = match;
+        _load();
+      });
+    } catch (e) {
+      if (mounted && generation == _generation) {
+        aniListToast(context, aniListError(e));
+      }
+    } finally {
+      if (current()) setState(() => _choosing = false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(AniListSourceRecommendations oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.sourceTitle != oldWidget.sourceTitle ||
+        widget.resolving != oldWidget.resolving ||
+        widget.media?.id != oldWidget.media?.id ||
+        widget.media?.recommendations.isEmpty !=
+            oldWidget.media?.recommendations.isEmpty ||
+        widget.controller != oldWidget.controller) {
+      _generation++;
+      _preview = null;
+      _choosing = false;
+      _load();
+    }
+  }
+
+  void _load() {
+    final media = _media;
+    _similar =
+        media != null &&
+            media.recommendations.isEmpty &&
+            (media.tags.isNotEmpty || media.genres.isNotEmpty)
+        ? widget.controller.anilist.fetchSimilarAnime(media)
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller.aniListSession,
+    builder: (context, _) => _buildShelf(),
+  );
+
+  Widget _buildShelf() {
+    final media = _media;
+    final votes = media == null
+        ? const <AniListRelatedItem>[]
+        : widget.controller.aniListSession.recommended(media);
+    if (_similar == null) {
+      return _shelf(
+        votes,
+        community: votes.isNotEmpty,
+        loading: _choosing || widget.resolving,
+        retry: widget.onRetry,
+      );
+    }
+    return FutureBuilder<List<AniListRelatedItem>>(
+      key: ObjectKey(_similar),
+      future: _similar,
+      builder: (context, snapshot) => votes.isNotEmpty
+          ? _shelf(votes, community: true)
+          : _shelf(
+              snapshot.data ?? const [],
+              loading: snapshot.connectionState == ConnectionState.waiting,
+              retry: snapshot.hasError ? () => setState(_load) : null,
+            ),
+    );
+  }
+
+  Widget _shelf(
+    List<AniListRelatedItem> items, {
+    bool community = false,
+    bool loading = false,
+    VoidCallback? retry,
+  }) {
+    final media = _media;
+    final source = items.isEmpty && widget.fallback.isNotEmpty;
+    final canChoose =
+        media == null && !loading && widget.sourceTitle.trim().isNotEmpty;
+    final count = source ? widget.fallback.length : items.length;
+    if (count == 0 &&
+        media == null &&
+        retry == null &&
+        !canChoose &&
+        !loading) {
+      return const SizedBox.shrink();
+    }
+    final inset = widget.inset;
+    final width = widget.compact ? 112.0 : 124.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, 22, inset, 14),
+          child: const NouveauWaveDivider(),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
+          child: PrismSectionHeader(
+            title: '相似推荐',
+            icon: source ? Icons.auto_awesome_rounded : ShioriIcons.anilist,
+            badge: source
+                ? '片源推荐'
+                : !community && items.isNotEmpty
+                ? 'AniList · 同题材'
+                : 'AniList',
+            trailing: retry != null
+                ? NouveauSectionLinkPill(label: '重试 AniList', onTap: retry)
+                : canChoose
+                ? NouveauSectionLinkPill(label: '查找作品', onTap: _choose)
+                : media == null ||
+                      (media.details.recommendationBlocked && !community)
+                ? null
+                : NouveauSectionLinkPill(
+                    label: community ? '全部' : '社区推荐',
+                    onTap: () {
+                      widget.beforeOpen?.call();
+                      pushAniListPage(
+                        context,
+                        AniListMediaSectionScreen(
+                          controller: widget.controller,
+                          media: media.ref,
+                          tab: AniListMediaTab.recommendations,
+                          recommendationBlocked:
+                              media.details.recommendationBlocked,
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ),
+        if (_preview != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '仅查看《${_preview!.bestTitle}》的推荐，不同步进度',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                NouveauSectionLinkPill(label: '换一部', onTap: _choose),
+              ],
+            ),
+          ),
+        if (loading)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: const LinearProgressIndicator(minHeight: 2),
+          ),
+        if (count == 0 && !loading)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: Text(
+              retry != null
+                  ? 'AniList 推荐加载失败，请稍后重试'
+                  : canChoose
+                  ? '暂未匹配到唯一作品，可手动选择动画查看推荐。'
+                  : '这部作品暂时没有相关推荐',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: context.nouveau.scheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else if (count > 0)
+          SizedBox(
+            height: width / .67 + NouveauPosterLayout.captionHeight(context),
+            child: NouveauDragScroll(
+              child: ListView.separated(
+                key: ValueKey((media?.id, source, community)),
+                primary: false,
+                padding: EdgeInsets.symmetric(horizontal: inset),
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: count,
+                separatorBuilder: (_, _) =>
+                    SizedBox(width: widget.compact ? 12 : 14),
+                itemBuilder: (context, index) => SizedBox(
+                  width: width,
+                  child: source
+                      ? _sourceCard(widget.fallback[index])
+                      : _card(items[index]),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _card(AniListRelatedItem item) => NouveauPosterCard(
+    title: item.title,
+    posterUrl: item.coverUrl,
+    badgeFallback: item.averageScore != null
+        ? '★ ${item.averageScore}%'
+        : item.format,
+    onTap: () {
+      widget.beforeOpen?.call();
+      openAniListRef(context, widget.controller, item.ref);
+    },
+  );
+
+  Widget _sourceCard(AnimeCardItem item) => NouveauPosterCard(
+    title: item.titleFor(widget.controller.titleLanguage),
+    posterUrl: item.posterUrl,
+    fallbackUrl: item.backdropUrl,
+    subCount: item.subCount,
+    dubCount: item.dubCount,
+    badgeFallback: item.latestEp,
+    onTap: () {
+      widget.beforeOpen?.call();
+      widget.onOpenSource(item);
+    },
+  );
+}

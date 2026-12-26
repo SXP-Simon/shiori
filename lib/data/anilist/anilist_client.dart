@@ -1,343 +1,212 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'package:shiori/data/anilist/anilist_models.dart';
 
-/// GraphQL v2 client for AniList (https://graphql.anilist.co).
-///
-/// Supports:
-/// - Public anime metadata enrichment (by AniList ID, MAL ID, or title search)
-/// - OAuth2 Implicit Grant / PIN token login (Viewer profile + stats)
-/// - Public profile & list lookup by username (even without signing in)
-/// - Watch progress & list status sync (`SaveMediaListEntry`, public or private)
-/// - Favourite toggle (`ToggleFavourite`)
-/// - Publishing public status updates (`SaveTextActivity`) & fetching public feed
-class AniListClient {
-  AniListClient({Dio? dio})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: endpoint,
-                connectTimeout: const Duration(seconds: 12),
-                receiveTimeout: const Duration(seconds: 15),
-                headers: const {
-                  'Content-Type': 'application/json',
-                  'Accept': 'application/json',
-                },
-              ),
-            );
+part 'anilist_catalog_api.dart';
+part 'anilist_community_api.dart';
 
-  static const String endpoint = 'https://graphql.anilist.co';
-  static const String developerSettingsUrl =
-      'https://anilist.co/settings/developer';
-  static const String pinRedirectUrl = 'https://anilist.co/api/v2/oauth/pin';
+const _personFields = 'id name { full native } image { large medium }';
+const _userFields = 'id name avatar { large medium }';
+const _cardFields = '''
+  id type format isAdult averageScore seasonYear startDate { year }
+  title { english romaji native } coverImage { large medium }
+''';
+const _entryFields = '''
+  id mediaId status progress score(format: POINT_10_DECIMAL)
+  repeat private notes updatedAt
+''';
+const _accountFields =
+    '''
+  $_userFields siteUrl bannerImage
+  statistics { anime { count episodesWatched minutesWatched meanScore } }
+''';
 
-  /// Builds the AniList OAuth2 Implicit Grant URL that redirects to AniList's
-  /// built-in PIN/Token page (`https://anilist.co/api/v2/oauth/pin`).
+AniListJson _node(Object? value, [String message = '未找到这条 AniList 记录']) {
+  if (value is! Map) throw StateError(message);
+  return Map<String, dynamic>.from(value);
+}
+
+bool _publicMedia(AniListJson map) =>
+    map['isAdult'] != true && map['id'] is int && (map['id'] as int) > 0;
+
+class AniListAuthorizationError extends StateError {
+  AniListAuthorizationError({bool viewer = false})
+    : super(viewer ? 'AniList 授权已失效，请重新连接账号' : '当前账号没有访问权限或授权已过期');
+}
+
+class _AniListNotFound extends StateError {
+  _AniListNotFound() : super('未找到这条 AniList 记录，可能已移除或设为私密');
+}
+
+abstract class _AniListTransport {
+  _AniListTransport(Dio? dio)
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 12),
+              receiveTimeout: const Duration(seconds: 18),
+            ),
+          );
+
+  final Dio _dio;
+  void Function(String credential)? onUnauthorized;
+  DateTime? _retryAt;
+  final _pending = <(String, String, String), Future<AniListJson>>{};
+
+  Future<AniListJson> _query(
+    String query, {
+    AniListJson? variables,
+    String? token,
+    bool readOnly = true,
+  }) async {
+    final remaining = _retryAt?.difference(DateTime.now()).inSeconds;
+    if (remaining != null && remaining >= 0) {
+      throw StateError('AniList 请求较多，请在 ${remaining + 1} 秒后重试');
+    }
+    final auth = token?.trim() ?? '';
+    final mutation = query.trimLeft().startsWith('mutation');
+    if (auth.isEmpty && mutation) throw StateError('请先授权 AniList');
+
+    // Stacked routes often request the same record at the same time. Coalesce
+    // only in-flight reads with identical credentials. Even a query may be a
+    // write, e.g. resetting the notification counter.
+    if (mutation || !readOnly) {
+      final result = await _send(query, variables, auth);
+      // A subsequent refresh must not join a read issued before this write.
+      _pending.removeWhere((key, _) => key.$2 == auth);
+      return result;
+    }
+    final key = (query, auth, jsonEncode(variables));
+    final pending = _pending[key];
+    if (pending != null) return pending;
+    final request = _send(query, variables, auth);
+    _pending[key] = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_pending[key], request)) _pending.remove(key);
+    }
+  }
+
+  Future<AniListJson> _send(
+    String query,
+    AniListJson? variables,
+    String auth,
+  ) async {
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post<dynamic>(
+        AniListClient.endpoint,
+        data: {'query': query, 'variables': ?variables},
+        options: Options(
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            if (auth.isNotEmpty) 'Authorization': 'Bearer $auth',
+          },
+          validateStatus: (code) => code != null && code < 500,
+        ),
+      );
+    } on DioException catch (e) {
+      if (e.response?.statusCode != null) {
+        throw StateError('AniList 暂时无法访问（${e.response!.statusCode}），请稍后重试');
+      }
+      throw StateError('无法连接 AniList，请检查网络后重试');
+    }
+    final status = response.statusCode;
+    if (status == 429) {
+      final seconds =
+          int.tryParse(response.headers.value('retry-after') ?? '') ?? 60;
+      _retryAt = DateTime.now().add(Duration(seconds: seconds));
+      throw StateError('AniList 请求较多，请在 $seconds 秒后重试');
+    }
+    if (status == 401) {
+      if (auth.isNotEmpty) onUnauthorized?.call(auth);
+      throw AniListAuthorizationError();
+    }
+    if (status == 404) throw _AniListNotFound();
+    final body = _node(response.data, 'AniList 返回了无法识别的内容（$status）');
+    final errors = body['errors'];
+    if (errors is List && errors.isNotEmpty) {
+      final first = errors.first;
+      final message = first is Map ? first['message'] : first;
+      throw StateError('AniList · ${message ?? '请求失败，请重试'}');
+    }
+    return _node(body['data'], 'AniList 暂无数据');
+  }
+}
+
+/// AniList GraphQL v2. All writes require an explicitly supplied OAuth token.
+class AniListClient extends _AniListTransport
+    with _CatalogQueries, _CommunityQueries {
+  AniListClient({Dio? dio}) : super(dio);
+
+  static const endpoint = 'https://graphql.anilist.co';
+  static const developerSettingsUrl = 'https://anilist.co/settings/developer';
+  static const pinRedirectUrl = 'https://anilist.co/api/v2/oauth/pin';
+
+  /// Paste a token or the official implicit-grant redirect. Never follow a
+  /// pasted URL, or include the sensitive input in an exception.
+  static String tokenFromInput(String raw) {
+    var value = raw.trim();
+    if (value.isEmpty) throw ArgumentError('Access Token 不能为空');
+    const invalid = '请粘贴完整的 Access Token 或 AniList 授权返回地址';
+    if (value.length > 16384) throw ArgumentError(invalid);
+    if (value.contains('://')) {
+      final uri = Uri.tryParse(value);
+      final pin = Uri.parse(pinRedirectUrl);
+      if (uri == null ||
+          uri.scheme != pin.scheme ||
+          uri.host != pin.host ||
+          uri.path != pin.path ||
+          uri.userInfo.isNotEmpty ||
+          uri.hasPort ||
+          uri.hasQuery) {
+        throw ArgumentError(invalid);
+      }
+      try {
+        value = Uri.splitQueryString(uri.fragment)['access_token'] ?? '';
+      } on FormatException {
+        throw ArgumentError(invalid);
+      }
+    } else {
+      value = value.replaceFirst(
+        RegExp(r'^Bearer\s+', caseSensitive: false),
+        '',
+      );
+    }
+    if (!isAniListAccessToken(value)) {
+      throw ArgumentError(invalid);
+    }
+    return value;
+  }
+
   static String buildAuthorizeUrl(String clientId) {
     final clean = Uri.encodeQueryComponent(clientId.trim());
     return 'https://anilist.co/api/v2/oauth/authorize?client_id=$clean&response_type=token';
   }
 
-  final Dio _dio;
-
-  Future<Map<String, dynamic>> _query(
-    String query, {
-    Map<String, dynamic>? variables,
-    String? token,
-  }) async {
-    final headers = <String, dynamic>{
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    };
-    final cleanToken = token?.trim() ?? '';
-    if (cleanToken.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $cleanToken';
-    }
-
-    final response = await _dio.post<dynamic>(
-      endpoint,
-      data: <String, dynamic>{
-        'query': query,
-        'variables': ?variables,
-      },
-      options: Options(
-        headers: headers,
-        validateStatus: (status) => status != null && status < 500,
-      ),
-    );
-
-    final body = response.data;
-    if (body is! Map) {
-      throw StateError('AniList returned unexpected response (${response.statusCode})');
-    }
-    final map = Map<String, dynamic>.from(body);
-    final errors = map['errors'];
-    if (errors is List && errors.isNotEmpty) {
-      final first = errors.first;
-      final msg = first is Map ? (first['message'] ?? first).toString() : '$first';
-      throw StateError('AniList API: $msg');
-    }
-    final data = map['data'];
-    if (data is! Map) {
-      throw StateError('AniList response missing data');
-    }
-    return Map<String, dynamic>.from(data);
-  }
-
   Future<AniListUser> fetchViewer(String token) async {
-    const q = r'''
-query {
-  Viewer {
-    id
-    name
-    siteUrl
-    bannerImage
-    avatar { large medium }
-    statistics {
-      anime {
-        count
-        episodesWatched
-        minutesWatched
-        meanScore
-      }
+    try {
+      final data = await _query(
+        'query { Viewer { $_accountFields unreadNotificationCount } }',
+        token: token,
+      );
+      return AniListUser.fromGraphQl(_node(data['Viewer'], '无法读取账号，请检查 Token'));
+    } on AniListAuthorizationError {
+      throw AniListAuthorizationError(viewer: true);
     }
-  }
-}
-''';
-    final data = await _query(q, token: token);
-    final viewer = data['Viewer'];
-    if (viewer is! Map) {
-      throw StateError('未能获取 AniList 账户信息，请检查 Token 是否有效');
-    }
-    return AniListUser.fromGraphQl(Map<String, dynamic>.from(viewer));
   }
 
   Future<AniListUser> fetchPublicUser(String username) async {
-    const q = r'''
-query ($name: String) {
-  User(name: $name) {
-    id
-    name
-    siteUrl
-    bannerImage
-    avatar { large medium }
-    statistics {
-      anime {
-        count
-        episodesWatched
-        minutesWatched
-        meanScore
-      }
-    }
-  }
-}
-''';
-    final data = await _query(q, variables: {'name': username.trim()});
-    final user = data['User'];
-    if (user is! Map) {
-      throw StateError('未找到 AniList 用户 "$username"');
-    }
-    return AniListUser.fromGraphQl(Map<String, dynamic>.from(user));
-  }
-
-  Future<AniListMediaInfo?> fetchMedia({
-    int? id,
-    int? malId,
-    String? search,
-    String? token,
-    bool includeRichDetails = false,
-    bool includeRecommendations = false,
-  }) async {
-    final hasToken = (token?.trim().isNotEmpty ?? false);
-    final vars = <String, dynamic>{};
-    if (id != null && id > 0) {
-      vars['id'] = id;
-    } else if (malId != null && malId > 0) {
-      vars['idMal'] = malId;
-    } else if (search != null && search.trim().isNotEmpty) {
-      vars['search'] = search.trim();
-    } else {
-      return null;
-    }
-
-    final authFields = hasToken
-        ? '''
-    isFavourite
-    mediaListEntry {
-      id
-      mediaId
-      status
-      progress
-      score
-      repeat
-      private
-      notes
-      updatedAt
-    }
-'''
-        : '';
-
-    final recFields = (includeRichDetails || includeRecommendations)
-        ? '''
-    recommendations(sort: RATING_DESC, page: 1, perPage: 12) {
-      nodes {
-        mediaRecommendation {
-          id
-          format
-          averageScore
-          title { english romaji native }
-          coverImage { large medium }
-        }
-      }
-    }
-'''
-        : '';
-
-    final richFields = includeRichDetails
-        ? '''
-    description(asHtml: false)
-    characters(sort: [ROLE, RELEVANCE], page: 1, perPage: 10) {
-      edges {
-        role
-        node { name { full } image { large medium } }
-        voiceActors(language: JAPANESE, sort: RELEVANCE) { name { full } }
-      }
-    }
-    relations {
-      edges {
-        relationType
-        node {
-          id
-          type
-          format
-          averageScore
-          title { english romaji native }
-          coverImage { large medium }
-        }
-      }
-    }
-'''
-        : '';
-
-    final q = '''
-query (\$id: Int, \$idMal: Int, \$search: String) {
-  Media(id: \$id, idMal: \$idMal, search: \$search, type: ANIME) {
-    id
-    idMal
-    siteUrl
-    title { romaji english native }
-    coverImage { large medium }
-    bannerImage
-    format
-    status
-    season
-    seasonYear
-    episodes
-    duration
-    averageScore
-    meanScore
-    popularity
-    favourites
-    source
-    genres
-    studios(isMain: true) { nodes { name } }
-    tags { name isMediaSpoiler }
-    nextAiringEpisode { episode airingAt }
-    trailer { id site }
-$recFields
-$richFields
-$authFields
-  }
-}
-''';
-    final data = await _query(q, variables: vars, token: token);
-    final media = data['Media'];
-    if (media is! Map) return null;
-    return AniListMediaInfo.fromGraphQl(Map<String, dynamic>.from(media));
-  }
-
-  /// Native AniList catalog browse/search (`TRENDING_DESC`, `POPULARITY_DESC`,
-  /// `SCORE_DESC`, or free-text `search`).
-  Future<List<AniListMediaInfo>> browseAnime({
-    String sort = 'TRENDING_DESC',
-    String? search,
-    String? season,
-    int? seasonYear,
-    int page = 1,
-    int perPage = 24,
-    String? token,
-  }) async {
-    const q = r'''
-query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String, $season: MediaSeason, $seasonYear: Int) {
-  Page(page: $page, perPage: $perPage) {
-    media(
-      type: ANIME
-      sort: $sort
-      search: $search
-      season: $season
-      seasonYear: $seasonYear
-      isAdult: false
-    ) {
-      id
-      idMal
-      siteUrl
-      title { romaji english native }
-      coverImage { large medium }
-      bannerImage
-      format
-      status
-      season
-      seasonYear
-      episodes
-      duration
-      averageScore
-      popularity
-      favourites
-      genres
-      studios(isMain: true) { nodes { name } }
-    }
-  }
-}
-''';
-    final cleanSearch = search?.trim() ?? '';
-    final vars = <String, dynamic>{
-      'page': page,
-      'perPage': perPage,
-      'sort': cleanSearch.isNotEmpty ? ['SEARCH_MATCH', 'POPULARITY_DESC'] : [sort],
-      if (cleanSearch.isNotEmpty) 'search': cleanSearch,
-      'season': ?season,
-      'seasonYear': ?seasonYear,
-    };
-    final data = await _query(q, variables: vars, token: token);
-    final pageMap = data['Page'];
-    if (pageMap is! Map || pageMap['media'] is! List) return const [];
-    return (pageMap['media'] as List)
-        .whereType<Map>()
-        .map((m) => AniListMediaInfo.fromGraphQl(Map<String, dynamic>.from(m)))
-        .toList();
-  }
-
-  Future<({bool isLiked, int likeCount})> toggleActivityLike({
-    required String token,
-    required int activityId,
-  }) async {
-    const m = r'''
-mutation ($id: Int) {
-  ToggleLikeV2(id: $id, type: ACTIVITY) {
-    ... on ListActivity { isLiked likeCount }
-    ... on TextActivity { isLiked likeCount }
-  }
-}
-''';
-    final data = await _query(m, variables: {'id': activityId}, token: token);
-    final res = data['ToggleLikeV2'];
-    if (res is Map) {
-      return (
-        isLiked: res['isLiked'] == true,
-        likeCount: (res['likeCount'] as int?) ?? 0,
-      );
-    }
-    return (isLiked: false, likeCount: 0);
+    final data = await _query(
+      'query (\$name: String!) { User(name: \$name) { $_accountFields } }',
+      variables: {'name': username.trim()},
+    );
+    return AniListUser.fromGraphQl(_node(data['User'], '未找到该 AniList 用户'));
   }
 
   Future<AniListMediaListEntry> saveMediaListEntry({
@@ -348,102 +217,98 @@ mutation ($id: Int) {
     double? score,
     bool? isPrivate,
     String? notes,
+    int? repeat,
   }) async {
-    const m = r'''
-mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int, $score: Float, $private: Boolean, $notes: String) {
-  SaveMediaListEntry(
-    mediaId: $mediaId
-    status: $status
-    progress: $progress
-    score: $score
-    private: $private
-    notes: $notes
-  ) {
-    id
-    mediaId
-    status
-    progress
-    score
-    repeat
-    private
-    notes
-    updatedAt
-  }
-}
-''';
-    final vars = <String, dynamic>{
-      'mediaId': mediaId,
-      'status': ?status?.apiValue,
-      'progress': ?progress,
-      'score': ?score,
-      'private': ?isPrivate,
-      'notes': ?notes,
-    };
-    final data = await _query(m, variables: vars, token: token);
-    final saved = data['SaveMediaListEntry'];
-    if (saved is! Map) {
-      throw StateError('AniList 同步失败');
-    }
-    return AniListMediaListEntry.fromGraphQl(Map<String, dynamic>.from(saved));
-  }
-
-  Future<bool> toggleFavourite({
-    required String token,
-    required int animeId,
-  }) async {
-    const m = r'''
-mutation ($animeId: Int) {
-  ToggleFavourite(animeId: $animeId) {
-    anime(page: 1, perPage: 50) {
-      nodes { id }
-    }
-  }
-}
-''';
-    final data = await _query(
-      m,
-      variables: {'animeId': animeId},
-      token: token,
-    );
-    final fav = data['ToggleFavourite'];
-    if (fav is Map && fav['anime'] is Map) {
-      final nodes = (fav['anime'] as Map)['nodes'];
-      if (nodes is List) {
-        return nodes.any((n) => n is Map && n['id'] == animeId);
+    // scoreRaw is always 0–100, independent of the user's display scale.
+    const query =
+        '''
+      mutation (\$id: Int!, \$status: MediaListStatus, \$progress: Int, \$score: Int, \$private: Boolean, \$notes: String, \$repeat: Int) {
+        SaveMediaListEntry(mediaId: \$id, status: \$status, progress: \$progress,
+          scoreRaw: \$score, private: \$private, notes: \$notes, repeat: \$repeat) { $_entryFields }
       }
-    }
-    return false;
+    ''';
+    final data = await _query(
+      query,
+      token: token,
+      variables: {
+        'id': mediaId,
+        'status': ?status?.apiValue,
+        'progress': ?progress,
+        if (score != null) 'score': (score * 10).round().clamp(0, 100),
+        'private': ?isPrivate,
+        'notes': ?notes,
+        'repeat': ?repeat,
+      },
+    );
+    return AniListMediaListEntry.fromGraphQl(
+      _node(data['SaveMediaListEntry'], 'AniList 同步失败'),
+    );
   }
 
-  Future<AniListActivityItem> postTextActivity({
+  Future<void> deleteMediaListEntry({
     required String token,
-    required String text,
+    required int entryId,
   }) async {
-    const m = r'''
-mutation ($text: String!) {
-  SaveTextActivity(text: $text) {
-    id
-    text
-    siteUrl
-    createdAt
-  }
-}
-''';
     final data = await _query(
-      m,
-      variables: {'text': text.trim()},
+      r'mutation ($id:Int!) { DeleteMediaListEntry(id:$id) { deleted } }',
       token: token,
+      variables: {'id': entryId},
     );
-    final act = data['SaveTextActivity'];
-    if (act is! Map) {
-      throw StateError('发布 AniList 动态失败');
+    if (_node(data['DeleteMediaListEntry'])['deleted'] != true) {
+      throw StateError('未能从列表移除');
     }
-    return AniListActivityItem(
-      id: (act['id'] as int?) ?? 0,
-      kind: 'text',
-      summary: (act['text'] ?? text).toString(),
-      siteUrl: (act['siteUrl'] ?? '').toString(),
-      createdAt: (act['createdAt'] as int?) ?? 0,
+  }
+
+  Future<void> toggleFavourite({
+    required String token,
+    required AniListKind kind,
+    required int id,
+  }) async {
+    if (kind == AniListKind.user || id <= 0) throw ArgumentError('无效的喜欢对象');
+    // The returned connection is paginated. Membership in page one is not
+    // authoritative for users with a large collection.
+    final data = await _query(
+      'mutation (\$id:Int!) { ToggleFavourite(${kind.mutationKey}: \$id) { __typename } }',
+      token: token,
+      variables: {'id': id},
+    );
+    _node(data['ToggleFavourite'], '未能更新喜欢状态');
+  }
+
+  Future<AniListPage<AniListRef>> fetchFavourites({
+    required int userId,
+    required AniListKind kind,
+    int page = 1,
+    String? token,
+  }) async {
+    final fields = switch (kind) {
+      AniListKind.anime || AniListKind.manga => _cardFields,
+      AniListKind.character || AniListKind.staff => _personFields,
+      AniListKind.studio => 'id name',
+      AniListKind.user => throw ArgumentError('用户请使用关注列表'),
+    };
+    final query =
+        '''
+      query (\$user:Int!,\$page:Int!) {
+        User(id:\$user) { favourites {
+          items: ${kind.collection}(page:\$page,perPage:24) {
+            pageInfo { hasNextPage }
+            nodes { $fields favourites }
+          }
+        } }
+      }
+    ''';
+    final data = await _query(
+      query,
+      token: token,
+      variables: {'user': userId, 'page': page},
+    );
+    final fav = _node(_node(data['User'])['favourites'], '无法读取喜欢列表');
+    return AniListPage.parse(
+      fav['items'],
+      'nodes',
+      (row) => AniListRef.fromGraphQl(kind, row),
+      where: _publicMedia,
     );
   }
 
@@ -451,187 +316,93 @@ mutation ($text: String!) {
     required int userId,
     String? token,
     AniListMediaStatus? status,
+    AniListKind kind = AniListKind.anime,
   }) async {
-    const q = r'''
-query ($userId: Int, $status: MediaListStatus) {
-  MediaListCollection(userId: $userId, type: ANIME, status: $status, sort: UPDATED_TIME_DESC) {
-    lists {
-      entries {
-        id
-        mediaId
-        status
-        progress
-        score
-        updatedAt
-        media {
-          episodes
-          siteUrl
-          title { english romaji native }
-          coverImage { large medium }
+    if (!kind.isMedia) throw ArgumentError('列表仅支持动画和漫画');
+    const query = r'''
+      query ($user:Int!, $status:MediaListStatus, $type:MediaType!, $chunk:Int!) {
+        MediaListCollection(userId:$user,type:$type,status:$status,chunk:$chunk,
+          perChunk:1000,sort:[UPDATED_TIME_DESC, MEDIA_ID]) {
+          hasNextChunk
+          lists { status entries {
+            id mediaId status progress score(format:POINT_10_DECIMAL) private updatedAt
+            media { episodes chapters siteUrl isAdult title { english romaji native } coverImage { large medium } }
+          } }
+        }
+      }
+    ''';
+    Iterable<AniListJson> entries(Object? lists) sync* {
+      if (lists is! List) return;
+      for (final group in lists.whereType<Map>()) {
+        final rows = group['entries'];
+        if (rows is! List) continue;
+        for (final row in rows.whereType<Map>()) {
+          final entry = _node(row);
+          entry['status'] ??= group['status'] ?? status?.apiValue;
+          yield entry;
         }
       }
     }
-  }
-}
-''';
-    final data = await _query(
-      q,
-      variables: {
-        'userId': userId,
-        if (status != null) 'status': status.apiValue,
-      },
-      token: token,
-    );
-    final collection = data['MediaListCollection'];
-    if (collection is! Map) return const [];
-    final lists = collection['lists'];
-    if (lists is! List) return const [];
 
-    final out = <AniListListItem>[];
-    final seen = <int>{};
-    for (final list in lists) {
-      if (list is! Map || list['entries'] is! List) continue;
-      for (final raw in list['entries'] as List) {
-        if (raw is! Map) continue;
-        final mediaId = (raw['mediaId'] as int?) ?? 0;
-        if (mediaId <= 0 || !seen.add(mediaId)) continue;
-        final media = raw['media'] is Map ? raw['media'] as Map : const {};
-        final titleMap =
-            media['title'] is Map ? media['title'] as Map : const {};
-        final coverMap = media['coverImage'] is Map
-            ? media['coverImage'] as Map
-            : const {};
-        final title = (titleMap['english'] ??
-                titleMap['romaji'] ??
-                titleMap['native'] ??
-                'Anime #$mediaId')
-            .toString();
-        out.add(
-          AniListListItem(
-            entryId: (raw['id'] as int?) ?? 0,
-            mediaId: mediaId,
-            status: AniListMediaStatus.fromApi(raw['status']?.toString()) ??
-                AniListMediaStatus.current,
-            progress: (raw['progress'] as int?) ?? 0,
-            score: (raw['score'] is num) ? (raw['score'] as num).toDouble() : 0,
-            title: title,
-            coverUrl: (coverMap['large'] ?? coverMap['medium'] ?? '').toString(),
-            totalEpisodes: media['episodes'] is int ? media['episodes'] as int : null,
-            siteUrl: (media['siteUrl'] ?? 'https://anilist.co/anime/$mediaId')
-                .toString(),
-            updatedAt: (raw['updatedAt'] as int?) ?? 0,
-          ),
-        );
-      }
-    }
-    out.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return out;
-  }
-
-  Future<List<AniListActivityItem>> fetchUserActivities({
-    int? userId,
-    String? token,
-    int perPage = 16,
-  }) async {
-    const q = r'''
-query ($userId: Int, $perPage: Int) {
-  Page(page: 1, perPage: $perPage) {
-    activities(userId: $userId, type_in: [ANIME_LIST, TEXT], sort: ID_DESC) {
-      __typename
-      ... on ListActivity {
-        id
-        status
-        progress
-        likeCount
-        isLiked
-        siteUrl
-        createdAt
-        user { name avatar { medium } }
-        media {
-          id
-          title { english romaji native }
-          coverImage { medium large }
+    // Custom lists may overlap status groups or contain the only copy of an
+    // entry. Merge all chunks before sorting, even if a chunk was filtered out.
+    final byMedia = <int, AniListListItem>{};
+    final seenChunks = <String>{};
+    for (var chunk = 1; ; chunk++) {
+      final data = await _query(
+        query,
+        token: token,
+        variables: {
+          'user': userId,
+          'status': ?status?.apiValue,
+          'type': kind.type,
+          'chunk': chunk,
+        },
+      );
+      final collection = _node(data['MediaListCollection'], '无法访问这个列表');
+      final more = collection['hasNextChunk'] == true;
+      final ids = StringBuffer();
+      for (final entry in entries(collection['lists'])) {
+        if (more) ids.write("${entry['id']}:${entry['updatedAt']},");
+        final media = entry['media'];
+        if (media is! Map || media['isAdult'] == true) continue;
+        final record = AniListMediaListEntry.fromGraphQl(entry);
+        final id = record.mediaId;
+        if (id <= 0 ||
+            record.id <= 0 ||
+            (status != null && status != record.status) ||
+            (byMedia[id]?.updatedAt ?? -1) >= record.updatedAt) {
+          continue;
         }
+        final ref = AniListRef.fromGraphQl(kind, _node(media)..['id'] = id);
+        final total =
+            media[kind == AniListKind.manga ? 'chapters' : 'episodes'];
+        byMedia[id] = AniListListItem(
+          entryId: record.id,
+          mediaId: id,
+          kind: kind,
+          isPrivate: record.isPrivate,
+          status: record.status,
+          progress: record.progress,
+          score: record.score,
+          title: ref.name,
+          coverUrl: ref.imageUrl,
+          totalEpisodes: total is int && total > 0 ? total : null,
+          siteUrl: media['siteUrl'] as String? ?? ref.siteUrl,
+          updatedAt: record.updatedAt,
+        );
       }
-      ... on TextActivity {
-        id
-        text
-        likeCount
-        isLiked
-        siteUrl
-        createdAt
-        user { name avatar { medium } }
+      if (!more) break;
+      if (!seenChunks.add(ids.toString())) {
+        throw StateError('AniList 返回了重复的列表页，请稍后重试');
       }
     }
-  }
-}
-''';
-    final data = await _query(
-      q,
-      variables: {'userId': ?userId, 'perPage': perPage},
-      token: token,
+    final items = byMedia.values.toList();
+    items.sort(
+      (a, b) => a.updatedAt == b.updatedAt
+          ? a.mediaId.compareTo(b.mediaId)
+          : b.updatedAt.compareTo(a.updatedAt),
     );
-    final page = data['Page'];
-    if (page is! Map || page['activities'] is! List) return const [];
-
-    final out = <AniListActivityItem>[];
-    for (final raw in page['activities'] as List) {
-      if (raw is! Map) continue;
-      final typeName = (raw['__typename'] ?? '').toString();
-      final userMap = raw['user'] is Map ? raw['user'] as Map : const {};
-      final userAvatar = userMap['avatar'] is Map
-          ? ((userMap['avatar'] as Map)['medium'] ?? '').toString()
-          : '';
-      final userName = (userMap['name'] ?? '').toString();
-
-      if (typeName == 'ListActivity') {
-        final media = raw['media'] is Map ? raw['media'] as Map : const {};
-        final titleMap =
-            media['title'] is Map ? media['title'] as Map : const {};
-        final coverMap = media['coverImage'] is Map
-            ? media['coverImage'] as Map
-            : const {};
-        final title = (titleMap['english'] ??
-                titleMap['romaji'] ??
-                titleMap['native'] ??
-                '')
-            .toString();
-        final status = (raw['status'] ?? '').toString();
-        final progress = (raw['progress'] ?? '').toString();
-        final summary = progress.isNotEmpty ? '$status $progress' : status;
-        out.add(
-          AniListActivityItem(
-            id: (raw['id'] as int?) ?? 0,
-            kind: 'list',
-            summary: summary.trim(),
-            mediaId: media['id'] is int ? media['id'] as int : null,
-            mediaTitle: title,
-            mediaCoverUrl:
-                (coverMap['medium'] ?? coverMap['large'] ?? '').toString(),
-            userName: userName,
-            userAvatarUrl: userAvatar,
-            likeCount: (raw['likeCount'] as int?) ?? 0,
-            isLiked: raw['isLiked'] == true,
-            siteUrl: (raw['siteUrl'] ?? '').toString(),
-            createdAt: (raw['createdAt'] as int?) ?? 0,
-          ),
-        );
-      } else if (typeName == 'TextActivity') {
-        out.add(
-          AniListActivityItem(
-            id: (raw['id'] as int?) ?? 0,
-            kind: 'text',
-            summary: (raw['text'] ?? '').toString().trim(),
-            userName: userName,
-            userAvatarUrl: userAvatar,
-            likeCount: (raw['likeCount'] as int?) ?? 0,
-            isLiked: raw['isLiked'] == true,
-            siteUrl: (raw['siteUrl'] ?? '').toString(),
-            createdAt: (raw['createdAt'] as int?) ?? 0,
-          ),
-        );
-      }
-    }
-    return out;
+    return items;
   }
 }

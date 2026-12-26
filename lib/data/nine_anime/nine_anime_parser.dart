@@ -303,7 +303,9 @@ class NineAnimeParser {
           if (type.isEmpty) type = val;
         } else if (key.contains('status')) {
           status = val;
-        } else if (key.contains('duration') || key.contains('runtime')) {
+        } else if (key == 'length' ||
+            key.contains('duration') ||
+            key.contains('runtime')) {
           if (duration.isEmpty) duration = val;
         } else if (key.contains('score')) {
           final numMatch = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(val);

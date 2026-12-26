@@ -1,0 +1,629 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/downloads/hls_download_manager.dart';
+import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/settings_subpages.dart';
+import 'package:shiori/ui/screens/shelf_screen.dart';
+import 'package:shiori/ui/widgets/download_batch_sheet.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+class _Resolver extends StreamResolver {
+  final requests = <Completer<WatchSession>>[];
+  @override
+  Future<WatchSession> resolveWatch(
+    String watchUrl, {
+    AudioTrack lang = AudioTrack.sub,
+    String animeSlug = '',
+  }) {
+    final request = Completer<WatchSession>();
+    requests.add(request);
+    return request.future;
+  }
+}
+
+class _FailingStore extends LocalShelfStore {
+  bool failNextSave = false;
+
+  @override
+  Future<void> saveDownloads(List<DownloadTaskRecord> records) async {
+    if (failNextSave) {
+      failNextSave = false;
+      throw StateError('Disk full');
+    }
+    await super.saveDownloads(records);
+  }
+}
+
+class _DelayedSegment extends Fake implements Dio {
+  _DelayedSegment(this.file);
+
+  final File file;
+  final started = Completer<String>();
+  final finish = Completer<void>();
+
+  @override
+  Future<Response<T>> get<T>(
+    String path, {
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    CancelToken? cancelToken,
+    ProgressCallback? onReceiveProgress,
+  }) async => Response<T>(
+    requestOptions: RequestOptions(path: path),
+    data: '#EXTM3U\n#EXTINF:2,\nsegment.ts\n#EXT-X-ENDLIST' as T,
+  );
+
+  @override
+  Future<Response<dynamic>> download(
+    String urlPath,
+    dynamic savePath, {
+    ProgressCallback? onReceiveProgress,
+    Map<String, dynamic>? queryParameters,
+    CancelToken? cancelToken,
+    bool deleteOnError = true,
+    FileAccessMode fileAccessMode = FileAccessMode.write,
+    String lengthHeader = Headers.contentLengthHeader,
+    Object? data,
+    Options? options,
+  }) async {
+    started.complete(savePath as String);
+    await finish.future;
+    // Emulate a write already scheduled when the task was cancelled.
+    await file.create(recursive: true);
+    await file.writeAsString('late segment');
+    return Response(requestOptions: RequestOptions(path: urlPath));
+  }
+}
+
+Future<Directory> _temporaryCache() async {
+  final temp = await Directory.systemTemp.createTemp('shiori_offline_test_');
+  addTearDown(() async {
+    if (temp.parent.absolute.path == Directory.systemTemp.absolute.path &&
+        temp.uri.pathSegments
+            .where((s) => s.isNotEmpty)
+            .last
+            .startsWith('shiori_offline_test_')) {
+      await temp.delete(recursive: true);
+    }
+  });
+  return Directory.fromUri(temp.uri.resolve('cache/')).create();
+}
+
+Future<File> _segment(
+  Directory cache,
+  int number, [
+  AudioTrack audio = AudioTrack.sub,
+]) async {
+  final file = File.fromUri(
+    cache.uri.resolve('fixture_ep${number}_${audio.name}/seg_00000.ts'),
+  );
+  await file.create(recursive: true);
+  return file.writeAsString('partial');
+}
+
+Future<DownloadTaskRecord> _enqueue(
+  HlsDownloadManager downloads,
+  int number, [
+  AudioTrack audio = AudioTrack.sub,
+]) => downloads.enqueueEpisode(
+  animeSlug: 'fixture',
+  infoUrl: 'info',
+  enTitle: 'test',
+  jpTitle: '',
+  posterUrl: '',
+  episode: EpisodeItem(
+    number: number,
+    title: 'EP $number',
+    watchUrl: 'new-$number',
+  ),
+  audio: audio,
+);
+
+DownloadTaskRecord _task(
+  int number, {
+  String dir = '',
+  String playlist = '',
+  AudioTrack audio = AudioTrack.sub,
+}) => DownloadTaskRecord(
+  id: DownloadTaskRecord.taskId('fixture', number, audio),
+  animeSlug: 'fixture',
+  infoUrl: 'info',
+  enTitle: 'A very long series title for a download card',
+  jpTitle: '',
+  posterUrl: '',
+  episodeNumber: number,
+  episodeTitle: 'Episode $number',
+  watchUrl: 'play-$number',
+  audio: audio,
+  status: playlist.isEmpty ? DownloadStatus.failed : DownloadStatus.completed,
+  errorMessage: 'No source available',
+  localDirPath: dir,
+  localPlaylistPath: playlist,
+  createdAtMs: number,
+  updatedAtMs: number,
+);
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'Clearing cancels pending work without a late result restoring the queue',
+    () async {
+      final store = LocalShelfStore();
+      await store.init();
+      final resolver = _Resolver();
+      final downloads = HlsDownloadManager(store: store, resolver: resolver);
+      for (var i = 1; i <= 2; i++) {
+        await _enqueue(downloads, i);
+      }
+      expect(downloads.activeTasks.length, 2);
+      await downloads.clearAllDownloads();
+      resolver.requests.single.completeError(StateError('Late failure'));
+      await Future<void>.delayed(Duration.zero);
+      expect(resolver.requests, hasLength(1));
+      expect(downloads.allTasks, isEmpty);
+      expect(store.loadDownloads(), isEmpty);
+    },
+  );
+
+  test(
+    'Deletion is confined to the corresponding episode in the local cache directory',
+    () async {
+      final cache = await _temporaryCache();
+      final store = LocalShelfStore();
+      await store.init();
+      final owned = await Directory.fromUri(
+        cache.uri.resolve('fixture_ep1_sub/'),
+      ).create();
+      final file = await File.fromUri(
+        owned.uri.resolve('index.m3u8'),
+      ).writeAsString('#EXTM3U');
+      final other = await Directory.fromUri(
+        cache.parent.uri.resolve('other/'),
+      ).create();
+      final retained = await File.fromUri(
+        other.uri.resolve('index.m3u8'),
+      ).writeAsString('#EXTM3U');
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: _Resolver(),
+        rootDirProvider: () async => cache,
+      );
+      await store.saveDownloads([
+        _task(1, dir: owned.path, playlist: file.path),
+        _task(2, dir: other.path, playlist: retained.path),
+      ]);
+      downloads.loadPersisted();
+      expect(
+        downloads
+            .completedTaskFor(
+              slug: 'fixture',
+              episodeNumber: 0,
+              audio: AudioTrack.sub,
+              watchUrl: 'play-2',
+            )
+            ?.episodeNumber,
+        2,
+      );
+      expect(
+        downloads.completedTaskFor(
+          slug: 'fixture',
+          episodeNumber: 0,
+          audio: AudioTrack.sub,
+          watchUrl: 'play-3',
+        ),
+        isNull,
+      );
+      await downloads.clearAllDownloads();
+      expect(await file.exists(), isFalse);
+      expect(await retained.exists(), isTrue);
+    },
+  );
+
+  test(
+    'Failed re-selection and retries retain partial files for deletion',
+    () async {
+      final cache = await _temporaryCache();
+      final segment = await _segment(cache, 1);
+      final dub = await _segment(cache, 1, AudioTrack.dub);
+      final next = await _segment(cache, 2);
+      final store = LocalShelfStore();
+      await store.init();
+      final old = _task(1, dir: segment.parent.path).copyWith(
+        status: DownloadStatus.canceled,
+        downloadedSegments: 1,
+        totalSegments: 3,
+        progress: 1 / 3,
+        bytesDownloaded: 7,
+      );
+      await store.saveDownloads([
+        old,
+        _task(1, dir: dub.parent.path, audio: AudioTrack.dub),
+        _task(2, dir: next.parent.path),
+      ]);
+      final resolver = _Resolver();
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: resolver,
+        rootDirProvider: () async => cache,
+      )..loadPersisted();
+      final queued = await _enqueue(downloads, 1);
+      expect(queued.localDirPath, old.localDirPath);
+      expect(queued.watchUrl, 'new-1');
+      expect(queued.progress, 0);
+      expect(queued.bytesDownloaded, 0);
+      expect(queued.downloadedSegments, 0);
+      expect(queued.errorMessage, isEmpty);
+      await downloads.cancelTask(queued.id);
+      await downloads.retryTask(queued.id);
+      expect(resolver.requests, hasLength(2));
+      resolver.requests.first.completeError(StateError('Late result'));
+      resolver.requests.last.completeError(StateError('Offline'));
+      await Future<void>.delayed(Duration.zero);
+      final failed = store.loadDownloads().singleWhere((t) => t.id == old.id);
+      expect(failed.status, DownloadStatus.failed);
+      expect(failed.errorMessage, 'Offline');
+      expect(failed.localDirPath, old.localDirPath);
+      downloads.loadPersisted();
+      await downloads.deleteTask(old.id);
+      expect(segment.parent.existsSync(), isFalse);
+      expect(next.existsSync(), isTrue);
+      expect(dub.existsSync(), isTrue);
+      expect(store.loadDownloads(), hasLength(2));
+    },
+  );
+
+  test(
+    'A stale path cannot remove a different episode or audio track',
+    () async {
+      final cache = await _temporaryCache();
+      final dub = await _segment(cache, 1, AudioTrack.dub);
+      final next = await _segment(cache, 2);
+      final store = LocalShelfStore();
+      await store.init();
+      await store.saveDownloads([
+        _task(1, dir: dub.parent.path),
+        _task(3, dir: next.parent.path),
+      ]);
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: _Resolver(),
+        rootDirProvider: () async => cache,
+      )..loadPersisted();
+      await _enqueue(downloads, 1);
+      await _enqueue(downloads, 3);
+      await downloads.clearAllDownloads();
+      expect(next.existsSync(), isTrue);
+      expect(dub.existsSync(), isTrue);
+      expect(store.loadDownloads(), isEmpty);
+    },
+  );
+
+  test('A queue save failure leaves the previous attempt retryable', () async {
+    final cache = await _temporaryCache();
+    final segment = await _segment(cache, 1);
+    final store = _FailingStore();
+    await store.init();
+    final previous = _task(1, dir: segment.parent.path);
+    await store.saveDownloads([previous]);
+    final resolver = _Resolver();
+    final downloads = HlsDownloadManager(
+      store: store,
+      resolver: resolver,
+      rootDirProvider: () async => cache,
+    )..loadPersisted();
+    store.failNextSave = true;
+    await expectLater(_enqueue(downloads, 1), throwsStateError);
+    expect(downloads.allTasks.single.status, DownloadStatus.failed);
+    expect(downloads.allTasks.single.localDirPath, previous.localDirPath);
+    expect(resolver.requests, isEmpty);
+    await downloads.retryTask(previous.id);
+    expect(resolver.requests, hasLength(1));
+    await downloads.clearAllDownloads();
+    expect(segment.parent.existsSync(), isFalse);
+    expect(store.loadDownloads(), isEmpty);
+  });
+
+  test('Cleanup never follows a linked episode or linked cache root', () async {
+    final cache = await _temporaryCache();
+    final outside = await Directory.fromUri(
+      cache.parent.uri.resolve('outside/'),
+    ).create();
+    final retained = await _segment(outside, 1);
+    final linkedEpisode = await Link.fromUri(
+      cache.uri.resolve('fixture_ep1_sub'),
+    ).create(retained.parent.path);
+    final store = LocalShelfStore();
+    await store.init();
+    final downloads = HlsDownloadManager(
+      store: store,
+      resolver: _Resolver(),
+      rootDirProvider: () async => cache,
+    );
+    await store.saveDownloads([_task(1, dir: linkedEpisode.path)]);
+    downloads.loadPersisted();
+    await downloads.clearAllDownloads();
+    expect(retained.existsSync(), isTrue);
+    expect(linkedEpisode.existsSync(), isTrue);
+
+    final root = await Link.fromUri(
+      cache.parent.uri.resolve('linked_root'),
+    ).create(outside.path);
+    final linkedCache = Directory(root.path);
+    final task = _task(
+      1,
+      dir: Directory.fromUri(linkedCache.uri.resolve('fixture_ep1_sub')).path,
+    );
+    await store.saveDownloads([task]);
+    final moved = HlsDownloadManager(
+      store: store,
+      resolver: _Resolver(),
+      rootDirProvider: () async => linkedCache,
+    )..loadPersisted();
+    await expectLater(
+      moved.clearAllDownloads(),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(retained.existsSync(), isTrue);
+    expect(store.loadDownloads().single.id, task.id);
+  });
+
+  test(
+    'Clearing a missing playlist still removes its managed segments',
+    () async {
+      final cache = await _temporaryCache();
+      final segment = await _segment(cache, 1);
+      final store = LocalShelfStore();
+      await store.init();
+      await store.saveDownloads([
+        _task(
+          1,
+          dir: segment.parent.path,
+          playlist: File.fromUri(segment.parent.uri.resolve('index.m3u8')).path,
+        ),
+      ]);
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: _Resolver(),
+        rootDirProvider: () async => cache,
+      )..loadPersisted();
+      expect(downloads.allTasks.single.status, DownloadStatus.failed);
+      await downloads.clearAllDownloads();
+      expect(segment.parent.existsSync(), isFalse);
+      expect(store.loadDownloads(), isEmpty);
+    },
+  );
+
+  test(
+    'Deletion drains late segment writes before a new attempt starts',
+    () async {
+      final cache = await _temporaryCache();
+      final segment = File.fromUri(
+        cache.uri.resolve('fixture_ep1_sub/seg_00000.ts'),
+      );
+      final dio = _DelayedSegment(segment);
+      final store = LocalShelfStore();
+      await store.init();
+      final resolver = _Resolver();
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: resolver,
+        dio: dio,
+        rootDirProvider: () async => cache,
+      );
+      final task = await _enqueue(downloads, 1);
+      resolver.requests.single.complete(
+        const WatchSession(
+          animeSlug: 'fixture',
+          watchUrl: 'new-1',
+          enTitle: 'test',
+          jpTitle: '',
+          episodeNumber: 1,
+          episodeTitle: 'EP 1',
+          lang: AudioTrack.sub,
+          nativeSources: [
+            HlsStreamSource(
+              id: 'local',
+              name: 'local',
+              m3u8Url: 'https://example.invalid/media.m3u8',
+            ),
+          ],
+        ),
+      );
+      expect(await dio.started.future, segment.path);
+      final deletion = downloads.deleteTask(task.id);
+      final newAttempt = _enqueue(downloads, 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(downloads.allTasks.single.status, DownloadStatus.canceled);
+      dio.finish.complete();
+      await deletion;
+      await newAttempt;
+      expect(segment.parent.existsSync(), isFalse);
+      expect(resolver.requests, hasLength(2));
+      expect(downloads.allTasks.single.status, DownloadStatus.resolving);
+      await downloads.clearAllDownloads();
+      expect(store.loadDownloads(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Batch selection requeues partial episodes only on the selected track',
+    (tester) async {
+      final store = LocalShelfStore();
+      final resolver = _Resolver();
+      late Directory cache;
+      late File partial;
+      late File failed;
+      final downloads = HlsDownloadManager(
+        store: store,
+        resolver: resolver,
+        rootDirProvider: () async => cache,
+      );
+      final controller = AppController(
+        store: store,
+        resolver: resolver,
+        downloads: downloads,
+      );
+      addTearDown(controller.dispose);
+      await tester.runAsync(() async {
+        cache = await _temporaryCache();
+        partial = await _segment(cache, 1);
+        failed = await _segment(cache, 2);
+        final playlist = await File.fromUri(
+          cache.uri.resolve('fixture_ep3_sub/index.m3u8'),
+        ).create(recursive: true);
+        await store.init();
+        await store.saveDownloads([
+          _task(
+            1,
+            dir: partial.parent.path,
+          ).copyWith(status: DownloadStatus.canceled),
+          _task(2, dir: failed.parent.path),
+          _task(3, dir: playlist.parent.path, playlist: playlist.path),
+        ]);
+        downloads.loadPersisted();
+        await _enqueue(downloads, 5);
+        await _enqueue(downloads, 1, AudioTrack.dub);
+      });
+      const detail = AnimeDetail(
+        slug: 'fixture',
+        infoUrl: 'info',
+        enTitle: 'test',
+        jpTitle: '',
+        posterUrl: '',
+        episodes: [
+          EpisodeItem(number: 1, title: '1', watchUrl: 'fresh-1', hasDub: true),
+          EpisodeItem(number: 2, title: '2', watchUrl: 'fresh-2'),
+          EpisodeItem(number: 3, title: '3', watchUrl: 'fresh-3'),
+          EpisodeItem(
+            number: 4,
+            title: '4',
+            watchUrl: 'fresh-4',
+            hasSub: false,
+            hasDub: true,
+          ),
+          EpisodeItem(number: 5, title: '5', watchUrl: 'fresh-5'),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showEpisodeDownloadSheet(
+                  context,
+                  controller: controller,
+                  detail: detail,
+                ),
+                child: const Text('选集'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _tap(tester, find.text('选集'));
+      await _tap(tester, find.text('全选未缓存'));
+      expect(find.text('开始缓存（2 集）'), findsOneWidget);
+      await _tap(tester, find.text('DUB'));
+      expect(find.text('请选择集数'), findsOneWidget);
+      await _tap(tester, find.text('全选未缓存'));
+      expect(find.text('开始缓存（1 集）'), findsOneWidget);
+      await _tap(tester, find.text('SUB'));
+      await _tap(tester, find.text('全选未缓存'));
+      await _tap(tester, find.text('开始缓存（2 集）'));
+      for (final number in [1, 2]) {
+        final queued = downloads.taskFor('fixture', number, AudioTrack.sub)!;
+        expect(queued.status, DownloadStatus.queued);
+        expect(queued.watchUrl, 'fresh-$number');
+        expect(
+          queued.localDirPath,
+          (number == 1 ? partial : failed).parent.path,
+        );
+      }
+      expect(
+        downloads.taskFor('fixture', 1, AudioTrack.dub)?.watchUrl,
+        'new-1',
+      );
+      expect(downloads.taskFor('fixture', 4, AudioTrack.sub), isNull);
+      expect(downloads.isEpisodeCached('fixture', 3, AudioTrack.sub), isTrue);
+      await tester.runAsync(downloads.clearAllDownloads);
+      expect(partial.existsSync(), isFalse);
+      expect(failed.existsSync(), isFalse);
+      expect(store.loadDownloads(), isEmpty);
+      expect(resolver.requests, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final settings in [true, false]) {
+    testWidgets(
+      'Offline deletion requires confirmation and respects cancel in ${settings ? 'settings' : 'the shelf'}',
+      (tester) async {
+        tester.view.physicalSize = const Size(310, 760);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final controller = AppController();
+        await tester.runAsync(() async {
+          await controller.bootstrap(fetchRemote: false);
+          await controller.store.saveDownloads([_task(1), _task(2)]);
+          controller.downloads.loadPersisted();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(1.5)),
+              child: child!,
+            ),
+            home: settings
+                ? PlaybackStorageSettingsScreen(controller: controller)
+                : Scaffold(
+                    body: ShelfScreen(
+                      controller: controller,
+                      paneNotifier: ValueNotifier(2),
+                    ),
+                  ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (!settings) {
+          await _tap(tester, find.byTooltip('删除缓存').first);
+          expect(find.text('删除本集缓存？'), findsOneWidget);
+          await _tap(tester, find.text('保留缓存'));
+        }
+        final button = find.text(settings ? '清空' : '清空全部离线缓存');
+        await _tap(tester, button);
+        expect(find.text('清空全部离线缓存？'), findsOneWidget);
+        await _tap(tester, find.text('保留缓存'));
+        expect(controller.downloads.allTasks.length, 2);
+        await _tap(tester, button);
+        await _tap(tester, find.text('确认清空'));
+        expect(controller.downloads.allTasks, isEmpty);
+        expect(controller.store.loadDownloads(), isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

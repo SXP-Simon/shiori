@@ -3,6 +3,7 @@ package io.shiori.nouveau.shiori
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -25,12 +26,39 @@ class MainActivity : FlutterActivity() {
         val expectedSha256: String?,
     )
 
+    private var aniListCredentials: AniListCredentials? = null
     private var updatesChannel: MethodChannel? = null
     private var pendingInstall: InstallRequest? = null
     private var verifyExecutor: ExecutorService? = null
 
+    // Browsers can also share a page title and URL as plain text. Forward
+    // only an AniList URL to Flutter, never the full shared text.
+    private fun prepareAniListLink(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
+        val text = incoming.getStringExtra(Intent.EXTRA_TEXT)?.take(8192).orEmpty()
+        val url = Regex("""https?://(?:www\.)?anilist\.co/[^\s<>"']+""", RegexOption.IGNORE_CASE)
+            .find(text)?.value?.trimEnd('.', ',', ')', ']', '。', '，')
+        val uri = url?.let { Uri.parse(it) }
+        incoming.data = if (uri?.pathSegments?.firstOrNull() in setOf(
+            "anime", "manga", "character", "staff", "studio", "user", "review",
+            "reviews", "activity", "forum", "social", "search", "recommendations", "home", "notifications",
+        )) uri else Uri.parse("shiori://anilist/search/anime")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        prepareAniListLink(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        prepareAniListLink(intent)
+        super.onNewIntent(intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        aniListCredentials?.detach()
+        aniListCredentials = AniListCredentials(flutterEngine.dartExecutor.binaryMessenger)
         verifyExecutor = Executors.newSingleThreadExecutor()
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -63,6 +91,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        aniListCredentials?.detach()
+        aniListCredentials = null
         updatesChannel?.setMethodCallHandler(null)
         updatesChannel = null
         verifyExecutor?.shutdownNow()

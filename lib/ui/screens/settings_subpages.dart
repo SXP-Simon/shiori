@@ -5,6 +5,7 @@ import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
+import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 /// Dedicated sub-page for playback defaults & offline storage management.
 class PlaybackStorageSettingsScreen extends StatelessWidget {
@@ -93,8 +94,8 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                         trailing: controller.downloads.allTasks.isEmpty
                             ? null
                             : TextButton(
-                                onPressed:
-                                    controller.downloads.clearAllDownloads,
+                                onPressed: () =>
+                                    confirmRemoveDownloads(context, controller),
                                 child: Text(
                                   '清空',
                                   style: TextStyle(color: scheme.error),

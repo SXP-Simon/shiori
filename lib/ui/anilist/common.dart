@@ -1,0 +1,536 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/anilist_sheets.dart';
+
+String aniListError(Object error) => error is StateError
+    ? error.message
+    : error is ArgumentError
+    ? error.message.toString()
+    : '请求未完成，请稍后重试';
+
+void aniListToast(BuildContext context, String message) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+}
+
+Future<bool> requireAniListAccount(
+  BuildContext context,
+  AppController controller,
+) async {
+  if (controller.isAniListAuthenticated) return true;
+  await showAniListConnectSheet(context, controller);
+  // Loading the newly authenticated viewer can change the state of a toggle.
+  // Let the user see that state before deciding whether to change it.
+  return false;
+}
+
+String aniListCount(int value) =>
+    value >= 10000 ? '${(value / 10000).toStringAsFixed(1)} 万' : '$value';
+
+String aniListTime(int seconds, {bool dateOnly = false}) {
+  if (seconds <= 0) return '';
+  final time = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  final delta = DateTime.now().difference(time);
+  if (!dateOnly && !delta.isNegative) {
+    if (delta.inMinutes < 1) return '刚刚';
+    if (delta.inHours < 1) return '${delta.inMinutes} 分钟前';
+    if (delta.inDays < 1) return '${delta.inHours} 小时前';
+    if (delta.inDays < 7) return '${delta.inDays} 天前';
+  }
+  String pad(int n) => n.toString().padLeft(2, '0');
+  return '${time.year}.${pad(time.month)}.${pad(time.day)}${dateOnly ? '' : ' · ${pad(time.hour)}:${pad(time.minute)}'}';
+}
+
+/// Main detail columns line up with the 1100px hero in shiori_ui.
+double aniListInset(double width) =>
+    math.max(width < 520 ? 16.0 : 20.0, (width - 1100) / 2 + 20);
+
+class AniListPageScaffold extends StatelessWidget {
+  const AniListPageScaffold({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions = const [],
+  });
+  final String title;
+  final Widget child;
+  final List<Widget> actions;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: context.nouveau.scheme.surface,
+    appBar: AppBar(
+      titleSpacing: 0,
+      title: Text(
+        title,
+        style: Theme.of(context).textTheme.titleLarge,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      scrolledUnderElevation: 0,
+      backgroundColor: context.nouveau.scheme.surface,
+      leading: IconButton(
+        tooltip: '返回',
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => Navigator.of(context).maybePop(),
+      ),
+      actions: [...actions, const SizedBox(width: 6)],
+    ),
+    body: SafeArea(top: false, child: child),
+  );
+}
+
+class AniListFailure extends StatelessWidget {
+  const AniListFailure(this.error, {super.key, required this.retry});
+  final Object error;
+  final VoidCallback retry;
+  @override
+  Widget build(BuildContext context) => NouveauCrestEmptyState(
+    title: '加载失败',
+    subtitle: aniListError(error),
+    actionLabel: '重试',
+    actionIcon: Icons.refresh_rounded,
+    onAction: retry,
+    bottomPadding: 28,
+    crestSize: 56,
+  );
+}
+
+class AniListTabs<T> extends StatelessWidget {
+  const AniListTabs({
+    super.key,
+    required this.values,
+    required this.value,
+    required this.onChanged,
+    this.padding = EdgeInsets.zero,
+    this.segmented = false,
+  });
+  final Map<T, String> values;
+  final T value;
+  final ValueChanged<T> onChanged;
+  final EdgeInsetsGeometry padding;
+  final bool segmented;
+
+  @override
+  Widget build(BuildContext context) => NouveauDragScroll(
+    child: SingleChildScrollView(
+      padding: padding,
+      scrollDirection: Axis.horizontal,
+      child: segmented
+          ? PrismSegmentedPill<T>(
+              compact: true,
+              selected: value,
+              onChanged: onChanged,
+              options: [
+                for (final entry in values.entries)
+                  PillOption(value: entry.key, label: entry.value),
+              ],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in values.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: NouveauSelectablePill(
+                      label: entry.value,
+                      selected: entry.key == value,
+                      onTap: () {
+                        if (entry.key != value) onChanged(entry.key);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+    ),
+  );
+}
+
+class AniListFavouriteButton extends StatelessWidget {
+  const AniListFavouriteButton({
+    super.key,
+    required this.controller,
+    required this.ref,
+    this.compact = false,
+  });
+  final AppController controller;
+  final AniListRef ref;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (ref.favouriteBlocked || ref.id <= 0) return const SizedBox.shrink();
+    final session = controller.aniListSession;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final value = session.favourite(ref);
+        final busy = session.isBusy(ref.key);
+        final selected = value.selected && controller.isAniListAuthenticated;
+        final scheme = context.nouveau.scheme;
+        final label = selected ? '取消喜欢' : '喜欢';
+        final count = value.count == null
+            ? ''
+            : ' · ${aniListCount(value.count!)}';
+        final color = selected ? scheme.error : scheme.primary;
+        final icon = busy
+            ? SizedBox.square(
+                dimension: 17,
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
+              )
+            : Icon(
+                selected
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                size: compact ? 22 : 18,
+                color: color,
+              );
+        Future<void> toggle() async {
+          if (!await requireAniListAccount(context, controller) ||
+              !context.mounted) {
+            return;
+          }
+          try {
+            await session.toggleFavourite(controller.anilistToken, ref);
+          } catch (e) {
+            if (context.mounted) aniListToast(context, aniListError(e));
+          }
+        }
+
+        final tooltip = '$label · ${ref.name}';
+        if (compact) {
+          return IconButton(
+            tooltip: tooltip,
+            onPressed: busy ? null : toggle,
+            icon: icon,
+          );
+        }
+        return Tooltip(
+          message: tooltip,
+          child: PrismPress(
+            onTap: busy ? null : toggle,
+            selected: selected,
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: selected
+                    ? scheme.errorContainer.withValues(alpha: .55)
+                    : scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: selected
+                      ? color.withValues(alpha: .32)
+                      : context.nouveau.goldStroke,
+                  width: .9,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  icon,
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '${selected ? '已喜欢' : '喜欢'}$count',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: selected
+                            ? scheme.onErrorContainer
+                            : scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Explicit request identity keeps old search, filter, or account responses
+/// out of the current list. A failed next page retains what was already read.
+class AniListPagedView<T> extends StatefulWidget {
+  const AniListPagedView({
+    super.key,
+    required this.requestKey,
+    required this.load,
+    required this.itemBuilder,
+    this.header,
+    this.emptyLabel = '暂无内容',
+    this.posters = false,
+    this.columns = false,
+    this.bottom = 28,
+    this.onRefresh,
+    this.keepHeaderPosition = false,
+    this.inset,
+  });
+  final Object requestKey;
+  final Future<AniListPage<T>> Function(int page) load;
+  final Widget Function(BuildContext context, T item) itemBuilder;
+  final Widget? header;
+  final String emptyLabel;
+  final bool posters;
+  final bool columns;
+  final double bottom;
+  final double? inset;
+  final Future<void> Function()? onRefresh;
+  final bool keepHeaderPosition;
+
+  @override
+  State<AniListPagedView<T>> createState() => _AniListPagedViewState<T>();
+}
+
+class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
+  final _items = <T>[];
+  final _scroll = ScrollController();
+  bool _retryReset = false;
+  int _page = 0;
+  int _request = 0;
+  bool _more = true;
+  bool _busy = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(reset: true);
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant AniListPagedView<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestKey != oldWidget.requestKey) {
+      _items.clear();
+      _page = 0;
+      _more = true;
+      _load(reset: true);
+      // Keep an inline filter visible when it sits below a long biography.
+      // Reset standalone result grids outside the current build.
+      if (!widget.keepHeaderPosition) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _scroll.hasClients && _scroll.offset != 0) {
+            _scroll.jumpTo(0);
+          }
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_busy &&
+        _more &&
+        _error == null &&
+        _scroll.position.extentAfter < 320 &&
+        _scroll.offset > 0) {
+      _load();
+    }
+  }
+
+  Future<void> _load({bool reset = false}) async {
+    if (!reset && (_busy || !_more)) return;
+    final request = ++_request;
+    final page = reset ? 1 : _page + 1;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.load(page);
+      if (!mounted || request != _request) return;
+      setState(() {
+        if (reset) _items.clear();
+        _items.addAll(result.items);
+        _more = result.hasNext;
+        _page = page;
+        _busy = false;
+      });
+    } catch (e) {
+      if (!mounted || request != _request) return;
+      setState(() {
+        _error = e;
+        _retryReset = reset;
+        _busy = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final layout = NouveauPosterLayout.of(context, box.maxWidth);
+      final inset =
+          widget.inset ??
+          (widget.posters ? layout.padding : aniListInset(box.maxWidth));
+      final wide =
+          widget.columns &&
+          box.maxWidth - inset * 2 >= 770 &&
+          MediaQuery.textScalerOf(context).scale(14) <= 20;
+      Widget row(int i) => widget.itemBuilder(context, _items[i]);
+      return RefreshIndicator(
+        onRefresh: () async {
+          await widget.onRefresh?.call();
+          if (mounted) await _load(reset: true);
+        },
+        child: CustomScrollView(
+          controller: _scroll,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          slivers: [
+            if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+            if (_items.isEmpty && _busy)
+              SliverToBoxAdapter(
+                child: widget.posters
+                    ? const NouveauPosterGridSkeleton(shrinkWrap: true)
+                    : const NouveauTimelineSkeleton(
+                        itemCount: 3,
+                        shrinkWrap: true,
+                      ),
+              )
+            else if (_items.isEmpty && _error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 22),
+                  child: AniListFailure(
+                    _error!,
+                    retry: () => _load(reset: true),
+                  ),
+                ),
+              )
+            else if (_items.isEmpty && !_more && widget.emptyLabel.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 24),
+                  child: NouveauCrestEmptyState(
+                    title: widget.emptyLabel,
+                    bottomPadding: 0,
+                    crestSize: 56,
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(inset, 4, inset, 4),
+                sliver: widget.posters
+                    ? SliverGrid.builder(
+                        gridDelegate: layout.grid,
+                        itemCount: _items.length,
+                        itemBuilder: (_, i) => row(i),
+                      )
+                    : SliverList.separated(
+                        itemCount: wide
+                            ? (_items.length + 1) ~/ 2
+                            : _items.length,
+                        itemBuilder: (_, i) => wide
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: row(i * 2)),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: i * 2 + 1 < _items.length
+                                        ? row(i * 2 + 1)
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              )
+                            : row(i),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      ),
+              ),
+            if (_items.isNotEmpty && _busy)
+              const SliverToBoxAdapter(
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+            if (!_busy &&
+                (_more || _error != null) &&
+                (_items.isNotEmpty || _error == null))
+              SliverToBoxAdapter(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Column(
+                      children: [
+                        if (_error != null)
+                          Text(
+                            aniListError(_error!),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        NouveauSectionLinkPill(
+                          label: _error == null ? '加载更多' : '重试',
+                          onTap: () => _load(
+                            reset:
+                                _page == 0 || (_error != null && _retryReset),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: widget.bottom)),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class AniListPanel extends StatelessWidget {
+  const AniListPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.highlighted = false,
+    this.onTap,
+  });
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final bool highlighted;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.nouveau;
+    final card = Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: highlighted
+            ? Color.alphaBlend(
+                palette.scheme.primary.withValues(alpha: .065),
+                palette.scheme.surfaceContainerLow,
+              )
+            : palette.scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: highlighted
+              ? palette.scheme.primary.withValues(alpha: .4)
+              : palette.hairline,
+        ),
+      ),
+      child: child,
+    );
+    return onTap == null ? card : PrismPress(onTap: onTap, child: card);
+  }
+}

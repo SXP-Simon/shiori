@@ -171,7 +171,7 @@ class StreamResolver {
       episodeTitle:
           episodeTitle.isNotEmpty ? episodeTitle : 'Episode $epNum',
       lang: lang,
-      anilistId: anilistId,
+      anilistId: anilistId != null && anilistId > 0 ? anilistId : null,
       prevWatchUrl: prevWatchUrl,
       nextWatchUrl: nextWatchUrl,
       nativeSources: nativeSources,

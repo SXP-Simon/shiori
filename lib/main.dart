@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
+import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
 
@@ -22,11 +24,16 @@ Future<void> main() async {
   unawaited(controller.refreshHome());
   unawaited(controller.updates.initialize());
 
-  runApp(ShioriApp(controller: controller));
+  final link = arguments
+      .where((arg) => AniListLink.parse(arg) != null)
+      .firstOrNull;
+  runApp(ShioriApp(controller: controller, initialLink: link));
 }
 
 class ShioriApp extends StatelessWidget {
-  const ShioriApp({super.key, required this.controller});
+  const ShioriApp({super.key, required this.controller, this.initialLink});
+
+  final String? initialLink;
 
   final AppController controller;
 
@@ -56,7 +63,39 @@ class ShioriApp extends StatelessWidget {
               child: child!,
             );
           },
-          home: RootShell(controller: controller),
+          routes: {'/': (_) => RootShell(controller: controller)},
+          initialRoute: initialLink,
+          // Flutter passes the full URI at cold start and a relative route
+          // for subsequent Android intents. Keep Home below the first link.
+          onGenerateInitialRoutes: (name) {
+            final link = AniListLink.parse(name, relative: true);
+            return [
+              MaterialPageRoute<void>(
+                settings: const RouteSettings(name: '/'),
+                builder: (_) => RootShell(controller: controller),
+              ),
+              if (link != null)
+                MaterialPageRoute<void>(
+                  settings: RouteSettings(name: name),
+                  builder: (_) => aniListLinkPage(controller, link),
+                ),
+            ];
+          },
+          onGenerateRoute: (settings) {
+            final link = AniListLink.parse(settings.name ?? '', relative: true);
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => link != null
+                  ? aniListLinkPage(controller, link)
+                  : Scaffold(
+                      appBar: AppBar(title: const Text('AniList')),
+                      body: const NouveauCrestEmptyState(
+                        title: '暂不支持这个链接',
+                        subtitle: '可以前往 AniList 发现页搜索作品或人物。',
+                      ),
+                    ),
+            );
+          },
         );
       },
     );

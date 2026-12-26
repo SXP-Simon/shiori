@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 
 /// PiliPlus-inspired lightweight native sharing & external link helper.
@@ -37,26 +39,52 @@ class ShioriShare {
     return lines.join('\n');
   }
 
-  static Future<void> shareText({
-    required String text,
-    String? title,
-  }) async {
-    await SharePlus.instance.share(
-      ShareParams(
-        text: text,
-        title: title,
-      ),
-    );
+  static Future<bool> shareText({required String text, String? title}) async {
+    try {
+      await SharePlus.instance.share(ShareParams(text: text, title: title));
+      return true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    } on UnsupportedError {
+      return false;
+    }
   }
 
   static Future<bool> openExternalUrl(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl.trim());
-    if (uri == null || !uri.hasScheme) return false;
-    return launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (uri == null ||
+        !{'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    try {
+      // Explicit browser actions should not re-enter Shiori through Android's
+      // handler for AniList content links. OAuth still uses the external app.
+      final browser =
+          defaultTargetPlatform == TargetPlatform.android &&
+          AniListLink.parse(rawUrl) != null;
+      return await launchUrl(
+        uri,
+        mode: browser
+            ? LaunchMode.inAppBrowserView
+            : LaunchMode.externalApplication,
+      );
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
   }
 
-  /// Shows a compact PiliPlus-style native share action sheet styled with
-  /// Shiori's [NouveauGlassBottomSheet].
+  static Future<void> openWithFeedback(BuildContext context, String url) async {
+    final opened = await openExternalUrl(url);
+    if (!opened && context.mounted) _toast(context, '无法打开这个链接');
+  }
+
+  /// Shows the native share actions inside a [NouveauGlassBottomSheet].
   static Future<void> showShareSheet(
     BuildContext context, {
     required String title,
@@ -67,6 +95,8 @@ class ShioriShare {
     String? anilistUrl,
     String? malUrl,
     VoidCallback? onPostToAniList,
+    VoidCallback? onOpenAniList,
+    String subject = '番剧',
   }) async {
     final shareUrl = (anilistUrl != null && anilistUrl.isNotEmpty)
         ? anilistUrl
@@ -79,13 +109,25 @@ class ShioriShare {
       url: shareUrl,
     );
 
+    Future<void> copy(BuildContext sheet, String value, String message) async {
+      try {
+        await Clipboard.setData(ClipboardData(text: value));
+        if (!sheet.mounted) return;
+        Navigator.of(sheet).pop();
+        if (context.mounted) _toast(context, message);
+      } on PlatformException {
+        if (context.mounted) _toast(context, '无法写入剪贴板');
+      }
+    }
+
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       useSafeArea: true,
+      isScrollControlled: true,
       builder: (sheetCtx) {
         return NouveauGlassBottomSheet(
-          title: '分享与外部链接',
+          title: '分享与链接',
           titleIcon: Icons.share_rounded,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -96,59 +138,68 @@ class ShioriShare {
                 subtitle: '调用系统分享面板发送到社交应用',
                 onTap: () async {
                   Navigator.of(sheetCtx).pop();
-                  await shareText(text: formattedText, title: title);
+                  final success = await shareText(
+                    text: formattedText,
+                    title: title,
+                  );
+                  if (!success && context.mounted) {
+                    _toast(context, '无法打开系统分享，请尝试复制链接');
+                  }
                 },
               ),
               PrismListRow(
                 leading: const PrismGlyphBadge(icon: Icons.link_rounded),
                 title: '复制链接',
                 subtitle: shareUrl,
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: shareUrl));
-                  if (!sheetCtx.mounted) return;
-                  Navigator.of(sheetCtx).pop();
-                  _toast(context, '已复制链接');
-                },
+                onTap: () => copy(sheetCtx, shareUrl, '已复制链接'),
               ),
               PrismListRow(
-                leading: const PrismGlyphBadge(icon: Icons.content_copy_rounded),
-                title: '复制番剧信息',
-                subtitle: '标题、评分与链接',
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: formattedText));
-                  if (!sheetCtx.mounted) return;
-                  Navigator.of(sheetCtx).pop();
-                  _toast(context, '已复制番剧信息');
-                },
+                leading: const PrismGlyphBadge(
+                  icon: Icons.content_copy_rounded,
+                ),
+                title: '复制$subject信息',
+                subtitle: score?.isNotEmpty == true ? '标题、评分与链接' : '标题与链接',
+                onTap: () => copy(sheetCtx, formattedText, '已复制$subject信息'),
               ),
               if (onPostToAniList != null)
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
                   title: '发布到 AniList 公开动态',
-                  subtitle: '将当前观看记录分享到你的 AniList 主页',
+                  subtitle: '编辑内容后发布到你的 AniList 主页',
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     onPostToAniList();
                   },
                 ),
+              if (onOpenAniList != null)
+                PrismListRow(
+                  leading: const AniListGlyphBadge(),
+                  title: '在 Shiori 查看 AniList 详情',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    onOpenAniList();
+                  },
+                ),
               if (anilistUrl != null && anilistUrl.isNotEmpty)
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
-                  title: '在 AniList 打开',
+                  title: '在浏览器查看 AniList',
                   subtitle: anilistUrl,
                   onTap: () async {
                     Navigator.of(sheetCtx).pop();
-                    await openExternalUrl(anilistUrl);
+                    await openWithFeedback(context, anilistUrl);
                   },
                 ),
               if (malUrl != null && malUrl.isNotEmpty)
                 PrismListRow(
-                  leading: const PrismGlyphBadge(icon: Icons.open_in_new_rounded),
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.open_in_new_rounded,
+                  ),
                   title: '在 MyAnimeList 打开',
                   subtitle: malUrl,
                   onTap: () async {
                     Navigator.of(sheetCtx).pop();
-                    await openExternalUrl(malUrl);
+                    await openWithFeedback(context, malUrl);
                   },
                 ),
             ],

@@ -14,6 +14,7 @@ import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/settings_subpages.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
+import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -345,17 +346,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
                             task.status == DownloadStatus.canceled)
                         ? () => widget.controller.downloads.retryTask(task.id)
                         : null,
-                    onDelete: () =>
-                        widget.controller.downloads.deleteTask(task.id),
+                    onDelete: () => confirmRemoveDownloads(
+                      context, widget.controller, task: task,
+                    ),
                   ),
               ],
             ),
-            if (widget.controller.downloads.completedTasks.isNotEmpty) ...[
+            if (tasks.isNotEmpty) ...[
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: widget.controller.downloads.clearAllDownloads,
+                  onPressed: () => confirmRemoveDownloads(context, widget.controller),
                   icon: Icon(
                     Icons.delete_sweep_rounded,
                     size: 18,
@@ -425,7 +427,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                             color: NouveauPalette.of(
                               kind,
                               scheme.brightness,
-                            ).scheme.primary,
+                            ).swatchColor,
                             selected: controller.palette == kind,
                             onTap: () => controller.setPalette(kind),
                           ),

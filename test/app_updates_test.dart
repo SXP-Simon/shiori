@@ -270,5 +270,21 @@ void main() {
     expect(find.text('v0.0.3 → v0.0.4'), findsOneWidget);
     expect(find.byKey(const ValueKey('update-sheet-ignore')), findsOneWidget);
     expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(280, 540);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('查看完整更新日志'));
+    await tester.tap(find.text('查看完整更新日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看精简亮点'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('完整日志'));
+    await tester.tap(find.text('完整日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起详情'),findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

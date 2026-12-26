@@ -1,0 +1,196 @@
+part of 'community.dart';
+
+enum _ContentAction { edit, delete }
+
+class _OwnContentButton extends StatefulWidget {
+  const _OwnContentButton({
+    required super.key,
+    required this.controller,
+    required this.post,
+    required this.root,
+    required this.onChanged,
+  });
+
+  final AppController controller;
+  final AniListActivityItem post;
+  final AniListActivityItem? root;
+  final ValueChanged<String?>? onChanged;
+
+  @override
+  State<_OwnContentButton> createState() => _OwnContentButtonState();
+}
+
+class _OwnContentButtonState extends State<_OwnContentButton> {
+  bool _busy = false;
+  bool _loading = false;
+
+  String get _label => switch (widget.post.kind) {
+    'comment' => '论坛评论',
+    'reply' => widget.root?.isPrivate == true ? '私密回复' : '动态回复',
+    _ => '文字动态',
+  };
+
+  Future<_ContentAction?> _choose(int epoch, {bool confirm = false}) {
+    final session = widget.controller.aniListSession;
+    final label = _label;
+    bool closed = false;
+    return showNouveauGlassBottomSheet<_ContentAction>(
+      context: context,
+      title: confirm ? '删除$label？' : '管理$label',
+      titleIcon: confirm
+          ? Icons.delete_outline_rounded
+          : Icons.more_horiz_rounded,
+      titleIconColor: confirm ? context.nouveau.scheme.error : null,
+      child: ListenableBuilder(
+        listenable: session,
+        builder: (sheet, _) {
+          void close([_ContentAction? action]) {
+            if (!closed && ModalRoute.of(sheet)?.isCurrent == true) {
+              closed = true;
+              Navigator.of(sheet).pop(action);
+            }
+          }
+
+          final current = session.epoch == epoch;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!current)
+                const Text('账号已变更，请重新打开')
+              else if (confirm) ...[
+                Text('这条$label将从 AniList 删除。删除后无法恢复。'),
+                const SizedBox(height: 16),
+                NouveauVineButton(
+                  label: '确认删除',
+                  icon: Icons.delete_outline_rounded,
+                  onPressed: () => close(_ContentAction.delete),
+                ),
+              ] else ...[
+                NouveauVineButton(
+                  label: '编辑$label',
+                  icon: Icons.edit_outlined,
+                  onPressed: () => close(_ContentAction.edit),
+                ),
+                const SizedBox(height: 10),
+                NouveauVineButton(
+                  label: '删除$label',
+                  secondary: true,
+                  icon: Icons.delete_outline_rounded,
+                  onPressed: () => close(_ContentAction.delete),
+                ),
+              ],
+              const SizedBox(height: 6),
+              TextButton(onPressed: close, child: Text(current ? '取消' : '关闭')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _manage() async {
+    if (_busy) return;
+    final controller = widget.controller;
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
+    final user = controller.anilistUser?.id;
+    final token = controller.anilistToken;
+    final post = widget.post;
+    final root = widget.root;
+    final onChanged = widget.onChanged;
+    final label = _label;
+    if (user == null || token.isEmpty) return;
+    bool current() =>
+        epoch == session.epoch &&
+        controller.anilistUser?.id == user &&
+        controller.anilistToken == token;
+    bool active() =>
+        mounted && current() && ModalRoute.of(context)?.isCurrent == true;
+    Future<String> source() => controller.anilist.fetchOwnContent(
+      token: token,
+      userId: user,
+      post: post,
+      root: root,
+    );
+
+    setState(() => _busy = true);
+    try {
+      final action = await _choose(epoch);
+      if (!active() || action == null) return;
+      final delete = action == _ContentAction.delete;
+      if (delete) {
+        final decision = await _choose(epoch, confirm: true);
+        if (!active() || decision != _ContentAction.delete) return;
+      }
+      setState(() => _loading = true);
+      final markdown = await source();
+      if (!active()) return;
+      String? rendered;
+      if (delete) {
+        await controller.anilist.deleteOwnContent(
+          token: token,
+          userId: user,
+          post: post,
+          root: root,
+        );
+      } else {
+        setState(() => _loading = false);
+        if (!mounted) return;
+        final saved = await showAniListPostActivitySheet(
+          context,
+          controller,
+          defaultText: markdown,
+          editTitle: '编辑$label',
+          privateMessage: root?.isPrivate == true,
+          send: (text) async {
+            if (!mounted || !current()) throw StateError('账号已变更，请重新打开');
+            // The parent could have changed visibility or been locked while
+            // the editor was open. Do not overwrite a newer edit either.
+            final latest = await source();
+            if (!mounted || !current()) throw StateError('账号已变更，请重新打开');
+            if (latest != markdown) throw StateError('原文已更改，请重新打开编辑器');
+            rendered = await controller.anilist.editOwnContent(
+              token: token,
+              userId: user,
+              post: post,
+              root: root,
+              text: text,
+            );
+          },
+        );
+        if (saved != true || rendered == null) return;
+      }
+      if (!current()) return;
+      if (root == null) {
+        session.activitiesChanged(epoch);
+      } else if (delete) {
+        session.recordReply(root, epoch, delta: -1);
+      }
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        aniListToast(context, delete ? '已删除$label' : '已保存修改');
+      }
+      onChanged?.call(rendered);
+    } catch (e) {
+      if (mounted && current()) aniListToast(context, aniListError(e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: '管理$_label',
+    onPressed: _busy ? null : _manage,
+    icon: _loading
+        ? const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : const Icon(Icons.more_horiz_rounded, size: 20),
+  );
+}

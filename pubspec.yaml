@@ -12,6 +12,7 @@ dependencies:
   crypto: ^3.0.6
   dio: ^5.7.0
   html: ^0.15.5
+  markdown: ^7.3.1
   package_info_plus: ^10.2.2
   path_provider: ^2.1.5
   pub_semver: ^2.2.0
@@ -28,7 +29,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: b262cdf71504653012d2116483aeb8a181d51d2e
+      ref: 17da45b6aad8c59603f3669278031f17916df6de
 
 dev_dependencies:
   flutter_test:

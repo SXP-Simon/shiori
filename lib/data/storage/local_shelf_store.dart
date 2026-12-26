@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/storage/anilist_account.dart';
 import 'package:shiori/models/anime_models.dart';
 
 /// Persistent local store backed by [SharedPreferences] for bookmarks,
@@ -20,16 +21,52 @@ class LocalShelfStore {
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
   static const String _kPreferredSources = 'shiori_preferred_sources_v1';
   static const String _kDownloads = 'shiori_downloads_v1';
+  static const String _kAniListAccount = 'shiori_anilist_account_v2';
   static const String _kAniListToken = 'shiori_anilist_token_v1';
   static const String _kAniListClientId = 'shiori_anilist_client_id_v1';
   static const String _kAniListUser = 'shiori_anilist_user_v1';
   static const String _kAniListAutoSync = 'shiori_anilist_auto_sync_v1';
-  static const String _kAniListPublicUpdates = 'shiori_anilist_public_updates_v1';
+  static const String _kAniListPublicUpdates =
+      'shiori_anilist_public_updates_v1';
 
   SharedPreferences? _prefs;
 
+  AniListAccount _account = const AniListAccount.reader(null);
+  bool _accountUnavailable = false;
+  bool get aniListAccountUnavailable => _accountUnavailable;
+
   Future<void> init() async {
-    _prefs ??= await SharedPreferences.getInstance();
+    if (_prefs != null) return;
+    _prefs = await SharedPreferences.getInstance();
+    try {
+      final current = _store.getString(_kAniListAccount);
+      if (current != null) {
+        _account = await AniListAccount.restore(current);
+        await _removeLegacyAccount();
+        return;
+      }
+      final profile = _store.getString(_kAniListUser);
+      final legacy = _store.getString(_kAniListToken)?.trim() ?? '';
+      if (profile == null && legacy.isEmpty) return;
+      final user = profile == null
+          ? null
+          : AniListUser.fromJson(jsonDecode(profile) as Map<String, dynamic>);
+      if (legacy.isEmpty) {
+        await saveAniListAccount(AniListAccount.reader(user));
+      } else {
+        if (user == null) throw StateError('账号信息缺失');
+        // Keep the legacy record until a round trip and durable write succeed.
+        final next = await AniListAccount.authorized(user, legacy);
+        final verified = await AniListAccount.restore(next.encode());
+        if (verified.token != legacy) throw StateError('无法验证本机授权');
+        await saveAniListAccount(verified);
+      }
+    } catch (_) {
+      // A restored backup can lack the original device key. Do not fall back
+      // to obsolete credentials or prevent the rest of Shiori from opening.
+      _account = const AniListAccount.reader(null);
+      _accountUnavailable = true;
+    }
   }
 
   SharedPreferences get _store {
@@ -199,15 +236,28 @@ class LocalShelfStore {
     await _store.setString(_kDownloads, DownloadTaskRecord.encodeList(records));
   }
 
-  String loadAniListToken() => _store.getString(_kAniListToken) ?? '';
+  String loadAniListToken() => _account.token;
+  AniListUser? loadAniListUser() => _account.user;
 
-  Future<void> saveAniListToken(String token) async {
-    if (token.trim().isEmpty) {
-      await _store.remove(_kAniListToken);
-    } else {
-      await _store.setString(_kAniListToken, token.trim());
+  Future<void> _removeLegacyAccount() async {
+    for (final key in [_kAniListToken, _kAniListUser]) {
+      if (_store.containsKey(key)) await _store.remove(key);
     }
   }
+
+  Future<void> saveAniListAccount(AniListAccount account) async {
+    // A signed-out record supersedes any older credentials even after an
+    // interrupted migration. Never persist an unprotected token.
+    _account = account;
+    _accountUnavailable = false;
+    if (!await _store.setString(_kAniListAccount, account.encode())) {
+      throw StateError('无法保存 AniList 账号，请检查设备存储空间');
+    }
+    await _removeLegacyAccount();
+  }
+
+  Future<void> saveAniListUser(AniListUser user) =>
+      saveAniListAccount(_account.withProfile(user));
 
   String loadAniListClientId() => _store.getString(_kAniListClientId) ?? '';
 
@@ -216,26 +266,6 @@ class LocalShelfStore {
       await _store.remove(_kAniListClientId);
     } else {
       await _store.setString(_kAniListClientId, clientId.trim());
-    }
-  }
-
-  AniListUser? loadAniListUser() {
-    final raw = _store.getString(_kAniListUser);
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      return AniListUser.fromJson(Map<String, dynamic>.from(decoded));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> saveAniListUser(AniListUser? user) async {
-    if (user == null) {
-      await _store.remove(_kAniListUser);
-    } else {
-      await _store.setString(_kAniListUser, jsonEncode(user.toJson()));
     }
   }
 

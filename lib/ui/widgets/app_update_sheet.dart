@@ -136,14 +136,16 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                 ),
               ),
               const SizedBox(height: 6),
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
                 children: [
                   if (fullNotes.isNotEmpty && highlights.isNotEmpty)
                     TextButton(
                       onPressed: () => setState(() => _expanded = !_expanded),
                       child: Text(_expanded ? '查看精简亮点' : '查看完整更新日志'),
                     ),
-                  const Spacer(),
                   TextButton.icon(
                     onPressed: () =>
                         ShioriShare.openExternalUrl(release.page.toString()),
@@ -188,7 +190,11 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                   ),
                 )
               else
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  runSpacing: 6,
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TextButton(
                       key: const ValueKey('update-sheet-ignore'),
@@ -206,12 +212,11 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                       onPressed: () => Navigator.of(context).pop(),
                       child: const Text('稍后'),
                     ),
-                    const Spacer(),
                     if (c.phase == UpdatePhase.ready)
                       NouveauVineButton(
                         key: const ValueKey('update-sheet-install'),
                         icon: Icons.install_mobile_rounded,
-                        label: c.installed?.target.os == 'android'
+                        label: c.opening ? '打开中…' : c.installed?.target.os == 'android'
                             ? '立即安装'
                             : '打开安装包',
                         onPressed: c.opening ? null : c.open,

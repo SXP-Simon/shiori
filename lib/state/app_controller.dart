@@ -10,9 +10,11 @@ import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/storage/anilist_account.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/updates/update_controller.dart';
+import 'package:shiori/state/anilist_session.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class AppController extends ChangeNotifier {
@@ -24,16 +26,15 @@ class AppController extends ChangeNotifier {
     AniListClient? anilist,
     HlsDownloadManager? downloads,
     UpdateController? updates,
-  })  : client = client ?? NineAnimeClient(),
-        resolver = resolver ?? StreamResolver(),
-        ruleEngine = ruleEngine ?? XPathRuleEngine(),
-        store = store ?? LocalShelfStore(),
-        anilist = anilist ?? AniListClient() {
-    this.downloads = downloads ??
-        HlsDownloadManager(
-          resolver: this.resolver,
-          store: this.store,
-        );
+  }) : client = client ?? NineAnimeClient(),
+       resolver = resolver ?? StreamResolver(),
+       ruleEngine = ruleEngine ?? XPathRuleEngine(),
+       store = store ?? LocalShelfStore(),
+       anilist = anilist ?? AniListClient() {
+    this.anilist.onUnauthorized = _verifyAniListSession;
+    this.downloads =
+        downloads ??
+        HlsDownloadManager(resolver: this.resolver, store: this.store);
     this.downloads.addListener(notifyListeners);
     this.updates = updates ?? UpdateController();
     this.updates.addListener(notifyListeners);
@@ -44,6 +45,7 @@ class AppController extends ChangeNotifier {
   final XPathRuleEngine ruleEngine;
   final LocalShelfStore store;
   final AniListClient anilist;
+  late final aniListSession = AniListSession(anilist);
   late final HlsDownloadManager downloads;
   late final UpdateController updates;
 
@@ -62,6 +64,10 @@ class AppController extends ChangeNotifier {
   final List<KazumiRule> _rules = <KazumiRule>[];
   int _activeRuleIndex = 0;
 
+  int _accountRequest = 0;
+  int? _verifyingEpoch;
+  bool _authorizationExpired = false;
+  bool get aniListAuthorizationExpired => _authorizationExpired;
   String _anilistToken = '';
   String _anilistClientId = '';
   AniListUser? _anilistUser;
@@ -77,7 +83,8 @@ class AppController extends ChangeNotifier {
   bool get homeLoading => _homeLoading;
   String? get homeError => _homeError;
 
-  List<AnimeCardItem> get bookmarks => List<AnimeCardItem>.unmodifiable(_bookmarks);
+  List<AnimeCardItem> get bookmarks =>
+      List<AnimeCardItem>.unmodifiable(_bookmarks);
 
   List<WatchProgress> get resumeList {
     final list = _progressMap.values.toList()
@@ -86,8 +93,9 @@ class AppController extends ChangeNotifier {
   }
 
   List<KazumiRule> get rules => List<KazumiRule>.unmodifiable(_rules);
-  KazumiRule? get activeRule =>
-      _rules.isEmpty ? null : _rules[_activeRuleIndex.clamp(0, _rules.length - 1)];
+  KazumiRule? get activeRule => _rules.isEmpty
+      ? null
+      : _rules[_activeRuleIndex.clamp(0, _rules.length - 1)];
   int get activeRuleIndex => _activeRuleIndex;
 
   bool isBookmarked(String slug) => _bookmarks.any((e) => e.slug == slug);
@@ -110,9 +118,14 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (anilist.onUnauthorized == _verifyAniListSession) {
+      anilist.onUnauthorized = null;
+    }
     downloads.removeListener(notifyListeners);
     updates.removeListener(notifyListeners);
     updates.dispose();
+    _accountRequest++;
+    aniListSession.dispose();
     super.dispose();
   }
 
@@ -250,37 +263,85 @@ class AppController extends ChangeNotifier {
     await store.saveAniListClientId(clean);
   }
 
-  Future<AniListUser> connectAniListWithToken(String token) async {
-    final clean = token.trim();
-    if (clean.isEmpty) {
-      throw ArgumentError('Access Token 不能为空');
+  /// A restricted resource may return 401 even for a valid viewer. Confirm
+  /// with Viewer before switching public pages to anonymous requests. Never
+  /// replay the rejected write or invalidate a newer login.
+  Future<void> _verifyAniListSession(String rejected) async {
+    final epoch = aniListSession.epoch;
+    if (rejected != _anilistToken || _verifyingEpoch == epoch) return;
+    _verifyingEpoch = epoch;
+    try {
+      await anilist.fetchViewer(rejected);
+    } on AniListAuthorizationError {
+      if (epoch != aniListSession.epoch || rejected != _anilistToken) return;
+      _anilistToken = '';
+      _authorizationExpired = true;
+      aniListSession.reset();
+      notifyListeners();
+      // Retain the public profile. A later login replaces the old credential.
+      try {
+        await store.saveAniListAccount(AniListAccount.reader(_anilistUser));
+      } catch (_) {
+        // A full disk must not reactivate rejected credentials.
+      }
+    } catch (_) {
+      // Offline, server or rate-limit errors are not evidence of expiry.
+    } finally {
+      if (_verifyingEpoch == epoch) _verifyingEpoch = null;
     }
+  }
+
+  Future<AniListUser> connectAniListWithToken(
+    String token, {
+    bool Function()? isActive,
+  }) async {
+    final clean = AniListClient.tokenFromInput(token);
+    final request = ++_accountRequest;
     final user = await anilist.fetchViewer(clean);
-    _anilistToken = clean;
+    if (_accountRequest != request || isActive?.call() == false) {
+      throw StateError('登录已取消');
+    }
+    final account = await AniListAccount.authorized(user, clean);
+    if (_accountRequest != request || isActive?.call() == false) {
+      throw StateError('登录已取消');
+    }
+    _authorizationExpired = false;
+    _anilistToken = account.token;
     _anilistUser = user;
+    aniListSession.reset();
     notifyListeners();
-    await store.saveAniListToken(clean);
-    await store.saveAniListUser(user);
+    await store.saveAniListAccount(account);
     return user;
   }
 
-  Future<AniListUser> bindPublicAniListUser(String username) async {
+  Future<AniListUser> bindPublicAniListUser(
+    String username, {
+    bool Function()? isActive,
+  }) async {
     final clean = username.trim();
     if (clean.isEmpty) {
       throw ArgumentError('用户名不能为空');
     }
+    final request = ++_accountRequest;
     final user = await anilist.fetchPublicUser(clean);
+    if (_accountRequest != request || isActive?.call() == false) {
+      throw StateError('连接已取消');
+    }
+    _authorizationExpired = false;
     _anilistToken = '';
     _anilistUser = user;
+    aniListSession.reset();
     notifyListeners();
-    await store.saveAniListToken('');
-    await store.saveAniListUser(user);
+    await store.saveAniListAccount(AniListAccount.reader(user));
     return user;
   }
 
   Future<AniListUser?> refreshAniListProfile() async {
+    final epoch = aniListSession.epoch;
     if (_anilistToken.isNotEmpty) {
       final user = await anilist.fetchViewer(_anilistToken);
+      if (epoch != aniListSession.epoch) return null;
+      if (user.id != _anilistUser?.id) throw StateError('账号已变更，请重新连接 AniList');
       _anilistUser = user;
       notifyListeners();
       await store.saveAniListUser(user);
@@ -288,6 +349,8 @@ class AppController extends ChangeNotifier {
     }
     if (_anilistUser != null && _anilistUser!.name.isNotEmpty) {
       final user = await anilist.fetchPublicUser(_anilistUser!.name);
+      if (epoch != aniListSession.epoch) return null;
+      if (user.id != _anilistUser?.id) throw StateError('账号已变更，请重新连接 AniList');
       _anilistUser = user;
       notifyListeners();
       await store.saveAniListUser(user);
@@ -297,11 +360,26 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> disconnectAniList() async {
+    _accountRequest++;
+    _authorizationExpired = false;
     _anilistToken = '';
     _anilistUser = null;
+    aniListSession.reset();
     notifyListeners();
-    await store.saveAniListToken('');
-    await store.saveAniListUser(null);
+    await store.saveAniListAccount(const AniListAccount.reader(null));
+  }
+
+  Future<void> markAniListNotificationsRead() async {
+    final epoch = aniListSession.epoch;
+    await anilist.markNotificationsRead(_anilistToken);
+    final user = _anilistUser;
+    if (epoch != aniListSession.epoch || user == null) return;
+    _anilistUser = AniListUser.fromJson({
+      ...user.toJson(),
+      'unreadNotifications': 0,
+    });
+    notifyListeners();
+    await store.saveAniListUser(_anilistUser!);
   }
 
   Future<void> setAniListAutoSync(bool value) async {
@@ -325,33 +403,100 @@ class AppController extends ChangeNotifier {
     AniListMediaStatus? status,
     double? score,
     String? notes,
+    bool? isPrivate,
+    int? repeat,
+    bool automatic = false,
   }) async {
     if (!isAniListAuthenticated || mediaId <= 0) return null;
-    final resolvedStatus = status ??
-        ((totalEpisodes != null &&
-                totalEpisodes > 0 &&
-                episodeNumber >= totalEpisodes)
-            ? AniListMediaStatus.completed
-            : AniListMediaStatus.current);
-    return anilist.saveMediaListEntry(
-      token: _anilistToken,
-      mediaId: mediaId,
-      status: resolvedStatus,
-      progress: episodeNumber,
-      score: score,
-      isPrivate: !_anilistPublicUpdates,
-      notes: notes,
-    );
+    return aniListSession.editEntry(mediaId, () async {
+      final epoch = aniListSession.epoch;
+      final token = _anilistToken;
+      if (automatic) {
+        if (!_anilistAutoSync || episodeNumber <= 0) return null;
+        final media = await anilist.fetchMedia(id: mediaId, token: token);
+        if (media == null ||
+            media.id != mediaId ||
+            media.isManga ||
+            aniListSession.epoch != epoch ||
+            !_anilistAutoSync) {
+          return null;
+        }
+        // The source may list only aired episodes. Never infer completion from
+        // that count, rewind an entry or expose an existing private record.
+        final remote = media.mediaListEntry;
+        final entry = aniListSession.entry(media);
+        if (remote != null &&
+            aniListSession.wasRemoved(remote.id) &&
+            entry == null) {
+          return null;
+        }
+        for (final known in [?entry, ?remote]) {
+          if (aniListSession.wasRemoved(known.id)) continue;
+          if (known.progress >= episodeNumber ||
+              known.status == AniListMediaStatus.completed) {
+            return known;
+          }
+        }
+        totalEpisodes = media.episodes;
+        if ((totalEpisodes ?? 0) > 0 && episodeNumber > totalEpisodes!) {
+          return entry;
+        }
+        isPrivate =
+            entry?.isPrivate == true ||
+            remote?.isPrivate == true ||
+            !_anilistPublicUpdates;
+        if (entry?.status == AniListMediaStatus.repeating &&
+            ((totalEpisodes ?? 0) <= 0 || episodeNumber < totalEpisodes!)) {
+          status = AniListMediaStatus.repeating;
+        }
+      }
+      final total = totalEpisodes ?? 0;
+      final progress = episodeNumber.clamp(0, total > 0 ? total : 0x7fffffff);
+      final resolvedStatus =
+          status ??
+          (total > 0 && progress >= total
+              ? AniListMediaStatus.completed
+              : AniListMediaStatus.current);
+      final saved = await anilist.saveMediaListEntry(
+        token: token,
+        mediaId: mediaId,
+        status: resolvedStatus,
+        progress: progress,
+        score: score,
+        isPrivate: isPrivate ?? !_anilistPublicUpdates,
+        notes: notes,
+        repeat: repeat,
+      );
+      if (epoch != aniListSession.epoch) return null;
+      aniListSession.recordEntry(mediaId, saved, epoch);
+      return saved;
+    });
   }
 
-  Future<bool?> toggleAniListFavourite(int mediaId) async {
-    if (!isAniListAuthenticated || mediaId <= 0) return null;
-    return anilist.toggleFavourite(token: _anilistToken, animeId: mediaId);
+  Future<void> deleteAniListEntry(AniListMediaListEntry entry) async {
+    if (!isAniListAuthenticated || entry.id <= 0) {
+      throw StateError('请重新连接 AniList 账号');
+    }
+    await aniListSession.editEntry(entry.mediaId, () async {
+      if (aniListSession.wasRemoved(entry.id)) return;
+      final epoch = aniListSession.epoch;
+      await anilist.deleteMediaListEntry(
+        token: _anilistToken,
+        entryId: entry.id,
+      );
+      aniListSession.recordDeletion(entry, epoch);
+    });
   }
 
   Future<AniListActivityItem?> postAniListActivity(String text) async {
     if (!isAniListAuthenticated || text.trim().isEmpty) return null;
-    return anilist.postTextActivity(token: _anilistToken, text: text.trim());
+    final epoch = aniListSession.epoch;
+    final post = await anilist.postTextActivity(
+      token: _anilistToken,
+      text: text.trim(),
+    );
+    aniListSession.posted(epoch);
+    return post;
   }
 
   Future<void> toggleBookmark(AnimeCardItem item) async {
@@ -393,7 +538,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> addCustomRule(KazumiRule rule) async {
-    final existing = _rules.indexWhere((r) => !r.builtIn && r.name == rule.name);
+    final existing = _rules.indexWhere(
+      (r) => !r.builtIn && r.name == rule.name,
+    );
     if (existing >= 0) {
       _rules[existing] = rule;
     } else {

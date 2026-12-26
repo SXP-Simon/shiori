@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/ui/screens/anilist_media_detail_screen.dart';
+import 'package:shiori/ui/anilist/cast.dart';
+import 'package:shiori/ui/anilist/common.dart';
+import 'package:shiori/ui/anilist/discover.dart';
+import 'package:shiori/ui/anilist/navigation.dart';
+import 'package:shiori/ui/anilist/source_recommendations.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/anime_facts.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
@@ -17,11 +23,15 @@ class AnimeDetailScreen extends StatefulWidget {
     required this.controller,
     required this.infoUrl,
     this.initialItem,
+    this.initialDetail,
+    this.aniListOrigin,
   });
 
   final AppController controller;
   final String infoUrl;
   final AnimeCardItem? initialItem;
+  final AnimeDetail? initialDetail;
+  final AniListOrigin? aniListOrigin;
 
   @override
   State<AnimeDetailScreen> createState() => _AnimeDetailScreenState();
@@ -30,13 +40,35 @@ class AnimeDetailScreen extends StatefulWidget {
 class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   AnimeDetail? _detail;
   AniListMediaInfo? _anilistMedia;
+  Future<void>? _aniListLookup;
+  late int _accountEpoch;
+  Object? _aniListError;
+  bool _matching = false;
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _accountEpoch = widget.controller.aniListSession.epoch;
+    widget.controller.aniListSession.addListener(_sessionChanged);
     _loadDetail();
+  }
+
+  void _sessionChanged() {
+    final epoch = widget.controller.aniListSession.epoch;
+    if (_accountEpoch != epoch) {
+      _accountEpoch = epoch;
+      _anilistMedia = null;
+      if (_detail != null) _loadAniListInfo(_detail!);
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.controller.aniListSession.removeListener(_sessionChanged);
+    super.dispose();
   }
 
   Future<void> _loadDetail() async {
@@ -45,9 +77,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       _error = null;
     });
     try {
-      final fetched = await widget.controller.client.fetchDetail(
-        widget.infoUrl,
-      );
+      final fetched =
+          widget.initialDetail ??
+          await widget.controller.client.fetchDetail(widget.infoUrl);
       if (!mounted) return;
       setState(() {
         _detail = fetched;
@@ -63,38 +95,100 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     }
   }
 
-  Future<void> _loadAniListInfo(AnimeDetail detail) async {
+  void _loadAniListInfo(AnimeDetail detail) {
+    _aniListError = null;
+    _matching = true;
+    _aniListLookup = _fetchAniListInfo(detail);
+  }
+
+  Future<void> _fetchAniListInfo(AnimeDetail detail) async {
+    final epoch = _accountEpoch;
+    bool current() => mounted && epoch == _accountEpoch && detail == _detail;
     try {
       final token = widget.controller.anilistToken;
-      final media = await widget.controller.anilist.fetchMedia(
-        id: detail.anilistId,
-        malId: detail.malId,
-        search: (detail.anilistId == null && detail.malId == null)
-            ? detail.enTitle
-            : null,
-        token: token.isNotEmpty ? token : null,
-        includeRecommendations: true,
+      final query = aniListSourceQuery(
+        detail: detail,
+        origin: widget.aniListOrigin,
       );
-      if (!mounted || media == null) return;
-      setState(() => _anilistMedia = media);
-    } catch (_) {}
+      final media = await widget.controller.aniListSession.refreshFrom(
+        query.fetch(
+          widget.controller.anilist,
+          token: token.isNotEmpty ? token : null,
+          rich: true,
+          isCurrent: current,
+        ),
+      );
+      if (!current()) return;
+      setState(() {
+        _anilistMedia = media;
+        _matching = false;
+        _aniListError = null;
+      });
+    } catch (e) {
+      if (current()) {
+        setState(() {
+          _matching = false;
+          _aniListError = e;
+        });
+      }
+    }
   }
 
   Future<void> _openAniListAction(WatchProgress? progress) async {
-    if (!widget.controller.isAniListAuthenticated) {
-      await showAniListConnectSheet(context, widget.controller);
-      if (mounted && _detail != null && widget.controller.isAniListAuthenticated) {
-        await _loadAniListInfo(_detail!);
-      }
+    final detail = _detail;
+    if (detail == null) {
+      aniListToast(context, _loading ? '正在加载片源详情' : '请先重新加载片源详情');
       return;
     }
-    var media = _anilistMedia;
-    if (media == null && _detail != null) {
-      await _loadAniListInfo(_detail!);
-      media = _anilistMedia;
+    final query = aniListSourceQuery(
+      detail: detail,
+      origin: widget.aniListOrigin,
+    );
+    if (query.conflict) {
+      aniListToast(context, '片源与所选 AniList 作品不一致，已停用进度同步');
+      return;
     }
-    if (!mounted) return;
+    if (!widget.controller.isAniListAuthenticated) {
+      final id = _anilistMedia?.id ?? detail.anilistId;
+      if (id != null && id > 0) {
+        await openAniListRef(
+          context,
+          widget.controller,
+          _anilistMedia?.ref ??
+              AniListRef(
+                kind: AniListKind.anime,
+                id: id,
+                name: detail.enTitle,
+                imageUrl: detail.posterUrl,
+              ),
+        );
+        return;
+      }
+    }
+    final epoch = _accountEpoch;
+    if (_aniListError != null) _loadAniListInfo(detail);
+    if (_anilistMedia == null) await _aniListLookup;
+    if (!mounted || epoch != _accountEpoch || detail != _detail) return;
+    final media = _anilistMedia;
     if (media == null) {
+      if (query.id == null &&
+          query.malId == null &&
+          query.searchTitle.isNotEmpty &&
+          _aniListError == null) {
+        // Let the user choose a work explicitly. Never attach local progress
+        // to an unverified title or make the selection an automatic sync target.
+        pushAniListPage(
+          context,
+          AniListPageScaffold(
+            title: '选择匹配的 AniList 作品',
+            child: AniListDiscover(
+              controller: widget.controller,
+              initialQuery: {'search': query.searchTitle},
+            ),
+          ),
+        );
+        return;
+      }
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
           content: Text('暂未在 AniList 匹配到该作品'),
@@ -103,13 +197,20 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       );
       return;
     }
+    if (!widget.controller.isAniListAuthenticated) {
+      await openAniListRef(context, widget.controller, media.ref);
+      return;
+    }
     final updated = await showAniListEntrySheet(
       context,
       widget.controller,
       media,
       localEpisodeProgress: progress?.episodeNumber,
     );
-    if (mounted && updated != null) {
+    if (mounted &&
+        epoch == _accountEpoch &&
+        updated != null &&
+        updated.id == media.id) {
       setState(() => _anilistMedia = updated);
     }
   }
@@ -126,6 +227,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       score: detail?.score,
       season: detail?.season,
       anilistUrl: alUrl.isNotEmpty ? alUrl : null,
+      onOpenAniList: alUrl.isEmpty
+          ? null
+          : () => openAniListUrl(context, widget.controller, alUrl),
       malUrl: malUrl.isNotEmpty ? malUrl : null,
       onPostToAniList: widget.controller.isAniListAuthenticated
           ? () async {
@@ -182,6 +286,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           controller: widget.controller,
           watchUrl: watchUrl,
           animeDetail: _detail,
+          infoUrl: widget.infoUrl,
+          aniListOrigin: widget.aniListOrigin,
           initialProgress: initialProgress,
           initialAudio: initialAudio ?? widget.controller.preferredAudio,
         ),
@@ -373,13 +479,39 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                     ),
                   ],
+                  if (_anilistMedia?.characters.isNotEmpty == true)
+                    SliverToBoxAdapter(
+                      child: AniListCastSection(
+                        controller: widget.controller,
+                        media: _anilistMedia!,
+                        inset: hPad,
+                      ),
+                    )
+                  else if (_aniListError != null && detail != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(hPad, 18, hPad, 0),
+                        child: PrismListRow(
+                          title: '角色与声优暂未加载',
+                          subtitle: aniListError(_aniListError!),
+                          leading: const PrismGlyphBadge(
+                            icon: Icons.people_outline_rounded,
+                          ),
+                          trailing: const Icon(Icons.refresh_rounded),
+                          onTap: () {
+                            setState(() => _aniListError = null);
+                            _loadAniListInfo(detail);
+                          },
+                        ),
+                      ),
+                    ),
                   if (detail != null && detail.watchOrder.length > 1) ...[
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
                         child: PrismSectionHeader(
                           title: '系列观看顺序',
-                          icon: Icons.timeline_rounded,
+                          icon: Icons.playlist_play_rounded,
                           badge: '共 ${detail.watchOrder.length} 部',
                         ),
                       ),
@@ -416,106 +548,22 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                       ),
                     ),
-                  if ((_anilistMedia?.recommendations.isNotEmpty ?? false) ||
-                      (detail != null && detail.similar.isNotEmpty)) ...[
+                  if (detail != null)
                     SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 14),
-                        child: const NouveauWaveDivider(),
+                      child: AniListSourceRecommendations(
+                        controller: widget.controller,
+                        media: _anilistMedia,
+                        fallback: detail.similar,
+                        sourceTitle: title,
+                        resolving: _matching,
+                        inset: hPad,
+                        onOpenSource: (item) =>
+                            _openDetail(item.infoUrl, initialItem: item),
+                        onRetry: _aniListError == null
+                            ? null
+                            : () => setState(() => _loadAniListInfo(detail)),
                       ),
                     ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 12),
-                        child: PrismSectionHeader(
-                          title: '相似推荐',
-                          icon: (_anilistMedia?.recommendations.isNotEmpty ??
-                                  false)
-                              ? ShioriIcons.anilist
-                              : Icons.auto_awesome_rounded,
-                          badge: (_anilistMedia?.recommendations.isNotEmpty ??
-                                  false)
-                              ? 'AniList'
-                              : null,
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height:
-                            124 / .67 +
-                            NouveauPosterLayout.captionHeight(context),
-                        child: NouveauDragScroll(
-                          child: (_anilistMedia?.recommendations.isNotEmpty ??
-                                  false)
-                              ? ListView.separated(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: hPad,
-                                  ),
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount:
-                                      _anilistMedia!.recommendations.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(width: 14),
-                                  itemBuilder: (context, index) {
-                                    final rec =
-                                        _anilistMedia!.recommendations[index];
-                                    return SizedBox(
-                                      width: 124,
-                                      child: NouveauPosterCard(
-                                        title: rec.title,
-                                        posterUrl: rec.coverUrl,
-                                        badgeFallback: rec.averageScore != null
-                                            ? '★ ${rec.averageScore}%'
-                                            : rec.format,
-                                        onTap: () => Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                AniListMediaDetailScreen(
-                                              controller: widget.controller,
-                                              mediaId: rec.id,
-                                              initialTitle: rec.title,
-                                              initialCoverUrl: rec.coverUrl,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                )
-                              : ListView.separated(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: hPad,
-                                  ),
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: detail!.similar.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(width: 14),
-                                  itemBuilder: (context, index) {
-                                    final item = detail.similar[index];
-                                    return SizedBox(
-                                      width: 124,
-                                      child: NouveauPosterCard(
-                                        title: item.titleFor(lang),
-                                        posterUrl: item.posterUrl,
-                                        fallbackUrl: item.backdropUrl,
-                                        subCount: item.subCount,
-                                        dubCount: item.dubCount,
-                                        badgeFallback: item.latestEp,
-                                        onTap: () => _openDetail(
-                                          item.infoUrl,
-                                          initialItem: item,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                        ),
-                      ),
-                    ),
-                  ],
                   SliverToBoxAdapter(
                     child: SizedBox(
                       height: MediaQuery.paddingOf(context).bottom + 36,
@@ -533,19 +581,24 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   List<String> _buildFactChips(AnimeDetail? detail, AnimeCardItem? initial) {
     final chips = <String>[];
     if (detail != null) {
-      if (detail.type.trim().isNotEmpty) chips.add(detail.type.trim());
+      if (detail.type.trim().isNotEmpty) chips.add(detail.typeLabel);
       if (detail.year.trim().isNotEmpty) chips.add(detail.year.trim());
       if (detail.score.trim().isNotEmpty) {
         chips.add('★ ${detail.score.trim()}');
       }
       final rated = detail.rated.trim();
       if (rated.isNotEmpty &&
-          !const {'none', 'n/a', 'unknown', '-'}.contains(rated.toLowerCase())) {
+          !const {
+            'none',
+            'n/a',
+            'unknown',
+            '-',
+          }.contains(rated.toLowerCase())) {
         chips.add(rated);
       }
       if (detail.subCount > 0) chips.add('SUB ${detail.subCount}');
       if (detail.dubCount > 0) chips.add('DUB ${detail.dubCount}');
-      if (detail.status.trim().isNotEmpty) chips.add(detail.status.trim());
+      if (detail.status.trim().isNotEmpty) chips.add(detail.statusLabel);
     } else if (initial != null) {
       if (initial.subCount > 0) chips.add('SUB ${initial.subCount}');
       if (initial.dubCount > 0) chips.add('DUB ${initial.dubCount}');
@@ -560,33 +613,33 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     required String title,
     required WatchProgress? progress,
   }) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final textTheme = Theme.of(context).textTheme;
+    final scheme = context.nouveau.scheme;
 
     final cachedCount = detail == null
         ? 0
         : widget.controller.downloads
-            .cachedEpisodesFor(detail.slug, widget.controller.preferredAudio)
-            .length;
+              .cachedEpisodesFor(detail.slug, widget.controller.preferredAudio)
+              .length;
     final activeCount = detail == null
         ? 0
         : widget.controller.downloads.activeTasks
-            .where((t) => t.animeSlug == detail.slug)
-            .length;
+              .where((t) => t.animeSlug == detail.slug)
+              .length;
 
-    final entry = _anilistMedia?.mediaListEntry;
+    final entry = _anilistMedia == null
+        ? null
+        : widget.controller.aniListSession.entry(_anilistMedia!);
     final alLabel = entry != null
         ? '${entry.status.labelZh} ${entry.progress}'
         : widget.controller.isAniListAuthenticated
-            ? '同步 AniList'
-            : 'AniList';
+        ? '同步 AniList'
+        : 'AniList';
 
     final cacheLabel = activeCount > 0
         ? '缓存中 ($activeCount)'
         : cachedCount > 0
-            ? '离线缓存 ($cachedCount)'
-            : '离线缓存';
+        ? '离线缓存 ($cachedCount)'
+        : '离线缓存';
 
     return Wrap(
       spacing: 8,
@@ -605,47 +658,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               detail: detail,
             ),
           ),
-        PrismPress(
+        NouveauTheaterRoutePill(
+          label: alLabel,
+          icon: ShioriIcons.anilist,
+          highlighted: entry != null,
+          iconColor: scheme.primary,
           onTap: () => _openAniListAction(progress),
-          scaleDown: 0.95,
-          borderRadius: BorderRadius.circular(999),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-            decoration: BoxDecoration(
-              color: entry != null
-                  ? scheme.primaryContainer.withValues(alpha: 0.72)
-                  : scheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: entry != null
-                    ? scheme.primary.withValues(alpha: 0.45)
-                    : palette.goldStroke,
-                width: 0.9,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AniListIcon(
-                  size: 15,
-                  color: entry != null
-                      ? scheme.onPrimaryContainer
-                      : scheme.primary,
-                  accentColor: scheme.secondary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  alLabel,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: entry != null
-                        ? scheme.onPrimaryContainer
-                        : scheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
         NouveauTheaterRoutePill(
           icon: Icons.share_rounded,
@@ -655,16 +673,6 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         ),
       ],
     );
-  }
-
-  String _formatCompactCount(int value) {
-    if (value >= 10000) {
-      return '${(value / 1000).toStringAsFixed(1)}k';
-    }
-    if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)}k';
-    }
-    return '$value';
   }
 
   Widget _buildMetadataArchive(
@@ -683,26 +691,25 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         ? detail.genres
         : (anilist?.genres ?? const <String>[]);
 
-    final durationText = detail.duration.isNotEmpty
-        ? detail.duration
-        : (anilist?.duration != null ? '${anilist!.duration} min' : '');
-
-    final rawEpisodesCount = detail.episodesCount.isNotEmpty
-        ? detail.episodesCount
-        : (detail.episodes.isNotEmpty
-            ? '${detail.episodes.length}'
-            : (anilist?.episodes?.toString() ?? ''));
-    final episodesText = rawEpisodesCount.isEmpty
-        ? ''
-        : RegExp(r'^\d+$').hasMatch(rawEpisodesCount.trim())
-            ? '${rawEpisodesCount.trim()} 集'
-            : rawEpisodesCount;
-
+    final companies = {
+      for (final company in anilist?.details.companies ?? const <AniListRef>[])
+        company.name.toLowerCase(): company,
+    };
+    final durationText = detail.durationLabel(anilist);
+    final episodesText = detail.episodesLabel(anilist);
+    final partial = episodesText.startsWith('更新至 ');
+    final airStatus = anilist != null && anilist.status.isNotEmpty
+        ? [
+            aniListLabel(anilist.status),
+            if (partial && anilist.episodes != null) '共 ${anilist.episodes} 集',
+          ].join(' · ')
+        : detail.statusLabel;
     final seasonText = detail.season.isNotEmpty
-        ? detail.season
+        ? detail.seasonLabel
         : (anilist != null && anilist.season.isNotEmpty
-            ? '${anilist.season} ${anilist.seasonYear ?? ''}'.trim()
-            : '');
+              ? '${anilist.seasonYear ?? ''} ${aniListLabel(anilist.season)}'
+                    .trim()
+              : '');
 
     final jpName = detail.displayJapaneseName.isNotEmpty
         ? detail.displayJapaneseName
@@ -720,43 +727,44 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       if (seasonText.isNotEmpty)
         (label: '季度', value: seasonText)
       else if (detail.aired.isNotEmpty)
-        (label: '首播', value: detail.aired),
-      if (episodesText.isNotEmpty) (label: '集数', value: episodesText),
+        (label: '首播', value: detail.airedLabel),
+      if (episodesText.isNotEmpty)
+        (label: partial ? '片源进度' : '集数', value: episodesText),
     ];
 
-    final validRated = detail.rated.trim().isNotEmpty &&
-        !const {'none', 'n/a', 'unknown', '-'}
-            .contains(detail.rated.trim().toLowerCase());
+    final validRated =
+        detail.rated.trim().isNotEmpty &&
+        !const {
+          'none',
+          'n/a',
+          'unknown',
+          '-',
+        }.contains(detail.rated.trim().toLowerCase());
 
+    final favouriteCount = anilist == null
+        ? null
+        : widget.controller.aniListSession.favourite(anilist.ref).count ??
+              anilist.favourites;
     final detailRows = <({String label, String value})>[
       if (detail.aired.isNotEmpty && seasonText.isNotEmpty)
-        (label: '首播日期', value: detail.aired),
-      if (detail.status.isNotEmpty) (label: '放送状态', value: detail.status),
+        (label: '首播日期', value: detail.airedLabel),
+      if (airStatus.isNotEmpty) (label: '放送状态', value: airStatus),
       if (studios.isNotEmpty) (label: '制作公司', value: studios.join(' / ')),
       if (durationText.isNotEmpty) (label: '单集时长', value: durationText),
       if (validRated) (label: '分级', value: detail.rated.trim()),
       if (anilist?.averageScore != null && detail.score.isNotEmpty)
         (label: 'AniList 均分', value: '${anilist!.averageScore}%'),
-      if (anilist?.popularity != null || anilist?.favourites != null)
+      if (anilist?.popularity != null || favouriteCount != null)
         (
           label: '社区热度',
           value: [
             if (anilist?.popularity != null)
-              '${_formatCompactCount(anilist!.popularity!)} 追番',
-            if (anilist?.favourites != null)
-              '${_formatCompactCount(anilist!.favourites!)} 收藏',
+              '${aniListCount(anilist!.popularity!)} 追番',
+            if (favouriteCount != null) '${aniListCount(favouriteCount)} 喜欢',
           ].join(' · '),
         ),
       if (anilist?.source.isNotEmpty ?? false)
-        (
-          label: '原作来源',
-          value: anilist!.source
-              .split('_')
-              .map((w) => w.isEmpty
-                  ? ''
-                  : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
-              .join(' '),
-        ),
+        (label: '原作来源', value: aniListLabel(anilist!.source)),
       for (final entry in detail.extraFacts.entries)
         (label: entry.key, value: entry.value),
     ];
@@ -767,8 +775,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     final malUrl = detail.malUrl.isNotEmpty
         ? detail.malUrl
         : (anilist?.idMal != null
-            ? 'https://myanimelist.net/anime/${anilist!.idMal}'
-            : '');
+              ? 'https://myanimelist.net/anime/${anilist!.idMal}'
+              : '');
     final trailerUrl = anilist?.trailerUrl ?? '';
 
     if (highlights.isEmpty &&
@@ -793,50 +801,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (highlights.isNotEmpty) ...[
-                Row(
-                  children: [
-                    for (var i = 0; i < highlights.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 10),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: palette.goldStroke,
-                              width: 0.7,
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                highlights[i].label,
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                highlights[i].value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.titleSmall?.copyWith(
-                                  color: scheme.onSurface,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                AnimeFactHighlights(highlights),
                 const SizedBox(height: 16),
               ],
               if (detailRows.isNotEmpty) ...[
@@ -861,14 +826,39 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          detailRows[i].value,
-                          textAlign: TextAlign.right,
-                          style: textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w500,
-                            height: 1.35,
-                          ),
-                        ),
+                        child:
+                            detailRows[i].label == '制作公司' &&
+                                companies.isNotEmpty
+                            ? Wrap(
+                                alignment: WrapAlignment.end,
+                                spacing: 6,
+                                runSpacing: 5,
+                                children: [
+                                  for (final name in studios)
+                                    if (companies[name.toLowerCase()]
+                                        case final company?)
+                                      NouveauTheaterRoutePill(
+                                        label: name,
+                                        icon: Icons.apartment_rounded,
+                                        iconColor: scheme.primary,
+                                        onTap: () => openAniListRef(
+                                          context,
+                                          widget.controller,
+                                          company,
+                                        ),
+                                      )
+                                    else
+                                      Text(name, style: textTheme.bodyMedium),
+                                ],
+                              )
+                            : Text(
+                                detailRows[i].value,
+                                textAlign: TextAlign.right,
+                                style: textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.35,
+                                ),
+                              ),
                       ),
                     ],
                   ),
@@ -880,7 +870,23 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final g in genres) NouveauFactPill(label: g),
+                    for (final g in genres)
+                      if (anilist != null && anilist.genres.contains(g))
+                        NouveauTheaterRoutePill(
+                          label: aniListLabel(g),
+                          onTap: () => pushAniListPage(
+                            context,
+                            AniListPageScaffold(
+                              title: aniListLabel(g),
+                              child: AniListDiscover(
+                                controller: widget.controller,
+                                initialQuery: {'genre': g},
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        NouveauFactPill(label: aniListLabel(g)),
                   ],
                 ),
               ],
@@ -910,57 +916,29 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   runSpacing: 8,
                   children: [
                     if (alUrl.isNotEmpty)
-                      PrismPress(
-                        onTap: () => ShioriShare.openExternalUrl(alUrl),
-                        scaleDown: 0.95,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primaryContainer
-                                .withValues(alpha: 0.65),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: scheme.primary.withValues(alpha: 0.35),
-                              width: 0.9,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AniListIcon(
-                                size: 15,
-                                color: scheme.onPrimaryContainer,
-                                accentColor: scheme.secondary,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'AniList',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: scheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      NouveauTheaterRoutePill(
+                        label: 'AniList',
+                        highlighted: true,
+                        icon: ShioriIcons.anilist,
+                        iconColor: scheme.primary,
+                        onTap: () =>
+                            openAniListUrl(context, widget.controller, alUrl),
                       ),
                     if (malUrl.isNotEmpty)
                       NouveauTheaterRoutePill(
                         icon: Icons.open_in_new_rounded,
                         iconColor: scheme.primary,
                         label: 'MyAnimeList',
-                        onTap: () => ShioriShare.openExternalUrl(malUrl),
+                        onTap: () =>
+                            ShioriShare.openWithFeedback(context, malUrl),
                       ),
                     if (trailerUrl.isNotEmpty)
                       NouveauTheaterRoutePill(
                         icon: Icons.play_circle_outline_rounded,
                         iconColor: scheme.primary,
                         label: 'PV 预告',
-                        onTap: () => ShioriShare.openExternalUrl(trailerUrl),
+                        onTap: () =>
+                            ShioriShare.openWithFeedback(context, trailerUrl),
                       ),
                   ],
                 ),

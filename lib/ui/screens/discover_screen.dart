@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
+import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/discover.dart' show AniListSearchNotice;
+import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
@@ -15,11 +18,15 @@ class DiscoverScreen extends StatefulWidget {
     required this.controller,
     this.searchFocus,
     this.showBackButton = false,
+    this.initialQuery = '',
+    this.aniListOrigin,
   });
 
   final AppController controller;
   final FocusNode? searchFocus;
   final bool showBackButton;
+  final String initialQuery;
+  final ({int id, int? malId})? aniListOrigin;
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
@@ -58,6 +65,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   ];
 
   final TextEditingController _queryController = TextEditingController();
+  late AniListSearchInput _input;
   final ScrollController _scrollController = ScrollController();
   late final AnimationController _diceController = AnimationController(
     vsync: this,
@@ -89,6 +97,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   @override
   void initState() {
     super.initState();
+    _input = AniListSearchInput.parse(widget.initialQuery);
+    if (!_input.sensitive) _queryController.text = widget.initialQuery.trim();
     _scrollController.addListener(_onScroll);
     _fetch(reset: true);
   }
@@ -120,13 +130,40 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     // Invalidate results for the previous query even during the debounce.
     _requestToken++;
     _debounce?.cancel();
+    _input = AniListSearchInput.parse(value);
+    if (_input.keyword == null) {
+      if (_input.sensitive) _queryController.clear();
+      setState(_stopSourceSearch);
+      return;
+    }
     _debounce = Timer(const Duration(milliseconds: 320), () {
       _fetch(reset: true);
     });
   }
 
+  void _submitQuery() {
+    _debounce?.cancel();
+    if (_input.keyword == null) {
+      _requestToken++;
+      FocusScope.of(context).unfocus();
+      setState(_stopSourceSearch);
+      final link = _input.link;
+      if (link != null) {
+        pushAniListPage(context, aniListLinkPage(widget.controller, link));
+      }
+      return;
+    }
+    _fetch(reset: true);
+  }
+
+  void _stopSourceSearch() {
+    _results = const [];
+    _failed = _loading = _loadingMore = _hasMore = false;
+  }
+
   void _clearQuery() {
     _queryController.clear();
+    _input = AniListSearchInput.parse('');
     _debounce?.cancel();
     _fetch(reset: true);
   }
@@ -134,6 +171,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   void _resetFilters({bool clearQuery = false}) {
     if (clearQuery) {
       _queryController.clear();
+      _input = AniListSearchInput.parse('');
     }
     setState(() => _filter = const BrowseFilter());
     _debounce?.cancel();
@@ -159,7 +197,13 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   Future<void> _fetch({required bool reset}) async {
     final token = ++_requestToken;
-    final query = _queryController.text.trim();
+    final query = _input.keyword;
+    // Never pass AniList links (including private message IDs) to a
+    // configured source. Pasting offers an action, submitting opens it.
+    if (query == null) {
+      setState(_stopSourceSearch);
+      return;
+    }
     final targetPage = reset ? 1 : _page + 1;
 
     if (reset) {
@@ -287,6 +331,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           controller: widget.controller,
           infoUrl: item.infoUrl,
           initialItem: item,
+          aniListOrigin:
+              _queryController.text.trim() == widget.initialQuery.trim()
+              ? widget.aniListOrigin
+              : null,
         ),
       ),
     );
@@ -317,7 +365,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                 if (!wide && showTitle)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
-                      widget.showBackButton ? math.max(4.0, headerPad - 12) : headerPad,
+                      widget.showBackButton
+                          ? math.max(4.0, headerPad - 12)
+                          : headerPad,
                       topInset + 16,
                       headerPad,
                       12,
@@ -368,11 +418,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         child: NouveauSearchBar(
                           controller: _queryController,
                           focusNode: widget.searchFocus,
+                          hintText: '搜片名或粘贴 AniList 链接',
                           onChanged: _onQueryChanged,
-                          onSubmitted: (_) {
-                            _debounce?.cancel();
-                            _fetch(reset: true);
-                          },
+                          onSubmitted: (_) => _submitQuery(),
                           onClear: _clearQuery,
                           showFilterButton: true,
                           filtersHighlighted: filtersHighlighted,
@@ -511,6 +559,18 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   Widget _buildGridArea(BuildContext context, TitleLanguage lang) {
     final palette = context.nouveau;
+
+    if (_input.issue case final issue?) {
+      return AniListSearchNotice(issue: issue, onReset: _clearQuery);
+    }
+    if (_input.link != null) {
+      return NouveauCrestEmptyState(
+        title: '已识别 AniList 链接',
+        actionIcon: Icons.open_in_new_rounded,
+        actionLabel: '在 Shiori 中打开',
+        onAction: _submitQuery,
+      );
+    }
 
     if (_loading && _results.isEmpty) {
       return const NouveauPosterGridSkeleton();

@@ -118,7 +118,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 6,
                             children: [
                               Text(
                                 '更新日志 · ${release!.tagName}',
@@ -126,18 +130,11 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const Spacer(),
                               if (fullNotes.isNotEmpty && highlights.isNotEmpty)
-                                GestureDetector(
+                                NouveauSectionLinkPill(
+                                  label: _showFullNotes ? '收起详情' : '完整日志',
                                   onTap: () => setState(
                                     () => _showFullNotes = !_showFullNotes,
-                                  ),
-                                  child: Text(
-                                    _showFullNotes ? '收起详情' : '完整日志',
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: scheme.primary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
                                   ),
                                 ),
                             ],
@@ -214,16 +211,20 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                           onTap: c.cancel,
                         )
                       else if (c.phase == UpdatePhase.ready)
-                        NouveauTheaterPrimaryPill(
+                        NouveauTheaterRoutePill(
                           key: const ValueKey('install-update-button'),
-                          label: c.installed?.target.os == 'android'
+                          icon: Icons.system_update_rounded,
+                          highlighted: true,
+                          label: c.opening ? '打开中…' : c.installed?.target.os == 'android'
                               ? '安装更新'
                               : '打开安装包',
-                          onTap: c.opening ? () {} : c.open,
+                          onTap: c.opening ? null : c.open,
                         )
                       else if (c.hasAvailableUpdate && c.canDownload)
-                        NouveauTheaterPrimaryPill(
+                        NouveauTheaterRoutePill(
                           key: const ValueKey('download-update-button'),
+                          icon: Icons.download_rounded,
+                          highlighted: true,
                           label: c.installed?.target.os == 'android'
                               ? '下载并安装'
                               : '下载安装包',

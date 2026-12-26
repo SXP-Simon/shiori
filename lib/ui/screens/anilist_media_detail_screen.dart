@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/cast.dart';
+import 'package:shiori/ui/anilist/catalog.dart';
+import 'package:shiori/ui/anilist/common.dart';
+import 'package:shiori/ui/anilist/detail_widgets.dart';
+import 'package:shiori/ui/anilist/discover.dart';
+import 'package:shiori/ui/anilist/navigation.dart';
+import 'package:shiori/ui/anilist/rich_text.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
-import 'package:shiori/ui/widgets/anilist_icon.dart';
+import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
-/// 100% native Shiori detail screen for an AniList anime entry — displays
-/// artwork, synopsis, characters & Japanese VAs, relations, recommendations,
-/// AniList tracking sync, and a direct "在 Shiori 搜源观看" bridge.
 class AniListMediaDetailScreen extends StatefulWidget {
   const AniListMediaDetailScreen({
     super.key,
@@ -18,12 +23,14 @@ class AniListMediaDetailScreen extends StatefulWidget {
     required this.mediaId,
     this.initialTitle = '',
     this.initialCoverUrl = '',
+    this.initialKind = AniListKind.anime,
   });
 
   final AppController controller;
   final int mediaId;
   final String initialTitle;
   final String initialCoverUrl;
+  final AniListKind initialKind;
 
   @override
   State<AniListMediaDetailScreen> createState() =>
@@ -31,494 +38,621 @@ class AniListMediaDetailScreen extends StatefulWidget {
 }
 
 class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
-  AniListMediaInfo? _media;
-  bool _loading = true;
   bool _findingSource = false;
-  String? _error;
+  bool _showSpoilers = false;
+  bool _allTags = false;
+  AppController get controller => widget.controller;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final token = widget.controller.anilistToken;
-      final fetched = await widget.controller.anilist.fetchMedia(
-        id: widget.mediaId,
-        token: token.isNotEmpty ? token : null,
-        includeRichDetails: true,
-      );
-      if (!mounted) return;
-      setState(() {
-        _media = fetched;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString().replaceFirst('Bad state: ', '');
-        _loading = false;
-      });
+  Future<AniListMediaInfo> _load() async {
+    final media = await controller.anilist.fetchMedia(
+      id: widget.mediaId,
+      token: controller.anilistToken,
+      includeRichDetails: true,
+    );
+    if (media == null || media.id <= 0 || media.id != widget.mediaId) {
+      throw StateError('未找到这部作品');
     }
+    return media;
   }
 
-  Future<void> _watchInShiori() async {
-    final media = _media;
-    final query = media?.englishTitle.isNotEmpty == true
-        ? media!.englishTitle
-        : (media?.romajiTitle.isNotEmpty == true
-            ? media!.romajiTitle
-            : widget.initialTitle);
-    if (query.trim().isEmpty || _findingSource) return;
-
+  Future<void> _watchInShiori(AniListMediaInfo media) async {
+    if (_findingSource) return;
+    final origin = (id: media.id, malId: media.idMal);
+    if (controller.activeRule?.builtIn == false) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: DiscoverScreen(
+                controller: controller,
+                showBackButton: true,
+                initialQuery: media.bestTitle,
+                aniListOrigin: origin,
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _findingSource = true);
     try {
-      var results = await widget.controller.client.search(query.trim());
-      if (results.isEmpty &&
-          media != null &&
-          media.romajiTitle.isNotEmpty &&
-          media.romajiTitle != query) {
-        results = await widget.controller.client.search(media.romajiTitle);
+      final queries = {media.englishTitle, media.romajiTitle, media.nativeTitle}
+        ..remove('');
+      final candidates = <String, AnimeCardItem>{};
+      var failed = false;
+      final attempted = <String>{};
+      for (final query in queries) {
+        if (!attempted.add(aniListTitleKey(query))) continue;
+        final List<AnimeCardItem> results;
+        try {
+          results = await controller.client.search(query);
+        } catch (_) {
+          if (!mounted) return;
+          failed = true;
+          continue;
+        }
+        if (!mounted) return;
+        for (final r in results) {
+          if (r.infoUrl.isNotEmpty) candidates[r.infoUrl] = r;
+        }
       }
       if (!mounted) return;
-      setState(() => _findingSource = false);
-
-      if (results.isEmpty) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('暂未在当前播放源搜到该作品'),
-            behavior: SnackBarBehavior.floating,
+      if (candidates.isEmpty) {
+        aniListToast(context, failed ? '搜索播放源失败，请稍后重试' : '当前片源未找到这部作品');
+        return;
+      }
+      final exact = candidates.values.where(
+        (item) => matchesAniListSource(media, item),
+      );
+      var automatic = exact.length == 1 ? exact.single : null;
+      final details = <String, AnimeDetail>{};
+      while (mounted && candidates.isNotEmpty) {
+        final item = automatic ?? await _chooseSource(candidates.values);
+        if (!mounted || item == null) return;
+        final AnimeDetail detail;
+        try {
+          detail = details[item.infoUrl] ??= await controller.client
+              .fetchDetail(item.infoUrl);
+        } catch (_) {
+          if (!mounted) return;
+          candidates.remove(item.infoUrl);
+          automatic = null;
+          aniListToast(
+            context,
+            candidates.isEmpty ? '片源详情加载失败，请稍后重试' : '该片源暂时不可用，请选择其他片源',
+          );
+          continue;
+        }
+        if (!mounted) return;
+        final query = aniListSourceQuery(detail: detail, origin: origin);
+        if (query.conflict) {
+          candidates.remove(item.infoUrl);
+          automatic = null;
+          aniListToast(context, '片源与所选 AniList 作品不一致，已排除该片源');
+          continue;
+        }
+        if (automatic != null &&
+            query.title != null &&
+            !matchesAniListSource(media, detail.toCardItem())) {
+          // The detail page has less reliable metadata than the search card.
+          candidates[item.infoUrl] = detail.toCardItem();
+          automatic = null;
+          continue;
+        }
+        setState(() => _findingSource = false);
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AnimeDetailScreen(
+              controller: controller,
+              infoUrl: item.infoUrl,
+              initialItem: item,
+              initialDetail: detail,
+              aniListOrigin: origin,
+            ),
           ),
         );
         return;
       }
+    } catch (_) {
+      if (mounted) aniListToast(context, '搜索播放源失败，请稍后重试');
+    } finally {
+      if (mounted && _findingSource) setState(() => _findingSource = false);
+    }
+  }
 
-      final best = results.first;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => AnimeDetailScreen(
-            controller: widget.controller,
-            infoUrl: best.infoUrl,
-            initialItem: best,
+  Future<AnimeCardItem?> _chooseSource(Iterable<AnimeCardItem> candidates) =>
+      showNouveauGlassBottomSheet<AnimeCardItem>(
+        context: context,
+        title: '选择匹配的番剧',
+        titleIcon: Icons.movie_filter_outlined,
+        child: Builder(
+          builder: (sheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in candidates)
+                PrismListRow(
+                  title: item.titleFor(controller.titleLanguage),
+                  subtitle: [
+                    if (item.jpTitle != item.enTitle)
+                      controller.titleLanguage == TitleLanguage.jp &&
+                              item.jpTitle.isNotEmpty
+                          ? item.enTitle
+                          : item.jpTitle,
+                    item.meta,
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                  leading: SizedBox(
+                    width: 44,
+                    height: 60,
+                    child: NouveauNetworkImage(
+                      url: item.posterUrl,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onTap: () => Navigator.pop(sheet, item),
+                ),
+            ],
           ),
         ),
       );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _findingSource = false);
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('搜索播放源失败，请稍后重试'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+
+  Future<void> _tracking(AniListMediaInfo media) async {
+    if (!await requireAniListAccount(context, controller) || !mounted) return;
+    await showAniListEntrySheet(context, controller, media);
   }
 
-  Future<void> _openTracking() async {
-    if (!widget.controller.isAniListAuthenticated) {
-      await showAniListConnectSheet(context, widget.controller);
-      if (mounted && widget.controller.isAniListAuthenticated) {
-        await _load();
-      }
-      return;
-    }
-    final media = _media;
-    if (media == null) return;
-    final updated = await showAniListEntrySheet(
+  void _openSection(AniListMediaInfo media, AniListMediaTab tab) {
+    pushAniListPage(
       context,
-      widget.controller,
-      media,
+      AniListMediaSectionScreen(
+        controller: controller,
+        media: media.ref,
+        tab: tab,
+        recommendationBlocked: media.details.recommendationBlocked,
+        reviewBlocked: media.details.reviewBlocked,
+      ),
     );
-    if (mounted && updated != null) {
-      setState(() => _media = updated);
-    }
   }
 
-  void _openRelated(int id, String title, String cover) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AniListMediaDetailScreen(
-          controller: widget.controller,
-          mediaId: id,
-          initialTitle: title,
-          initialCoverUrl: cover,
+  void _browse(AniListMediaInfo media, String key, String name) {
+    pushAniListPage(
+      context,
+      AniListPageScaffold(
+        title: key == 'genre' ? aniListLabel(name) : name,
+        child: AniListDiscover(
+          controller: controller,
+          initialKind: media.kind,
+          initialQuery: {key: name},
         ),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final textTheme = Theme.of(context).textTheme;
-    final media = _media;
-    final title = media?.bestTitle ?? widget.initialTitle;
-    final cover = (media?.coverUrl.isNotEmpty ?? false)
-        ? media!.coverUrl
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: context.nouveau.scheme.surface,
+    body: SafeArea(
+      top: false,
+      bottom: false,
+      child: AniListResource<AniListMediaInfo>(
+        controller: controller,
+        load: _load,
+        loading: _placeholder(),
+        errorBuilder: (context, error, retry) =>
+            _placeholder(error: error, retry: retry),
+        builder: (context, media, refresh) => ListenableBuilder(
+          listenable: controller.aniListSession,
+          builder: (context, _) => LayoutBuilder(
+            builder: (context, box) =>
+                _body(context, media, refresh, box.maxWidth),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _placeholder({Object? error, VoidCallback? retry}) => LayoutBuilder(
+    builder: (context, box) => ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        NouveauDetailHeroHeader(
+          title: widget.initialTitle.isEmpty
+              ? widget.initialKind.label
+              : widget.initialTitle,
+          posterUrl: widget.initialCoverUrl,
+          backdropUrl: widget.initialCoverUrl,
+          horizontalPadding: aniListInset(box.maxWidth),
+          backdropHeight: box.maxWidth < 620 ? 220 : 290,
+          onBack: () => Navigator.of(context).maybePop(),
+        ),
+        const SizedBox(height: 24),
+        if (error != null)
+          AniListFailure(error, retry: retry!)
+        else
+          const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      ],
+    ),
+  );
+
+  Widget _body(
+    BuildContext context,
+    AniListMediaInfo media,
+    Future<void> Function() refresh,
+    double width,
+  ) {
+    final inset = aniListInset(width);
+    final details = media.details;
+    final recommendations = controller.aniListSession.recommended(media);
+    final entry = controller.aniListSession.entry(media);
+    final scheme = context.nouveau.scheme;
+    final title =
+        controller.titleLanguage == TitleLanguage.jp &&
+            media.romajiTitle.isNotEmpty
+        ? media.romajiTitle
+        : media.bestTitle;
+    final cover = media.coverUrl.isNotEmpty
+        ? media.coverUrl
         : widget.initialCoverUrl;
-    final banner = (media?.bannerUrl.isNotEmpty ?? false)
-        ? media!.bannerUrl
-        : cover;
-
-    final chips = <String>[
-      if (media?.format.isNotEmpty ?? false) media!.format,
-      if (media?.seasonYear != null) '${media!.seasonYear}',
-      if (media?.averageScore != null) '★ ${media!.averageScore}%',
-      if (media?.episodes != null) '${media!.episodes} 集',
-      if (media?.status.isNotEmpty ?? false) media!.status,
+    final facts = [
+      if (media.format.isNotEmpty) aniListLabel(media.format),
+      if (media.seasonYear != null)
+        '${media.seasonYear} ${aniListLabel(media.season)}'.trim(),
+      if (media.averageScore != null) '★ ${media.averageScore}%',
+      if (media.total != null) '${media.total} ${media.isManga ? '话' : '集'}',
+      if (details.volumes != null) '${details.volumes} 卷',
+      if (media.status.isNotEmpty) aniListLabel(media.status),
     ];
-
-    final entry = media?.mediaListEntry;
-    final trackLabel = entry != null
-        ? '${entry.status.labelZh} · EP ${entry.progress}'
-        : widget.controller.isAniListAuthenticated
-            ? '记录到 AniList'
-            : '连接 AniList';
-
-    return Scaffold(
-      backgroundColor: scheme.surface,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final viewportWidth = constraints.maxWidth;
-          final hPad = viewportWidth > 1100
-              ? (viewportWidth - 1100) / 2 + 20.0
-              : viewportWidth < 520
-                  ? 16.0
-                  : 20.0;
-
-          return CustomScrollView(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            slivers: [
-              SliverToBoxAdapter(
-                child: NouveauDetailHeroHeader(
-                  title: title,
-                  backdropUrl: banner,
-                  posterUrl: cover,
-                  horizontalPadding: hPad,
-                  backdropHeight: viewportWidth < 620 ? 220 : 290,
-                  factChips: chips,
-                  primaryActionLabel:
-                      _findingSource ? '正在匹配片源…' : '在 Shiori 搜源观看',
-                  onPrimaryAction: _findingSource ? null : _watchInShiori,
-                  onBack: () => Navigator.of(context).maybePop(),
-                  isBookmarked: media?.isFavourite ?? false,
-                  onToggleBookmark: () async {
-                    if (!widget.controller.isAniListAuthenticated) {
-                      await _openTracking();
-                      return;
-                    }
-                    final nextFav = await widget.controller
-                        .toggleAniListFavourite(widget.mediaId);
-                    if (mounted && nextFav != null && _media != null) {
-                      setState(
-                        () => _media = _media!.copyWith(isFavourite: nextFav),
-                      );
-                    }
-                  },
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 4),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      PrismPress(
-                        onTap: _openTracking,
-                        scaleDown: 0.95,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: entry != null
-                                ? scheme.primaryContainer
-                                    .withValues(alpha: 0.72)
-                                : scheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: entry != null
-                                  ? scheme.primary.withValues(alpha: 0.45)
-                                  : palette.goldStroke,
-                              width: 0.9,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AniListIcon(
-                                size: 15,
-                                color: entry != null
-                                    ? scheme.onPrimaryContainer
-                                    : scheme.primary,
-                                accentColor: scheme.secondary,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                trackLabel,
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: entry != null
-                                      ? scheme.onPrimaryContainer
-                                      : scheme.onSurface,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (media != null && media.trailerUrl.isNotEmpty)
-                        NouveauTheaterRoutePill(
-                          icon: Icons.play_circle_outline_rounded,
-                          iconColor: scheme.primary,
-                          label: 'PV 预告',
-                          onTap: () =>
-                              ShioriShare.openExternalUrl(media.trailerUrl),
-                        ),
-                      NouveauTheaterRoutePill(
-                        icon: Icons.share_rounded,
-                        iconColor: scheme.primary,
-                        label: '分享',
-                        onTap: () => ShioriShare.showShareSheet(
-                          context,
-                          title: title,
-                          primaryUrl: media?.siteUrl ??
-                              'https://anilist.co/anime/${widget.mediaId}',
-                          score: media?.averageScore != null
-                              ? '${media!.averageScore}%'
-                              : null,
-                          anilistUrl: media?.siteUrl ??
-                              'https://anilist.co/anime/${widget.mediaId}',
-                          malUrl: media?.idMal != null
-                              ? 'https://myanimelist.net/anime/${media!.idMal}'
-                              : null,
-                          onPostToAniList:
-                              widget.controller.isAniListAuthenticated
-                                  ? () => showAniListPostActivitySheet(
-                                        context,
-                                        widget.controller,
-                                        defaultText:
-                                            '[$title](${media?.siteUrl ?? 'https://anilist.co/anime/${widget.mediaId}'})',
-                                      )
-                                  : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_loading && media == null)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 48),
-                    child: Center(
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
+    final trackLabel = !controller.isAniListAuthenticated
+        ? '连接 AniList'
+        : entry == null
+        ? '加入列表'
+        : '${entry.status.labelFor(media.kind)} · ${entry.progress} ${media.isManga ? '话' : '集'}';
+    Widget padded(Widget child, {double top = 0, double bottom = 0}) => Padding(
+      padding: EdgeInsets.fromLTRB(inset, top, inset, bottom),
+      child: child,
+    );
+    Widget heading(String label, IconData icon, {Widget? trailing}) => padded(
+      PrismSectionHeader(title: label, icon: icon, trailing: trailing),
+      top: 22,
+      bottom: 10,
+    );
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        children: [
+          NouveauDetailHeroHeader(
+            title: title,
+            backdropUrl: media.bannerUrl,
+            posterUrl: cover,
+            horizontalPadding: inset,
+            backdropHeight: width < 620 ? 220 : 290,
+            factChips: facts,
+            primaryActionLabel: media.isManga
+                ? trackLabel
+                : _findingSource
+                ? '正在匹配片源…'
+                : '在 Shiori 搜源观看',
+            primaryActionIcon: media.isManga
+                ? Icons.collections_bookmark_outlined
+                : Icons.play_arrow_rounded,
+            onPrimaryAction: media.isManga
+                ? () => _tracking(media)
+                : _findingSource
+                ? null
+                : () => _watchInShiori(media),
+            onBack: () => Navigator.of(context).maybePop(),
+            topTrailingWidget: cover.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '查看封面',
+                    icon: const Icon(
+                      Icons.fullscreen_rounded,
+                      color: Colors.white,
+                      shadows: [Shadow(blurRadius: 8)],
                     ),
+                    onPressed: () => showAniListImage(context, cover, title),
                   ),
-                ),
-              if (_error != null && media == null)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(
-                      child: Text(
-                        _error!,
-                        style: textTheme.bodySmall?.copyWith(color: scheme.error),
-                      ),
-                    ),
+          ),
+          padded(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (!media.isManga)
+                  NouveauTheaterRoutePill(
+                    icon: entry != null
+                        ? Icons.bookmark_added_rounded
+                        : Icons.bookmark_add_outlined,
+                    iconColor: scheme.primary,
+                    label: trackLabel,
+                    highlighted: entry != null,
+                    onTap: () => _tracking(media),
                   ),
-                ),
-              if (media != null && media.description.isNotEmpty) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 10),
-                    child: const PrismSectionHeader(
-                      title: '作品简介',
-                      icon: Icons.auto_stories_rounded,
-                    ),
+                AniListFavouriteButton(controller: controller, ref: media.ref),
+                if (media.trailerUrl.isNotEmpty)
+                  NouveauTheaterRoutePill(
+                    icon: Icons.play_circle_outline_rounded,
+                    iconColor: scheme.primary,
+                    label: 'PV 预告',
+                    onTap: () =>
+                        openAniListUrl(context, controller, media.trailerUrl),
                   ),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 4),
-                    child: NouveauExpandableText(text: media.description),
-                  ),
-                ),
-              ],
-              if (media != null && media.characters.isNotEmpty) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                    child: const PrismSectionHeader(
-                      title: '角色与声优',
-                      icon: Icons.people_outline_rounded,
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 152,
-                    child: ListView.separated(
-                      padding: EdgeInsets.symmetric(horizontal: hPad),
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      itemCount: media.characters.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 12),
-                      itemBuilder: (context, idx) {
-                        final ch = media.characters[idx];
-                        return SizedBox(
-                          width: 92,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                width: 92,
-                                height: 102,
-                                child: NouveauNetworkImage(
-                                  url: ch.imageUrl,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                ch.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (ch.vaName.isNotEmpty)
-                                Text(
-                                  ch.vaName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                    fontSize: 10.5,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-              if (media != null && media.relations.isNotEmpty) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                    child: const PrismSectionHeader(
-                      title: '关联系列',
-                      icon: Icons.timeline_rounded,
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildRelatedStrip(context, hPad, media.relations),
-                ),
-              ],
-              if (media != null && media.recommendations.isNotEmpty) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                    child: const PrismSectionHeader(
-                      title: '社区推荐',
-                      icon: Icons.auto_awesome_rounded,
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: _buildRelatedStrip(
+                NouveauTheaterRoutePill(
+                  icon: Icons.share_rounded,
+                  iconColor: scheme.primary,
+                  label: '分享',
+                  onTap: () => shareAniList(
                     context,
-                    hPad,
-                    media.recommendations,
+                    controller,
+                    title: title,
+                    url: media.siteUrl,
+                    subject: media.isManga ? '漫画' : '番剧',
+                    score: media.averageScore == null
+                        ? null
+                        : '${media.averageScore}%',
+                    malUrl: media.idMal == null
+                        ? null
+                        : 'https://myanimelist.net/${media.kind.name}/${media.idMal}',
                   ),
                 ),
               ],
-              if (media != null &&
-                  (media.genres.isNotEmpty || media.tags.isNotEmpty)) ...[
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                    child: const PrismSectionHeader(
-                      title: '题材与标签',
-                      icon: Icons.tag_rounded,
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: hPad),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final g in media.genres) NouveauFactPill(label: g),
-                        for (final t in media.tags) NouveauFactPill(label: t),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: MediaQuery.paddingOf(context).bottom + 36,
-                ),
+            ),
+            top: 14,
+          ),
+          if (media.nextAiringAt != null && media.nextAiringEpisode != null)
+            padded(
+              Text(
+                '第 ${media.nextAiringEpisode} 集预计于 ${aniListTime(media.nextAiringAt!)} 播出',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(color: scheme.primary),
               ),
-            ],
+              top: 12,
+            ),
+          if (media.description.isNotEmpty ||
+              details.descriptionHtml.isNotEmpty) ...[
+            heading('作品简介', Icons.auto_stories_rounded),
+            padded(
+              details.descriptionHtml.isEmpty
+                  ? NouveauExpandableText(text: media.description)
+                  : AniListRichText(
+                      controller: controller,
+                      source: details.descriptionHtml,
+                      expandable: true,
+                    ),
+            ),
+          ],
+          if (media.characters.isNotEmpty)
+            AniListCastSection(
+              controller: controller,
+              media: media,
+              inset: inset,
+            ),
+          if (details.staff.isNotEmpty)
+            AniListCastSection(
+              controller: controller,
+              media: media,
+              inset: inset,
+              staff: true,
+            ),
+          if (media.relations.isNotEmpty) ...[
+            heading('关联系列', Icons.timeline_rounded),
+            _related(context, inset, media.relations),
+          ],
+          if (recommendations.isNotEmpty) ...[
+            heading(
+              '社区推荐',
+              Icons.auto_awesome_rounded,
+              trailing: NouveauSectionLinkPill(
+                label: details.recommendationBlocked ? '全部' : '全部与投票',
+                onTap: () =>
+                    _openSection(media, AniListMediaTab.recommendations),
+              ),
+            ),
+            _related(context, inset, recommendations),
+          ],
+          heading('社区', Icons.forum_outlined),
+          padded(
+            PrismGroupedCard(
+              children: [
+                for (final tab in [
+                  AniListMediaTab.reviews,
+                  AniListMediaTab.stats,
+                  AniListMediaTab.social,
+                  if (recommendations.isEmpty && !details.recommendationBlocked)
+                    AniListMediaTab.recommendations,
+                ])
+                  PrismListRow(
+                    leading: PrismGlyphBadge(icon: tab.icon),
+                    title: tab.label,
+                    subtitle: switch (tab) {
+                      AniListMediaTab.reviews =>
+                        details.reviewBlocked ? '阅读评价与投票' : '阅读、撰写长评与投票',
+                      AniListMediaTab.recommendations => '为喜欢这部作品的人推荐相似作品',
+                      AniListMediaTab.stats => '查看状态与评分分布',
+                      _ => '查看最新动态和讨论串',
+                    },
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => _openSection(media, tab),
+                  ),
+              ],
+            ),
+          ),
+          heading('作品档案', Icons.inventory_2_outlined),
+          padded(_archive(context, media)),
+          if (media.genres.isNotEmpty ||
+              details.tags.isNotEmpty ||
+              media.tags.isNotEmpty) ...[
+            heading('题材与标签', Icons.tag_rounded),
+            padded(_tags(context, media)),
+          ],
+          if (details.externalLinks.isNotEmpty) ...[
+            heading('相关链接', Icons.link_rounded),
+            padded(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final link in details.externalLinks)
+                    NouveauTheaterRoutePill(
+                      label: link.site,
+                      icon: Icons.open_in_new_rounded,
+                      iconColor: scheme.primary,
+                      onTap: () =>
+                          openAniListUrl(context, controller, link.url),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          SizedBox(height: MediaQuery.paddingOf(context).bottom + 36),
+        ],
+      ),
+    );
+  }
+
+  Widget _archive(BuildContext context, AniListMediaInfo media) {
+    final details = media.details;
+    final facts = <String, String>{
+      if (media.nativeTitle.isNotEmpty) '原名': media.nativeTitle,
+      if (media.romajiTitle.isNotEmpty) '罗马音': media.romajiTitle,
+      if (media.englishTitle.isNotEmpty) '英文名': media.englishTitle,
+      if (details.startDate.isNotEmpty) '开始日期': details.startDate,
+      if (details.endDate.isNotEmpty) '结束日期': details.endDate,
+      if (media.duration != null) '单集时长': '${media.duration} 分钟',
+      if (media.source.isNotEmpty) '来源': aniListLabel(media.source),
+      if (media.popularity != null) '人气': '${media.popularity}',
+      if (media.meanScore != null) '平均分': '${media.meanScore}%',
+    };
+    return NouveauVineCard(
+      showVine: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AniListFacts(facts),
+          if (details.synonyms.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            SelectableText(
+              '别名  ${details.synonyms.join(' · ')}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          if (details.rankings.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final label in details.rankings.take(4))
+                  NouveauFactPill(label: label),
+              ],
+            ),
+          ],
+          if (details.companies.isNotEmpty) ...[
+            Divider(height: 28, color: context.nouveau.hairline),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final studio in details.companies)
+                  NouveauTheaterRoutePill(
+                    label: '${studio.subtitle} · ${studio.name}',
+                    icon: Icons.apartment_rounded,
+                    iconColor: context.nouveau.scheme.primary,
+                    onTap: () => openAniListRef(context, controller, studio),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tags(BuildContext context, AniListMediaInfo media) {
+    final all = media.details.tags;
+    final filtered = all.where((e) => _showSpoilers || !e.spoiler);
+    final tags = _allTags || _showSpoilers ? filtered : filtered.take(6);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 9,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final genre in media.genres)
+          NouveauTheaterRoutePill(
+            label: aniListLabel(genre),
+            highlighted: true,
+            onTap: () => _browse(media, 'genre', genre),
+          ),
+        if (all.isEmpty)
+          for (final tag in media.tags)
+            NouveauTheaterRoutePill(
+              label: tag,
+              onTap: () => _browse(media, 'tag', tag),
+            ),
+        for (final tag in tags)
+          Tooltip(
+            message: tag.description,
+            child: NouveauTheaterRoutePill(
+              label: '${tag.name}${tag.rank > 0 ? '  ${tag.rank}%' : ''}',
+              icon: tag.spoiler ? Icons.visibility_outlined : null,
+              onTap: () => _browse(media, 'tag', tag.name),
+            ),
+          ),
+        if (!_showSpoilers && filtered.length > 6)
+          NouveauSectionLinkPill(
+            label: _allTags ? '收起' : '更多标签',
+            onTap: () => setState(() => _allTags = !_allTags),
+          ),
+        if (all.any((e) => e.spoiler))
+          NouveauSectionLinkPill(
+            label: _showSpoilers ? '隐藏剧透' : '显示剧透标签',
+            onTap: () => setState(() => _showSpoilers = !_showSpoilers),
+          ),
+      ],
+    );
+  }
+
+  Widget _related(
+    BuildContext context,
+    double inset,
+    List<AniListRelatedItem> items,
+  ) => SizedBox(
+    height: 124 / .67 + NouveauPosterLayout.captionHeight(context),
+    child: NouveauDragScroll(
+      child: ListView.separated(
+        padding: EdgeInsets.symmetric(horizontal: inset),
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final item = items[i];
+          final badge = item.relationType.isNotEmpty
+              ? [
+                  aniListLabel(item.relationType),
+                  aniListLabel(item.format),
+                ].where((s) => s.isNotEmpty).join(' · ')
+              : item.averageScore != null
+              ? '★ ${item.averageScore}%'
+              : aniListLabel(item.format);
+          return SizedBox(
+            width: 124,
+            child: NouveauPosterCard(
+              title: item.title,
+              posterUrl: item.coverUrl,
+              badgeFallback: badge,
+              onTap: () => openAniListRef(context, controller, item.ref),
+            ),
           );
         },
       ),
-    );
-  }
-
-  Widget _buildRelatedStrip(
-    BuildContext context,
-    double hPad,
-    List<AniListRelatedItem> items,
-  ) {
-    return SizedBox(
-      height: 124 / .67 + NouveauPosterLayout.captionHeight(context),
-      child: NouveauDragScroll(
-        child: ListView.separated(
-          padding: EdgeInsets.symmetric(horizontal: hPad),
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 14),
-          itemBuilder: (context, index) {
-            final item = items[index];
-            final badge = item.relationType.isNotEmpty
-                ? item.relationType.replaceAll('_', ' ')
-                : (item.averageScore != null ? '★ ${item.averageScore}%' : '');
-            return SizedBox(
-              width: 124,
-              child: NouveauPosterCard(
-                title: item.title,
-                posterUrl: item.coverUrl,
-                badgeFallback: badge,
-                onTap: () => _openRelated(item.id, item.title, item.coverUrl),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }

@@ -31,6 +31,46 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="shiori" android:host="anilist" />
+            </intent-filter>
+            <!-- AniList owns this domain. Leave web link handling opt-in. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="anilist.co" />
+                <data android:host="www.anilist.co" />
+                <data android:pathPrefix="/anime/" />
+                <data android:pathPrefix="/manga/" />
+                <data android:pathPrefix="/character/" />
+                <data android:pathPrefix="/staff/" />
+                <data android:pathPrefix="/studio/" />
+                <data android:pathPrefix="/user/" />
+                <data android:pathPrefix="/review/" />
+                <data android:pathPrefix="/activity/" />
+                <data android:pathPrefix="/forum/thread/" />
+                <data android:pathPrefix="/search/" />
+                <data android:path="/reviews" />
+                <data android:path="/recommendations" />
+                <data android:path="/home" />
+                <data android:path="/notifications" />
+                <data android:path="/social" />
+                <data android:path="/forum/overview" />
+                <data android:path="/forum" />
+                <data android:path="/forum/recent" />
+                <data android:path="/forum/new" />
+                <data android:path="/forum/search" />
+            </intent-filter>
+            <intent-filter android:label="在 Shiori 查看 AniList">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

@@ -139,7 +139,13 @@ AnimeDetail _sampleDetail() => AnimeDetail(
 
 class _StubAniList extends AniListClient {
   @override
-  Future<List<AniListMediaInfo>> browseAnime({
+  Future<AniListPage<AniListMediaInfo>> browseMedia({
+    required AniListKind kind,
+    String? genre,
+    String? tag,
+    String? country,
+    String? format,
+    String? status,
     String sort = 'TRENDING_DESC',
     String? search,
     String? season,
@@ -147,7 +153,7 @@ class _StubAniList extends AniListClient {
     int page = 1,
     int perPage = 24,
     String? token,
-  }) async => const [
+  }) async => const AniListPage([
         AniListMediaInfo(
           id: 154587,
           siteUrl: 'https://anilist.co/anime/154587',
@@ -155,7 +161,7 @@ class _StubAniList extends AniListClient {
           averageScore: 91,
           episodes: 28,
         ),
-      ];
+      ]);
 }
 
 Future<AppController> _buildTestController(

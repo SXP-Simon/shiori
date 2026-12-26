@@ -228,8 +228,10 @@ https://cdn.example.com/hls/high/part2.ts
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('番剧档案'), findsOneWidget);
-    expect(find.text('27 Sep 2026'), findsOneWidget);
-    expect(find.text('Fall 2026'), findsOneWidget);
+    expect(find.text('2026 年 9 月 27 日'), findsOneWidget);
+    expect(find.text('2026 秋季'), findsOneWidget);
+    expect(find.text('冒险'), findsOneWidget);
+    expect(find.text('已完结'), findsWidgets);
     expect(find.text('GeyeG Pictures'), findsWidgets);
     expect(find.text('MyAnimeList'), findsOneWidget);
     expect(find.text('Cars'), findsNothing);
