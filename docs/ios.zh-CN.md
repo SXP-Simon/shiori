@@ -5,9 +5,24 @@ Shiori 支持 iOS 和 iPadOS 13.0 及以上版本。请在 [GitHub Releases](htt
 ## 推荐途径
 
 - **使用现成的 IPA（macOS 或 Windows）**。按 [AltStore Classic 官方指南](https://faq.altstore.io/altstore-classic/how-to-install-altstore-classic) 为电脑安装 AltServer，再为已解锁的 iPhone 或 iPad 安装 AltStore。按屏幕提示信任电脑和开发者，并在 iOS/iPadOS 16 或更新版本的「设置 → 隐私与安全性 → 开发者模式」中开启开发者模式。然后在 AltStore 的「My Apps」里点「+」，选择之前下载的 IPA。Windows 的 Apple 软件依赖等前置条件以 AltStore 官方指南为准。
-- **使用源码（macOS）**。将设备连接到 Mac，安装 Xcode 和 CocoaPods，并使用仓库 CI 指定的 Flutter 版本。在仓库根目录运行 `flutter build ios --debug --config-only --no-codesign`，然后用 Xcode 打开 `ios/Runner.xcworkspace`。选择 Runner target 的「Signing & Capabilities」，启用自动签名并选择 Apple 账户的 Personal Team。若 Xcode 提示标识符已被占用，把 Bundle Identifier 改成自己的唯一值。选择真机后运行。
+- **使用源码（macOS）**。将设备连接到 Mac，安装 Xcode 和 CocoaPods，并使用仓库 CI 指定的 Flutter 版本。按下节配置 Release，安装后即可从主屏幕单独启动。
 
 免费签名的描述文件通常在签发后 **7 天** 到期。AltStore 用户可在同一网络下让 AltServer 保持运行，并在「My Apps」中刷新。Xcode 用户可连接设备后再次运行。更新时请继续使用同一签名账户、工具和 Bundle Identifier，以保留当前安装和本地数据。免费账户的设备、App ID 和应用数量也受 Apple 配额限制。[查看 Apple 的免费账户限制](https://developer.apple.com/support/compare-memberships/)
+
+## 用 Xcode 从源码安装
+
+1. 在仓库根目录生成与发布包一致的版本配置。预发布后缀用于应用内更新判断，iOS 系统的版本号只保留数字。
+
+   ```sh
+   version=$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+   flutter pub get --enforce-lockfile
+   flutter build ios --release --config-only --no-codesign --no-pub \
+     --build-name="${version%%-*}" --dart-define="SHIORI_VERSION=$version"
+   open ios/Runner.xcworkspace
+   ```
+
+2. 在 Xcode 选择 Runner target 的「Signing & Capabilities」，启用自动签名并选择 Apple 账户的 Personal Team。若 Xcode 提示标识符已被占用，把 Bundle Identifier 改成自己的唯一值。
+3. 在「Product → Scheme → Edit Scheme → Run → Info」把 Build Configuration 设为 **Release**，选择真机后运行。首次安装时按系统提示信任开发者并启用开发者模式。停止 Xcode 运行后再从主屏幕打开一次，确认可以独立启动。默认的 Debug 适合连着 Xcode 调试，在 iOS 14 及以上无法直接从主屏幕启动。
 
 ## xtool（Linux、WSL 或 macOS）
 
