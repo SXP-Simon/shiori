@@ -1,0 +1,252 @@
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/l10n/localized_error.dart';
+
+BangumiJson _compact(BangumiEntry entry) {
+  final s = entry.subject;
+  return {
+    ...entry.toJson(),
+    'subject': {
+      'id': s.id,
+      'type': s.type,
+      'name': s.name,
+      'name_cn': s.nameCn,
+      'image': s.coverUrl,
+      'date': s.date,
+      'eps': s.eps,
+      'total_episodes': s.totalEpisodes,
+      'score': s.score,
+      'rank': s.rank,
+      'platform': s.platform,
+    },
+  };
+}
+
+BangumiJson _fields(BangumiEntry e) => {
+  'type': e.status.code,
+  'private': e.isPrivate,
+  'rate': e.rate,
+  'tags': e.tags,
+  'comment': e.comment,
+};
+bool _equal(Object? a, Object? b) =>
+    a == b || a is List && b is List && listEquals(a, b);
+
+bool sameBangumiFields(BangumiEntry? a, BangumiEntry? b) {
+  if (a == null || b == null) return a == b;
+  return a.subjectId == b.subjectId &&
+      a.status == b.status &&
+      a.isPrivate == b.isPrivate &&
+      a.rate == b.rate &&
+      a.comment == b.comment &&
+      listEquals(a.tags, b.tags);
+}
+
+/// v0 compares runes, rather than UTF-16 code units. Validate only edited
+/// fields so older entries with legacy tags can still change status.
+void validateBangumiEntry(BangumiEntry entry, {BangumiEntry? previous}) {
+  if (entry.subjectId <= 0 ||
+      entry.rate < 0 ||
+      entry.rate > 10 ||
+      entry.status == BangumiStatus.wish && entry.rate != 0) {
+    throw LocalizedArgumentError('收藏状态或评分无效', 'Check your status and rating.');
+  }
+  if (entry.comment != previous?.comment &&
+      (entry.comment.runes.length > 380 ||
+          RegExp(
+            r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B\uFEFF]',
+          ).hasMatch(entry.comment))) {
+    throw LocalizedArgumentError(
+      '短评最多 380 字，不能包含不可见字符',
+      'Use up to 380 characters and remove invisible characters.',
+    );
+  }
+  if (!listEquals(entry.tags, previous?.tags) &&
+      (entry.tags.length > 10 ||
+          entry.tags.any(
+            (v) =>
+                v.runes.length < 2 ||
+                RegExp(r'''[\s\x00-\x1F\x7F<>"'\\\u200B\uFEFF]''').hasMatch(v),
+          ))) {
+    throw LocalizedArgumentError(
+      '最多 10 个标签，每个至少两字，不含空格、引号或尖括号',
+      'Use up to 10 tags with at least two characters each. Avoid spaces, quotes and angle brackets.',
+    );
+  }
+}
+
+/// The baseline is captured before the first edit and survives restarts.
+/// Episode changes refer to Bangumi IDs, not ordinals or playback URLs.
+class BangumiPending {
+  BangumiPending(this.before, [this.episodes = const {}]);
+
+  final BangumiEntry? before;
+  final Map<int, BangumiEpisodeState?> episodes;
+
+  BangumiPending editEpisodes(Map<int, BangumiEpisodeState?> next) =>
+      BangumiPending(before, {...next, ...episodes});
+
+  BangumiJson toJson() => {
+    if (before != null) 'before': _compact(before!),
+    'episodes': episodes.map((k, v) => MapEntry('$k', v?.code)),
+  };
+  factory BangumiPending.fromJson(BangumiJson json) => BangumiPending(
+    json['before'] == null
+        ? null
+        : BangumiEntry.fromJson(json['before'] as BangumiJson),
+    (json['episodes'] as BangumiJson).map(
+      (k, v) => MapEntry(
+        int.parse(k),
+        v == null ? null : BangumiEpisodeState.parse(v)!,
+      ),
+    ),
+  );
+
+  // Never send ep_status for animation. Bangumi computes it when it accepts
+  // the individual episode IDs on the separate episode-collection endpoint.
+  BangumiJson edits(BangumiEntry desired) {
+    final values = _fields(desired);
+    if (before != null) {
+      final old = _fields(before!);
+      values.removeWhere((k, v) => _equal(v, old[k]));
+    }
+    return values;
+  }
+
+  bool conflicts(
+    BangumiEntry desired,
+    BangumiEntry? remote,
+    Map<int, BangumiEpisodeState> localStates,
+    Map<int, BangumiEpisodeState> remoteStates,
+  ) {
+    if (remote == null) return before != null;
+    final old = before == null ? const <String, dynamic>{} : _fields(before!);
+    final server = _fields(remote);
+    if ((before?.isPrivate ?? false) &&
+        !remote.isPrivate &&
+        desired.isPrivate) {
+      return true;
+    }
+    for (final change in edits(desired).entries) {
+      final existing = server[change.key];
+      if (!_equal(existing, old[change.key]) &&
+          !_equal(existing, change.value)) {
+        return true;
+      }
+    }
+    for (final item in episodes.entries) {
+      final now = remoteStates[item.key] ?? BangumiEpisodeState.none;
+      if (now != (item.value ?? BangumiEpisodeState.none) &&
+          now != localStates[item.key]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  BangumiJson unsent(BangumiEntry desired, BangumiEntry? remote) {
+    final changes = edits(desired);
+    if (remote != null) {
+      final same = _fields(remote);
+      changes.removeWhere((k, v) => _equal(v, same[k]));
+    }
+    return changes;
+  }
+}
+
+class BangumiShelf {
+  BangumiShelf();
+  final entries = <int, BangumiEntry>{};
+  final episodes = <int, Map<int, BangumiEpisodeState>>{};
+  final pending = <int, BangumiPending>{};
+  int syncedAt = 0;
+
+  factory BangumiShelf.restore(BangumiJson? json) {
+    final shelf = BangumiShelf();
+    if (json == null) return shelf;
+    shelf.syncedAt = json['syncedAt'] as int? ?? 0;
+    for (final row in json['entries'] as List) {
+      final entry = BangumiEntry.fromJson(row as BangumiJson);
+      shelf.entries[entry.subjectId] = entry;
+    }
+    for (final row in (json['episodes'] as BangumiJson).entries) {
+      final id = int.parse(row.key);
+      if (!shelf.entries.containsKey(id)) continue;
+      shelf.episodes[id] = (row.value as BangumiJson).map(
+        (k, v) => MapEntry(int.parse(k), BangumiEpisodeState.parse(v)!),
+      );
+    }
+    for (final row in (json['pending'] as BangumiJson).entries) {
+      final id = int.parse(row.key);
+      final change = BangumiPending.fromJson(row.value as BangumiJson);
+      if (!shelf.entries.containsKey(id) ||
+          (change.before?.subjectId ?? id) != id) {
+        throw const FormatException('Invalid Bangumi outbox');
+      }
+      shelf.pending[id] = change;
+    }
+    return shelf;
+  }
+
+  // Rows and episode maps are replaced, never edited in place.
+  BangumiShelf copy() => BangumiShelf()
+    ..entries.addAll(entries)
+    ..episodes.addAll(episodes)
+    ..pending.addAll(pending)
+    ..syncedAt = syncedAt;
+  BangumiJson toJson() => {
+    'entries': entries.values.map(_compact).toList(),
+    'episodes': episodes.map(
+      (k, v) => MapEntry('$k', v.map((id, s) => MapEntry('$id', s.code))),
+    ),
+    'pending': pending.map((k, v) => MapEntry('$k', v.toJson())),
+    'syncedAt': syncedAt,
+  };
+
+  void remove(int subjectId) {
+    entries.remove(subjectId);
+    pending.remove(subjectId);
+    episodes.remove(subjectId);
+  }
+
+  void put(BangumiEntry entry, {required bool enqueue}) {
+    final id = entry.subjectId;
+    if (enqueue) {
+      final prior = pending[id] ?? BangumiPending(entries[id]);
+      pending[id] = BangumiPending(prior.before, prior.episodes);
+    }
+    entries[id] = entry;
+  }
+
+  void mark(
+    BangumiSubject subject,
+    List<BangumiEpisode> selected,
+    BangumiEpisodeState state, {
+    required bool enqueue,
+    required int now,
+  }) {
+    final id = subject.id;
+    final item = entries[id] ?? BangumiEntry(subject: subject, isPrivate: true);
+    final updated = {...?episodes[id]};
+    final changed = <int, BangumiEpisodeState?>{};
+    int count = item.progress;
+    for (final episode in selected) {
+      final before = updated[episode.id];
+      if (before == state) continue;
+      changed[episode.id] = before;
+      updated[episode.id] = state;
+      if (episode.isMain) {
+        if (before == BangumiEpisodeState.watched && count > 0) count--;
+        if (state == BangumiEpisodeState.watched) count++;
+      }
+    }
+    if (changed.isEmpty) return;
+    if (enqueue) {
+      pending[id] = (pending[id] ?? BangumiPending(entries[id])).editEpisodes(
+        changed,
+      );
+    }
+    episodes[id] = updated;
+    entries[id] = item.copyWith(progress: count, updatedAt: now);
+  }
+}

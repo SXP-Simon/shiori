@@ -1,0 +1,556 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shiori/data/bangumi/bangumi_client.dart';
+
+class _Probe {
+  _Probe() {
+    final dio = Dio(
+      BaseOptions(
+        headers: {
+          'Authorization': 'unrelated credential',
+          'Cookie': 'other cookie',
+        },
+        queryParameters: {'token': 'unrelated'},
+      ),
+    );
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          calls.add(request);
+          final reply = await handle(request);
+          handler.resolve(
+            Response<dynamic>(
+              requestOptions: request,
+              statusCode: status,
+              headers: Headers.fromMap(headers),
+              data: reply,
+            ),
+          );
+        },
+      ),
+    );
+    addTearDown(() => dio.close(force: true));
+    client = BangumiClient(dio: dio);
+    addTearDown(client.dispose);
+  }
+  late final BangumiClient client;
+  final calls = <RequestOptions>[];
+  int status = 200;
+  Map<String, List<String>> headers = {};
+  FutureOr<Object?> Function(RequestOptions) handle = (_) => null;
+}
+
+const _subject = {
+  'id': 15,
+  'type': 2,
+  'name_cn': '示例',
+  'name': 'Example',
+  'date': '2024-04-03',
+  'eps': 12,
+  'total_episodes': 14,
+  'infobox': [
+    {
+      'key': '别名',
+      'value': [
+        {'v': 'Japanese'},
+        {'k': 'en', 'v': 'English'},
+      ],
+    },
+    {'key': '导演', 'value': 'Someone'},
+  ],
+  'tags': [
+    {'name': '日常', 'count': 999},
+    '生活',
+  ],
+  'images': {'large': 'http://lain.bgm.tv/pic/cover/l/ab/image.jpg'},
+  'rating': {
+    'score': 8.1,
+    'rank': 17,
+    'count': {'9': 192},
+    'total': 810,
+  },
+  'collection': {'doing': 100, 'on_hold': 9},
+};
+
+Matcher _status(int status) =>
+    throwsA(isA<BangumiError>().having((e) => e.status, 'status', status));
+
+void main() {
+  setUpAll(
+    () => PackageInfo.setMockInitialValues(
+      appName: 'Shiori',
+      packageName: 'io.shiori.nouveau.shiori',
+      version: '0.0.5',
+      buildNumber: '8',
+      buildSignature: '',
+    ),
+  );
+  if (Platform.environment['SHIORI_BANGUMI_PUBLIC_READS'] == '1') {
+    // Opt-in live API contract. Never read saved credentials or send writes.
+    test(
+      'Public v0 search, catalog, relations, cast and collection endpoints',
+      () async {
+        final client = BangumiClient();
+        addTearDown(client.dispose);
+        expect((await client.calendar()).length, 7);
+        final items = await client.search('莉可丽丝');
+        expect(items.items.any((s) => s.id == 364450), isTrue);
+        final show = await client.subject(364450);
+        expect(show.title, isNotEmpty);
+        expect(show.aliases, isNotEmpty);
+        expect(show.coverUrl, startsWith('https://'));
+        expect(
+          (await client.search('', tags: ['日常'], sort: 'heat')).items,
+          isNotEmpty,
+        );
+        expect((await client.browse(limit: 4)).items, isNotEmpty);
+        final episodes = await client.episodes(show.id);
+        expect(episodes.length, greaterThanOrEqualTo(13));
+        expect((await client.episode(episodes.first.id)).subjectId, show.id);
+        expect(await client.relations(show.id), isNotEmpty);
+        final character = (await client.characters(show.id)).first;
+        expect(
+          (await client.person(character.id, isCharacter: true)).id,
+          character.id,
+        );
+        expect(
+          await client.personSubjects(character.id, isCharacter: true),
+          isNotEmpty,
+        );
+        expect(
+          await client.personPeers(character.id, isCharacter: true),
+          isNotEmpty,
+        );
+        expect(
+          (await client.searchPeople(character.name, isCharacter: true)).items,
+          isNotEmpty,
+        );
+        final creator = (await client.persons(show.id)).first;
+        expect(
+          (await client.person(creator.id, isCharacter: false)).id,
+          creator.id,
+        );
+        expect(
+          await client.personSubjects(creator.id, isCharacter: false),
+          isNotEmpty,
+        );
+        expect(
+          (await client.searchPeople(creator.name, isCharacter: false)).items,
+          isNotEmpty,
+        );
+        expect((await client.user('sai')).id, 1);
+        expect((await client.collections('sai', limit: 2)).items, isNotEmpty);
+        final person = (await client.favorites(
+          'sai',
+          isCharacter: false,
+          limit: 2,
+        )).items.first;
+        expect(await client.isFavorite('sai', person), isTrue);
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+    test(
+      'Anonymous web recommendations, comments, topics and reviews',
+      () async {
+        final client = BangumiClient();
+        addTearDown(client.dispose);
+        expect((await client.trending()).items, isNotEmpty);
+        const id = 364450;
+        expect(
+          await client.recommendations(const BangumiSubject(id: id)),
+          isNotEmpty,
+        );
+        expect((await client.comments(id)).items, isNotEmpty);
+        final topic = (await client.topics(id)).items.first;
+        expect((await client.topic(topic.id)).title, isNotEmpty);
+        final review = (await client.reviews(id)).items.first;
+        expect((await client.review(review.id)).content, isNotEmpty);
+        expect(await client.episodeComments(1111258), isNotEmpty);
+        expect(
+          await client.personComments(108663, isCharacter: true),
+          isNotEmpty,
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+
+  test(
+    'v0/calendar and compact cached subjects preserve main episode totals and names',
+    () {
+      final show = BangumiSubject.fromJson(_subject);
+      expect(show.aliases, ['Japanese', 'English']);
+      expect(show.title, '示例');
+      expect(show.info['导演'], 'Someone');
+      expect(show.tags, ['日常', '生活']);
+      expect(show.episodeCount, 12);
+      expect(show.popularity, 109);
+      expect(show.ratings[9], 192);
+      expect(show.coverUrl, 'https://lain.bgm.tv/pic/cover/l/ab/image.jpg');
+      final restored = BangumiSubject.fromJson(
+        jsonDecode(jsonEncode(show.toJson())) as BangumiJson,
+      );
+      expect(restored.toJson(), show.toJson());
+      for (final bad in [
+        'http://localhost/x',
+        'https://lain.bgm.tv@example.org/pic',
+        'file:///etc/hosts',
+      ]) {
+        expect(
+          BangumiSubject.fromJson({'id': 3, 'image': bad}).coverUrl,
+          isEmpty,
+        );
+      }
+      final special = BangumiEpisode.fromJson({
+        'id': 33,
+        'sort': 1.5,
+        'ep': 99,
+        'type': 1,
+      }, subjectId: 15);
+      expect(special.number, 1.5);
+      expect(BangumiEpisode.fromJson(special.toJson()).subjectId, 15);
+    },
+  );
+
+  test(
+    'Only private v0 reads receive a credential, never public v0 or next',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      f.handle = (request) => switch (request.uri.path) {
+        '/v0/me' => {'id': 7, 'username': 'reader'},
+        '/v0/subjects/15' => _subject,
+        '/calendar' => [
+          {
+            'weekday': {'id': 6},
+            'items': [_subject],
+          },
+        ],
+        _ => {'total': 0, 'data': []},
+      };
+      await f.client.me();
+      await f.client.collections('reader');
+      await f.client.subject(15);
+      await f.client.calendar();
+      await f.client.collections('public');
+      await f.client.search('key');
+      await f.client.recommendations(const BangumiSubject(id: 15));
+      for (final (index, request) in f.calls.indexed) {
+        expect(request.uri.scheme, 'https');
+        expect(request.uri.host, index == 6 ? 'next.bgm.tv' : 'api.bgm.tv');
+        expect(
+          request.headers['Authorization'],
+          index <= 1 ? 'Bearer fake-token' : null,
+        );
+        expect(request.headers['Cookie'], isNull);
+        expect(request.followRedirects, isFalse);
+        expect(request.maxRedirects, 0);
+        expect(request.uri.queryParameters.containsKey('token'), isFalse);
+        expect(
+          request.headers['User-Agent'],
+          allOf(
+            startsWith('SXP-Simon/shiori/'),
+            contains('https://github.com/SXP-Simon/shiori'),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
+    'Account binding cancels slow requests and stale 401 responses',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 8, username: 'old'), 'fake-token');
+      int revoked = 0;
+      f.client.onUnauthorized = () => revoked++;
+      final first = Completer<void>(), respond = Completer<void>();
+      f.handle = (request) async {
+        first.complete();
+        await respond.future;
+        f.status = 401;
+        return null;
+      };
+      final old = f.client.me();
+      await first.future;
+      f.client.bind(
+        const BangumiUser(id: 9, username: 'new'),
+        'other-test-token',
+      );
+      respond.complete();
+      await expectLater(old, throwsA(isA<BangumiError>()));
+      expect(revoked, 0);
+    },
+  );
+
+  test(
+    'Redirects and unusable replies do not reveal server content or invalidate the account',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      int revoked = 0;
+      f.client.onUnauthorized = () => revoked++;
+      f.handle = (_) => 'fake-token';
+      for (final status in [307, 403, 502, 200]) {
+        f.status = status;
+        await expectLater(
+          f.client.me(),
+          throwsA(
+            isA<BangumiError>().having(
+              (e) => '${e.message} ${e.english}',
+              'safe message',
+              isNot(contains('fake-token')),
+            ),
+          ),
+        );
+      }
+      expect(revoked, 0);
+      f.status = 401;
+      await expectLater(f.client.me(verifying: 'wrong-token'), _status(401));
+      expect(revoked, 0);
+      await expectLater(f.client.me(), _status(401));
+      expect(revoked, 1);
+    },
+  );
+
+  test('Rate limits are respected separately on both origins', () async {
+    final f = _Probe()
+      ..status = 429
+      ..headers = {
+        'retry-after': ['37'],
+      };
+    await expectLater(f.client.subject(15), _status(429));
+    await expectLater(f.client.subject(16), _status(429));
+    expect(f.calls, hasLength(1));
+    f.handle = (_) => {'total': 0, 'data': []};
+    f.status = 200;
+    expect((await f.client.trending()).items, isEmpty);
+    expect(f.calls, hasLength(2));
+  });
+
+  test(
+    'Episode paging preserves specials and IDs, deduplicating simultaneous detail reads',
+    () async {
+      final f = _Probe();
+      f.handle = (request) {
+        if (request.uri.path == '/v0/subjects/15') return _subject;
+        final offset = int.parse(request.uri.queryParameters['offset']!);
+        return {
+          'limit': 1,
+          'total': 2,
+          'offset': offset,
+          'data': [
+            {
+              'id': 7 + offset,
+              'sort': offset + 1,
+              'subject_id': 15,
+              'type': offset,
+            },
+          ],
+        };
+      };
+      await Future.wait([f.client.subject(15), f.client.subject(15)]);
+      expect(f.calls, hasLength(1));
+      final rows = await f.client.episodes(15);
+      expect(rows.map((v) => v.id), [7, 8]);
+      expect(rows.map((v) => v.isMain), [true, false]);
+      f.handle = (_) => {
+        'total': 1,
+        'data': [
+          {'id': 9, 'subject_id': 111},
+        ],
+      };
+      await expectLater(f.client.episodes(15), _status(422));
+    },
+  );
+
+  test(
+    'Search transmits AND filters, honors limits and tolerates missing results',
+    () async {
+      final f = _Probe();
+      f.handle = (_) => {
+        'total': 80,
+        'limit': 20,
+        'offset': 20,
+        'data': [
+          _subject,
+          {..._subject, 'id': 16, 'nsfw': true},
+          {..._subject, 'id': 17, 'locked': true},
+        ],
+      };
+      final page = await f.client.search(
+        'Example',
+        limit: 100,
+        offset: 20,
+        sort: 'heat',
+        tags: ['日常', '旅行'],
+        airDates: ['>=2024-01-01', '<2025-01-01'],
+      );
+      final request = f.calls.single;
+      expect(request.method, 'POST');
+      expect(request.uri.queryParameters['limit'], '20');
+      expect(request.data, {
+        'keyword': 'Example',
+        'sort': 'heat',
+        'filter': {
+          'type': [2],
+          'nsfw': false,
+          'tag': ['日常', '旅行'],
+          'air_date': ['>=2024-01-01', '<2025-01-01'],
+        },
+      });
+      expect(page.items.single.id, 15);
+      expect(page.hasMore, isTrue);
+      expect(page.nextOffset, 40);
+      await expectLater(f.client.search('', offset: 1001), throwsArgumentError);
+    },
+  );
+
+  test(
+    'Recommendations use anonymous similarity data, not catalog relations',
+    () async {
+      final f = _Probe();
+      f.handle = (_) => {
+        'total': 4,
+        'data': [
+          for (final id in [13, 15, 13, 99])
+            {
+              'subject': {
+                'id': id,
+                'nameCN': '推荐',
+                'type': id == 99 ? 4 : 2,
+                'rating': {
+                  'score': 8.4,
+                  'count': [7, 12],
+                },
+              },
+            },
+        ],
+      };
+      final data = await f.client.recommendations(const BangumiSubject(id: 15));
+      expect(f.calls.single.uri.path, '/p1/subjects/15/recs');
+      expect(data.single.id, 13);
+      expect(data.single.title, '推荐');
+      expect(data.single.ratings, {1: 7, 2: 12});
+    },
+  );
+
+  test(
+    'Topic starter is separate from replies and blog IDs use the entry ID',
+    () async {
+      final f = _Probe();
+      f.handle = (req) => req.uri.path.endsWith('reviews')
+          ? {
+              'total': 1,
+              'data': [
+                {
+                  'id': 111,
+                  'entry': {
+                    'id': 77,
+                    'title': 'Review',
+                    'summary': 'Short',
+                    'createdAt': 30,
+                  },
+                },
+              ],
+            }
+          : {
+              'id': 33,
+              'title': 'Topic',
+              'creatorID': 42,
+              'creator': {'id': 42},
+              'createdAt': 8,
+              'replies': [
+                {
+                  'id': 50,
+                  'creator': {'id': 42},
+                  'createdAt': 8,
+                  'content': 'Opening',
+                },
+                {
+                  'id': 51,
+                  'creator': {'id': 59},
+                  'createdAt': 10,
+                  'content': 'Reply',
+                },
+              ],
+            };
+      final post = await f.client.topic(33);
+      expect(post.content, 'Opening');
+      expect(post.children.single.id, 51);
+      final review = (await f.client.reviews(15)).items.single;
+      expect(review.id, 77);
+      expect(review.siteUrl, 'https://bgm.tv/blog/77');
+    },
+  );
+
+  test(
+    'Mutation payloads follow v0 and never use ep_status for animation',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      f.status = 202;
+      await f.client.saveCollection(15, {
+        'type': 3,
+        'private': true,
+      }, create: true);
+      expect(f.calls.last.method, 'POST');
+      expect(f.calls.last.uri.path, '/v0/users/-/collections/15');
+      f.status = 204;
+      await f.client.saveCollection(15, {'rate': 8}, create: false);
+      expect(f.calls.last.method, 'PATCH');
+      expect(f.calls.last.data, {'rate': 8});
+      await f.client.saveEpisodes(15, [
+        70,
+        71,
+        71,
+      ], BangumiEpisodeState.watched);
+      expect(f.calls.last.uri.path, '/v0/users/-/collections/15/episodes');
+      expect(f.calls.last.data, {
+        'episode_id': [70, 71],
+        'type': 2,
+      });
+      expect(
+        () => f.client.saveCollection(15, {'ep_status': 4}, create: false),
+        throwsArgumentError,
+      );
+      await f.client.addFavorite(const BangumiPerson(id: 6, isCharacter: true));
+      expect(f.calls.last.uri.path, '/v0/characters/6/collect');
+      expect(
+        f.calls.every((r) => r.headers['Authorization'] == 'Bearer fake-token'),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'Public requests coalesce across sign-in and complete without a retained Future',
+    () async {
+      final f = _Probe();
+      final first = Completer<void>(), respond = Completer<void>();
+      f.handle = (_) async {
+        if (!first.isCompleted) first.complete();
+        await respond.future;
+        return _subject;
+      };
+      final a = f.client.subject(15);
+      await first.future;
+      f.client.bind(
+        const BangumiUser(id: 9, username: 'new'),
+        'other-test-token',
+      );
+      final b = f.client.subject(15);
+      respond.complete();
+      expect((await a).id, 15);
+      expect((await b).id, 15);
+      expect(f.calls.length, 1);
+      await f.client.subject(15);
+      expect(f.calls.length, 2);
+    },
+  );
+}

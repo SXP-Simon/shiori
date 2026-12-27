@@ -1,0 +1,747 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:shiori/data/bangumi/bangumi_client.dart';
+import 'package:shiori/data/bangumi/bangumi_shelf.dart';
+import 'package:shiori/data/bangumi/bangumi_store.dart';
+import 'package:shiori/l10n/localized_error.dart';
+
+export 'package:shiori/data/bangumi/bangumi_client.dart';
+
+/// A separate offline shelf for guests and for each numeric Bangumi ID.
+/// Only short local transactions are serialized. Slow requests must not block
+/// saving the next episode, and an older response may never replace that edit.
+class BangumiSession extends ChangeNotifier {
+  BangumiSession({BangumiClient? client, BangumiStore? store})
+    : client = client ?? BangumiClient(),
+      _store = store ?? BangumiStore() {
+    this.client.onUnauthorized = _expire;
+  }
+  final BangumiClient client;
+  final BangumiStore _store;
+  BangumiAccount? _account;
+  BangumiShelf _shelf = BangumiShelf();
+  Future<void> _tail = Future.value();
+  Future<void>? _synchronizing;
+  final _details = <int, Future<void>>{};
+  final _conflicts = <int>{};
+  final _favorites = <(bool, int)>{};
+  final _pages = <int, ({int? next, Map<int, BangumiEntry> missing})>{};
+  Map<int, BangumiEpisodeState>? _episodeLookup;
+  Timer? _retry;
+  int _attempt = 0, _epoch = 0, _login = 0;
+  bool _verified = false;
+  bool _expired = false, _unavailable = false, _automatic = true;
+  bool _disposed = false, _importing = false, _again = false;
+  LocalizedStateError? _error;
+
+  int get epoch => _epoch;
+  BangumiUser? get viewer => _account?.user;
+  bool get authenticated => _account != null && !_expired;
+  bool get authorizationExpired => _expired;
+  bool get storageUnavailable => _unavailable;
+  bool get autoSync => _automatic;
+  bool get syncing => _synchronizing != null || _importing;
+  bool get hasMore => hasMoreFor(2);
+  bool get loaded => loadedFor(2);
+  bool hasMoreFor(int type) =>
+      authenticated &&
+      (!_pages.containsKey(type) || _pages[type]!.next != null);
+  bool loadedFor(int type) => viewer == null || _pages.containsKey(type);
+  List<BangumiEntry> entriesFor(int type) =>
+      _shelf.entries.values.where((item) => item.subject.type == type).toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  int get pendingCount => _shelf.pending.length;
+  Set<int> get conflicts => Set.unmodifiable(_conflicts);
+  LocalizedStateError? get lastError => _error;
+  DateTime? get lastSyncedAt => _shelf.syncedAt == 0
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(_shelf.syncedAt * 1000);
+  List<BangumiEntry> get entries =>
+      _shelf.entries.values.toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  BangumiEntry? entry(int id) => _shelf.entries[id];
+  bool pending(int id) => _shelf.pending.containsKey(id);
+  BangumiEpisodeState episodeState(int episodeId) {
+    _episodeLookup ??= {for (final states in _shelf.episodes.values) ...states};
+    return _episodeLookup![episodeId] ?? BangumiEpisodeState.none;
+  }
+
+  int get _now => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  bool _current(int ticket) => !_disposed && ticket == _epoch;
+  bool _enabled(int ticket, bool manual) =>
+      _current(ticket) && authenticated && (manual || autoSync);
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  LocalizedStateError _message(Object e) => e is LocalizedStateError
+      ? e
+      : LocalizedStateError(
+          '无法同步 Bangumi，记录已保留在本机',
+          'Could not sync Bangumi. Changes are still on this device.',
+        );
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final result = _tail.then((_) => action());
+    _tail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<void> _commit(int ticket, bool Function(BangumiShelf) edit) =>
+      _serial(() async {
+        if (!_current(ticket)) return;
+        final next = _shelf.copy();
+        if (!edit(next)) return;
+        await _store.save(viewer?.id, next.toJson());
+        if (!_current(ticket)) return;
+        _shelf = next;
+        _episodeLookup = null;
+        _changed();
+      });
+
+  void _expire() {
+    if (_disposed || _account == null || _expired) return;
+    _expired = true;
+    _retry?.cancel();
+    _changed();
+  }
+
+  void _activate(BangumiAccount? account, BangumiShelf shelf) {
+    _epoch++;
+    _account = account;
+    _shelf = shelf;
+    client.bind(account?.user, account?.token ?? '');
+    _retry?.cancel();
+    _attempt = 0;
+    _synchronizing = null;
+    _again = false;
+    _expired = false;
+    _verified = false;
+    _importing = false;
+    _unavailable = false;
+    _details.clear();
+    _conflicts.clear();
+    _favorites.clear();
+    _pages.clear();
+    _episodeLookup = null;
+    _error = null;
+    _changed();
+  }
+
+  Future<void> bootstrap({bool fetchRemote = true}) async {
+    final request = ++_login;
+    await _serial(() async {
+      BangumiAccount? account;
+      bool inaccessible = false;
+      try {
+        _automatic = await _store.automatic();
+        account = await _store.restore();
+      } catch (_) {
+        inaccessible = true;
+      }
+      BangumiShelf shelf;
+      try {
+        shelf = BangumiShelf.restore(await _store.read(account?.user.id));
+      } catch (_) {
+        inaccessible = true;
+        account = null;
+        shelf = BangumiShelf();
+      }
+      if (_disposed || request != _login) return;
+      _activate(account, shelf);
+      if (inaccessible) {
+        _unavailable = true;
+        _changed();
+      }
+    });
+    if (fetchRemote && request == _login) unawaited(syncIfNeeded());
+  }
+
+  Future<void> login(String value, {bool Function()? isActive}) async {
+    final token = value.trim();
+    if (!validBangumiToken(token)) {
+      throw LocalizedArgumentError(
+        '请输入个人令牌，不要粘贴链接或密码',
+        'Paste your personal token, not a link or password.',
+      );
+    }
+    final request = ++_login;
+    final user = await client.me(verifying: token);
+    final account = BangumiAccount(user, token);
+    await _serial(() async {
+      if (_disposed || request != _login || isActive?.call() == false) return;
+      final shelf = BangumiShelf.restore(await _store.read(user.id));
+      if (_disposed || request != _login || isActive?.call() == false) return;
+      await _store.setAccount(account);
+      if (!_disposed) {
+        _activate(account, shelf);
+        _verified = true;
+      }
+    });
+    if (request == _login) unawaited(syncIfNeeded());
+  }
+
+  Future<void> logout({bool forget = false}) async {
+    ++_login;
+    await _serial(() async {
+      if (_disposed) return;
+      final owner = viewer?.id;
+      final guest = BangumiShelf.restore(await _store.read(null));
+      await _store.setAccount(null);
+      if (!_disposed) _activate(null, guest);
+      if (forget && owner != null) await _store.clear(owner);
+    });
+  }
+
+  Future<void> setAutoSync(bool value) async {
+    await _serial(() async {
+      await _store.setAutomatic(value);
+      if (_disposed) return;
+      _automatic = value;
+      _retry?.cancel();
+      _changed();
+    });
+    if (value) unawaited(syncIfNeeded());
+  }
+
+  /// Safe to call when resuming the app. Guest records never need a network.
+  Future<void> syncIfNeeded() async {
+    if (!_enabled(epoch, false)) return;
+    final last = lastSyncedAt;
+    if (last != null &&
+        loaded &&
+        pendingCount == 0 &&
+        DateTime.now().difference(last) < const Duration(minutes: 5)) {
+      return;
+    }
+    await _sync(manual: false, load: true);
+  }
+
+  Future<void> refresh({int type = 2}) =>
+      _sync(manual: true, load: true, type: type);
+  Future<void> loadCollection(int type) =>
+      _sync(manual: true, load: true, type: type, readOnly: true);
+  Future<void> loadMore({int type = 2}) => hasMoreFor(type)
+      ? _sync(manual: true, load: true, next: true, type: type, readOnly: true)
+      : Future.value();
+
+  Future<void> _sync({
+    required bool manual,
+    bool load = false,
+    bool next = false,
+    int type = 2,
+    bool readOnly = false,
+    int? only,
+  }) {
+    final ticket = _epoch;
+    if (!_enabled(ticket, manual)) return Future.value();
+    final current = _synchronizing;
+    if (current != null) {
+      if (next) return current;
+      if (manual) {
+        return current.then((_) async {
+          if (_current(ticket)) {
+            await _sync(
+              manual: true,
+              load: load,
+              only: only,
+              type: type,
+              readOnly: readOnly,
+            );
+          }
+        });
+      }
+      if (!load) _again = true;
+      return current;
+    }
+    _retry?.cancel();
+    _error = null;
+    final future = _run(ticket, manual, load, next, only, type, readOnly)
+        .whenComplete(() {
+          if (!_current(ticket)) return;
+          _synchronizing = null;
+          _changed();
+          if (_again) {
+            _again = false;
+            if (_retry?.isActive != true) unawaited(_sync(manual: false));
+          }
+        });
+    _synchronizing = future;
+    _changed();
+    return future;
+  }
+
+  Future<void> _run(
+    int ticket,
+    bool manual,
+    bool load,
+    bool next,
+    int? only,
+    int type,
+    bool readOnly,
+  ) async {
+    try {
+      // A restored credential must be bound to the same numeric user before
+      // any delayed write, even when the first operation is an offline retry.
+      if (!_verified || load && !next && !readOnly) {
+        final live = await client.me();
+        if (!_enabled(ticket, manual)) return;
+        if (live.id != viewer?.id) {
+          _expire();
+          return;
+        }
+        _verified = true;
+        if (live.username != viewer?.username ||
+            live.nickname != viewer?.nickname ||
+            live.avatarUrl != viewer?.avatarUrl ||
+            live.sign != viewer?.sign) {
+          await _serial(() async {
+            if (!_enabled(ticket, manual)) return;
+            final account = BangumiAccount(live, _account!.token);
+            await _store.setAccount(account);
+            if (!_enabled(ticket, manual)) return;
+            if (live.username != viewer?.username) {
+              client.bind(live, account.token);
+            }
+            _account = account;
+            _changed();
+          });
+        }
+      }
+      // Paging the history must never implicitly publish paused edits.
+      if (!readOnly && !next) {
+        for (final id in _shelf.pending.keys.toList()) {
+          if (!_enabled(ticket, manual)) return;
+          if (only != null && id != only || _conflicts.contains(id)) continue;
+          try {
+            await _push(ticket, manual, id);
+          } on BangumiError catch (e) {
+            if (!_enabled(ticket, manual)) return;
+            if (e.temporary || e.status == 401) rethrow;
+            _error = e;
+          }
+        }
+      }
+      if (load && _enabled(ticket, manual)) {
+        await _pull(ticket, manual, next, type);
+      }
+      if (_current(ticket)) _attempt = 0;
+    } catch (e) {
+      if (!_current(ticket)) return;
+      _error = _message(e);
+      if (e is BangumiError &&
+          e.temporary &&
+          _enabled(ticket, false) &&
+          pendingCount > 0 &&
+          _attempt < 4) {
+        final delay = const [10, 30, 120, 300][_attempt++];
+        final until = DateTime.now().add(Duration(seconds: delay));
+        final retryAt = e.retryAt;
+        final deadline = retryAt != null && retryAt.isAfter(until)
+            ? retryAt
+            : until;
+        _retry = Timer(deadline.difference(DateTime.now()), () {
+          if (_enabled(ticket, false)) unawaited(_sync(manual: false));
+        });
+      }
+    }
+  }
+
+  Future<void> _pull(int ticket, bool manual, bool next, int type) async {
+    final prior = next ? _pages[type] : null;
+    final starting = _shelf;
+    // A later page may finish after a new local edit or an individual
+    // detail refresh. Only the rows present at the start of this scan can
+    // be removed by reaching its final page.
+    final missing = prior != null
+        ? Map.of(prior.missing)
+        : <int, BangumiEntry>{
+            for (final entry in starting.entries.values)
+              if (entry.subject.type == type &&
+                  !starting.pending.containsKey(entry.subjectId))
+                entry.subjectId: entry,
+          };
+    final page = await client.collections(
+      viewer!.username,
+      type: type,
+      offset: prior?.next ?? 0,
+      limit: 100,
+    );
+    if (!_enabled(ticket, manual)) return;
+    if (page.items.any((e) => e.subject.type != type)) {
+      throw LocalizedStateError(
+        'Bangumi 返回的收藏类型不符',
+        'Unexpected Bangumi collection type.',
+      );
+    }
+    await _commit(ticket, (s) {
+      if (!_enabled(ticket, manual)) return false;
+      bool clean(int id) =>
+          !s.pending.containsKey(id) &&
+          identical(starting.entries[id], s.entries[id]);
+      for (final item in page.items) {
+        final id = item.subjectId;
+        missing.remove(id);
+        if (clean(id)) s.entries[id] = item;
+      }
+      if (!page.hasMore) {
+        for (final record in missing.entries) {
+          if (clean(record.key) &&
+              identical(record.value, s.entries[record.key])) {
+            s.remove(record.key);
+          }
+        }
+        missing.clear();
+      }
+      s.syncedAt = _now;
+      return true;
+    });
+    if (_enabled(ticket, manual)) {
+      _pages[type] = (
+        next: page.hasMore ? page.nextOffset : null,
+        missing: missing,
+      );
+    }
+  }
+
+  Future<void> refreshSubject(int subjectId) {
+    final ticket = epoch;
+    if (!_enabled(ticket, false) || pending(subjectId)) return Future.value();
+    return _details[subjectId] ??= _pullDetail(ticket, subjectId).whenComplete(
+      () {
+        if (_current(ticket)) _details.remove(subjectId);
+      },
+    );
+  }
+
+  Future<void> _pullDetail(int ticket, int id) async {
+    final prior = entry(id);
+    final priorMarks = _shelf.episodes[id];
+    try {
+      final remote = await client.collection(id);
+      if (!_enabled(ticket, false)) return;
+      final states = remote == null || remote.subject.type != 2
+          ? const <int, BangumiEpisodeState>{}
+          : await client.episodeStates(id);
+      if (!_enabled(ticket, false)) return;
+      await _commit(ticket, (s) {
+        if (!_enabled(ticket, false) || pending(id)) return false;
+        final current = entry(id);
+        if (!identical(prior, current)) {
+          // A concurrent library page can import the same row while we
+          // await its episode states. Only attach to that exact revision.
+          if (remote == null ||
+              !sameBangumiFields(remote, current) ||
+              current?.updatedAt != remote.updatedAt ||
+              current?.progress != remote.progress ||
+              !identical(priorMarks, s.episodes[id])) {
+            return false;
+          }
+        }
+        if (remote == null) {
+          if (prior == null) return false;
+          s.remove(id);
+        } else {
+          s.entries[id] = remote;
+          if (remote.subject.type == 2) s.episodes[id] = states;
+        }
+        return true;
+      });
+    } catch (e) {
+      if (_current(ticket)) {
+        _error = _message(e);
+        _changed();
+      }
+    }
+  }
+
+  /// Persist before starting the upload. While a write is in flight the
+  /// next edit receives a new pending object. Acknowledgements only retire
+  /// the version which actually went to the service.
+  Future<void> _push(int ticket, bool manual, int id) async {
+    final job = _shelf.pending[id];
+    final desired = entry(id);
+    if (job == null || desired == null) return;
+    final states = _shelf.episodes[id] ?? const <int, BangumiEpisodeState>{};
+    bool fresh() =>
+        _enabled(ticket, manual) && identical(job, _shelf.pending[id]);
+    final remote = await client.collection(id);
+    if (!fresh()) return;
+    final previous = remote != null && job.episodes.isNotEmpty
+        ? await client.episodeStates(id)
+        : <int, BangumiEpisodeState>{};
+    if (!fresh()) return;
+    if (job.conflicts(desired, remote, states, previous)) {
+      _conflicts.add(id);
+      _changed();
+      return;
+    }
+
+    final edits = job.unsent(desired, remote);
+    if (edits.isNotEmpty) {
+      await client.saveCollection(id, edits, create: remote == null);
+      if (!_enabled(ticket, manual)) return;
+    }
+    final acknowledged = <int, BangumiEpisodeState>{};
+    for (final status in BangumiEpisodeState.values) {
+      final ids = [
+        for (final ep in job.episodes.keys)
+          if (states[ep] == status &&
+              (previous[ep] ?? BangumiEpisodeState.none) != status)
+            ep,
+      ];
+      if (ids.isEmpty) continue;
+      if (!fresh()) break;
+      await client.saveEpisodes(id, ids, status);
+      if (!_enabled(ticket, manual)) return;
+      for (final ep in ids) {
+        acknowledged[ep] = status;
+      }
+    }
+    var saved = (remote ?? desired).copyWith(
+      status: edits.containsKey('type') ? desired.status : null,
+      rate: edits.containsKey('rate') ? desired.rate : null,
+      comment: edits.containsKey('comment') ? desired.comment : null,
+      tags: edits.containsKey('tags') ? desired.tags : null,
+      isPrivate: edits.containsKey('private') ? desired.isPrivate : null,
+      progress: job.episodes.isEmpty ? null : desired.progress,
+      updatedAt: desired.updatedAt,
+    );
+    if (fresh() && job.episodes.isNotEmpty) {
+      // The service derives ep_status from the full collection, including
+      // changes made elsewhere. Never increment an already watched episode
+      // just because playback started before detail data arrived.
+      if (acknowledged.isEmpty && remote != null) {
+        saved = saved.copyWith(progress: remote.progress);
+      } else if (remote != null) {
+        try {
+          final actual = await client.collection(id);
+          if (actual != null) saved = saved.copyWith(progress: actual.progress);
+        } on BangumiError {
+          // A successful PATCH remains acknowledged. Refresh on the next pull.
+        }
+      }
+    }
+    await _commit(ticket, (s) {
+      final current = s.pending[id];
+      if (current == null) return false;
+      if (identical(job, current)) {
+        s.pending.remove(id);
+        s.entries[id] = saved;
+        if (job.episodes.isNotEmpty) {
+          s.episodes[id] = {...previous, ...acknowledged};
+        }
+        s.syncedAt = _now;
+      } else {
+        // Keep the newer draft. Its baseline now includes the exact fields
+        // the earlier request accepted, so reverting an edit still works.
+        s.pending[id] = BangumiPending(saved, {
+          ...current.episodes,
+          ...acknowledged,
+        });
+      }
+      return true;
+    });
+  }
+
+  Future<void> save(
+    BangumiEntry item, {
+    BangumiEntry? expected,
+    bool verify = false,
+  }) async {
+    final ticket = epoch;
+    await _commit(ticket, (s) {
+      final old = s.entries[item.subjectId];
+      if ((verify || expected != null) && !sameBangumiFields(expected, old)) {
+        throw LocalizedStateError(
+          '收藏已更新，请重新打开后再修改',
+          'The collection changed. Reopen the editor.',
+        );
+      }
+      validateBangumiEntry(item, previous: old);
+      s.put(
+        item.copyWith(
+          comment: item.comment.trim(),
+          tags: List.unmodifiable(item.tags),
+          progress: old?.progress ?? item.progress,
+          updatedAt: _now,
+        ),
+        enqueue: viewer != null,
+      );
+      return true;
+    });
+    if (_current(ticket)) unawaited(_sync(manual: false));
+  }
+
+  Future<void> removeLocal(int id) async {
+    if (viewer != null) {
+      throw LocalizedStateError(
+        '请在 Bangumi 网站移除收藏',
+        'Remove this collection on the Bangumi website.',
+      );
+    }
+    await _commit(epoch, (s) {
+      s.remove(id);
+      return true;
+    });
+  }
+
+  Future<void> setEpisode(
+    BangumiSubject subject,
+    BangumiEpisode episode,
+    BangumiEpisodeState state,
+  ) => setEpisodes(subject, [episode], state);
+
+  Future<void> setEpisodes(
+    BangumiSubject subject,
+    List<BangumiEpisode> episodes,
+    BangumiEpisodeState state,
+  ) async {
+    if (episodes.isEmpty) return;
+    if (subject.type != 2 ||
+        subject.id <= 0 ||
+        episodes.any(
+          (e) => e.id <= 0 || e.subjectId != 0 && e.subjectId != subject.id,
+        )) {
+      throw LocalizedArgumentError(
+        '章节与条目不匹配',
+        'Episode does not belong to this title.',
+      );
+    }
+    final ticket = epoch;
+    await _commit(ticket, (s) {
+      final old = s.entries[subject.id];
+      s.mark(subject, episodes, state, enqueue: viewer != null, now: _now);
+      return !identical(old, s.entries[subject.id]);
+    });
+    if (_current(ticket)) unawaited(_sync(manual: false));
+  }
+
+  /// Automatic playback can advance an existing account entry, but must
+  /// never publish a new title on behalf of the user.
+  Future<void> markWatched(
+    BangumiSubject subject,
+    BangumiEpisode episode,
+  ) async {
+    if (subject.type != 2 || viewer != null && entry(subject.id) == null) {
+      return;
+    }
+    if (episodeState(episode.id) == BangumiEpisodeState.watched) return;
+    await setEpisode(subject, episode, BangumiEpisodeState.watched);
+  }
+
+  Future<void> resolve(
+    int id, {
+    required bool keepLocal,
+    BangumiEntry? expected,
+    bool verify = false,
+  }) async {
+    final ticket = epoch;
+    if (!_enabled(ticket, true) || !pending(id)) return;
+    final job = _shelf.pending[id]!;
+    final remote = await client.collection(id);
+    if (!_current(ticket)) return;
+    if (verify &&
+        (!sameBangumiFields(expected, remote) ||
+            expected?.updatedAt != remote?.updatedAt)) {
+      throw LocalizedStateError(
+        '云端收藏有新修改，请重新核对',
+        'This collection changed on Bangumi. Review it again.',
+      );
+    }
+    final states = remote == null || remote.subject.type != 2
+        ? <int, BangumiEpisodeState>{}
+        : await client.episodeStates(id);
+    bool replaced = false;
+    await _commit(ticket, (s) {
+      if (!identical(job, s.pending[id])) return false;
+      replaced = true;
+      if (keepLocal) {
+        s.pending[id] = BangumiPending(remote, {
+          for (final ep in job.episodes.keys) ep: states[ep],
+        });
+      } else {
+        s.remove(id);
+        if (remote != null) {
+          s.entries[id] = remote;
+          if (remote.subject.type == 2) s.episodes[id] = states;
+        }
+      }
+      return true;
+    });
+    if (!_current(ticket) || !replaced) return;
+    _conflicts.remove(id);
+    _changed();
+    if (keepLocal) await _sync(manual: true, only: id);
+  }
+
+  Future<void> addFavorite(BangumiPerson person) async {
+    final ticket = epoch;
+    final key = (person.isCharacter, person.id);
+    if (!_enabled(ticket, true)) {
+      throw LocalizedStateError('请先连接 Bangumi 账号', 'Connect to Bangumi first.');
+    }
+    if (!_favorites.add(key)) return;
+    try {
+      await client.addFavorite(person);
+    } finally {
+      if (_current(ticket)) {
+        _favorites.remove(key);
+        _changed();
+      }
+    }
+  }
+
+  Future<List<BangumiEntry>> localEntries() async =>
+      BangumiShelf.restore(await _store.read(null)).entries.values.toList();
+
+  /// Explicit import only. Skip any existing remote title, including a
+  /// private one outside the pages loaded in the library, and keep guest data.
+  Future<int> importLocal(Set<int> selected) async {
+    final ticket = epoch;
+    if (!_enabled(ticket, true) || selected.isEmpty || _importing) return 0;
+    _importing = true;
+    _changed();
+    int count = 0;
+    try {
+      final guest = BangumiShelf.restore(await _store.read(null));
+      for (final id in selected) {
+        if (!_enabled(ticket, true)) break;
+        final local = guest.entries[id];
+        if (local == null || entry(id) != null) continue;
+        if (await client.collection(id) != null) continue;
+        if (!_enabled(ticket, true)) break;
+        await _commit(ticket, (s) {
+          if (s.entries.containsKey(id)) return false;
+          final states =
+              guest.episodes[id] ?? const <int, BangumiEpisodeState>{};
+          s.entries[id] = local.copyWith(isPrivate: true, updatedAt: _now);
+          s.episodes[id] = states;
+          s.pending[id] = BangumiPending(null, {
+            for (final ep in states.keys) ep: null,
+          });
+          count++;
+          return true;
+        });
+      }
+    } finally {
+      if (_current(ticket)) {
+        _importing = false;
+        _changed();
+        if (count > 0) unawaited(_sync(manual: false));
+      }
+    }
+    return count;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _epoch++;
+    _login++;
+    _retry?.cancel();
+    client.dispose();
+    super.dispose();
+  }
+}

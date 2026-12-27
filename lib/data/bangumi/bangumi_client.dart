@@ -1,0 +1,785 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/l10n/localized_error.dart';
+
+export 'bangumi_models.dart';
+
+class BangumiError extends LocalizedStateError {
+  BangumiError(super.message, super.english, {this.status, this.retryAt});
+  final int? status;
+  final DateTime? retryAt;
+
+  bool get temporary => status == null || status == 429 || status! >= 500;
+}
+
+BangumiError _invalid() => BangumiError(
+  'Bangumi 返回的数据不完整，请稍后重试',
+  'Bangumi returned incomplete data. Try again later.',
+  status: 422,
+);
+
+BangumiError _unauthorized() => BangumiError(
+  'Bangumi 令牌无效或已过期，请重新连接',
+  'Your Bangumi token is invalid or expired. Reconnect to continue.',
+  status: 401,
+);
+
+BangumiError _throttled(DateTime until) => BangumiError(
+  'Bangumi 请求频繁，请稍后重试',
+  'Bangumi is limiting requests. Try again later.',
+  status: 429,
+  retryAt: until,
+);
+
+BangumiJson _object(Object? x) => x is BangumiJson ? x : throw _invalid();
+
+List<BangumiJson> _array(Object? x) =>
+    x is List ? x.map(_object).toList() : throw _invalid();
+
+int _id(int i) {
+  if (i <= 0) {
+    throw LocalizedArgumentError('无效的 Bangumi 编号', 'Invalid Bangumi ID.');
+  }
+  return i;
+}
+
+String _name(String raw) {
+  final name = raw.trim();
+  if (name.isEmpty ||
+      name == '.' ||
+      name == '..' ||
+      name == '-' ||
+      RegExp(r'[\s/?#\\]').hasMatch(name)) {
+    throw LocalizedArgumentError(
+      '请输入 Bangumi 用户名或数字 ID',
+      'Enter a Bangumi username or numeric ID.',
+    );
+  }
+  return Uri.encodeComponent(name);
+}
+
+bool validBangumiToken(String value) =>
+    value.length >= 8 &&
+    value.length <= 4096 &&
+    RegExp(r'^[a-zA-Z0-9._~+-]+={0,2}$').hasMatch(value);
+
+Future<String> _buildAgent() async {
+  String version = 'dev';
+  try {
+    const build = String.fromEnvironment('SHIORI_VERSION');
+    final value = build.isNotEmpty
+        ? build
+        : (await PackageInfo.fromPlatform().timeout(
+            const Duration(seconds: 2),
+          )).version;
+    if (RegExp(r'^[a-zA-Z0-9.+-]+$').hasMatch(value)) version = value;
+  } catch (_) {
+    // Development runners without the package-info plugin.
+  }
+  return 'SXP-Simon/shiori/$version (${Platform.operatingSystem}) (https://github.com/SXP-Simon/shiori)';
+}
+
+final _userAgent = _buildAgent();
+
+/// Only the v0 account routes use a credential. Metadata is public, so
+/// cached covers, searches and shared links never depend on account state.
+/// next.bgm.tv provides additional public web views and is always anonymous.
+class BangumiClient {
+  BangumiClient({Dio? dio})
+    : _ownsDio = dio == null,
+      _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              sendTimeout: const Duration(seconds: 15),
+              receiveTimeout: const Duration(seconds: 18),
+            ),
+          );
+
+  final Dio _dio;
+  final bool _ownsDio;
+  final _blocked = <String, DateTime>{};
+  final _reads = <String, Future<Object?>>{};
+  void Function()? onUnauthorized;
+  String _token = '';
+  String _username = '';
+  int _epoch = 0;
+  int _revision = 0;
+  CancelToken _pending = CancelToken();
+  final _public = CancelToken();
+
+  void bind(BangumiUser? viewer, String token) {
+    if (viewer != null &&
+        (!validBangumiToken(token) ||
+            viewer.id <= 0 ||
+            viewer.username.isEmpty)) {
+      throw _unauthorized();
+    }
+    _pending.cancel();
+    _pending = CancelToken();
+    _epoch++;
+    _token = viewer == null ? '' : token;
+    _username = viewer?.username ?? '';
+  }
+
+  void dispose() {
+    onUnauthorized = null;
+    bind(null, '');
+    _public.cancel();
+    _reads.clear();
+    if (_ownsDio) _dio.close(force: true);
+  }
+
+  Future<Object?> _read(
+    String path, {
+    BangumiJson? query,
+    BangumiJson? search,
+    bool mine = false,
+  }) {
+    final key = jsonEncode([
+      if (mine) _epoch,
+      _revision,
+      path,
+      query,
+      search,
+      mine,
+    ]);
+    final pending = _reads[key];
+    if (pending != null) return pending;
+    final result =
+        _request(
+          path,
+          method: search == null ? 'GET' : 'POST',
+          query: query,
+          data: search,
+          mine: mine,
+        ).whenComplete(() {
+          _reads.remove(key);
+        });
+    _reads[key] = result;
+    return result;
+  }
+
+  Future<Object?> _request(
+    String path, {
+    String method = 'GET',
+    BangumiJson? query,
+    BangumiJson? data,
+    bool mine = false,
+    String? verifying,
+  }) async {
+    final web = path.startsWith('/p1/');
+    final host = web ? 'next.bgm.tv' : 'api.bgm.tv';
+    final token = verifying ?? (mine ? _token : '');
+    if ((mine || verifying != null) && (web || !validBangumiToken(token))) {
+      throw _unauthorized();
+    }
+    final until = _blocked[host];
+    if (until != null && DateTime.now().isBefore(until)) {
+      throw _throttled(until);
+    }
+    final epoch = _epoch;
+    final cancel = mine || verifying != null ? _pending : _public;
+    final headers = <String, String>{
+      'User-Agent': await _userAgent,
+      'Accept': 'application/json',
+      if (data != null) 'Content-Type': 'application/json',
+    };
+    if (cancel.isCancelled) throw _unauthorized();
+    // Absolute URLs, no redirects (including 307/308), no inherited bearer,
+    // cookies or query values from a preconfigured Dio.
+    final options =
+        Options(
+          method: method,
+          headers: headers,
+          followRedirects: false,
+          maxRedirects: 0,
+          responseType: ResponseType.plain,
+          validateStatus: (_) => true,
+        ).compose(
+          _dio.options,
+          'https://$host$path',
+          data: data,
+          cancelToken: cancel,
+        );
+    options.queryParameters = {...?query};
+    options.headers.removeWhere(
+      (k, v) => const {'authorization', 'cookie'}.contains(k.toLowerCase()),
+    );
+    if (token.isNotEmpty) options.headers['Authorization'] = 'Bearer $token';
+    try {
+      final response = await _dio.fetch<dynamic>(options);
+      if (cancel.isCancelled) throw _unauthorized();
+      final status = response.statusCode ?? 0;
+      if (status == 401) {
+        if (mine && verifying == null && epoch == _epoch) {
+          onUnauthorized?.call();
+        }
+        throw _unauthorized();
+      }
+      if (status == 429) {
+        final after = response.headers.value('retry-after');
+        final now = DateTime.now();
+        final seconds = after == null ? null : int.tryParse(after);
+        DateTime? date;
+        if (after != null && seconds == null) {
+          try {
+            date = HttpDate.parse(after);
+          } catch (_) {}
+        }
+        final until =
+            date ?? now.add(Duration(seconds: (seconds ?? 60).clamp(1, 86400)));
+        _blocked[host] = until;
+        throw _throttled(until);
+      }
+      if (status == 404) {
+        throw BangumiError(
+          '这条 Bangumi 记录不存在或不可见',
+          'This Bangumi item is unavailable or private.',
+          status: status,
+        );
+      }
+      if (status == 403) {
+        throw BangumiError(
+          'Bangumi 拒绝访问，请检查账号权限',
+          'Bangumi denied access. Check account permissions.',
+          status: status,
+        );
+      }
+      if (status >= 400 && status < 500) {
+        throw BangumiError(
+          'Bangumi 未接受请求，请检查内容后重试',
+          'Bangumi rejected this request. Check the details and try again.',
+          status: status,
+        );
+      }
+      if (status < 200 || status >= 300) {
+        throw BangumiError(
+          '暂时无法连接 Bangumi，请稍后重试',
+          'Bangumi is unavailable. Try again later.',
+          status: status,
+        );
+      }
+      final responseData = response.data;
+      if (responseData == null || responseData == '') return null;
+      return responseData is String ? jsonDecode(responseData) : responseData;
+    } on BangumiError {
+      rethrow;
+    } on FormatException {
+      throw _invalid();
+    } catch (_) {
+      // Dio exceptions may include request options, authorization or user
+      // comments. Only expose localized, credential-free messages.
+      throw BangumiError(
+        '无法连接 Bangumi，请检查网络后重试',
+        'Cannot reach Bangumi. Check your connection and try again.',
+      );
+    }
+  }
+
+  Future<BangumiPage<T>> _page<T>(
+    String path,
+    T Function(BangumiJson) decode, {
+    required int offset,
+    required int limit,
+    BangumiJson? query,
+    BangumiJson? search,
+    bool mine = false,
+    int maximum = 100,
+    int? maximumOffset,
+    bool Function(T)? accept,
+  }) async {
+    final n = limit.clamp(1, maximum);
+    if (offset < 0 || maximumOffset != null && offset > maximumOffset) {
+      throw LocalizedArgumentError(
+        '已超出 Bangumi 的分页范围',
+        'Page outside the supported Bangumi range.',
+      );
+    }
+    final node = _object(
+      await _read(
+        path,
+        query: {...?query, 'offset': offset, 'limit': n},
+        search: search,
+        mine: mine,
+      ),
+    );
+    final total = node['total'];
+    final actualLimit = node['limit'] ?? n;
+    final actualOffset = node['offset'] ?? offset;
+    if (total is! int ||
+        total < 0 ||
+        actualLimit is! int ||
+        actualLimit <= 0 ||
+        actualOffset != offset ||
+        node['data'] == null && total > 0) {
+      throw _invalid();
+    }
+    final rows = node['data'] == null ? <BangumiJson>[] : _array(node['data']);
+    try {
+      final values = rows.map(decode);
+      return BangumiPage<T>(
+        items: (accept == null ? values : values.where(accept)).toList(),
+        offset: offset,
+        limit: actualLimit,
+        total: total,
+        maximumOffset: maximumOffset,
+      );
+    } on FormatException {
+      throw _invalid();
+    }
+  }
+
+  Future<BangumiSubject> subject(int id) async {
+    final item = BangumiSubject.fromJson(
+      _object(await _read('/v0/subjects/${_id(id)}')),
+    );
+    if (item.id != id || item.locked || item.nsfw) throw _invalid();
+    return item;
+  }
+
+  Future<Map<int, List<BangumiSubject>>> calendar() async {
+    final days = _array(await _read('/calendar'));
+    final result = <int, List<BangumiSubject>>{};
+    for (final day in days) {
+      final key = _object(day['weekday'])['id'];
+      if (key is! int || key < 1 || key > 7) continue;
+      result[key] = _array(day['items'] ?? [])
+          .map(BangumiSubject.fromJson)
+          .where((s) => _visible(s) && s.type == 2)
+          .toList();
+    }
+    if (result.isEmpty) throw _invalid();
+    return result;
+  }
+
+  bool _visible(BangumiSubject s) =>
+      s.id > 0 && !s.nsfw && !s.locked && s.title.isNotEmpty;
+
+  Future<BangumiPage<BangumiSubject>> browse({
+    String sort = 'rank',
+    int? year,
+    int? month,
+    int? category,
+    int type = 2,
+    int offset = 0,
+    int limit = 24,
+  }) => _page(
+    '/v0/subjects',
+    BangumiSubject.fromJson,
+    offset: offset,
+    limit: limit,
+    maximumOffset: 1000,
+    accept: _visible,
+    query: {
+      'type': type,
+      'sort': sort,
+      'year': ?year,
+      'month': ?month,
+      'cat': ?category,
+    },
+  );
+
+  Future<BangumiPage<BangumiSubject>> search(
+    String keyword, {
+    String sort = 'match',
+    List<String> tags = const [],
+    List<String> airDates = const [],
+    List<String> metaTags = const [],
+    List<String> rating = const [],
+    List<String> ratingCount = const [],
+    List<String> rank = const [],
+    int type = 2,
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    '/v0/search/subjects',
+    BangumiSubject.fromJson,
+    offset: offset,
+    limit: limit,
+    maximum: 20,
+    maximumOffset: 1000,
+    accept: _visible,
+    search: {
+      'keyword': keyword.trim(),
+      'sort': sort,
+      'filter': {
+        'type': [type],
+        'nsfw': false,
+        if (tags.isNotEmpty) 'tag': tags,
+        if (airDates.isNotEmpty) 'air_date': airDates,
+        if (metaTags.isNotEmpty) 'meta_tags': metaTags,
+        if (rating.isNotEmpty) 'rating': rating,
+        if (ratingCount.isNotEmpty) 'rating_count': ratingCount,
+        if (rank.isNotEmpty) 'rank': rank,
+      },
+    },
+  );
+
+  Future<List<BangumiSubject>> relations(int id) async => _array(
+    await _read('/v0/subjects/${_id(id)}/subjects'),
+  ).map(BangumiSubject.fromJson).where(_visible).toList();
+
+  Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async {
+    final page = await _page(
+      '/p1/subjects/${_id(subject.id)}/recs',
+      (v) => BangumiSubject.fromJson(_object(v['subject'])),
+      offset: 0,
+      limit: 10,
+      maximum: 10,
+    );
+    final seen = {subject.id};
+    return page.items
+        .where((s) => _visible(s) && s.type == subject.type && seen.add(s.id))
+        .toList();
+  }
+
+  Future<BangumiPage<BangumiSubject>> trending({
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    '/p1/trending/subjects',
+    (v) => BangumiSubject.fromJson(_object(v['subject'])),
+    offset: offset,
+    limit: limit,
+    query: {'type': 2},
+    accept: (s) => s.type == 2 && _visible(s),
+  );
+
+  Future<BangumiEpisode> episode(int id) async {
+    final e = BangumiEpisode.fromJson(
+      _object(await _read('/v0/episodes/${_id(id)}')),
+    );
+    if (e.id != id) throw _invalid();
+    return e;
+  }
+
+  Future<List<BangumiEpisode>> episodes(int subjectId, {int? type}) async {
+    final items = <int, BangumiEpisode>{};
+    int offset = 0;
+    while (true) {
+      final page = await _page(
+        '/v0/episodes',
+        (v) => BangumiEpisode.fromJson(v, subjectId: subjectId),
+        query: {'subject_id': _id(subjectId), 'type': ?type},
+        offset: offset,
+        limit: 200,
+        maximum: 1000,
+      );
+      final previous = items.length;
+      for (final item in page.items) {
+        if (item.id <= 0 || item.subjectId != subjectId) throw _invalid();
+        items[item.id] = item;
+      }
+      if (!page.hasMore) break;
+      if (previous == items.length) throw _invalid();
+      offset = page.nextOffset;
+    }
+    return items.values.toList();
+  }
+
+  String _kind(bool character) => character ? 'characters' : 'persons';
+
+  Future<List<BangumiPerson>> _people(String path, bool isCharacter) async =>
+      _array(await _read(path))
+          .map((p) => BangumiPerson.fromJson(p, isCharacter: isCharacter))
+          .where((p) => p.id > 0)
+          .toList();
+
+  Future<List<BangumiPerson>> characters(int subjectId) =>
+      _people('/v0/subjects/${_id(subjectId)}/characters', true);
+  Future<List<BangumiPerson>> persons(int subjectId) =>
+      _people('/v0/subjects/${_id(subjectId)}/persons', false);
+
+  Future<BangumiPerson> person(int id, {required bool isCharacter}) async {
+    final p = BangumiPerson.fromJson(
+      _object(await _read('/v0/${_kind(isCharacter)}/${_id(id)}')),
+      isCharacter: isCharacter,
+    );
+    if (p.id != id) throw _invalid();
+    return p;
+  }
+
+  Future<List<BangumiSubject>> personSubjects(
+    int id, {
+    required bool isCharacter,
+  }) async => _array(
+    await _read('/v0/${_kind(isCharacter)}/${_id(id)}/subjects'),
+  ).map(BangumiSubject.fromJson).where(_visible).toList();
+
+  Future<List<BangumiPerson>> personPeers(
+    int id, {
+    required bool isCharacter,
+  }) => _people(
+    '/v0/${_kind(isCharacter)}/${_id(id)}/${_kind(!isCharacter)}',
+    !isCharacter,
+  );
+
+  Future<BangumiPage<BangumiPerson>> searchPeople(
+    String keyword, {
+    required bool isCharacter,
+    int offset = 0,
+    int limit = 20,
+    List<String> career = const [],
+  }) => _page(
+    '/v0/search/${_kind(isCharacter)}',
+    (v) => BangumiPerson.fromJson(v, isCharacter: isCharacter),
+    offset: offset,
+    limit: limit,
+    maximum: 20,
+    maximumOffset: 1000,
+    accept: (p) => p.id > 0,
+    search: {
+      'keyword': keyword.trim(),
+      'filter': {
+        if (isCharacter) 'nsfw': false,
+        if (!isCharacter && career.isNotEmpty) 'career': career,
+      },
+    },
+  );
+
+  Future<BangumiUser> user(String username) async {
+    final u = BangumiUser.fromJson(
+      _object(await _read('/v0/users/${_name(username)}')),
+    );
+    if (u.id <= 0 || u.username.isEmpty) throw _invalid();
+    return u;
+  }
+
+  Future<BangumiPage<BangumiEntry>> collections(
+    String username, {
+    BangumiStatus? status,
+    int type = 2,
+    int offset = 0,
+    int limit = 24,
+  }) => _page(
+    '/v0/users/${_name(username)}/collections',
+    BangumiEntry.fromJson,
+    offset: offset,
+    limit: limit,
+    mine: _username == username,
+    query: {'subject_type': type, if (status != null) 'type': status.code},
+  );
+
+  Future<BangumiPage<BangumiPerson>> favorites(
+    String username, {
+    required bool isCharacter,
+    int offset = 0,
+    int limit = 24,
+  }) => _page(
+    '/v0/users/${_name(username)}/collections/-/${_kind(isCharacter)}',
+    (v) => BangumiPerson.fromJson(v, isCharacter: isCharacter),
+    offset: offset,
+    limit: limit,
+    accept: (p) => p.id > 0,
+  );
+
+  Future<bool> isFavorite(String username, BangumiPerson person) async {
+    try {
+      final data = _object(
+        await _read(
+          '/v0/users/${_name(username)}/collections/-/${_kind(person.isCharacter)}/${_id(person.id)}',
+        ),
+      );
+      if (data['id'] != person.id) throw _invalid();
+      return true;
+    } on BangumiError catch (e) {
+      if (e.status == 404) return false;
+      rethrow;
+    }
+  }
+
+  Future<void> addFavorite(BangumiPerson person) => _write(
+    '/v0/${_kind(person.isCharacter)}/${_id(person.id)}/collect',
+    'POST',
+  );
+
+  Future<BangumiUser> me({String? verifying}) async {
+    final viewer = BangumiUser.fromJson(
+      _object(await _request('/v0/me', mine: true, verifying: verifying)),
+    );
+    if (viewer.id <= 0 || viewer.username.isEmpty) throw _invalid();
+    return viewer;
+  }
+
+  Future<BangumiEntry?> collection(int subjectId) async {
+    if (_token.isEmpty) throw _unauthorized();
+    try {
+      final node = _object(
+        await _read(
+          '/v0/users/${_name(_username)}/collections/${_id(subjectId)}',
+          mine: true,
+        ),
+      );
+      final entry = BangumiEntry.fromJson(node);
+      if (entry.subjectId != subjectId) throw _invalid();
+      return entry;
+    } on FormatException {
+      throw _invalid();
+    } on BangumiError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<Map<int, BangumiEpisodeState>> episodeStates(int subjectId) async {
+    int offset = 0;
+    final items = <int, BangumiEpisodeState>{};
+    final epoch = _epoch;
+    while (true) {
+      final page = await _page(
+        '/v0/users/-/collections/${_id(subjectId)}/episodes',
+        (v) {
+          final ep = BangumiEpisode.fromJson(
+            _object(v['episode']),
+            subjectId: subjectId,
+          );
+          final state = BangumiEpisodeState.parse(v['type']);
+          if (ep.id <= 0 || ep.subjectId != subjectId || state == null) {
+            throw _invalid();
+          }
+          return (ep.id, state);
+        },
+        offset: offset,
+        limit: 200,
+        maximum: 1000,
+        mine: true,
+      );
+      if (epoch != _epoch) throw _unauthorized();
+      final previous = items.length;
+      for (final (id, state) in page.items) {
+        items[id] = state;
+      }
+      if (!page.hasMore) break;
+      if (previous == items.length) throw _invalid();
+      offset = page.nextOffset;
+    }
+    return items;
+  }
+
+  Future<void> _write(String path, String method, [BangumiJson? data]) async {
+    try {
+      await _request(path, method: method, data: data, mine: true);
+    } finally {
+      // A dropped response does not tell us if the server accepted the edit.
+      // Neither private reads nor public favourite checks may reuse old reads.
+      _revision++;
+    }
+  }
+
+  /// v0 POST is an upsert (the live server also returns 202), PATCH updates
+  /// an existing entry. A sparse payload preserves unrelated remote edits.
+  Future<void> saveCollection(
+    int subjectId,
+    BangumiJson changes, {
+    required bool create,
+  }) {
+    const keys = {'type', 'rate', 'tags', 'private', 'comment'};
+    if (changes.isEmpty || !changes.keys.every(keys.contains)) {
+      throw LocalizedArgumentError('无效的收藏内容', 'Invalid collection fields.');
+    }
+    return _write(
+      '/v0/users/-/collections/${_id(subjectId)}',
+      create ? 'POST' : 'PATCH',
+      changes,
+    );
+  }
+
+  Future<void> saveEpisodes(
+    int subjectId,
+    List<int> ids,
+    BangumiEpisodeState state,
+  ) {
+    if (ids.isEmpty || ids.any((e) => e <= 0)) throw _invalid();
+    return _write(
+      '/v0/users/-/collections/${_id(subjectId)}/episodes',
+      'PATCH',
+      {'episode_id': ids.toSet().toList(), 'type': state.code},
+    );
+  }
+
+  Future<BangumiPage<BangumiPost>> _posts(
+    int id,
+    String group,
+    int offset,
+    int limit,
+  ) => _page(
+    '/p1/subjects/${_id(id)}/$group',
+    (v) {
+      final url = switch (group) {
+        'topics' => 'https://bgm.tv/subject/topic/${v['id']}',
+        'reviews' => 'https://bgm.tv/blog/${_object(v['entry'])['id']}',
+        _ => 'https://bgm.tv/subject/$id/comments',
+      };
+      return BangumiPost.fromJson(v, siteUrl: url);
+    },
+    offset: offset,
+    limit: limit,
+    maximum: group == 'reviews' ? 20 : 100,
+    accept: (post) => post.id > 0,
+  );
+
+  Future<BangumiPage<BangumiPost>> comments(
+    int subjectId, {
+    int offset = 0,
+    int limit = 20,
+  }) => _posts(subjectId, 'comments', offset, limit);
+  Future<BangumiPage<BangumiPost>> topics(
+    int subjectId, {
+    int offset = 0,
+    int limit = 20,
+  }) => _posts(subjectId, 'topics', offset, limit);
+  Future<BangumiPage<BangumiPost>> reviews(
+    int subjectId, {
+    int offset = 0,
+    int limit = 20,
+  }) => _posts(subjectId, 'reviews', offset, limit);
+
+  Future<List<BangumiPost>> _discussion(String path, String url) async => [
+    for (final item in _array(await _read(path)))
+      if (item['state'] == null || item['state'] == 0)
+        BangumiPost.fromJson(item, siteUrl: '$url#post_${item['id']}'),
+  ];
+
+  Future<List<BangumiPost>> episodeComments(int episodeId) => _discussion(
+    '/p1/episodes/${_id(episodeId)}/comments',
+    'https://bgm.tv/ep/$episodeId',
+  );
+  Future<List<BangumiPost>> personComments(
+    int id, {
+    required bool isCharacter,
+  }) => _discussion(
+    '/p1/${_kind(isCharacter)}/${_id(id)}/comments',
+    'https://bgm.tv/${isCharacter ? 'character' : 'person'}/$id',
+  );
+
+  Future<BangumiPost> topic(int topicId) async => BangumiPost.fromJson(
+    _object(await _read('/p1/subjects/-/topics/${_id(topicId)}')),
+    siteUrl: 'https://bgm.tv/subject/topic/$topicId',
+    topic: true,
+  );
+
+  Future<BangumiPost> review(int blogId) async {
+    final path = '/p1/blogs/${_id(blogId)}';
+    final url = 'https://bgm.tv/blog/$blogId';
+    final json = _object(await _read(path));
+    if (json['replies'] is int && (json['replies'] as int) > 0) {
+      try {
+        final rows = _array(await _read('$path/comments'));
+        return BangumiPost.fromJson({
+          ...json,
+          'replyCount': json['replies'],
+          'replies': rows,
+        }, siteUrl: url);
+      } on BangumiError {
+        // A missing comments endpoint should not hide the article.
+      }
+    }
+    return BangumiPost.fromJson(json, siteUrl: url);
+  }
+}
