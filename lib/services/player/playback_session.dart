@@ -212,7 +212,11 @@ class PlaybackSession {
 
   /// Record only playback evidence. No search error, missing episode, rate
   /// limit or cancellation can turn a source off across episodes.
-  bool fail(PlaybackAttempt attempt, SourceIssue reason) {
+  bool fail(
+    PlaybackAttempt attempt,
+    SourceIssue reason, {
+    Iterable<PlaybackRoute> sameRequest = const [],
+  }) {
     if (!isCurrent(attempt)) return false;
     _active = null;
     if (reason == SourceIssue.cancelled || reason == SourceIssue.offline) {
@@ -220,6 +224,11 @@ class PlaybackSession {
     }
     final route = attempt.route;
     _failedResources[route.resource] = reason;
+    // Only the current episode is affected. Manual choices still bypass
+    // failures, and a recheck or episode change clears this entire map.
+    for (final sibling in sameRequest) {
+      _failedResources[sibling.resource] = reason;
+    }
     final key = route.line;
     if (route.local || key == null) return true;
     switch (reason) {

@@ -248,7 +248,16 @@ Future<HlsStreamSource> resolveJsonApiMedia(
   if (!isJsonEpisodeId(epId)) throw badRule;
   final playCfg = asMap(entry.data['play']);
   final request = jsonApiRequest(entry, 'play', {'id': epId});
-  final doc = await reader.read(request, token);
+  final SourceDocument doc;
+  try {
+    doc = await reader.read(request, token);
+  } on SourceFailure catch (error) {
+    if (error.issue == SourceIssue.limited ||
+        error.issue == SourceIssue.verification) {
+      throw EpisodeLookupRefused(error.issue);
+    }
+    rethrow;
+  }
   if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
   final decoded = jsonDecode(doc.text);
   final listPath = field(playCfg['selectCandidates']);

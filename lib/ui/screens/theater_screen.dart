@@ -1903,7 +1903,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _webUnavailable = true;
         _fail(generation, SourceIssue.blocked);
       } else if (error is SourceFailure) {
-        _fail(generation, error.issue);
+        _fail(
+          generation,
+          error.issue,
+          refused: error is EpisodeLookupRefused ? option.road : null,
+        );
       } else {
         await _handleNativeFailover(
           generation,
@@ -2317,13 +2321,22 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _fail(generation, reason);
   }
 
-  void _fail(int generation, SourceIssue issue) {
+  void _fail(int generation, SourceIssue issue, {SourceRoad? refused}) {
     if (_autoplayPaused || !_isCurrentMedia(generation)) return;
     final active = _selection.active;
     if (active == null) return;
     _persistProgressNow();
     _pendingSeekSeconds = _resumePosition();
-    if (!_selection.fail(active, issue)) return;
+    final episode = _currentEpisodeNumber;
+    final sameRequest = refused == null
+        ? const <_ServerOption>[]
+        : _options.where((option) {
+            final road = option.road;
+            return road != null &&
+                road.sourceId == refused.sourceId &&
+                road.episodes[episode] == refused.episodes[episode];
+          });
+    if (!_selection.fail(active, issue, sameRequest: sameRequest)) return;
     _beginMediaChange();
     _resolving = true;
     _sourceChanged();

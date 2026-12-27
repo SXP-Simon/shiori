@@ -186,6 +186,8 @@ class _Library extends SourceLibrary {
   final attempts = <String>[];
   final delays = <String, Completer<void>>{};
   final failures = <String, SourceIssue>{};
+  bool sharedChannel = false;
+  SourceIssue? refusedLookup;
   final searchFailures = <String, SourceIssue>{};
   final sides = <String, List<SubtitleItem>>{};
   final captions = <(String, String, CancelToken?)>[];
@@ -243,16 +245,17 @@ class _Library extends SourceLibrary {
         sourceName: name,
         priority: index++,
         roads: [
-          SourceRoad(
-            id: 'line-$name',
-            sourceId: name,
-            sourceName: name,
-            title: titles.first,
-            detailUrl: 'https://example.org/title',
-            name: 'Main',
-            episodes: {for (var i = 1; i <= 3; i++) i: 'page-$i'},
-            priority: 0,
-          ),
+          for (final line in [name, if (sharedChannel && name == 'A') 'Mirror'])
+            SourceRoad(
+              id: 'line-$line',
+              sourceId: name,
+              sourceName: name,
+              title: titles.first,
+              detailUrl: 'https://example.org/title',
+              name: line == name ? 'Main' : line,
+              episodes: {for (var i = 1; i <= 3; i++) i: 'page-$i'},
+              priority: 0,
+            ),
         ],
       );
     }
@@ -265,8 +268,12 @@ class _Library extends SourceLibrary {
     CancelToken? cancelToken,
     bool hlsOnly = false,
   }) async {
-    final attempt = '${road.sourceId}$episode';
+    final line = road.id == 'line-Mirror' ? 'Mirror' : road.sourceId;
+    final attempt = '$line$episode';
     attempts.add(attempt);
+    if (attempt == 'A1' && refusedLookup != null) {
+      throw EpisodeLookupRefused(refusedLookup!);
+    }
     // Deliberately ignore cancellation, emulating a late callback.
     await delays[attempt]?.future;
     final issue = failures[attempt];
@@ -1205,6 +1212,43 @@ void main() {
     expect(app.backend.opened.single, endsWith('A2.m3u8'));
     expect(tester.takeException(), isNull);
   });
+
+  for (final issue in [SourceIssue.limited, SourceIssue.verification]) {
+    testWidgets(
+      'a refused episode lookup skips duplicate channels only for this attempt ($issue)',
+      (tester) async {
+        final app = _Theater(tester);
+        app.library
+          ..sharedChannel = true
+          ..refusedLookup = issue;
+        await app.show();
+        expect(app.library.attempts, ['A1', 'B1']);
+        final picker = await app.sources();
+        expect(picker.items[0].failed, isTrue);
+        expect(picker.items[1].failed, isTrue);
+        expect(picker.items[2].active, isTrue);
+        picker.items[1].onPlay!();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'B1', 'Mirror1']);
+        await app.tap('Next episode');
+        expect(app.library.attempts.last, 'A2');
+      },
+    );
+
+    testWidgets(
+      'a media server refusal leaves other channels available ($issue)',
+      (tester) async {
+        final app = _Theater(tester);
+        app.library.sharedChannel = true;
+        await app.show();
+        app.backend.buffer(true);
+        app.transports['A1']!.$2(issue, startup: true);
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'Mirror1']);
+        expect(app.backend.opened.last, endsWith('Mirror1.m3u8'));
+      },
+    );
+  }
 
   testWidgets('failed source can be selected apart from the saved preference', (
     tester,

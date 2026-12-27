@@ -76,6 +76,14 @@ class SourceFailure implements Exception {
   };
 }
 
+/// The API refused the episode lookup itself, before selecting a channel.
+/// Other channels using this exact request cannot fix it. A denial from a
+/// particular media server, on the other hand, applies only to that stream.
+class EpisodeLookupRefused extends SourceFailure {
+  const EpisodeLookupRefused(super.issue)
+    : assert(issue == SourceIssue.limited || issue == SourceIssue.verification);
+}
+
 class SourceRoad {
   const SourceRoad({
     required this.id,

@@ -1,8 +1,13 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi_bridge.dart' show bangumiWatchUrl;
+import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/downloads/subscription_download.dart';
 import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/services/watch_network.dart';
 
 import 'fixtures.dart';
 
@@ -111,6 +116,84 @@ void main() {
     expect((await library.resolve(road, 1)).m3u8Url, exact['url']);
     expect(reader.played.single.toString(), exact['url']);
   });
+
+  for (final issue in [SourceIssue.limited, SourceIssue.verification]) {
+    test(
+      'a download skips only the rejected episode ID for this round ($issue)',
+      () async {
+        const west = {
+          'channel': 'West',
+          'url': 'https://cdn.example/west.m3u8',
+        };
+        const east = {
+          'channel': 'East',
+          'url': 'https://cdn.example/east.m3u8',
+        };
+        final requested = <int>[];
+        var rejected = true;
+        final reader = SourceFixture((request, _) {
+          switch (request.uri.path) {
+            case '/find':
+              return [
+                {'id': 13, 'title': testName},
+              ];
+            case '/show/13':
+              return {
+                'sources': [
+                  for (final (name, id) in [
+                    ('North', 329),
+                    ('West', 329),
+                    ('East', 330),
+                  ])
+                    {
+                      'name': name,
+                      'episodes': [
+                        {'id': id, 'number': 1, 'kind': 'main'},
+                      ],
+                    },
+                ],
+              };
+            case '/play':
+              final id = jsonDecode(request.postData!)['episode_id'] as int;
+              requested.add(id);
+              if (id == 329 && rejected) throw SourceFailure(issue);
+              return {
+                'candidates': [id == 329 ? west : east],
+              };
+            default:
+              throw StateError('Unexpected metadata endpoint');
+          }
+        });
+        final library = await installed(reader, _rule());
+        addTearDown(library.dispose);
+        final downloads = SubscriptionDownload(library, WatchNetwork());
+        addTearDown(downloads.dispose);
+        final task = DownloadTaskRecord.fromJson({
+          'id': 'bgm:12|1|sub',
+          'animeSlug': 'bgm:12',
+          'watchUrl': bangumiWatchUrl(12, 100, 1),
+          'episodeNumber': 1,
+          'enTitle': testName,
+          'audio': 'sub',
+          'status': 'resolving',
+        });
+        Future<List<String>> candidates() => downloads
+            .candidates(task, CancelToken())
+            .map((candidate) => candidate.$1.m3u8Url)
+            .toList();
+
+        expect(await candidates(), [east['url']]);
+        expect(requested, [329, 330]);
+
+        // A new attempt may query 329 again. A valid response without North
+        // must still allow West to use that same episode ID.
+        requested.clear();
+        rejected = false;
+        expect(await candidates(), [west['url'], east['url']]);
+        expect(requested.first, 329);
+      },
+    );
+  }
 
   test(
     'explicit fallback skips unusable candidates and prefers matching lines',

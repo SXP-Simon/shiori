@@ -79,13 +79,17 @@ class SubscriptionDownload {
           batch.failure?.issue == SourceIssue.offline) {
         return;
       }
+      // One batch belongs to one site. An ID on another site is unrelated.
+      final refused = <String>{};
       for (final road in batch.roads) {
         if (token.isCancelled ||
             clock.elapsed.inSeconds >= 45 ||
             revision != library.revision) {
           return;
         }
-        if (!road.episodes.containsKey(task.episodeNumber) ||
+        final lookup = road.episodes[task.episodeNumber];
+        if (lookup == null ||
+            refused.contains(lookup) ||
             !library.isEnabled(road.sourceId)) {
           continue;
         }
@@ -105,6 +109,8 @@ class SubscriptionDownload {
               ))) {
             yield (media, road.sourceId);
           }
+        } on EpisodeLookupRefused {
+          refused.add(lookup);
         } on SourceFailure catch (e) {
           if (e.issue == SourceIssue.offline ||
               e.issue == SourceIssue.cancelled) {
