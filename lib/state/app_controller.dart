@@ -484,7 +484,7 @@ class AppController extends ChangeNotifier {
 
   /// Metadata matching is read-only. External sources must be linked by the
   /// viewer before a playback checkpoint can update a Bangumi collection.
-  Future<void> markBangumiPlayed(
+  Future<bool> markBangumiPlayed(
     String slug,
     int episodeNumber,
     String watchUrl,
@@ -493,11 +493,11 @@ class AppController extends ChangeNotifier {
     if (id == null ||
         episodeNumber < 1 ||
         (!useBangumi && bangumiIdFromSlug(slug) == null)) {
-      return;
+      return false;
     }
     if (bangumiIdFromSlug(slug) != null &&
         bangumiWatch(watchUrl)?.subject != id) {
-      return;
+      return false;
     }
     final epoch = bangumi.epoch;
     final episode = await catalog.exactEpisode(id, episodeNumber, watchUrl);
@@ -512,9 +512,11 @@ class AppController extends ChangeNotifier {
         subject == null ||
         subject.type != 2 ||
         (!useBangumi && bangumiIdFromSlug(slug) == null)) {
-      return;
+      return false;
     }
     await bangumi.markWatched(subject, episode);
+    return epoch == bangumi.epoch &&
+        bangumi.episodeState(episode.id) == BangumiEpisodeState.watched;
   }
 
   Future<void> setAniListClientId(String clientId) async {

@@ -332,12 +332,13 @@ class _Controller extends AppController {
 
   final synced = <(String, int, String)>[];
   @override
-  Future<void> markBangumiPlayed(
+  Future<bool> markBangumiPlayed(
     String slug,
     int episodeNumber,
     String watchUrl,
   ) async {
     synced.add((slug, episodeNumber, watchUrl));
+    return true;
   }
 }
 

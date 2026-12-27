@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/data/bangumi_bridge.dart' show bangumiIdFromSlug;
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/sources/source_models.dart' show sourceTitles;
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -168,14 +170,26 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
     try {
       for (final number in numbers) {
         // A different screen may have started a task since the selection.
-        final task = downloads.taskFor(detail.slug, number, audio);
+        final watchUrl = episodes[number]!.watchUrl;
+        final task = downloads.taskFor(
+          detail.slug,
+          number,
+          audio,
+          watchUrl: watchUrl,
+        );
         if (task?.isActive == true ||
-            downloads.isEpisodeCached(detail.slug, number, audio)) {
+            downloads.isEpisodeCached(
+              detail.slug,
+              number,
+              audio,
+              watchUrl: watchUrl,
+            )) {
           _selected.remove(number);
           continue;
         }
         await downloads.enqueueEpisode(
           animeSlug: detail.slug,
+          sourceAliases: sourceTitles(detail),
           infoUrl: detail.infoUrl,
           enTitle: detail.enTitle,
           jpTitle: detail.jpTitle,
@@ -242,11 +256,17 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
       listenable: downloads,
       builder: (context, _) {
         final cached = downloads.cachedEpisodesFor(slug, _audio);
-        final active = {
-          for (final task in downloads.activeTasks)
-            if (task.animeSlug == slug && task.audio == _audio)
-              task.episodeNumber: task,
-        };
+        final active = <int, DownloadTaskRecord>{};
+        for (final ep in episodes) {
+          final task = downloads.taskFor(
+            slug,
+            ep.number,
+            _audio,
+            watchUrl: ep.watchUrl,
+          );
+          if (task == null) cached.remove(ep.number);
+          if (task != null && task.isActive) active[ep.number] = task;
+        }
         final available = {
           for (final ep in episodes)
             if (_supports(ep) &&
@@ -270,26 +290,27 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  NouveauDragScroll(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: PrismSegmentedPill<AudioTrack>(
-                        compact: true,
-                        selected: _audio,
-                        onChanged: (a) {
-                          if (_busy || a == _audio) return;
-                          setState(() {
-                            _audio = a;
-                            _selected.clear();
-                          });
-                        },
-                        options: const [
-                          PillOption(value: AudioTrack.sub, label: 'SUB'),
-                          PillOption(value: AudioTrack.dub, label: 'DUB'),
-                        ],
+                  if (bangumiIdFromSlug(slug) == null)
+                    NouveauDragScroll(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: PrismSegmentedPill<AudioTrack>(
+                          compact: true,
+                          selected: _audio,
+                          onChanged: (a) {
+                            if (_busy || a == _audio) return;
+                            setState(() {
+                              _audio = a;
+                              _selected.clear();
+                            });
+                          },
+                          options: const [
+                            PillOption(value: AudioTrack.sub, label: 'SUB'),
+                            PillOption(value: AudioTrack.dub, label: 'DUB'),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                   if (active.isNotEmpty)
                     TextButton(
                       onPressed: _busy

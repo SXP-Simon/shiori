@@ -103,6 +103,7 @@ class BangumiCatalog extends ChangeNotifier {
   final _subjects = <int, BangumiSubject>{};
   final _episodes = <int, List<BangumiEpisode>>{};
   final _fetched = <int, DateTime>{};
+  final _checkedMissing = <int, DateTime>{};
   final _pending = <int, Future<BangumiRecord>>{};
 
   @override
@@ -265,6 +266,7 @@ class BangumiCatalog extends ChangeNotifier {
       _subjects.remove(key);
       _episodes.remove(key);
       _fetched.remove(key);
+      _checkedMissing.remove(key);
     }
   }
 
@@ -287,11 +289,28 @@ class BangumiCatalog extends ChangeNotifier {
     return (subject: subject, episodes: _episodes[id]!);
   }
 
-  Future<BangumiRecord?> playbackInfo(int id) async {
+  /// Metadata for discussion and tracking is refreshed independently of
+  /// playback. A locally saved file never has to wait for this lookup.
+  Future<BangumiRecord?> playbackInfo(int id, {int number = 0}) async {
     final local = await cached(id);
-    if (local != null && local.episodes.isNotEmpty) return local;
+    final now = DateTime.now();
+    final checked = _checkedMissing[id];
+    // A new episode can appear during the normal four-minute cache window.
+    // Coalesce player and detail requests and bound misses to once a minute.
+    final checkMissing =
+        number > 0 &&
+        local != null &&
+        (checked == null ||
+            now.difference(checked) >= const Duration(minutes: 1)) &&
+        !playbackEpisodes(id, local.episodes).containsKey(number);
+    if (checkMissing) {
+      _checkedMissing[id] = now;
+      if (_checkedMissing.length > 12) {
+        _checkedMissing.remove(_checkedMissing.keys.first);
+      }
+    }
     try {
-      return await fetch(id);
+      return await (_pending[id] ?? fetch(id, force: checkMissing));
     } catch (_) {
       return memory(id) ?? local;
     }
@@ -301,7 +320,7 @@ class BangumiCatalog extends ChangeNotifier {
     if (bangumiWatch(url)?.episode == 0) return null;
     return linkedEpisode(
       id,
-      (await playbackInfo(id))?.episodes ?? const [],
+      (await playbackInfo(id, number: number))?.episodes ?? const [],
       number,
       url,
     );

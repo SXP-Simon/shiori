@@ -408,6 +408,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Timer? _probeTimer;
   int _probeToken = 0;
   final _syncedBangumiEpisodes = <(int, int, int)>{};
+  final _bangumiMisses = <(int, int, int), int>{};
   final _syncedAniListEpisodes = <(int, int, int)>{};
   DateTime? _nextSyncAttempt;
 
@@ -904,6 +905,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
         return;
       }
       final key = (controller.bangumi.epoch, id, episode);
+      if ((_bangumiMisses[key] ?? 0) >= 2 ||
+          bangumiWatch(_currentWatchUrl)?.episode == 0) {
+        return;
+      }
       if (_syncedBangumiEpisodes.add(key)) {
         unawaited(_syncBangumi(key, _effectiveSlug, _currentWatchUrl));
       }
@@ -933,7 +938,19 @@ class _TheaterScreenState extends State<TheaterScreen> {
     String url,
   ) async {
     try {
-      await widget.controller.markBangumiPlayed(slug, key.$3, url);
+      final marked = await widget.controller.markBangumiPlayed(
+        slug,
+        key.$3,
+        url,
+      );
+      if (!mounted || key.$1 != widget.controller.bangumi.epoch) return;
+      if (marked) return;
+      _syncedBangumiEpisodes.remove(key);
+      // One retry in this episode, plus a fresh chance on a replay.
+      if (_currentWatchUrl == url) {
+        _bangumiMisses[key] = (_bangumiMisses[key] ?? 0) + 1;
+        _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
+      }
     } catch (_) {
       if (!mounted || key.$1 != widget.controller.bangumi.epoch) return;
       _syncedBangumiEpisodes.remove(key);
@@ -1089,6 +1106,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
     if (previous == null ||
         previous.episodeNumber != _currentEpisodeNumber ||
+        !compatibleEpisodeUrls(previous.episodeWatchUrl, _currentWatchUrl) ||
         previous.positionSeconds <= 5) {
       return null;
     }
@@ -1736,6 +1754,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   bool get _usesLibraryMedia =>
       _selected?.road != null ||
+      _selected?.cachedTask?.fromSubscription == true ||
       (_subscriptionOnly && _selected?.local == true);
 
   void _onMediaTracks(Tracks tracks, {bool initial = false}) {
@@ -2378,6 +2397,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _currentWatchUrl = watchUrl;
       _pendingSeekSeconds = null;
       _nextSyncAttempt = null;
+      _bangumiMisses.clear();
     });
     _resolveAndPlay(preservePositionSeconds: null);
   }
@@ -3202,8 +3222,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _downloadCurrentEpisode(int epNum, String epTitle, String showTitle) {
     final prev =
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
+    final query = _queryDetail;
     widget.controller.downloads.enqueueEpisode(
       animeSlug: _effectiveSlug,
+      sourceAliases: query == null ? const [] : sourceTitles(query),
       infoUrl: _detail?.infoUrl ?? widget.infoUrl ?? prev?.infoUrl ?? '',
       enTitle:
           _session?.enTitle ?? _detail?.enTitle ?? prev?.enTitle ?? showTitle,
@@ -3230,6 +3252,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _effectiveSlug,
           epNum,
           _currentAudio,
+          watchUrl: _currentWatchUrl,
         );
         final cacheLabel = currentDownload == null
             ? context.tr('缓存本集', 'Download')
