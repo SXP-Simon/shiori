@@ -1505,7 +1505,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _syncControlNotifiers();
     _sourceChanged();
 
-    unawaited(_stopNativePlayback());
+    await _stopNativePlayback();
 
     if (!mounted || token != _resolveToken) return;
     if (_subscriptionOnly) {
