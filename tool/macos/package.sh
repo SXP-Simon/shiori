@@ -31,6 +31,13 @@ app="build/macos/Build/Products/Release/Shiori.app"
 executable="$app/Contents/MacOS/Shiori"
 lipo "$executable" -verify_arch arm64 x86_64
 codesign --verify --deep --strict --all-architectures "$app"
+# App Sandbox requires the server entitlement even for a loopback-only
+# listener between the local subscription player and its media validator.
+codesign -d --entitlements - "$app" > "$scratch/entitlements.plist"
+for permission in client server; do
+  value=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.network.$permission" "$scratch/entitlements.plist")
+  test "$value" = true
+done
 
 # Thin the universal build as a bundle. ditto keeps the framework links,
 # resources and embedded code signatures with their selected Mach-O slices.

@@ -4,6 +4,7 @@ import io
 import json
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -72,7 +73,8 @@ def _record(folder, slug, remote, clip):
     )
     subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
     (folder / "en.vtt").write_text(
-        f"WEBVTT\n\n00:00:00.500 --> 00:00:{clip.seconds:02d}.000\n{SUBTITLE}\n", encoding="utf-8"
+        f"WEBVTT\n\n00:00:00.500 --> 00:00:{clip.seconds:02d}.000\n{SUBTITLE}\n",
+        encoding="utf-8",
     )
     count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
     return {
@@ -96,8 +98,32 @@ def _record(folder, slug, remote, clip):
     }
 
 
-def _fixture(folder, token, remote):
+def _fixture(folder, token, remote, *, bangumi=False):
     tasks = [_record(folder / c.name, c.slug(token), f"{remote}/{c.name}", c) for c in CLIPS]
+    if bangumi:
+        # Reuse our generated color bars, never a copy of an actual show.
+        # Slot zero is a source-only episode with no remote collection ID.
+        shutil.copytree(folder / "H264", folder / "bgm")
+        tasks.append(
+            {
+                **next(task for task in tasks if task["enTitle"] == "H264"),
+                "id": "bgm:400602|1|sub",
+                "animeSlug": "bgm:400602",
+                "enTitle": "葬送的芙莉莲",
+                "jpTitle": "葬送のフリーレン",
+                "watchUrl": "shiori://bangumi/subject/400602/episode/0?number=1",
+                "updatedAtMs": 0,
+                "localDirPath": f"{remote}/bgm",
+                "localPlaylistPath": f"{remote}/bgm/index.m3u8",
+                "subtitles": [
+                    {
+                        "label": "English",
+                        "lang": "en",
+                        "localPath": f"{remote}/bgm/en.vtt",
+                    }
+                ],
+            }
+        )
     prefs = ET.Element("map")
     ET.SubElement(prefs, "string", name="flutter.shiori_downloads_v1").text = json.dumps(tasks)
     ET.ElementTree(prefs).write(folder / "task.xml", encoding="utf-8", xml_declaration=True)
@@ -376,7 +402,10 @@ def _check_player_actions(adb, shell, tap, output, stack):
     raw = next((n for n in names if re.fullmatch(r"Shiori-\d+\.png", n)), None)
     if not raw or raw[:-4] + "-cc.png" not in names:
         raise RuntimeError("Both exports must come from the same preview")
-    for name, artifact in [(raw, "original.png"), (raw[:-4] + "-cc.png", "captioned.png")]:
+    for name, artifact in [
+        (raw, "original.png"),
+        (raw[:-4] + "-cc.png", "captioned.png"),
+    ]:
         path = f"{folder}/{name}"
         stack.callback(shell, f"rm -f {path}")
         (output / artifact).write_bytes(adb("exec-out", "cat", path))
@@ -402,6 +431,32 @@ def _check_player_actions(adb, shell, tap, output, stack):
         return
     press_action(74)
     _check_pip_motion(adb, shell, output)
+
+
+def _check_bangumi(adb, shell, tap, output, launch):
+    """Exercise both intents and an offline resume, with no source or account."""
+    tap("back-to-home", "首页", required=("偏好设置",))
+    tap("switch-mode", "切换追番模式 · 英配动漫", required=("首页",), snapshot=True)
+    tap("choose-mainland", "大陆追番", required=("英配动漫",), snapshot=True)
+    tap("confirm-mainland", "使用此模式", required=("添加聚合片源",))
+    tap("mainland-home", "Bangumi", required=("首页",), dark=True)
+    tap("mainland-library", "首页", required=("探索",), dark=True)
+
+    # ACTION_VIEW on a warm engine first. The offline index must supply the
+    # title and the local playlist must remain usable with zero active sources.
+    subject = "https://bgm.tv/subject/400602"
+    shell(f"am start -W -a android.intent.action.VIEW -d {subject} -n {PACKAGE}/.MainActivity")
+    start = tap("bangumi-detail", "播放 1", required=("葬送的芙莉莲",), dark=True)
+    clip = next(c for c in CLIPS if c.name == "H264")
+    saved = _watch(adb, shell, output / "bangumi", clip, "bgm:400602", start, 5)
+
+    # Verify the mode and the resume point across two clean process restarts.
+    shell(launch)
+    tap("mainland-after-restart", "Bangumi", required=("继续观看",), dark=True)
+    shell(f"{launch} -a android.intent.action.VIEW -d shiori://bangumi/subject/400602")
+    start = tap("bangumi-resume", "续看 1", required=("葬送的芙莉莲",), dark=True)
+    _watch(adb, shell, output / "bangumi-resumed", clip, "bgm:400602", start, saved)
+    print("Verified Bangumi mode, both links, local playback and resume", flush=True)
 
 
 def check_playback(serial: str, output: Path):
@@ -480,7 +535,11 @@ def check_playback(serial: str, output: Path):
 
     with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
         folder = Path(temp)
-        _fixture(folder, token, remote)
+        version = re.search(r"versionCode=(\d+)", shell(f"dumpsys package {PACKAGE}"))
+        if not version:
+            raise RuntimeError("Unknown installed version code")
+        code = int(version.group(1))
+        _fixture(folder, token, remote, bangumi=code >= 90000)
         if shell("id -u") != "0":
             adb("root")
             stack.callback(restore_adb)
@@ -530,14 +589,17 @@ def check_playback(serial: str, output: Path):
                     start = tap(f"offline-{clip.name}", clip.name)
                     position = 0
                 position = _watch(
-                    adb, shell, output / clip.name, clip, clip.slug(token), start, position
+                    adb,
+                    shell,
+                    output / clip.name,
+                    clip,
+                    clip.slug(token),
+                    start,
+                    position,
                 )
 
             # The workflow also accepts archived APKs without these actions.
-            version = re.search(r"versionCode=(\d+)", shell(f"dumpsys package {PACKAGE}"))
-            if not version:
-                raise RuntimeError("Unknown installed version code")
-            if int(version.group(1)) >= 60000:
+            if code >= 60000:
                 _check_player_actions(adb, shell, tap, output, stack)
 
             # Use the same release UI, including persistence across process death.
@@ -554,6 +616,8 @@ def check_playback(serial: str, output: Path):
             shell(launch)
             tap("dark-home", "设置", required=("首页",), dark=True)
             print("Verified Chinese and dark mode after a cold restart", flush=True)
+            if code >= 90000:
+                _check_bangumi(adb, shell, tap, output, launch)
         except Exception:
             with suppress(subprocess.SubprocessError):
                 (output / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))
