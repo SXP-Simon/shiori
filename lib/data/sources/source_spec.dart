@@ -456,6 +456,29 @@ List<Object?> valuesAt(Object? raw, Object? expression) {
 String valueAt(Object? raw, Object? expression) =>
     field(valuesAt(raw, expression).firstOrNull);
 
+// Animeko's JSON search defaults use two literal alternatives per row.
+// Keep this separate from Kazumi paths. Never run a filter or expression.
+final _columnPair = RegExp(
+  r'''^\[\s*(['"])([\w$-]{1,64})\1\s*,\s*(['"])([\w$-]{1,64})\3\s*\]$''',
+);
+
+({String rows, List<String> keys}) selectorColumn(String path) {
+  final split = path.lastIndexOf('[*]') + 3;
+  if (path.length > 256 || split < 3 || split == path.length) {
+    throw unsupportedRule;
+  }
+  final rows = path.substring(0, split);
+  validatePath(rows);
+  final column = path.substring(split);
+  final pair = _columnPair.firstMatch(column);
+  if (pair != null) {
+    return (rows: rows, keys: [r'$.' + pair[2]!, r'$.' + pair[4]!]);
+  }
+  final key = r'$' + column;
+  validatePath(key);
+  return (rows: rows, keys: [key]);
+}
+
 /// Only the declarative CSS and JSONPath subset of Animeko's web-selector is
 /// supported. Never evaluate a regex, custom code or cookies from a feed.
 JsonMap _selector(JsonMap raw) {
@@ -508,14 +531,15 @@ JsonMap _selector(JsonMap raw) {
     // Select one collection first, then read both columns from each row.
     // An absent field must never shift all subsequent names by one record.
     String? rows;
-    for (final key in const ['selectNames', 'selectLinks']) {
-      final path = field(title[key]);
-      validatePath(path);
-      final split = path.lastIndexOf('[*]');
-      if (split < 0 || split + 3 == path.length) throw unsupportedRule;
-      rows ??= path.substring(0, split + 3);
-      if (rows != path.substring(0, split + 3)) throw unsupportedRule;
-      selectors[key] = path;
+    for (final item in const {
+      'selectNames': r"$[*]['title','name']",
+      'selectLinks': r"$[*]['url', 'link']",
+    }.entries) {
+      final path = field(title[item.key], item.value);
+      final column = selectorColumn(path);
+      rows ??= column.rows;
+      if (rows != column.rows) throw unsupportedRule;
+      selectors[item.key] = path;
     }
   }
   for (final e in defaults.entries) {

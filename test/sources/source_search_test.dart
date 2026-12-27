@@ -559,6 +559,89 @@ void main() {
     },
   );
 
+  for (final explicit in [false, true]) {
+    test(
+      'Animeko JSON search accepts ${explicit ? 'explicit' : 'omitted'} fallback columns',
+      () async {
+        final rule = animekoRule();
+        final config =
+            rule['arguments']['searchConfig'] as Map<String, dynamic>;
+        config['subjectFormatId'] = 'json-path-indexed';
+        if (explicit) {
+          config['selectorSubjectFormatJsonPathIndexed'] = {
+            'selectNames': r"$.list[*]['title','name']",
+            'selectLinks': r"$.list[*]['url', 'link']",
+          };
+        }
+        final rows = [
+          {'title': 'No link'},
+          {'link': '/detail/1'},
+          {'name': testName, 'link': '/detail/2'},
+          {
+            'title': 'Other season',
+            'name': testName,
+            'url': '/detail/3',
+            'link': '/detail/4',
+          },
+        ];
+        final reader = SourceFixture((request, _) {
+          if (request.uri.path.startsWith('/find')) {
+            expect(request.headers['accept'], startsWith('application/json'));
+            return explicit ? {'list': rows} : rows;
+          }
+          return '<ul class="episodes"><li><a href="/play/1">1</a></li></ul>';
+        });
+        final library = await installed(reader, {
+          'schemaVersion': 2,
+          'mediaSources': [rule],
+        });
+        addTearDown(library.dispose);
+        final restored = SourceEntry.restore(
+          library.entries.single.toStorage(),
+        );
+        expect(restored.id, library.entries.single.id);
+        final hits = await library.lookup(restored.id, testName);
+        expect(hits.map((hit) => hit.title), [testName, 'Other season']);
+        expect(hits.map((hit) => Uri.parse(hit.reference).path), [
+          '/detail/2',
+          '/detail/3',
+        ]);
+        final road = (await library.search([testName]).single).roads.single;
+        expect(road.episodes[1], 'https://shows.example/play/1');
+        expect(reader.requests.last.uri.path, '/detail/2');
+        expect(reader.requests.last.headers['accept'], isNull);
+      },
+    );
+  }
+
+  test(
+    'Animeko fallback keys cannot evaluate expressions or join result lists',
+    () async {
+      final library = SourceLibrary(reader: SourceFixture());
+      addTearDown(library.dispose);
+      for (final names in [
+        r"$[*]['name',@.call()]",
+        r"$[*]['title','name'].title",
+        r"$.other[*]['title','name']",
+        r"$[*]['title','name','label']",
+      ]) {
+        final rule = animekoRule();
+        final config =
+            rule['arguments']['searchConfig'] as Map<String, dynamic>;
+        config['subjectFormatId'] = 'json-path-indexed';
+        config['selectorSubjectFormatJsonPathIndexed'] = {
+          'selectNames': names,
+          'selectLinks': r"$[*].url",
+        };
+        await expectLater(
+          library.preview(jsonEncode(rule)),
+          throwsA(issue(SourceIssue.unsupported)),
+          reason: names,
+        );
+      }
+    },
+  );
+
   test(
     'Animeko JSONPath selectors pair within a row, with CSS numeric nth-child',
     () async {

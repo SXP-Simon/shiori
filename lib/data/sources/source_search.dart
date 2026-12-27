@@ -118,6 +118,9 @@ SourceRequest _query(SourceEntry entry, String keyword) {
     _fill(field(entry.data['searchURL']), vars, encode: true),
   );
   final headers = _headers(entry);
+  if (entry.data['subjectFormatId'] == 'json-path-indexed') {
+    headers['accept'] = 'application/json, text/html;q=0.9';
+  }
   if (entry.data['usePost'] != true) {
     return SourceRequest(url, headers: headers);
   }
@@ -236,14 +239,21 @@ List<SourceHit> _hits(_SearchInput input) {
     }
   } else if (entry.format == SourceFormat.animeko &&
       data['subjectFormatId'] == 'json-path-indexed') {
-    final names = field(data['selectNames']);
-    final links = field(data['selectLinks']);
-    final split = names.lastIndexOf('[*]') + 3;
-    final rows = valuesAt(jsonDecode(raw), names.substring(0, split));
+    final names = selectorColumn(field(data['selectNames']));
+    final links = selectorColumn(field(data['selectLinks']));
+    final rows = valuesAt(jsonDecode(raw), names.rows);
     final template = field(data['linkTemplate']);
+    String firstValue(Object? row, List<String> keys) {
+      for (final key in keys) {
+        final result = valueAt(row, key);
+        if (result.isNotEmpty) return result;
+      }
+      return '';
+    }
+
     for (final row in rows.take(100)) {
-      final label = valueAt(row, r'$' + names.substring(split));
-      final href = valueAt(row, r'$' + links.substring(split));
+      final label = firstValue(row, names.keys);
+      final href = firstValue(row, links.keys);
       if (href.isEmpty || href == '.' || href == '..') continue;
       add(
         label,
