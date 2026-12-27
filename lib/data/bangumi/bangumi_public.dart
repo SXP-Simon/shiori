@@ -11,6 +11,7 @@ class _CatalogUnavailable extends BangumiError {
 }
 
 bool _transportFailure(Object error) {
+  if (bangumiConnectionInterrupted(error)) return true;
   if (error is! DioException) return false;
   return switch (error.type) {
     DioExceptionType.connectionTimeout ||

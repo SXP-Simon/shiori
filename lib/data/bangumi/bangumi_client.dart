@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/services/bangumi_transport_error.dart';
 
 export 'bangumi_models.dart';
 
