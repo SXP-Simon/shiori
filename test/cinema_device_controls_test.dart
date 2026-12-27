@@ -31,7 +31,10 @@ class _Player extends PlatformPlayer {
   Future<void> seek(Duration position) async => seeks.add(position);
 
   @override
-  Future<void> setRate(double value) async => rates.add(value);
+  Future<void> setRate(double value) async {
+    rates.add(value);
+    state = state.copyWith(rate: value);
+  }
 }
 
 class _Video extends Fake implements VideoController {
@@ -190,6 +193,39 @@ void main() {
     expect(rig.controls.activeKind, isNull);
     await _settle(tester);
   });
+
+  for (final scenario in ['cancel', 'resize', 'detach', 'change rate']) {
+    testWidgets('temporary speed respects the selected rate on $scenario', (
+      tester,
+    ) async {
+      final rig = await _mount(tester);
+      await rig.backend.setRate(1.25);
+      final press = await tester.startGesture(const Offset(92, 118));
+      await tester.pump(const Duration(milliseconds: 750));
+      expect(rig.backend.state.rate, 2);
+      switch (scenario) {
+        case 'cancel':
+          await press.cancel();
+        case 'resize':
+          await tester.binding.setSurfaceSize(const Size(338, 630));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await tester.pump();
+          await press.up();
+        case 'detach':
+          await tester.pumpWidget(const SizedBox());
+          await press.up();
+        case 'change rate':
+          await rig.backend.setRate(1.5);
+          await press.up();
+      }
+      await tester.pump();
+      expect(rig.backend.state.rate, scenario == 'change rate' ? 1.5 : 1.25);
+      expect(rig.backend.state.playing, isFalse);
+      expect(rig.backend.gains, isEmpty);
+      expect(rig.backend.seeks, isEmpty);
+      await _settle(tester);
+    });
+  }
 
   testWidgets(
     'volume keys and fractional Android gain survive successive drags',

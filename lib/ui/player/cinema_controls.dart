@@ -287,8 +287,7 @@ class _CinemaControlsState extends State<CinemaControls> {
           brightnessGesture: false,
           seekGesture: true,
           seekOnDoubleTap: true,
-          speedUpOnLongPress: true,
-          speedUpFactor: 2,
+          speedUpOnLongPress: false,
           controlsTransitionDuration: duration,
           backdropColor: const Color(0x66000000),
           seekBarPositionColor: accent,
@@ -417,8 +416,22 @@ class _CinemaControlsState extends State<CinemaControls> {
                   child: AdaptiveVideoControls(widget.video),
                 ),
               ),
-            // Listen to vertical deltas only. A childless, translucent detector
-            // leaves taps, long presses and horizontal seeks to media_kit.
+            // Keep the hold outside the keyed media_kit controls. A resize
+            // may replace those controls before the user's finger lifts.
+            if (!pip && !desktop)
+              Positioned.fill(
+                left: safe.left + 16,
+                right: safe.right + 16,
+                top: safe.top + 16,
+                bottom: safe.bottom + barHeight + seekHeight,
+                child: _SpeedHold(
+                  key: ObjectKey(widget.player),
+                  player: widget.player,
+                  duration: duration,
+                  inset: barHeight,
+                ),
+              ),
+            // The translucent detectors leave taps and seeks to media_kit.
             if (!pip && !desktop && device != null)
               Positioned.fill(
                 left: safe.left + 16,
@@ -512,6 +525,90 @@ class _CinemaControlsState extends State<CinemaControls> {
         }
         return stage;
       },
+    ),
+  );
+}
+
+class _SpeedHold extends StatefulWidget {
+  const _SpeedHold({
+    super.key,
+    required this.player,
+    required this.duration,
+    required this.inset,
+  });
+
+  final Player player;
+  final Duration duration;
+  final double inset;
+
+  @override
+  State<_SpeedHold> createState() => _SpeedHoldState();
+}
+
+class _SpeedHoldState extends State<_SpeedHold> {
+  double? _previous;
+
+  void _start() {
+    final rate = widget.player.state.rate;
+    if (_previous != null) return;
+    setState(() => _previous = rate);
+    if (rate != 2) unawaited(widget.player.setRate(2).catchError((_) {}));
+  }
+
+  void _restore() {
+    final rate = _previous;
+    _previous = null;
+    if (rate == null || rate == 2) return;
+    final current = widget.player.state.rate;
+    // Native setRate calls are serialized. Restore even if the temporary
+    // change is still queued, but respect a newly selected speed.
+    if (current == 2 || current == rate) {
+      unawaited(widget.player.setRate(rate).catchError((_) {}));
+    }
+  }
+
+  void _end() {
+    if (_previous != null) setState(_restore);
+  }
+
+  @override
+  void dispose() {
+    _restore();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    excludeFromSemantics: true,
+    onLongPress: _start,
+    onLongPressCancel: _end,
+    onLongPressEnd: (_) => _end(),
+    child: IgnorePointer(
+      child: Padding(
+        padding: EdgeInsets.only(top: widget.inset),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: widget.duration,
+            child: _previous == null
+                ? null
+                : const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Chip(
+                      backgroundColor: Color(0xAA121418),
+                      shape: StadiumBorder(),
+                      side: BorderSide.none,
+                      avatar: Icon(Icons.fast_forward, color: Colors.white),
+                      label: Text(
+                        '2.0×',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ),
     ),
   );
 }
