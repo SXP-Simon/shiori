@@ -57,8 +57,13 @@ class SourceLibrary extends ChangeNotifier {
   /// Restoration is local only. The original 9anime rule editor is separate;
   /// existing custom rules require explicit consent before joining searches.
   Future<void> restore({Iterable<KazumiRule> legacyRules = const []}) {
-    _legacy = legacyRules.where((e) => !e.builtIn).toList(growable: false);
+    updateLegacyRules(legacyRules);
     return _opening ??= _restore();
+  }
+
+  /// Updating the separate rule editor never reloads a subscription store.
+  void updateLegacyRules(Iterable<KazumiRule> legacyRules) {
+    _legacy = legacyRules.where((e) => !e.builtIn).toList(growable: false);
   }
 
   Future<void> _restore() async {

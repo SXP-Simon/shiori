@@ -1,0 +1,225 @@
+import 'dart:convert';
+import 'dart:io' show gzip;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shiori/data/bangumi/bangumi_models.dart';
+
+/// The complete series database stays on Bangumi. A small, read-only extract
+/// of bangumi-data provides cross-references, local title search and schedules
+/// when neither tracker can be reached. Never stores account or episode data.
+class TitleIndex {
+  TitleIndex({Future<String> Function()? load}) : _load = load;
+  static const version = '0.3.242';
+  static const source = 'https://github.com/bangumi-data/bangumi-data';
+  final Future<String> Function()? _load;
+  _Rows? _ready;
+  late final Future<_Rows> _rows =
+      (_load == null ? _read() : _load().then(_Rows.new))
+          .catchError((Object _) => _Rows(''))
+          .then((data) => _ready = data);
+
+  /// Never perform I/O from a tile build. Load the index in the background
+  /// only for local search, cross-references and Bangumi title localization.
+  String? englishTitle(int id) => _ready?.english[id];
+  Future<void> prepare() async {
+    if (_ready == null) await _rows;
+  }
+
+  static _Rows _unpack(Uint8List bytes) =>
+      _Rows(utf8.decode(gzip.decode(bytes)));
+  static Future<_Rows> _read() async {
+    final data = await rootBundle.load('assets/catalog/bangumi.tsv.gz');
+    return compute(
+      _unpack,
+      Uint8List.sublistView(data),
+      debugLabel: 'Shiori.titleIndex',
+    );
+  }
+
+  /// Different IDs can refer to a split or merged season. Conflicts suppress
+  /// the suggestion. An ID suggestion alone never authorizes a sync.
+  Future<TitleRow?> find({int? bangumi, int? aniList, int? mal}) async {
+    if (bangumi == null && aniList == null && mal == null) return null;
+    final rows = _ready ?? await _rows;
+    final candidates = <int>{
+      if (bangumi != null && rows.byBangumi[bangumi] != null)
+        rows.byBangumi[bangumi]!,
+      if (aniList != null && rows.byAniList[aniList] != null)
+        rows.byAniList[aniList]!,
+      if (mal != null && rows.byMal[mal] != null) rows.byMal[mal]!,
+    };
+    if (candidates.length != 1) return null;
+    final result = rows.at(candidates.single);
+    if (result == null ||
+        bangumi != null && result.id != bangumi ||
+        aniList != null &&
+            result.aniList != null &&
+            result.aniList != aniList ||
+        mal != null && result.mal != null && result.mal != mal) {
+      return null;
+    }
+    return result;
+  }
+
+  Future<List<BangumiSubject>> search(
+    String text, {
+    int? year,
+    int limit = 50,
+  }) async {
+    final normalized = _normalize(text);
+    if (limit < 1 || (normalized.isEmpty && text.trim().isNotEmpty)) {
+      return const [];
+    }
+    final rows = _ready ?? await _rows;
+    final matches = <BangumiSubject>[], partial = <BangumiSubject>[];
+    final whole = '\t$normalized\t';
+    for (var i = rows.lines.length - 1; i >= 0; i--) {
+      final title = rows.normalized[i];
+      if (normalized.isNotEmpty && !title.contains(normalized)) continue;
+      final exact = normalized.isNotEmpty && title.contains(whole);
+      if (!exact && partial.length >= limit) continue;
+      final record = rows.at(i);
+      if (record == null) continue;
+      final subject = record.subject;
+      if (year != null && subject.year != year) continue;
+      (exact ? matches : partial).add(subject);
+      if (matches.length >= limit ||
+          normalized.isEmpty && partial.length >= limit) {
+        break;
+      }
+    }
+    return [...matches, ...partial.take(limit - matches.length)];
+  }
+
+  /// The server's weekday is authoritative. When the bundled schedule
+  /// disagrees with it, the calendar must not display a precise time.
+  DateTime? broadcast(int id, int weekday, DateTime now) {
+    final rows = _ready;
+    if (rows == null) return null;
+    final i = rows.byBangumi[id];
+    if (i == null) return null;
+    final time = rows.at(i)?.broadcastThisWeek(now);
+    if (time == null || time.add(const Duration(hours: 9)).weekday != weekday) {
+      return null;
+    }
+    return time;
+  }
+
+  /// Fallback only. No inferred episode count or "just released" badges.
+  Future<Map<int, List<BangumiSubject>>> week(DateTime date) async {
+    final rows = _ready ?? await _rows;
+    final days = <int, List<BangumiSubject>>{};
+    for (final i in rows.weekly.reversed) {
+      final row = rows.at(i);
+      final t = row?.broadcastThisWeek(date);
+      if (row == null || t == null) continue;
+      final weekday = t.add(const Duration(hours: 9)).weekday;
+      (days[weekday] ??= []).add(row.subject);
+    }
+    return days;
+  }
+
+  static final _spacing = RegExp(r'''[\s.·:：～〜!！?？「」_/'‘’"\\-]+''');
+  static String _normalize(String title) =>
+      title.toLowerCase().replaceAll(_spacing, '');
+}
+
+class _Rows {
+  _Rows(String text) : lines = const LineSplitter().convert(text) {
+    for (var i = 0; i < lines.length; i++) {
+      final cols = lines[i].split('\t');
+      normalized.add(
+        cols.length < 9
+            ? ''
+            : '\t${cols.skip(8).where((s) => s.isNotEmpty).map(TitleIndex._normalize).join('\t')}\t',
+      );
+      if (cols.length != 9 && cols.length != 12) continue;
+      if (int.tryParse(cols[0]) case final int id) {
+        byBangumi[id] = i;
+        if (cols.length == 12 && cols[10].isNotEmpty) english[id] = cols[10];
+      }
+      if (int.tryParse(cols[1]) case final int id) byAniList[id] = i;
+      if (int.tryParse(cols[2]) case final int id) byMal[id] = i;
+      if (cols[5].isNotEmpty) weekly.add(i);
+    }
+  }
+  final List<String> lines;
+  final normalized = <String>[];
+  final english = <int, String>{};
+  final byBangumi = <int, int>{},
+      byAniList = <int, int>{},
+      byMal = <int, int>{};
+  final weekly = <int>[];
+
+  TitleRow? at(int i) {
+    final cols = lines[i].split('\t');
+    if (cols.length != 9 && cols.length != 12) return null;
+    final id = int.tryParse(cols[0]);
+    if (id == null || id <= 0 || cols[8].isEmpty) return null;
+    return TitleRow._(id, cols);
+  }
+}
+
+class TitleRow {
+  TitleRow._(this.id, this._fields);
+  final int id;
+  final List<String> _fields;
+  int? get aniList => int.tryParse(_fields[1]);
+  int? get mal => int.tryParse(_fields[2]);
+  int? get start => int.tryParse(_fields[5]);
+  int? get end => int.tryParse(_fields[6]);
+
+  /// Return an instant within the seven JST calendar days starting today.
+  /// An open-ended rule expires after a season, rather than repeating forever.
+  DateTime? broadcastThisWeek(DateTime now) {
+    final first = start;
+    if (first == null) return null;
+    final today = now.toUtc().add(const Duration(hours: 9));
+    final base =
+        DateTime.utc(
+          today.year,
+          today.month,
+          today.day,
+          -9,
+        ).millisecondsSinceEpoch ~/
+        60000;
+    const week = 7 * 24 * 60;
+    final minute = base + ((first - base) % week);
+    if (minute < first || minute > (end ?? first + 14 * week)) return null;
+    return DateTime.fromMillisecondsSinceEpoch(minute * 60000, isUtc: true);
+  }
+
+  BangumiSubject get subject {
+    final rawDate = _fields[3];
+    return BangumiSubject(
+      id: id,
+      nameCn: _fields[8],
+      name: _fields.length > 9 ? _fields[9] : '',
+      aliases: _fields.skip(10).where((v) => v.isNotEmpty).toList(),
+      platform: _fields[4].toUpperCase(),
+      date: rawDate.length == 8
+          ? '${rawDate.substring(0, 4)}-${rawDate.substring(4, 6)}-${rawDate.substring(6)}'
+          : '',
+    );
+  }
+
+  /// Only allow fixed first-party links. No URL from a rule or user input.
+  Map<String, String> get platforms {
+    final links = <String, String>{};
+    for (final part in _fields[7].split(',')) {
+      if (!RegExp(r'^[0-5][\w-]{1,64}$').hasMatch(part)) continue;
+      final key = part.substring(1);
+      final (name, url) = switch (part[0]) {
+        '0' => ('bilibili', 'https://www.bilibili.com/bangumi/media/md$key/'),
+        '1' => ('AcFun', 'https://www.acfun.cn/bangumi/aa$key'),
+        '2' => ('Youku', 'https://list.youku.com/show/id_z$key.html'),
+        '3' => ('腾讯视频', 'https://v.qq.com/detail/$key.html'),
+        '4' => ('iQIYI', 'https://www.iqiyi.com/$key.html'),
+        _ => ('芒果 TV', 'https://www.mgtv.com/h/$key.html'),
+      };
+      links[name] = url;
+    }
+    return links;
+  }
+}
