@@ -71,7 +71,9 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
           tool/linux/package_deb.sh "$TAG" build/linux/x64/release/bundle dist
-          sudo apt-get install -y --no-install-recommends ./dist/Shiori-"$TAG"-linux-x64.deb
+          deb="./dist/Shiori-$TAG-linux-x64.deb"
+          dpkg-deb -f "$deb" Depends | grep -Eq '(^|, *)libgles2([ ,]|$)'
+          sudo apt-get install -y --no-install-recommends "$deb"
           tool/linux/smoke.sh
 
       - name: Package and check Apple silicon and Intel applications

@@ -71,6 +71,11 @@ if [[ -z "$dependencies" ]]; then
   echo "Could not determine the bundle's shared library dependencies." >&2
   exit 1
 fi
+# The GTK graphics stack opens libGLESv2.so.2 at runtime. It is invisible
+# to dpkg-shlibdeps, and a minimal desktop can have EGL without GLES.
+if [[ ! "$dependencies" =~ (^|,[[:space:]]*)libgles2([[:space:]]|,|$) ]]; then
+  dependencies+=", libgles2"
+fi
 cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: shiori
 Version: $version
