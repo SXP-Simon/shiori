@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/downloads/subscription_download.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
 
@@ -22,23 +26,30 @@ class HlsDownloadManager extends ChangeNotifier {
     required StreamResolver resolver,
     required LocalShelfStore store,
     Dio? dio,
+    SubscriptionDownload? subscriptions,
     Future<Directory> Function()? rootDirProvider,
   }) : _resolver = resolver,
        _store = store,
-       _dio =
-           dio ??
-           Dio(
-             BaseOptions(
-               connectTimeout: const Duration(seconds: 15),
-               receiveTimeout: const Duration(seconds: 30),
-               followRedirects: true,
-             ),
-           ),
+       _subscriptions = subscriptions,
+       _ownsDio = dio == null,
+       _dio = dio ?? _mediaClient(subscriptions),
        _rootDirProvider = rootDirProvider;
 
+  static Dio _mediaClient(SubscriptionDownload? subscriptions) {
+    final options = BaseOptions(
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+      followRedirects: true,
+    );
+    return subscriptions?.legacyMediaClient(options) ?? Dio(options);
+  }
+
+  final SubscriptionDownload? _subscriptions;
   final StreamResolver _resolver;
   final LocalShelfStore _store;
   final Dio _dio;
+  final bool _ownsDio;
+  bool _disposed = false;
   final Future<Directory> Function()? _rootDirProvider;
   final _usesRelativePaths = defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -108,12 +119,20 @@ class HlsDownloadManager extends ChangeNotifier {
   }
 
   void _publish({bool progressOnly = false}) {
+    if (_disposed) return;
     if (!progressOnly) _changes.value++;
     notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _queue.clear();
+    for (final token in _cancelTokens.values) {
+      token.cancel();
+    }
+    if (_ownsDio) _dio.close(force: true);
+    _subscriptions?.dispose();
     _changes.dispose();
     super.dispose();
   }
@@ -493,7 +512,12 @@ class HlsDownloadManager extends ChangeNotifier {
   }
 
   String _episodeDirectoryName(DownloadTaskRecord task) {
-    final slug = task.animeSlug.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    // The dot separates Bangumi folders from every valid legacy slug, e.g.
+    // bgm:12 and the English catalogue's bgm_12 cannot overwrite each other.
+    final subject = bangumiIdFromSlug(task.animeSlug);
+    final slug = subject == null
+        ? task.animeSlug.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')
+        : 'bgm.$subject';
     return '${slug}_ep${task.episodeNumber}_${task.audio.name}';
   }
 
@@ -506,7 +530,7 @@ class HlsDownloadManager extends ChangeNotifier {
   }
 
   Future<void> _pumpQueue() async {
-    if (_runningWorker) return;
+    if (_disposed || _runningWorker) return;
     _runningWorker = true;
     try {
       while (_queue.isNotEmpty) {
@@ -534,16 +558,50 @@ class HlsDownloadManager extends ChangeNotifier {
     return dir;
   }
 
+  // Start the resolver as soon as the queue publishes "resolving". Putting
+  // this call in an async* body would defer it until after enqueue returned.
+  Future<List<HlsStreamSource>> _legacySources(
+    DownloadTaskRecord task,
+    CancelToken cancel,
+  ) async {
+    if (!SubscriptionDownload.isMainlandTask(task)) {
+      try {
+        final result = await Future.any<WatchSession?>([
+          _resolver.resolveWatch(
+            task.watchUrl,
+            lang: task.audio,
+            animeSlug: task.animeSlug,
+          ),
+          cancel.whenCancel.then<WatchSession?>((_) => null),
+        ]);
+        return result?.nativeSources ?? const [];
+      } catch (_) {
+        if (_subscriptions?.supports(task) != true) rethrow;
+      }
+    }
+    return const [];
+  }
+
+  Stream<(HlsStreamSource, String?)> _sourcesFor(
+    DownloadTaskRecord task,
+    CancelToken cancel,
+    List<HlsStreamSource> legacy,
+  ) async* {
+    for (final src in legacy) {
+      yield (src, null);
+    }
+    final subscriptions = _subscriptions;
+    if (subscriptions == null || cancel.isCancelled) return;
+    await for (final src in subscriptions.candidates(task, cancel)) {
+      yield src;
+    }
+  }
+
   Future<void> _executeDownload(DownloadTaskRecord initial) async {
     final cancelToken = CancelToken();
     _cancelTokens[initial.id] = cancelToken;
 
-    // Resolver calls have no cancel token. Don't block the next episode on
-    // them, but always wait for operations that can write to the cache.
-    Future<T?> resolveUntilCanceled<T>(Future<T?> result) =>
-        Future.any<T?>([result, cancelToken.whenCancel.then<T?>((_) => null)]);
-
-    void update(DownloadTaskRecord next, {bool persist = false}) {
+    void update(DownloadTaskRecord next) {
       // A late segment or subtitle must not resurrect a cancelled task.
       if (cancelToken.isCancelled || _cancelTokens[next.id] != cancelToken) {
         return;
@@ -556,198 +614,274 @@ class HlsDownloadManager extends ChangeNotifier {
         next.copyWith(updatedAtMs: DateTime.now().millisecondsSinceEpoch),
       );
       _publish(progressOnly: progressOnly);
-      if (persist) {
-        unawaited(_persist());
-      }
     }
 
+    bool usingSubscription = false;
     try {
       update(initial.copyWith(status: DownloadStatus.resolving));
-
-      final session = await resolveUntilCanceled(
-        _resolver.resolveWatch(
-          initial.watchUrl,
-          lang: initial.audio,
-          animeSlug: initial.animeSlug,
-        ),
-      );
-      if (session == null || cancelToken.isCancelled) return;
-      if (session.nativeSources.isEmpty) {
-        throw StateError('该集暂无可缓存的原生 HLS 直连流');
-      }
-
-      // Pick first native HLS source that yields a readable playlist.
-      HlsStreamSource? chosenSource;
-      String? mediaPlaylistUrl;
-      String? mediaPlaylistBody;
-
-      for (final src in session.nativeSources) {
-        final candidates = <String>[
-          src.m3u8Url,
-          for (var i = 0; i < src.altOrigins.length; i++)
-            if (src.alternateUrl(i) != null) src.alternateUrl(i)!,
-        ];
-        for (final url in candidates) {
-          try {
-            final resolved = await _fetchMediaPlaylist(
-              url,
-              headers: src.headers,
-              cancelToken: cancelToken,
-            );
-            chosenSource = src;
-            mediaPlaylistUrl = resolved.playlistUrl;
-            mediaPlaylistBody = resolved.body;
-            break;
-          } catch (_) {
-            if (cancelToken.isCancelled) return;
+      final legacy = await _legacySources(initial, cancelToken);
+      await for (final (source, sourceId) in _sourcesFor(
+        initial,
+        cancelToken,
+        legacy,
+      )) {
+        if (cancelToken.isCancelled) return;
+        usingSubscription = sourceId != null;
+        // Credential-free media requests never reuse the legacy pool. Revoking
+        // this site stops its transfers, without cancelling unrelated tasks.
+        final token = usingSubscription ? CancelToken() : cancelToken;
+        final client = usingSubscription
+            ? _subscriptions!.mediaClient(token)
+            : null;
+        void checkEnabled() {
+          if (sourceId != null &&
+              !_subscriptions!.library.isEnabled(sourceId)) {
+            token.cancel();
           }
         }
-        if (chosenSource != null) break;
-      }
 
-      if (chosenSource == null ||
-          mediaPlaylistUrl == null ||
-          mediaPlaylistBody == null) {
-        throw StateError('无法拉取该集的 HLS 播放列表');
-      }
-
-      final parsed = parseHlsMediaPlaylist(
-        mediaPlaylistBody,
-        Uri.parse(mediaPlaylistUrl),
-      );
-      if (parsed.segments.isEmpty) {
-        throw StateError('HLS 列表未包含视频分片');
-      }
-
-      final root = await _resolveStorageRoot();
-      if (cancelToken.isCancelled) return;
-      final taskDir = _episodeDirectory(root, initial);
-      _writers[initial.id] = Completer<void>();
-      var current = initial.copyWith(
-        status: DownloadStatus.downloading,
-        localDirPath: taskDir.path,
-        totalSegments: parsed.segments.length,
-        downloadedSegments: 0,
-        progress: 0,
-      );
-      // Record the directory before creating or replacing any files in it.
-      update(current);
-      await _persist();
-      if (cancelToken.isCancelled) return;
-      final type = FileSystemEntity.typeSync(taskDir.path, followLinks: false);
-      if (type == FileSystemEntityType.directory) {
-        await taskDir.delete(recursive: true);
-      } else if (type != FileSystemEntityType.notFound) {
-        throw FileSystemException('离线缓存路径不是普通目录', taskDir.path);
-      }
-      if (cancelToken.isCancelled) return;
-      await taskDir.create(recursive: true);
-      if (cancelToken.isCancelled) return;
-
-      final headers = chosenSource.headers;
-
-      // 1. Download auxiliary assets (encryption keys & init maps)
-      for (final aux in parsed.auxFiles) {
-        if (cancelToken.isCancelled) return;
-        final dest = '${taskDir.path}${Platform.pathSeparator}${aux.localName}';
-        await _downloadFile(
-          aux.remoteUrl,
-          dest,
-          headers: headers,
-          cancelToken: cancelToken,
-        );
-      }
-
-      // 2. Download segments with bounded concurrency (4 workers)
-      var doneCount = 0;
-      var totalBytes = 0;
-      var cursor = 0;
-      const concurrency = 4;
-
-      Future<void> worker() async {
-        while (true) {
-          if (cancelToken.isCancelled) return;
-          final idx = cursor++;
-          if (idx >= parsed.segments.length) return;
-          final seg = parsed.segments[idx];
-          final dest =
-              '${taskDir.path}${Platform.pathSeparator}${seg.localName}';
-          final size = await _downloadFile(
-            seg.remoteUrl,
-            dest,
-            headers: headers,
-            cancelToken: cancelToken,
-          );
-          doneCount++;
-          totalBytes += size;
-          if (doneCount == parsed.segments.length || doneCount % 3 == 0) {
-            current = current.copyWith(
-              downloadedSegments: doneCount,
-              bytesDownloaded: totalBytes,
-              progress: (doneCount / parsed.segments.length).clamp(0.0, 0.99),
-            );
-            update(current);
-          }
+        if (usingSubscription) {
+          _subscriptions!.library.addListener(checkEnabled);
+          unawaited(cancelToken.whenCancel.then((_) => token.cancel()));
+          checkEnabled();
         }
-      }
 
-      await Future.wait(List.generate(concurrency, (_) => worker()));
-      if (cancelToken.isCancelled) return;
-
-      // 3. Write rewritten local index.m3u8
-      final localPlaylistPath =
-          '${taskDir.path}${Platform.pathSeparator}$_playlistName';
-      await File(localPlaylistPath).writeAsString(parsed.rewrittenPlaylist);
-
-      // 4. Download WebVTT subtitles locally
-      final cachedSubs = <CachedSubtitle>[];
-      for (var i = 0; i < chosenSource.subtitles.length; i++) {
-        if (cancelToken.isCancelled) return;
-        final sub = chosenSource.subtitles[i];
         try {
-          final vtt =
-              sub.vttData ??
-              await resolveUntilCanceled(_resolver.fetchSubtitleVtt(sub.url));
-          if (cancelToken.isCancelled) return;
-          if (vtt != null && vtt.trim().isNotEmpty) {
-            final subPath =
-                '${taskDir.path}${Platform.pathSeparator}sub_$i.vtt';
-            await File(subPath).writeAsString(vtt);
-            cachedSubs.add(
-              CachedSubtitle(
-                label: sub.label,
-                lang: sub.lang,
-                localPath: subPath,
-              ),
-            );
-          }
-        } catch (_) {}
-      }
+          final urls = [
+            source.m3u8Url,
+            for (var i = 0; i < source.altOrigins.length; i++)
+              if (source.alternateUrl(i) case final String url) url,
+          ];
+          for (final url in urls) {
+            if (token.isCancelled) break;
+            final ParsedHlsMediaPlaylist parsed;
+            try {
+              final resolved = await _fetchMediaPlaylist(
+                url,
+                subscriptionClient: client,
+                headers: source.headers,
+                cancelToken: token,
+              );
+              parsed = parseHlsMediaPlaylist(
+                resolved.body,
+                Uri.parse(resolved.playlistUrl),
+              );
+              if (parsed.segments.isEmpty) continue;
+              if (usingSubscription) {
+                SubscriptionDownload.checkOffline(parsed.rewrittenPlaylist);
+                await _subscriptions!.checkFiles([
+                  for (final item in parsed.auxFiles) item.remoteUrl,
+                  for (final item in parsed.segments) item.remoteUrl,
+                ], token);
+              }
+            } catch (_) {
+              if (cancelToken.isCancelled) return;
+              continue;
+            }
 
-      current = current.copyWith(
-        status: DownloadStatus.completed,
-        progress: 1.0,
-        downloadedSegments: parsed.segments.length,
-        bytesDownloaded: totalBytes,
-        localPlaylistPath: localPlaylistPath,
-        subtitles: cachedSubs,
-        errorMessage: '',
-      );
-      update(current, persist: true);
-    } catch (e) {
+            try {
+              await _cacheEpisode(
+                initial,
+                source,
+                parsed,
+                update,
+                token,
+                sourceId: sourceId,
+                subscriptionClient: client,
+              );
+              if (token.isCancelled) break;
+              await _persist();
+              return;
+            } catch (error) {
+              if (cancelToken.isCancelled) return;
+              // Try the next site on a broken first batch. Do not silently
+              // redownload an episode after it has made meaningful progress.
+              if (!usingSubscription ||
+                  (error is! DioException && error is! SourceFailure) ||
+                  (_tasks[initial.id]?.downloadedSegments ?? 0) > 0) {
+                rethrow;
+              }
+            }
+          }
+        } finally {
+          if (usingSubscription) {
+            _subscriptions!.library.removeListener(checkEnabled);
+            token.cancel();
+            client?.close(force: true);
+          }
+        }
+      }
+      if (cancelToken.isCancelled) return;
+      throw StateError('该集暂无可缓存的原生 HLS 直连流');
+    } catch (error) {
       if (cancelToken.isCancelled) return;
       final latest = _tasks[initial.id] ?? initial;
       update(
         latest.copyWith(
           status: DownloadStatus.failed,
-          errorMessage: e.toString().replaceFirst('Bad state: ', ''),
+          errorMessage:
+              usingSubscription || SubscriptionDownload.isMainlandTask(initial)
+              ? error is FileSystemException
+                    ? 'FileSystemException'
+                    : '该集暂无可缓存的原生 HLS 直连流'
+              : error.toString().replaceFirst('Bad state: ', ''),
         ),
-        persist: true,
       );
+      // The last persisted active state already restores as interrupted if
+      // storage itself is unavailable.
+      try {
+        await _persist();
+      } catch (_) {}
     } finally {
       _writers.remove(initial.id)?.complete();
       _cancelTokens.remove(initial.id);
     }
+  }
+
+  Future<void> _cacheEpisode(
+    DownloadTaskRecord initial,
+    HlsStreamSource chosenSource,
+    ParsedHlsMediaPlaylist parsed,
+    void Function(DownloadTaskRecord) update,
+    CancelToken cancelToken, {
+    required String? sourceId,
+    required Dio? subscriptionClient,
+  }) async {
+    final root = await _resolveStorageRoot();
+    if (cancelToken.isCancelled) return;
+    final taskDir = _episodeDirectory(root, initial);
+    _writers[initial.id] ??= Completer<void>();
+    var current = initial.copyWith(
+      status: DownloadStatus.downloading,
+      localDirPath: taskDir.path,
+      totalSegments: parsed.segments.length,
+      downloadedSegments: 0,
+      progress: 0,
+    );
+    // Record the directory before creating or replacing any files in it.
+    update(current);
+    await _persist();
+    if (cancelToken.isCancelled) return;
+    final type = FileSystemEntity.typeSync(taskDir.path, followLinks: false);
+    if (type == FileSystemEntityType.directory) {
+      await taskDir.delete(recursive: true);
+    } else if (type != FileSystemEntityType.notFound) {
+      throw FileSystemException('离线缓存路径不是普通目录', taskDir.path);
+    }
+    if (cancelToken.isCancelled) return;
+    await taskDir.create(recursive: true);
+    if (cancelToken.isCancelled) return;
+
+    final headers = chosenSource.headers;
+    var totalBytes = 0;
+
+    // 1. Download auxiliary assets (encryption keys & init maps)
+    for (final aux in parsed.auxFiles) {
+      if (cancelToken.isCancelled) return;
+      final dest = '${taskDir.path}${Platform.pathSeparator}${aux.localName}';
+      totalBytes += await _downloadFile(
+        aux.remoteUrl,
+        dest,
+        mediaClient: subscriptionClient,
+        headers: headers,
+        cancelToken: cancelToken,
+      );
+    }
+
+    // 2. Download segments with bounded concurrency (4 workers)
+    var doneCount = 0;
+    var cursor = 0;
+    const concurrency = 4;
+
+    bool failed = false;
+    Future<void> worker() async {
+      while (!failed) {
+        if (cancelToken.isCancelled) return;
+        final idx = cursor++;
+        if (idx >= parsed.segments.length) return;
+        final seg = parsed.segments[idx];
+        final dest = '${taskDir.path}${Platform.pathSeparator}${seg.localName}';
+        final int size;
+        try {
+          size = await _downloadFile(
+            seg.remoteUrl,
+            dest,
+            mediaClient: subscriptionClient,
+            headers: headers,
+            cancelToken: cancelToken,
+          );
+        } catch (_) {
+          failed = true;
+          rethrow;
+        }
+        if (cancelToken.isCancelled) return;
+        doneCount++;
+        totalBytes += size;
+        if (doneCount == parsed.segments.length || doneCount % 3 == 0) {
+          current = current.copyWith(
+            downloadedSegments: doneCount,
+            bytesDownloaded: totalBytes,
+            progress: (doneCount / parsed.segments.length).clamp(0.0, 0.99),
+          );
+          update(current);
+        }
+      }
+    }
+
+    await Future.wait(List.generate(concurrency, (_) => worker()));
+    if (cancelToken.isCancelled) return;
+
+    // 3. Write rewritten local index.m3u8
+    final localPlaylistPath =
+        '${taskDir.path}${Platform.pathSeparator}$_playlistName';
+    await File(localPlaylistPath).writeAsString(parsed.rewrittenPlaylist);
+    totalBytes += utf8.encode(parsed.rewrittenPlaylist).length;
+
+    // 4. Download WebVTT subtitles locally
+    final cachedSubs = <CachedSubtitle>[];
+    for (var i = 0; i < chosenSource.subtitles.length; i++) {
+      if (cancelToken.isCancelled) return;
+      final sub = chosenSource.subtitles[i];
+      try {
+        final vtt =
+            sub.vttData ??
+            (sourceId == null
+                ? await Future.any<String?>([
+                    _resolver.fetchSubtitleVtt(sub.url),
+                    cancelToken.whenCancel.then<String?>((_) => null),
+                  ])
+                : await _subscriptions!.library.subtitle(
+                    sourceId,
+                    sub.url,
+                    cancelToken: cancelToken,
+                  ));
+        if (cancelToken.isCancelled) return;
+        if (vtt != null && vtt.trim().isNotEmpty) {
+          final subPath = '${taskDir.path}${Platform.pathSeparator}sub_$i.vtt';
+          await File(subPath).writeAsString(vtt);
+          totalBytes += utf8.encode(vtt).length;
+          cachedSubs.add(
+            CachedSubtitle(
+              label: sub.label,
+              lang: sub.lang,
+              localPath: subPath,
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+
+    if (cancelToken.isCancelled) return;
+    current = current.copyWith(
+      status: DownloadStatus.completed,
+      progress: 1.0,
+      downloadedSegments: parsed.segments.length,
+      bytesDownloaded: totalBytes,
+      localPlaylistPath: localPlaylistPath,
+      subtitles: cachedSubs,
+      errorMessage: '',
+    );
+    update(current);
   }
 
   Future<({String playlistUrl, String body})> _fetchMediaPlaylist(
@@ -755,26 +889,40 @@ class HlsDownloadManager extends ChangeNotifier {
     required Map<String, String> headers,
     required CancelToken cancelToken,
     Set<Uri>? parents,
+    Dio? subscriptionClient,
   }) async {
     final seen = parents ?? <Uri>{};
     if (!seen.add(Uri.parse(url)) || seen.length > 12) {
       throw StateError('Invalid HLS playlist chain');
     }
-    final res = await _dio.get<String>(
-      url,
-      cancelToken: cancelToken,
-      options: Options(headers: headers, responseType: ResponseType.plain),
-    );
-    final body = res.data ?? '';
+    final String body;
+    final Uri base;
+    if (subscriptionClient == null) {
+      final res = await _dio.get<String>(
+        url,
+        cancelToken: cancelToken,
+        options: Options(headers: headers, responseType: ResponseType.plain),
+      );
+      body = res.data ?? '';
+      base = res.redirects.fold<Uri>(
+        Uri.parse(url),
+        (current, hop) => current.resolveUri(hop.location),
+      );
+    } else {
+      final res = await SubscriptionDownload.playlist(
+        subscriptionClient,
+        url,
+        headers,
+        cancelToken,
+      );
+      body = res.body;
+      base = res.uri;
+    }
     if (!body.contains('#EXTM3U')) {
       throw StateError('Invalid HLS playlist');
     }
 
     // Relative variants, keys and segments belong to the redirected location.
-    final base = res.redirects.fold<Uri>(
-      Uri.parse(url),
-      (current, hop) => current.resolveUri(hop.location),
-    );
     // If this is a master playlist, select the highest-bandwidth stream variant.
     if (body.contains('#EXT-X-STREAM-INF')) {
       final variantUrl = selectBestHlsVariant(body, base);
@@ -784,6 +932,7 @@ class HlsDownloadManager extends ChangeNotifier {
           headers: headers,
           cancelToken: cancelToken,
           parents: seen,
+          subscriptionClient: subscriptionClient,
         );
       }
     }
@@ -793,6 +942,7 @@ class HlsDownloadManager extends ChangeNotifier {
   Future<int> _downloadFile(
     String url,
     String savePath, {
+    Dio? mediaClient,
     required Map<String, String> headers,
     required CancelToken cancelToken,
   }) async {
@@ -800,20 +950,42 @@ class HlsDownloadManager extends ChangeNotifier {
     for (var attempt = 0; attempt < 3; attempt++) {
       if (cancelToken.isCancelled) return 0;
       try {
-        await _dio.download(
-          url,
-          savePath,
-          // Cleanup belongs to the manager. A late cancellation callback
-          // must not unlink a new attempt's segment at the same path.
-          deleteOnError: false,
-          cancelToken: cancelToken,
-          options: Options(headers: headers),
-        );
+        Future<Response<dynamic>> download(String target) =>
+            (mediaClient ?? _dio).download(
+              target,
+              savePath,
+              // Cleanup belongs to the manager. A late cancellation callback
+              // must not unlink a new attempt's segment at the same path.
+              deleteOnError: false,
+              cancelToken: cancelToken,
+              options: Options(headers: headers),
+            );
+        final response = mediaClient == null
+            ? await download(url)
+            : (await SubscriptionDownload.sameOrigin(url, download)).response;
         // One asynchronous stat per segment. Missing files must be retried.
-        return await File(savePath).length();
+        final size = await File(savePath).length();
+        if (mediaClient != null) {
+          final type =
+              response.headers.value('content-type')?.toLowerCase() ?? '';
+          if (size == 0 ||
+              type.contains('text/html') ||
+              type.contains('application/json')) {
+            throw const SourceFailure(SourceIssue.invalid);
+          }
+        }
+        return size;
       } catch (e) {
         lastError = e;
-        if (cancelToken.isCancelled) rethrow;
+        if (cancelToken.isCancelled || attempt == 2 || e is SourceFailure) {
+          rethrow;
+        }
+        if (mediaClient != null && e is DioException) {
+          final status = e.response?.statusCode;
+          if (e.error is SourceFailure || status != null && status < 500) {
+            rethrow;
+          }
+        }
         await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
       }
     }

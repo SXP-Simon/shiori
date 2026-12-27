@@ -1,0 +1,316 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/sources/source_http.dart';
+import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/watch_network.dart';
+
+/// Independent of the viewing session. Retry searches for this episode again
+/// instead of storing expiring media URLs or consulting playback failures.
+class SubscriptionDownload {
+  SubscriptionDownload(this.library, this.network, {PublicSourceReader? reader})
+    : _reader = reader ?? PublicSourceReader();
+
+  final SourceLibrary library;
+  final WatchNetwork network;
+  final PublicSourceReader _reader;
+
+  /// The legacy resolver follows redirects to CDNs outside 9anime.ms.
+  Dio legacyMediaClient(BaseOptions options) {
+    return Dio(options)
+      ..httpClientAdapter = IOHttpClientAdapter(
+        createHttpClient: () {
+          return HttpClient()
+            ..findProxy = (url) {
+              if (network.playbackProxy != null && url.isScheme('https')) {
+                return 'PROXY ${network.address}';
+              }
+              return network.findProxyFromEnvironment(url, null);
+            };
+        },
+      );
+  }
+
+  bool supports(DownloadTaskRecord task) {
+    if (task.audio != AudioTrack.sub || library.enabledCount == 0) return false;
+    if (!isMainlandTask(task)) return true;
+    final parsed = bangumiWatch(task.watchUrl);
+    return parsed != null &&
+        bangumiIdFromSlug(task.animeSlug) == parsed.subject &&
+        parsed.number == task.episodeNumber;
+  }
+
+  /// Keep malformed internal links away from both network resolvers.
+  static bool isMainlandTask(DownloadTaskRecord task) =>
+      task.animeSlug.startsWith('bgm:') ||
+      Uri.tryParse(task.watchUrl)?.isScheme('shiori') == true;
+
+  Stream<(HlsStreamSource, String)> candidates(
+    DownloadTaskRecord task,
+    CancelToken token,
+  ) async* {
+    if (!supports(task)) return;
+    final revision = library.revision;
+    final titles = {task.enTitle, task.jpTitle}..remove('');
+    final attempted = <(String, String?, String?)>{};
+    final clock = Stopwatch()..start();
+    await for (final batch
+        in library
+            .search(
+              titles.toList(),
+              subjectKey: task.animeSlug,
+              cancelToken: token,
+            )
+            .timeout(
+              const Duration(seconds: 24),
+              onTimeout: (sink) => sink.close(),
+            )) {
+      if (token.isCancelled ||
+          revision != library.revision ||
+          batch.failure?.issue == SourceIssue.offline) {
+        return;
+      }
+      for (final road in batch.roads) {
+        if (token.isCancelled ||
+            clock.elapsed.inSeconds >= 45 ||
+            revision != library.revision) {
+          return;
+        }
+        if (!road.episodes.containsKey(task.episodeNumber) ||
+            !library.isEnabled(road.sourceId)) {
+          continue;
+        }
+        try {
+          final media = await library.resolve(
+            road,
+            task.episodeNumber,
+            cancelToken: token,
+            hlsOnly: true,
+          );
+          if (!token.isCancelled &&
+              revision == library.revision &&
+              attempted.add((
+                media.m3u8Url,
+                media.headers['Referer'],
+                media.headers['User-Agent'],
+              ))) {
+            yield (media, road.sourceId);
+          }
+        } on SourceFailure catch (e) {
+          if (e.issue == SourceIssue.offline ||
+              e.issue == SourceIssue.cancelled) {
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  /// Reject a bad playlist before creating files or starting workers, so
+  /// other approved sites can still provide this episode.
+  Future<void> checkFiles(Iterable<String> urls, CancelToken token) async {
+    final origins = <String, Uri>{};
+    for (final raw in urls) {
+      final uri = publicSourceUri(raw);
+      origins[uri.host] = uri;
+      if (origins.length > 32) throw const SourceFailure(SourceIssue.blocked);
+    }
+    for (int i = 0; i < origins.length; i += 4) {
+      if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
+      await Future.wait(
+        origins.values
+            .skip(i)
+            .take(4)
+            .map((uri) => _reader.checkMedia(uri, token)),
+      );
+    }
+  }
+
+  /// Each transfer has its own credential-free connection pool. Redirects
+  /// cannot turn a user-supplied playlist into LAN requests.
+  Dio mediaClient(CancelToken token) {
+    final checked = <String, Future<void>>{};
+    final dio =
+        Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 20),
+              followRedirects: false,
+              maxRedirects: 0,
+              receiveDataWhenStatusError: false,
+              validateStatus: (code) => code == 200,
+            ),
+          )
+          ..httpClientAdapter = IOHttpClientAdapter(
+            createHttpClient: _reader.createHttpClient,
+          );
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (o, h) async {
+          try {
+            final uri = publicSourceUri(o.uri.toString());
+            o.headers.removeWhere(
+              (k, v) =>
+                  !sourceHeaderNames.contains(k.toLowerCase()) ||
+                  v is! String ||
+                  !validSourceHeader(v),
+            );
+            for (final e in o.headers.entries) {
+              if (['origin', 'referer'].contains(e.key.toLowerCase())) {
+                publicSourceUri(e.value as String);
+              }
+            }
+            o.followRedirects = false;
+            o.maxRedirects = 0;
+            if (checked.length >= 32 && !checked.containsKey(uri.host)) {
+              throw const SourceFailure(SourceIssue.blocked);
+            }
+            await (checked[uri.host] ??= _reader.checkMedia(uri, token));
+            if (token.isCancelled) {
+              throw const SourceFailure(SourceIssue.cancelled);
+            }
+            h.next(o);
+          } catch (error) {
+            h.reject(
+              DioException(requestOptions: o, error: sourceFailure(error)),
+            );
+          }
+        },
+      ),
+    );
+    return dio;
+  }
+
+  /// Media endpoints sometimes redirect to a versioned path. Re-run the
+  /// normal request checks on each hop and never forward headers off-site.
+  static Future<({Uri uri, T response})> sameOrigin<T>(
+    String url,
+    Future<T> Function(String url) fetch,
+  ) async {
+    var uri = publicSourceUri(url);
+    final visited = <Uri>{};
+    while (visited.length < 4 && visited.add(uri)) {
+      try {
+        return (uri: uri, response: await fetch(uri.toString()));
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        if (!const {301, 302, 303, 307, 308}.contains(status)) rethrow;
+        final location = error.response?.headers.value('location');
+        if (location == null) break;
+        final next = publicSourceUri(location, base: uri);
+        if (next.origin != uri.origin) break;
+        uri = next;
+      }
+    }
+    throw const SourceFailure(SourceIssue.blocked);
+  }
+
+  /// VOD playlists are small text. Do not buffer a video on a mislabeled URL.
+  static Future<({Uri uri, String body})> playlist(
+    Dio client,
+    String url,
+    Map<String, String> headers,
+    CancelToken token,
+  ) async {
+    final res = await sameOrigin(
+      url,
+      (url) => client.get<ResponseBody>(
+        url,
+        cancelToken: token,
+        options: Options(headers: headers, responseType: ResponseType.stream),
+      ),
+    );
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in res.response.data!.stream) {
+      if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
+      if (bytes.length + chunk.length > PublicSourceReader.maxBytes) {
+        throw const SourceFailure(SourceIssue.invalid);
+      }
+      bytes.add(chunk);
+    }
+    final body = utf8.decode(bytes.takeBytes()).trim();
+    if (!RegExp(r'^#EXTM3U\r?\n').hasMatch(body) ||
+        body.contains(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'))) {
+      throw const SourceFailure(SourceIssue.invalid);
+    }
+    // A video-only rendition must not silently lose its separate audio or
+    // subtitle playlist. Try another approved site instead.
+    int lines = 0;
+    for (final line in const LineSplitter().convert(body)) {
+      if (++lines > 36000 || line.length > 8192) {
+        throw const SourceFailure(SourceIssue.invalid);
+      }
+      if (line.startsWith('#EXT-X-MEDIA:') && line.contains('URI=')) {
+        throw const SourceFailure(SourceIssue.unsupported);
+      }
+    }
+    return (uri: res.uri, body: body);
+  }
+
+  /// Offline playback must never require the network. Reject incomplete live
+  /// windows, remote references and tags the cache cannot rewrite faithfully.
+  static void checkOffline(String playlist) {
+    final uriAttribute = RegExp(r'URI\s*=', caseSensitive: false);
+    final segment = RegExp(r'^seg_\d+\.(ts|mp4|m4s)$');
+    const unsupported = SourceFailure(SourceIssue.unsupported);
+    const invalid = SourceFailure(SourceIssue.invalid);
+    bool expectSegment = false, endList = false;
+    int count = 0;
+    for (final raw in const LineSplitter().convert(playlist)) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (line.contains('://') || line.contains(r'{$')) throw unsupported;
+      if (line.startsWith('#')) {
+        if (line.startsWith('#EXTINF:')) {
+          if (expectSegment || endList) throw invalid;
+          expectSegment = true;
+        }
+        if (line == '#EXT-X-ENDLIST') endList = true;
+        final hasUri = uriAttribute.hasMatch(line);
+        if ((line.startsWith('#EXT-X-MAP:') ||
+                line.startsWith('#EXT-X-KEY:') &&
+                    !line.contains('METHOD=NONE')) &&
+            !hasUri) {
+          throw invalid;
+        }
+        if (hasUri) {
+          if (!line.startsWith('#EXT-X-KEY:') &&
+              !line.startsWith('#EXT-X-MAP:')) {
+            throw unsupported;
+          }
+          final safe = line.replaceFirst(
+            RegExp(r'URI="(?:key_\d+\.bin|map_\d+\.mp4)"'),
+            '',
+          );
+          if (uriAttribute.hasMatch(safe)) throw unsupported;
+        }
+        if (line.startsWith('#EXT-X-BYTERANGE') ||
+            line.contains('BYTERANGE=') ||
+            line.startsWith('#EXT-X-STREAM-INF:') ||
+            line.startsWith('#EXT-X-I-FRAMES-ONLY') ||
+            line.startsWith('#EXT-X-KEY:') &&
+                !RegExp(
+                  r'(^|[,:])METHOD=(?:NONE|AES-128)(?:,|$)',
+                ).hasMatch(line)) {
+          throw unsupported;
+        }
+      } else if (!segment.hasMatch(line) || !expectSegment || endList) {
+        throw invalid;
+      } else {
+        count++;
+        expectSegment = false;
+      }
+    }
+    if (!endList || expectSegment || count == 0) throw invalid;
+  }
+
+  void dispose() => _reader.close();
+}

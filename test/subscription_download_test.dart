@@ -1,0 +1,666 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/downloads/hls_download_manager.dart';
+import 'package:shiori/data/downloads/subscription_download.dart';
+import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/sources/source_http.dart';
+import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/watch_network.dart';
+
+import 'sources/fixtures.dart';
+
+const _master = '''#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=250000
+low/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2400000
+high/index.m3u8?sig=fake-secret
+''';
+const _media = '''#EXTM3U
+#EXT-X-TARGETDURATION:5
+#EXT-X-MAP:URI="../init.mp4?sig=fake-secret"
+#EXTINF:4,
+../segments/01.m4s?sig=fake-secret
+#EXTINF:3,
+02.m4s
+#EXT-X-ENDLIST
+''';
+const _vtt = 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n星路\n';
+String _single(String segment) =>
+    '#EXTM3U\n#EXTINF:4,\n$segment\n#EXT-X-ENDLIST';
+
+class _Legacy extends StreamResolver {
+  int lookups = 0, tracks = 0;
+  bool serve = false;
+
+  @override
+  Future<WatchSession> resolveWatch(
+    String watchUrl, {
+    AudioTrack lang = AudioTrack.sub,
+    String animeSlug = '',
+  }) async {
+    lookups++;
+    if (!serve) throw StateError('No source available');
+    return WatchSession(
+      animeSlug: animeSlug,
+      watchUrl: watchUrl,
+      enTitle: testName,
+      jpTitle: '',
+      episodeNumber: 1,
+      episodeTitle: 'EP 1',
+      lang: lang,
+      nativeSources: const [
+        HlsStreamSource(
+          id: 'legacy',
+          name: 'English',
+          m3u8Url: 'https://legacy.example/show.m3u8',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<String?> fetchSubtitleVtt(String vttUrl) async {
+    tracks++;
+    return null;
+  }
+}
+
+typedef _Response =
+    FutureOr<ResponseBody> Function(Uri uri, Future<void>? cancel);
+
+/// A final-hop adapter only. Real Dio interceptors, streams, file writes and
+/// cache restoration run without making requests to external hosts.
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.reply);
+  final _Response reply;
+  final requests = <RequestOptions>[];
+  bool closed = false;
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    return reply(options.uri, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) => closed = true;
+}
+
+class _Subscriptions extends SubscriptionDownload {
+  _Subscriptions(
+    super.library,
+    super.network,
+    this.reply, {
+    required super.reader,
+  });
+  final _Response reply;
+  final clients = <_Adapter>[];
+  List<RequestOptions> get requests =>
+      clients.expand((e) => e.requests).toList();
+
+  @override
+  Dio mediaClient(CancelToken token) {
+    final client = super.mediaClient(token);
+    final adapter = _Adapter(reply);
+    clients.add(adapter);
+    client.httpClientAdapter.close();
+    client.httpClientAdapter = adapter;
+    return client;
+  }
+}
+
+Object _siteReply(
+  SourceRequest request,
+  CancelToken _,
+) => switch (request.uri.path) {
+  '/search' => searchHtml(),
+  '/detail/10' => roadHtml(),
+  '/ep/1' =>
+    '<video src="https://edge.example/hls/master.m3u8?sig=fake-secret"><track label="中文" srclang="zh" src="/captions/zh.vtt"></video>',
+  '/captions/zh.vtt' => _vtt,
+  _ => throw StateError('Unknown fixture page'),
+};
+ResponseBody _reply(Uri uri, Future<void>? _) => switch (uri.path) {
+  '/hls/master.m3u8' => ResponseBody.fromString(_master, 200),
+  '/hls/high/index.m3u8' => ResponseBody.fromString(_media, 200),
+  '/hls/init.mp4' => ResponseBody.fromString('init', 200),
+  '/hls/segments/01.m4s' => ResponseBody.fromString('one', 200),
+  '/hls/high/02.m4s' => ResponseBody.fromString('two', 200),
+  _ => ResponseBody.fromString('', 404),
+};
+
+class _Lab {
+  final store = LocalShelfStore();
+  final root = Directory.systemTemp.createTempSync('shiori-sub-download-');
+  final site = SourceFixture(_siteReply);
+  final legacy = _Legacy();
+  late final SourceLibrary sources;
+  late final _Subscriptions subscriptions;
+  late final HlsDownloadManager manager;
+  final legacyAdapter = _Adapter(
+    (uri, _) => uri.path.endsWith('.m3u8')
+        ? ResponseBody.fromString(_single('legacy.ts'), 200)
+        : ResponseBody.fromString('english', 200),
+  );
+
+  Future<void> open({_Response reply = _reply}) async {
+    await store.init();
+    sources = await installed(
+      site,
+      xpathRule()..['userAgent'] = 'Shiori fixture',
+    );
+    final network = WatchNetwork()
+      ..configure('proxy.example:8181', {NetworkService.nineAnime});
+    subscriptions = _Subscriptions(
+      sources,
+      network,
+      reply,
+      reader: PublicSourceReader(
+        lookup: (host) async => [
+          InternetAddress('93.184.216.34'),
+          if (host == 'internal.example') InternetAddress('192.168.1.1'),
+        ],
+      ),
+    );
+    manager = HlsDownloadManager(
+      resolver: legacy,
+      store: store,
+      subscriptions: subscriptions,
+      rootDirProvider: () async => root,
+      dio: Dio()..httpClientAdapter = legacyAdapter,
+    );
+    addTearDown(() async {
+      manager.dispose();
+      sources.dispose();
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+  }
+
+  Future<DownloadTaskRecord> enqueue({
+    String slug = 'bgm:12',
+    String? url,
+    AudioTrack audio = AudioTrack.sub,
+  }) => manager.enqueueEpisode(
+    animeSlug: slug,
+    infoUrl: 'https://bgm.tv/subject/12',
+    enTitle: testName,
+    jpTitle: '',
+    posterUrl: '',
+    episode: EpisodeItem(
+      number: 1,
+      title: 'EP 1',
+      watchUrl: url ?? bangumiWatchUrl(12, 100, 1),
+      hasDub: true,
+    ),
+    audio: audio,
+  );
+
+  Future<DownloadTaskRecord> finish(DownloadTaskRecord task) async {
+    for (int i = 0; i < 500; i++) {
+      final row = store
+          .loadDownloads()
+          .where((r) => r.id == task.id)
+          .firstOrNull;
+      if (row != null && !row.isActive) return row;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    throw TimeoutException('Task did not finish');
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  // Opt-in decoder integration. Both video and individual fragments are
+  // generated locally. FFmpeg only has the file protocol during verification.
+  if (const bool.fromEnvironment('SHIORI_HLS_FFMPEG')) {
+    for (final format in ['mpegts', 'fmp4']) {
+      test(
+        'offline H.264 $format decodes every generated frame unchanged',
+        () async {
+          final lab = _Lab();
+          final origin = await Directory.fromUri(
+            lab.root.uri.resolve('generated/'),
+          ).create();
+          const name = 'master.m3u8';
+          final made = await Process.run('ffmpeg', [
+            '-loglevel',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            'testsrc2=size=320x180:rate=24',
+            '-t',
+            '3',
+            '-an',
+            '-c:v',
+            'libx264',
+            '-threads',
+            '1',
+            '-preset',
+            'ultrafast',
+            '-g',
+            '24',
+            '-sc_threshold',
+            '0',
+            '-pix_fmt',
+            'yuv420p',
+            '-f',
+            'hls',
+            '-hls_time',
+            '1',
+            '-hls_playlist_type',
+            'vod',
+            '-hls_segment_type',
+            format,
+            name,
+          ], workingDirectory: origin.path);
+          expect(made.exitCode, 0, reason: made.stderr.toString());
+          Future<String> decode(String path) async {
+            final result = await Process.run('ffmpeg', [
+              '-loglevel',
+              'error',
+              '-protocol_whitelist',
+              'file',
+              '-threads',
+              '1',
+              '-i',
+              path,
+              '-map',
+              '0:v:0',
+              '-f',
+              'framecrc',
+              '-',
+            ]);
+            expect(result.exitCode, 0, reason: result.stderr.toString());
+            final frames = result.stdout
+                .toString()
+                .split('\n')
+                .where((l) => l.startsWith('0,'))
+                .toList();
+            expect(frames, hasLength(72));
+            return frames.join('\n');
+          }
+
+          await lab.open(
+            reply: (uri, _) async {
+              final part = File.fromUri(
+                origin.uri.resolve(uri.pathSegments.last),
+              );
+              return ResponseBody.fromBytes(await part.readAsBytes(), 200);
+            },
+          );
+          final expected = await decode(
+            File.fromUri(origin.uri.resolve(name)).path,
+          );
+          final done = await lab.finish(await lab.enqueue());
+          expect(done.status, DownloadStatus.completed);
+          expect(done.totalSegments, 3);
+          await lab.sources.remove(lab.sources.entries.single.id);
+          await origin.delete(recursive: true);
+          expect(await decode(done.localPlaylistPath), expected);
+        },
+      );
+    }
+  }
+
+  test(
+    'resolve a real source rule, stream nested relative HLS files and reopen with all sites disabled',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      final done = await lab.finish(await lab.enqueue());
+      expect(done.status, DownloadStatus.completed);
+      expect(done.totalSegments, 2);
+      expect(done.downloadedSegments, 2);
+      expect(lab.legacy.lookups, 0);
+      expect(lab.legacy.tracks, 0);
+      expect(lab.legacyAdapter.requests, isEmpty);
+      expect(lab.site.requests.map((r) => r.uri.path), [
+        '/search',
+        '/detail/10',
+        '/ep/1',
+        '/captions/zh.vtt',
+      ]);
+      expect(
+        lab.subscriptions.requests.map((r) => r.uri.path),
+        unorderedEquals([
+          '/hls/master.m3u8',
+          '/hls/high/index.m3u8',
+          '/hls/init.mp4',
+          '/hls/segments/01.m4s',
+          '/hls/high/02.m4s',
+        ]),
+      );
+      for (final req in lab.subscriptions.requests) {
+        expect(req.uri.host, 'edge.example');
+        expect(req.headers['user-agent'], 'Shiori fixture');
+        expect(req.headers['referer'], 'https://a.example/');
+        expect(req.headers.containsKey('authorization'), isFalse);
+        expect(req.followRedirects, isFalse);
+      }
+      final index = File(done.localPlaylistPath);
+      final actualBytes = index.parent.listSync().whereType<File>().fold<int>(
+        0,
+        (sum, f) => sum + f.lengthSync(),
+      );
+      expect(done.bytesDownloaded, actualBytes);
+      expect(lab.manager.totalCachedBytes, actualBytes);
+      final body = await index.readAsString();
+      expect(body, contains('URI="map_0.mp4"'));
+      expect(body, contains('seg_00000.m4s'));
+      expect(body, contains('seg_00001.m4s'));
+      expect(body, isNot(contains('fake-secret')));
+      expect(body, isNot(contains('https://')));
+      expect(
+        DownloadTaskRecord.encodeList([done]),
+        isNot(contains('fake-secret')),
+      );
+      expect(await File(done.subtitles.single.localPath).readAsString(), _vtt);
+      for (final e in {
+        'map_0.mp4': 'init',
+        'seg_00000.m4s': 'one',
+        'seg_00001.m4s': 'two',
+      }.entries) {
+        expect(
+          await File.fromUri(index.uri.resolve(e.key)).readAsString(),
+          e.value,
+        );
+      }
+
+      await lab.sources.remove(lab.sources.entries.single.id);
+      final offline = HlsDownloadManager(
+        resolver: lab.legacy,
+        store: lab.store,
+        rootDirProvider: () async => lab.root,
+      );
+      addTearDown(offline.dispose);
+      await offline.loadPersisted();
+      final restored = offline.completedTaskFor(
+        slug: 'bgm:12',
+        episodeNumber: 1,
+        audio: AudioTrack.sub,
+      );
+      expect(restored?.localPlaylistPath, index.path);
+      expect(offline.cachedEpisodesFor('bgm:12', AudioTrack.sub), {1});
+      expect(lab.legacy.lookups, 0);
+      await offline.deleteTask(done.id);
+      expect(index.existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'private URLs, mixed DNS, unsupported tags, redirects and live media fail before writing segments',
+    () async {
+      for (final sample in [
+        _single('https://127.0.0.1/secret.ts'),
+        _single('https://internal.example/secret.ts'),
+        _single('file:///local/home.ts'),
+        _single('http://edge.example/unsafe.ts'),
+        _single('ok.ts').replaceFirst('#EXT-X-ENDLIST', ''),
+        _single(
+          'ok.ts',
+        ).replaceFirst('#EXTINF:4,', '#EXTINF:4,\n#EXT-X-BYTERANGE:128'),
+        _single(
+          'ok.ts',
+        ).replaceFirst('#EXTINF:4,', '#EXT-X-PART:URI="evil.ts"\n#EXTINF:4,'),
+        _single('ok.ts').replaceFirst(
+          '#EXTINF:4,',
+          '#EXT-X-MAP:URI="https://internal.example/m.mp4"\n#EXTINF:4,',
+        ),
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://internal.example/variant',
+        '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo.m3u8',
+        '<html>challenge</html>',
+        'redirect',
+        'large',
+      ]) {
+        SharedPreferences.setMockInitialValues({});
+        final lab = _Lab();
+        await lab.open(
+          reply: (_, _) => switch (sample) {
+            'redirect' => ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': ['https://internal.example/vod'],
+              },
+            ),
+            'large' => ResponseBody.fromBytes(
+              Uint8List(PublicSourceReader.maxBytes + 1),
+              200,
+            ),
+            _ => ResponseBody.fromString(sample, 200),
+          },
+        );
+        final done = await lab.finish(await lab.enqueue());
+        expect(done.status, DownloadStatus.failed, reason: sample);
+        expect(done.errorMessage, isNot(contains('fake-secret')));
+        expect(lab.subscriptions.requests, hasLength(1), reason: sample);
+        expect(lab.root.listSync(), isEmpty, reason: sample);
+        expect(lab.legacyAdapter.requests, isEmpty);
+      }
+    },
+  );
+
+  test(
+    'same-site redirects are rechecked and relative links use the final directory',
+    () async {
+      final lab = _Lab();
+      ResponseBody hop(String location) => ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [location],
+        },
+      );
+      await lab.open(
+        reply: (uri, _) => switch (uri.path) {
+          '/hls/master.m3u8' => hop('../library/index.m3u8'),
+          '/library/index.m3u8' => ResponseBody.fromString(
+            _single('part.ts'),
+            200,
+          ),
+          '/library/part.ts' => hop('/actual/file.ts?sig=fake-secret'),
+          '/actual/file.ts' => ResponseBody.fromString('media', 200),
+          _ => ResponseBody.fromString('', 404),
+        },
+      );
+      final done = await lab.finish(await lab.enqueue());
+      expect(done.status, DownloadStatus.completed);
+      expect(lab.subscriptions.requests.map((r) => r.uri.path), [
+        '/hls/master.m3u8',
+        '/library/index.m3u8',
+        '/library/part.ts',
+        '/actual/file.ts',
+      ]);
+      final file = File.fromUri(
+        File(done.localPlaylistPath).uri.resolve('seg_00000.ts'),
+      );
+      expect(await file.readAsString(), 'media');
+    },
+  );
+
+  test(
+    'unavailable first segment tries another channel and never stores that URL',
+    () async {
+      final lab = _Lab();
+      await lab.open(
+        reply: (uri, cancel) {
+          if (uri.path == '/bad.m3u8') {
+            return ResponseBody.fromString(_single('/bad.ts'), 200);
+          }
+          if (uri.path == '/bad.ts') {
+            return ResponseBody.fromString('<html>Denied</html>', 403);
+          }
+          return _reply(uri, cancel);
+        },
+      );
+      lab.site.reply = (req, token) => switch (req.uri.path) {
+        '/detail/10' =>
+          roadHtml(
+                id: 'x',
+                name: 'Unavailable',
+                contents: '<a href="/bad">1</a>',
+              ) +
+              roadHtml(),
+        '/bad' => '<video src="https://edge.example/bad.m3u8"></video>',
+        _ => _siteReply(req, token),
+      };
+      final done = await lab.finish(await lab.enqueue());
+      expect(done.status, DownloadStatus.completed);
+      expect(lab.subscriptions.clients, hasLength(2));
+      expect(
+        lab.subscriptions.requests.where((r) => r.uri.path == '/bad.ts'),
+        hasLength(1),
+      );
+      expect(
+        await File(done.localPlaylistPath).readAsString(),
+        isNot(contains('bad')),
+      );
+    },
+  );
+
+  test(
+    'cancel a pending source search without blocking the next download',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      final pending = Completer<void>();
+      lab.site.reply = (req, token) async {
+        pending.complete();
+        await token.whenCancel;
+        throw const SourceFailure(SourceIssue.cancelled);
+      };
+      final row = await lab.enqueue();
+      await pending.future;
+      await lab.manager.cancelTask(row.id);
+      expect((await lab.finish(row)).status, DownloadStatus.canceled);
+      lab.legacy.serve = true;
+      final next = await lab.enqueue(
+        slug: 'english',
+        url: 'https://legacy.example/watch',
+      );
+      expect((await lab.finish(next)).status, DownloadStatus.completed);
+      expect(lab.site.tokens.single.isCancelled, isTrue);
+      expect(lab.subscriptions.requests, isEmpty);
+    },
+  );
+
+  for (final revoke in [true, false]) {
+    test(
+      revoke
+          ? 'revoking a source interrupts its transfer'
+          : 'cancelling an active segment prevents late writes',
+      () async {
+        final lab = _Lab();
+        final started = Completer<void>(), aborted = Completer<void>();
+        await lab.open(
+          reply: (uri, cancel) async {
+            if (uri.path.endsWith('m3u8')) {
+              return ResponseBody.fromString(_single('segment.ts'), 200);
+            }
+            started.complete();
+            await cancel!;
+            aborted.complete();
+            throw const SourceFailure(SourceIssue.cancelled);
+          },
+        );
+        final row = await lab.enqueue();
+        await started.future.timeout(const Duration(seconds: 5));
+        if (revoke) {
+          await lab.sources.setEnabled(lab.sources.entries.single.id, false);
+        } else {
+          await lab.manager.cancelTask(row.id);
+        }
+        await aborted.future.timeout(const Duration(seconds: 5));
+        final done = await lab.finish(row);
+        expect(
+          done.status,
+          revoke ? DownloadStatus.failed : DownloadStatus.canceled,
+        );
+        expect(lab.manager.completedCount, 0);
+        await lab.manager.deleteTask(row.id);
+        expect(lab.root.listSync(), isEmpty);
+      },
+    );
+  }
+
+  test(
+    'invalid Bangumi IDs or mismatched episode links never reach a site or the English resolver',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      for (final link in [
+        bangumiWatchUrl(10, 123, 1),
+        bangumiWatchUrl(12, 123, 2),
+        'shiori://bangumi/invalid',
+        'https://legacy.example/foreign',
+      ]) {
+        final task = await lab.finish(await lab.enqueue(url: link));
+        expect(task.status, DownloadStatus.failed);
+      }
+      expect(
+        (await lab.finish(await lab.enqueue(slug: 'english'))).status,
+        DownloadStatus.failed,
+      );
+      expect(
+        (await lab.finish(await lab.enqueue(audio: AudioTrack.dub))).status,
+        DownloadStatus.failed,
+      );
+      expect(lab.site.requests, isEmpty);
+      expect(lab.legacy.lookups, 0);
+      expect(lab.subscriptions.requests, isEmpty);
+    },
+  );
+
+  test(
+    'English dubbed content stays on the legacy path, and colliding slugs do not share files',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      const url = 'https://legacy.example/watch';
+      expect(
+        (await lab.finish(
+          await lab.enqueue(slug: 'dub', url: url, audio: AudioTrack.dub),
+        )).status,
+        DownloadStatus.failed,
+      );
+      expect(lab.site.requests, isEmpty);
+      lab.legacy.serve = true;
+      final english = await lab.finish(
+        await lab.enqueue(slug: 'bgm_12', url: url),
+      );
+      expect(english.status, DownloadStatus.completed);
+      expect(lab.site.requests, isEmpty);
+      final mainland = await lab.finish(await lab.enqueue());
+      expect(mainland.status, DownloadStatus.completed);
+      expect(english.localDirPath, isNot(mainland.localDirPath));
+      expect(
+        await File.fromUri(
+          File(english.localPlaylistPath).uri.resolve('seg_00000.ts'),
+        ).readAsString(),
+        'english',
+      );
+      await lab.manager.deleteTask(mainland.id);
+      expect(File(english.localPlaylistPath).existsSync(), isTrue);
+      lab.legacy.serve = false;
+      final fallback = await lab.finish(
+        await lab.enqueue(slug: 'another', url: '$url?ep=1'),
+      );
+      expect(fallback.status, DownloadStatus.completed);
+    },
+  );
+}
