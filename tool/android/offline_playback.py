@@ -98,7 +98,7 @@ def _record(folder, slug, remote, clip):
     }
 
 
-def _fixture(folder, token, remote, *, bangumi=False):
+def _fixture(folder, token, remote, *, bangumi=False, force_light=False):
     tasks = [_record(folder / c.name, c.slug(token), f"{remote}/{c.name}", c) for c in CLIPS]
     if bangumi:
         # Reuse our generated color bars, never a copy of an actual show.
@@ -126,6 +126,8 @@ def _fixture(folder, token, remote, *, bangumi=False):
         )
     prefs = ET.Element("map")
     ET.SubElement(prefs, "string", name="flutter.shiori_downloads_v1").text = json.dumps(tasks)
+    if force_light:
+        ET.SubElement(prefs, "long", name="flutter.shiori_theme_mode_index_v1", value="1")
     ET.ElementTree(prefs).write(folder / "task.xml", encoding="utf-8", xml_declaration=True)
 
 
@@ -424,20 +426,79 @@ def _check_brightness_and_back(adb, shell, output):
     print("Verified player window brightness", readings, flush=True)
 
 
-def _check_player_actions(adb, shell, tap, output, stack, *, density, more_button):
+def _press_action(shell, png, density, offset):
     # Use the actual video rectangle, including the device's status-bar
     # inset. The HUD auto-hides faster than an accessibility dump on ARM.
-    png = (output / "AV1/progress.png").read_bytes()
     bars, width, y = _stripes(png, cmy=True)
     if not bars:
-        raise RuntimeError("No AV1 picture for player action tests")
+        raise RuntimeError("No CMY picture for player action tests")
     top = round(y - width * 9 / 32 + 22 * density)
+    x = width - round(offset * density)
+    shell(f"input tap {width // 2} {y}; sleep 0.65; input tap {x} {top}")
+
+
+def _check_chip(output, stage, label):
+    """Require both dark fill and visible bright lettering inside an unselected chip."""
+    bounds = _bounds((output / f"{stage}.xml").read_text(), (label,))
+    with Image.open(output / f"{stage}.png") as frame:
+        if not bounds or bounds[2] > frame.width or bounds[3] > frame.height:
+            raise RuntimeError(f"Missing {label} in {stage}")
+        left, top, right, bottom = bounds
+        # Ignore the outline and touch padding around the text.
+        dx, dy = (right - left) // 8, (bottom - top) // 4
+        area = frame.crop((left + dx, top + dy, right - dx, bottom - dy))
+        levels = area.convert("L").histogram()
+    dark, bright, total = sum(levels[:86]), sum(levels[220:]), sum(levels)
+    print("Player chip", label, bounds, "dark/bright/total", dark, bright, total, flush=True)
+    if dark < total // 2 or bright < max(8, total // 100):
+        raise RuntimeError(f"Low contrast for {label} in {stage}.png")
+
+
+def _check_player_theme(adb, shell, tap, output, density):
+    """Force opposite system and app modes only on this disposable AVD."""
+    previous = shell("cmd uimode night").removeprefix("Night mode: ")
+    if previous not in ("yes", "no", "auto", "custom", "custom_schedule", "custom_bedtime"):
+        raise RuntimeError("Cannot determine the AVD night mode to restore")
+    try:
+        shell("cmd uimode night yes")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            config = shell("am get-config")
+            if re.search(r"\bnight\b", config):
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError(f"System did not switch to dark mode: {config}")
+        (output / "system-night.txt").write_text(config + "\n")
+        time.sleep(0.8)
+        png = adb("exec-out", "screencap", "-p")
+        (output / "player-light.png").write_bytes(png)
+        with Image.open(io.BytesIO(png)) as frame:
+            # The area below the video must still have the app's light theme.
+            body = frame.crop((0, frame.height // 2, frame.width, frame.height * 9 // 10))
+            levels = body.convert("L").histogram()
+            if sum(levels[190:]) < sum(levels) // 2:
+                raise RuntimeError("Player page did not stay light in dark system mode")
+        _press_action(shell, png, density, 30)
+        # Check the ratio before expanding the timer, which can push it offscreen.
+        tap("more-aspect", "Sleep timer", required=("Crop",), snapshot=True)
+        tap("more-sleep", "Close", required=("15 min",), snapshot=True)
+        _check_chip(output, "more-aspect", "Crop")
+        _check_chip(output, "more-sleep", "15 min")
+    finally:
+        restored = shell(f"cmd uimode night {previous}")
+        time.sleep(0.5)
+    if restored != f"Night mode: {previous}":
+        raise RuntimeError(f"Failed to restore night mode: {restored}")
+
+
+def _check_player_actions(adb, shell, tap, output, stack, *, density, more_button):
+    av1 = (output / "AV1/progress.png").read_bytes()
 
     def press_action(offset):
         # The More button is the new rightmost action. Keep the original
         # offsets when testing archived APKs without this button.
-        x = width - round((offset + (44 if more_button else 0)) * density)
-        shell(f"input tap {width // 2} {y}; sleep 0.65; input tap {x} {top}")
+        _press_action(shell, av1, density, offset + (44 if more_button else 0))
 
     folder = "/sdcard/Pictures/Shiori"
     if shell(f"test ! -e {folder} && echo empty") != "empty":
@@ -606,7 +667,7 @@ def check_playback(serial: str, output: Path):
             raise RuntimeError("Unknown installed version code")
         code = int(version.group(1))
         new_controls = code >= 100000
-        _fixture(folder, token, remote, bangumi=code >= 90000)
+        _fixture(folder, token, remote, bangumi=code >= 90000, force_light=new_controls)
         if shell("id -u") != "0":
             adb("root")
             stack.callback(restore_adb)
@@ -666,6 +727,8 @@ def check_playback(serial: str, output: Path):
                     start,
                     position,
                 )
+                if new_controls and clip.name == "HEVC":
+                    _check_player_theme(adb, shell, tap, output, density)
 
             # The workflow also accepts archived APKs without these actions.
             if code >= 60000:
