@@ -326,7 +326,8 @@ class BangumiSession extends ChangeNotifier {
       if (!load) _again = true;
       return current;
     }
-    if (!readOnly) _retry?.cancel();
+    // Only a full upload replaces the scheduled retry for the entire queue.
+    if (!readOnly && only == null) _retry?.cancel();
     _error = null;
     _reading = load ? (type, next) : null;
     final future = _run(ticket, manual, load, next, only, type, readOnly)
@@ -416,11 +417,12 @@ class BangumiSession extends ChangeNotifier {
           refreshEpisodes: manual && !readOnly && type == 2,
         );
       }
-      if (_current(ticket) && !readOnly) _attempt = 0;
+      if (_current(ticket) && !readOnly && only == null) _attempt = 0;
     } catch (e) {
       if (!_current(ticket)) return;
       _error = _message(e);
       if (!readOnly &&
+          _retry?.isActive != true &&
           e is BangumiError &&
           e.temporary &&
           _enabled(ticket, false) &&

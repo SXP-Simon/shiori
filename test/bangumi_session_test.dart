@@ -886,6 +886,28 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Resolving one title keeps the scheduled upload retry for other titles',
+    (tester) async {
+      final api = _Server();
+      final session = await _session(api);
+      await session.login(_a);
+      await session.save(_watch);
+      await session.save(_read);
+      api.offline = true;
+      await session.setAutoSync(true);
+      await tester.pump();
+      expect(session.lastError, isNotNull);
+      api.offline = false;
+      await session.resolve(15, keepLocal: true);
+      expect(api.writes.single.$2, 15);
+      expect(session.pending(99), isTrue);
+      await tester.pump(const Duration(seconds: 11));
+      expect(api.writes.last.$2, 99);
+      expect(session.pendingCount, 0);
+    },
+  );
+
   test(
     'An identical library refresh still accepts detail episode states',
     () async {
