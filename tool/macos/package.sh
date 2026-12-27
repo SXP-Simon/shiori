@@ -41,7 +41,7 @@ for arch in arm64 x86_64; do
   bundle="$scratch/$arch/Shiori.app"
   mkdir -p "$scratch/$arch"
   ditto --arch "$arch" "$app" "$bundle"
-  ditto -c -k --sequesterRsrc --keepParent "$bundle" "$scratch/$name"
+  ditto -c -k --zlibCompressionLevel 9 --sequesterRsrc --keepParent "$bundle" "$scratch/$name"
   ditto -x -k "$scratch/$name" "$scratch/unpacked-$arch"
 
   check="$scratch/unpacked-$arch/Shiori.app"

@@ -54,7 +54,7 @@ cp tool/apple/PLAYER-LICENSES.txt "$bundle/Shiori-PLAYER-LICENSES.txt"
 cp tool/apple/README.md "$bundle/Shiori-Player-Sources.md"
 
 name="Shiori-$tag-ios-unsigned.ipa"
-ditto -c -k --norsrc --keepParent "$staging/Payload" "$staging/$name"
+ditto -c -k --zlibCompressionLevel 9 --norsrc --keepParent "$staging/Payload" "$staging/$name"
 unzip -tq "$staging/$name"
 unzip -Z -1 "$staging/$name" > "$staging/entries.txt"
 grep -Fx "Payload/Runner.app/$executable" "$staging/entries.txt"
