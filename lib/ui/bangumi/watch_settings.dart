@@ -142,7 +142,12 @@ class ServicesCard extends StatelessWidget {
                       )
                     : const PrismGlyphBadge(icon: Icons.live_tv_rounded),
                 title: context.tr('Bangumi 生态', 'Bangumi'),
-                subtitle: viewer != null
+                subtitle: app.bangumi.authorizationExpired
+                    ? context.tr(
+                        '授权已过期，重新连接后继续同步',
+                        'Token expired. Reconnect to resume syncing.',
+                      )
+                    : viewer != null
                     ? context.tr(
                         '已连接 · ${viewer.displayName}',
                         'Connected · ${viewer.displayName}',
@@ -584,6 +589,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   children: [
                     for (final p in orderedProbes)
                       PrismListRow(
+                        keepTrailingInline: true,
                         title: probeTitle(p),
                         subtitle: [
                           network.routed(p.uri)
@@ -595,16 +601,16 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                             ? () => _run(p, network)
                             : null,
                         trailing: _pending.contains(p)
-                            ? const SizedBox.square(
-                                dimension: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                            ? NouveauCinemaSpinner(
+                                size: 24,
+                                icon: Icons.radar_rounded,
+                                color: context.nouveau.accentInk,
                               )
                             : Icon(
                                 _results[p]?.state == ProbeState.reachable
                                     ? Icons.check_circle_outline_rounded
                                     : Icons.replay_rounded,
+                                size: 24,
                                 color: theme.colorScheme.primary,
                               ),
                       ),

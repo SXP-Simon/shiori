@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'support/credential_fixture.dart';
@@ -97,6 +99,36 @@ Finder _key(String key) => find.byKey(ValueKey(key));
 
 void main() {
   setUp(mockCredentials);
+
+  testWidgets(
+    'settings stop reporting a retained expired account as connected',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _MockClient();
+      final app = AppController(bangumi: BangumiSession(client: api));
+      addTearDown(app.dispose);
+      await t.runAsync(() async {
+        await app.bootstrap(fetchRemote: false);
+        await app.bangumi.setAutoSync(false);
+        await app.setViewingMode(
+          ViewingMode.english,
+          tracker: TrackingService.bangumi,
+        );
+        await app.bangumi.login(_testToken);
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ServicesCard(controller: app)),
+        ),
+      );
+      expect(find.text('Connected · Example'), findsOneWidget);
+      api.onUnauthorized!();
+      await t.pump();
+      expect(app.bangumi.viewer?.id, _user.id);
+      expect(find.text('Connected · Example'), findsNothing);
+      expect(find.textContaining('Token expired'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'Local editor saves rating, tags, comment and private status at small width',

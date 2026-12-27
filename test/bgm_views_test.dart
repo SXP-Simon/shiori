@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
@@ -312,6 +313,17 @@ class _Sources extends SourceLibrary {
   }
 }
 
+class _SlowProbe implements HttpClient {
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    throw const SocketException('offline');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 class _Fixture {
   _Fixture({this.englishLabel = ''});
   final String englishLabel;
@@ -548,6 +560,41 @@ void main() {
       await _tap(t, find.text('Unlink and keep progress'));
       expect(app.bangumiSubjectFor('train'), isNull);
       expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'connection spinner stays inline at narrow widths in both themes',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(312, 720));
+      for (final dark in [false, true]) {
+        await t.pumpWidget(
+          f.host(ConnectionSettings(controller: f.app), dark: dark, scale: 1.3),
+        );
+        await _frames(t);
+        final row = find.widgetWithText(
+          PrismListRow,
+          'Bangumi API · api.bgm.tv',
+        );
+        final idle = t.getRect(
+          find.descendant(of: row, matching: find.byIcon(Icons.replay_rounded)),
+        );
+        HttpOverrides.runZoned(
+          t.widget<PrismListRow>(row).onTap!,
+          createHttpClient: (_) => _SlowProbe(),
+        );
+        await t.pump();
+        final loading = find.byType(NouveauCinemaSpinner);
+        expect(t.getRect(loading), idle);
+        expect(
+          t.widget<NouveauCinemaSpinner>(loading).color,
+          t.element(row).nouveau.accentInk,
+        );
+        await t.pump(const Duration(seconds: 1));
+        expect(loading, findsNothing);
+        expect(t.takeException(), isNull);
+      }
     },
   );
 

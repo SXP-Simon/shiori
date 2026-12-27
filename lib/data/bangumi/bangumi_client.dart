@@ -954,11 +954,14 @@ class BangumiClient {
   /// still allows opening the user's lists when the web service is offline.
   Future<BangumiProfile> profile(String username) async {
     try {
-      final data = _object(await _read('/p1/users/${_name(username)}'));
+      final data = _object(
+        await _read('/p1/users/${_name(username)}', catalog: true),
+      );
       final result = BangumiProfile.fromJson(data);
       if (result.user.id <= 0 || result.user.username.isEmpty) throw _invalid();
       return result;
-    } on BangumiError {
+    } on BangumiError catch (error) {
+      if (_disposed || !_outage(error)) rethrow;
       return BangumiProfile(user: await user(username));
     }
   }

@@ -23,6 +23,10 @@ class _Probe {
         onRequest: (request, handler) async {
           calls.add(request);
           final reply = await handle(request);
+          if (reply is DioException) {
+            handler.reject(reply);
+            return;
+          }
           handler.resolve(
             Response<dynamic>(
               requestOptions: request,
@@ -278,6 +282,53 @@ void main() {
           _status(status == 200 ? 422 : status),
         );
         expect(f.calls.single.uri.host, 'api.bgm.tv');
+      }
+    },
+  );
+
+  test(
+    'a public profile respects refusal, rate limits and invalid replies',
+    () async {
+      for (final status in [301, 401, 403, 404, 429, 200]) {
+        final f = _Probe()..status = status;
+        f.handle = (_) => {'id': 7}; // Missing username on HTTP 200.
+        await expectLater(
+          f.client.profile('reader'),
+          _status(status == 200 ? 422 : status),
+        );
+        expect(f.calls.single.uri.host, 'next.bgm.tv');
+      }
+    },
+  );
+
+  test(
+    'profile fallback is anonymous and only follows a temporary outage',
+    () async {
+      for (final kind in [
+        DioExceptionType.receiveTimeout,
+        DioExceptionType.badCertificate,
+        DioExceptionType.cancel,
+      ]) {
+        final f = _Probe();
+        f.client.bind(
+          const BangumiUser(id: 7, username: 'reader'),
+          'fake-token',
+        );
+        f.handle = (request) => request.uri.host == 'next.bgm.tv'
+            ? DioException(requestOptions: request, type: kind)
+            : {'id': 7, 'username': 'reader'};
+        final result = f.client.profile('reader');
+        if (kind == DioExceptionType.receiveTimeout) {
+          expect((await result).user.id, 7);
+          expect(f.calls.map((r) => r.uri.host), ['next.bgm.tv', 'api.bgm.tv']);
+        } else {
+          await expectLater(result, throwsA(isA<BangumiError>()));
+          expect(f.calls.single.uri.host, 'next.bgm.tv');
+        }
+        for (final request in f.calls) {
+          expect(request.headers['Authorization'], isNull);
+          expect(request.headers['Cookie'], isNull);
+        }
       }
     },
   );
