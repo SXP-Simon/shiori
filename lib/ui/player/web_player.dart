@@ -71,3 +71,72 @@ const rememberWebPlayback = r'''
   window.addEventListener('keydown', cancel, true);
 })();
 ''';
+
+/// Sample the visible document only. Neither an iframe's existence nor a
+/// URL seen by the sniffer is sufficient to recommend it for another episode.
+const webVideoProbe = r'''
+(function() {
+  var v = document.querySelector('#vp video') || document.querySelector('video');
+  if (!v) {
+    var frame = Array.from(document.querySelectorAll('iframe')).some(function(el) {
+      var r = el.getBoundingClientRect();
+      return r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.5;
+    });
+    return frame ? 'frame' : '';
+  }
+  var end = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
+  return [v.currentTime, v.duration, v.playbackRate, v.paused ? 1 : 0,
+          v.readyState, v.ended ? 1 : 0, v.error ? 1 : 0,
+          v.videoWidth > 1 && v.videoHeight > 1 ? 1 : 0, end,
+          v.seeking ? 1 : 0, v.played.length ? 1 : 0].join('|');
+})();
+''';
+
+class WebVideoSample {
+  WebVideoSample._(List<String> fields)
+    : position = _time(fields[0]),
+      duration = _time(fields[1]),
+      rate = double.tryParse(fields[2]) ?? 1,
+      paused = fields[3] == '1',
+      ready = int.tryParse(fields[4]) ?? 0,
+      ended = fields[5] == '1',
+      failed = fields[6] == '1',
+      video = fields[7] == '1',
+      buffer = _time(fields[8]),
+      seeking = fields[9] == '1',
+      played = fields[10] == '1';
+
+  final Duration position;
+  final Duration duration;
+  final Duration buffer;
+  final double rate;
+  final bool paused;
+  final int ready;
+  final bool ended;
+  final bool failed;
+  final bool video;
+  final bool seeking;
+  final bool played;
+
+  bool get hasFrame => video && ready >= 2;
+  bool get userPaused => paused && !ended && (played || hasFrame);
+  bool get buffering => seeking || ready < 3;
+  bool get playing => !paused && !ended;
+
+  static Duration _time(String raw) {
+    final seconds = double.tryParse(raw);
+    if (seconds == null ||
+        !seconds.isFinite ||
+        seconds < 0 ||
+        seconds > 86400) {
+      return Duration.zero;
+    }
+    return Duration(milliseconds: (seconds * 1000).round());
+  }
+
+  static WebVideoSample? parse(String raw) {
+    final fields = raw.split('|');
+    if (fields.length != 11) return null;
+    return WebVideoSample._(fields);
+  }
+}

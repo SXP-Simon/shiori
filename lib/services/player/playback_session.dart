@@ -20,6 +20,82 @@ class PlaybackAttempt {
   final motion = PlaybackMotion();
 }
 
+/// One native origin or one web player. Buffering flags alone never buy
+/// more time. Growing media buffers and decoded video do, up to a hard cap
+/// between advances of the video clock. Use monotonic time, not timer ticks.
+class PlaybackWatchdog {
+  PlaybackWatchdog({
+    required Duration now,
+    required this.startup,
+    bool hasVideo = false,
+    Duration buffer = Duration.zero,
+  }) : _lastPlayback = now,
+       _lastData = now,
+       _buffer = buffer,
+       _seenVideo = hasVideo;
+
+  final Duration startup;
+  static const _bufferWait = Duration(seconds: 20);
+  static const _rebufferWait = Duration(seconds: 25);
+  static const _limit = Duration(seconds: 40);
+  static const _step = Duration(milliseconds: 200);
+  Duration _lastPlayback;
+  Duration _lastData;
+  Duration _buffer;
+  Duration _position = Duration.zero;
+  bool _seenVideo;
+  bool _suspended = false;
+  bool _waitingForBuffer = false;
+
+  void suspend() => _suspended = true;
+
+  bool stalled({
+    required Duration now,
+    required Duration position,
+    required Duration buffer,
+    required bool hasVideo,
+    required bool playing,
+    required bool buffering,
+    required bool started,
+  }) {
+    if (_suspended) {
+      _suspended = false;
+      _position = position;
+      _buffer = buffer;
+      _lastPlayback = _lastData = now;
+      _waitingForBuffer = false;
+    }
+    // A moving audio-only clock cannot establish a successful video route.
+    // Allow a fresh deadline after seeking back, not for timestamp jitter.
+    if (hasVideo &&
+        playing &&
+        (!buffering && position >= _position + _step ||
+            position + const Duration(seconds: 1) < _position)) {
+      _lastPlayback = _lastData = now;
+      _position = position;
+      _buffer = buffer;
+      _waitingForBuffer = false;
+    }
+    if (hasVideo && !_seenVideo) {
+      _seenVideo = true;
+      _lastData = now;
+    }
+    if (buffer >= _buffer + _step) {
+      _buffer = buffer;
+      _lastData = now;
+    }
+    // Flipping the buffering flag must neither restart the deadline nor
+    // trigger an immediate switch on the way out of a short rebuffer.
+    _waitingForBuffer |= buffering || !playing || _lastData > _lastPlayback;
+    final grace = started
+        ? _rebufferWait
+        : _waitingForBuffer
+        ? _bufferWait
+        : startup;
+    return now - _lastPlayback >= _limit || now - _lastData >= grace;
+  }
+}
+
 /// Monotonic wall time and media time must both advance. A seek, the initial
 /// resume position, suspended app or rebuffering cannot satisfy the threshold.
 class PlaybackMotion {
@@ -84,6 +160,7 @@ class PlaybackSession {
 
   static const waitBudget = Duration(seconds: 4);
   final Duration Function() _elapsed;
+  Duration get elapsed => _elapsed();
   final _tried = <String>{};
   final _failedResources = <String, SourceIssue>{};
   final _failedLines = <String, SourceIssue>{};

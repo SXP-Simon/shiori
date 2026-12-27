@@ -50,6 +50,8 @@ The page may request third-party resources and use existing first-party cookies 
 - Open **Playback sources** and tap a row to switch or retry immediately. Tap the pin (**Prefer for this title**) to save a preference when available. **Clear preference** removes the pin. **Recheck sources** clears temporary failures and restarts selection at your current position, keeping the pin.
 - Shiori tries the local download first, then your pinned source, the last source that worked in this session for the same title and audio, then other available options. About five seconds of advancing playback confirms a source. Pauses, buffering and seek jumps do not count. If A and B fail and C plays, Shiori can try C first next time without changing your subscription order. See [Animeko #3645](https://github.com/open-ani/animeko/issues/3645).
 - Choosing the next episode and **Autoplay next episode** share this memory. Mainland mode stops at a gap in the episode list. Pick a later episode manually. A stable network interface change can let failed sources retry on the next episode or audio switch. If a Wi-Fi or proxy change goes unnoticed, use **Recheck sources**.
+- Both modes check for video and playback progress. Shiori waits longer while the buffer fills. If video never appears or playback stalls, it tries another address or source. A timeout skips that resource for the current episode only. The timer stops while paused or in the background.
+- In the 9anime web player on Android, tap the fullscreen button at the bottom right of the video to enter or leave fullscreen. You can also press Back to leave fullscreen. Choose **Use direct HLS** to return to Shiori’s player controls.
 
 ### Native player controls
 

@@ -28,6 +28,7 @@ class _Events extends PlatformPlayer {
   _Events() : super(configuration: const PlayerConfiguration());
   void playing(bool play) => playingController.add(play);
   void position(Duration pos) => positionController.add(pos);
+  void duration(Duration value) => durationController.add(value);
   void complete() {
     // Backends can reset completion and report the same end again after pause.
     completedController.add(false);
@@ -54,6 +55,8 @@ class _Backend extends Fake implements NativePlayer {
   Completer<void>? opening;
   final requestHeaders = <Map<String, String>?>[];
   bool rejectProxy = false;
+  bool video = true;
+  bool startPlaying = true;
   final properties = <String, String>{};
   final seeks = <Duration>[];
   final subtitles = <SubtitleTrack>[];
@@ -74,15 +77,18 @@ class _Backend extends Fake implements NativePlayer {
     state = state.copyWith(
       position: Duration.zero,
       duration: const Duration(seconds: 100),
-      playing: play,
+      width: video ? 1280 : 0,
+      height: video ? 720 : 0,
+      playing: play && startPlaying,
       tracks: const Tracks(),
       track: const Track(),
       subtitle: const ['', ''],
       buffering: false,
+      buffer: Duration.zero,
       completed: false,
     );
     _events.buffering(false);
-    _events.playing(play);
+    _events.playing(state.playing);
   }
 
   @override
@@ -290,6 +296,7 @@ class _Library extends SourceLibrary {
 
 class _Resolver extends StreamResolver {
   List<String> origins = const [];
+  bool subSources = false;
   final requests = <AudioTrack>[];
   final captions = <String>[];
   @override
@@ -314,6 +321,13 @@ class _Resolver extends StreamResolver {
       episodeTitle: 'Test',
       lang: lang,
       nativeSources: [
+        if (lang == AudioTrack.sub && subSources)
+          for (final id in [15, 16])
+            HlsStreamSource(
+              id: 's$id',
+              name: 'Server $id',
+              m3u8Url: 'https://media.example.org/sub-$id.m3u8',
+            ),
         if (lang == AudioTrack.dub)
           HlsStreamSource(
             altOrigins: origins,
@@ -395,6 +409,7 @@ class _Theater {
     double height = 850,
     double scale = 1.0,
     bool english = false,
+    AudioTrack audio = AudioTrack.dub,
     Future<String?> Function()? sampleNetwork,
     AppLanguage language = AppLanguage.en,
     String? watchUrl,
@@ -453,7 +468,7 @@ class _Theater {
             controller: controller,
             watchUrl: watchUrl ?? detail.episodes.first.watchUrl,
             animeDetail: detail,
-            initialAudio: AudioTrack.dub,
+            initialAudio: audio,
             video: video,
             gateway: (source, cancel, failure) async {
               transports[source.id] = (cancel, failure);
@@ -866,6 +881,225 @@ void main() {
     ]);
   });
 
+  testWidgets('SUB waits for a progressing Server 15 but leaves a frozen one', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.resolver.subSources = true;
+    await app.show(english: true, audio: AudioTrack.sub);
+    expect(app.backend.opened.single, endsWith('sub-15.m3u8'));
+    app.backend.buffer(true);
+    await tester.pump(const Duration(seconds: 14));
+    app.backend.state = app.backend.state.copyWith(
+      buffer: const Duration(seconds: 4),
+    );
+    await tester.pump(const Duration(seconds: 12));
+    expect(app.backend.opened, hasLength(1));
+    app.backend.buffer(false);
+    await app.confirm();
+    expect(app.backend.opened, hasLength(1));
+    // Freeze after a real start, including a previously confirmed line.
+    app.backend.buffer(true);
+    await tester.pump(const Duration(seconds: 28));
+    await app.drain();
+    expect(app.backend.opened.last, endsWith('sub-16.m3u8'));
+    expect(app.backend.seeks.single, const Duration(seconds: 5));
+    expect(app.resolver.requests, [AudioTrack.sub]);
+  });
+
+  testWidgets('a moving audio clock without video cannot promote a Dub line', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.resolver.origins = ['https://alt.example.org'];
+    app.backend.video = false;
+    await app.show(english: true);
+    await app.confirm();
+    expect(find.byType(NouveauCinemaLoadingOverlay), findsOneWidget);
+    app.backend.tick(const Duration(seconds: 86));
+    await app.drain();
+    expect(app.controller.synced, isEmpty);
+    expect(app.controller.progressFor('test-en'), isNull);
+    app.backend.video = true;
+    await tester.pump(const Duration(seconds: 5));
+    await app.drain();
+    expect(app.backend.opened.last, contains('alt.example.org'));
+    expect(app.backend.seeks, isEmpty);
+    expect(app.library.queries, 0);
+  });
+
+  testWidgets('a backend never entering playing still has a finite deadline', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.backend.startPlaying = false;
+    await app.show();
+    expect(find.byType(NouveauCinemaLoadingOverlay), findsOneWidget);
+    app.backend.startPlaying = true;
+    await tester.pump(const Duration(seconds: 23));
+    await app.drain();
+    expect(app.library.attempts, ['A1', 'B1']);
+  });
+
+  testWidgets('buffer noise is bounded without blacklisting the next episode', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    for (var i = 0; i < 11; i++) {
+      app.backend.buffer(i.isEven);
+      await tester.pump(const Duration(seconds: 2));
+    }
+    await app.drain();
+    expect(app.library.attempts, ['A1', 'B1']);
+    await app.tap('Next episode');
+    expect(app.library.attempts.last, 'A2');
+  });
+
+  testWidgets('a partially started stream cannot stall indefinitely', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    for (var i = 0; i < 4; i++) {
+      app.backend.tick(Duration(milliseconds: i * 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pump(const Duration(seconds: 28));
+    await app.drain();
+    expect(app.library.attempts, ['A1', 'B1']);
+  });
+
+  testWidgets('a long pause or background interval is not a frozen stream', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.backend.pause();
+    await tester.pump(const Duration(minutes: 2));
+    expect(app.library.attempts, ['A1']);
+    await app.backend.play();
+    app.backend.buffer(true);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(minutes: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 12));
+    expect(app.library.attempts, ['A1']);
+    await tester.pump(const Duration(seconds: 16));
+    await app.drain();
+    expect(app.library.attempts, ['A1', 'B1']);
+  });
+
+  testWidgets(
+    'a failed seek on the second source preserves the original target',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      app.backend.tick(const Duration(seconds: 42));
+      await tester.pump();
+      app.backend.video = false;
+      app.backend._events.error('failed to load video');
+      await app.drain();
+      expect(app.backend.seeks.single, const Duration(seconds: 42));
+      app.backend.video = true;
+      app.backend.state = app.backend.state.copyWith(width: 1280, height: 720);
+      app.backend.tick(const Duration(seconds: 4));
+      await tester.pump();
+      app.backend._events.error('failed to load video');
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1', 'C1']);
+      expect(app.backend.seeks.last, const Duration(seconds: 42));
+    },
+  );
+
+  testWidgets('early EOF cannot resume playback behind details', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend.state = app.backend.state.copyWith(
+      playing: false,
+      completed: true,
+    );
+    app.backend._events.playing(false);
+    app.backend._events.complete();
+    await tester.pump();
+    await app.openDetails();
+    await tester.pump(const Duration(seconds: 32));
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.library.attempts, ['A1']);
+  });
+
+  testWidgets('late resolution in background waits for explicit resume', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    final gate = app.library.delays['A1'] = Completer<void>();
+    await app.show();
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.paused);
+    await tester.pump();
+    gate.complete();
+    await app.drain();
+    await tester.pump(const Duration(minutes: 1));
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await app.drain();
+    expect(app.backend.opened, isEmpty);
+    expect(app.controller.synced, isEmpty);
+    await app.tap('Resume');
+    expect(app.backend.opened.single, endsWith('A1.m3u8'));
+  });
+
+  testWidgets(
+    'a late gateway failure waits for foreground before replacement',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      app.transports['A1']!.$2(SourceIssue.blocked, startup: true);
+      await app.drain();
+      expect(app.library.attempts, ['A1']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+    },
+  );
+
+  testWidgets(
+    'seeking back during a long rebuffer resets its high water mark',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      app.backend.tick(const Duration(seconds: 89));
+      app.backend.state = app.backend.state.copyWith(
+        buffer: const Duration(seconds: 92),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      app.backend.buffer(true);
+      await tester.pump(const Duration(seconds: 22));
+      await app.backend.seek(const Duration(seconds: 23));
+      app.backend.state = app.backend.state.copyWith(
+        buffer: const Duration(seconds: 26),
+      );
+      await tester.pump(const Duration(seconds: 4));
+      await app.drain();
+      expect(app.library.attempts, ['A1']);
+      await tester.pump(const Duration(seconds: 25));
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(app.backend.seeks.last, const Duration(seconds: 23));
+    },
+  );
+
   testWidgets('one live badge from discovery through failover and buffering', (
     tester,
   ) async {
@@ -984,9 +1218,21 @@ void main() {
     await app.show();
     await app.confirm();
     await app.sleep('15 min');
+    // Model an actively playing episode throughout this time jump. A frozen
+    // clock for fourteen minutes should now have switched sources instead.
+    const duration = Duration(minutes: 20);
+    app.backend.state = app.backend.state.copyWith(duration: duration);
+    app.backend._events.duration(duration);
+    final clock = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (app.backend.state.playing) {
+        app.backend.tick(Duration(seconds: 5 + 5 * timer.tick));
+      }
+    });
+    addTearDown(clock.cancel);
     await tester.pump(const Duration(minutes: 14));
     expect(app.backend.state.playing, isTrue);
     await tester.pump(const Duration(minutes: 1));
+    clock.cancel();
     await app.drain();
     expect(app.backend.state.playing, isFalse);
     app.backend._events.error('Failed to load media');
