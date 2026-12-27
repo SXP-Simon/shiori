@@ -1,0 +1,46 @@
+name: AniList API compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - '**'
+    paths:
+      - .github/workflows/anilist.yml
+      - tool/anilist/**
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read public GraphQL types once
+        run: |
+          python3 -m venv "$RUNNER_TEMP/schema"
+          "$RUNNER_TEMP/schema/bin/pip" install graphql-core==3.2.6
+          "$RUNNER_TEMP/schema/bin/python" tool/anilist/verify.py --fetch "$RUNNER_TEMP/anilist.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anilist-types
+          path: ${{ runner.temp }}/anilist.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Capture operations from the mock transport and check locally
+        env:
+          SHIORI_ANILIST_CONTRACTS: ${{ runner.temp }}/fixtures
+        run: |
+          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          mkdir "$SHIORI_ANILIST_CONTRACTS"
+          flutter test --no-pub --reporter expanded test/anilist*_test.dart
+          "$RUNNER_TEMP/schema/bin/python" tool/anilist/verify.py --schema "$RUNNER_TEMP/anilist.json" "$SHIORI_ANILIST_CONTRACTS"

@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +18,14 @@ class AniListFixture {
         InterceptorsWrapper(
           onRequest: (request, handler) async {
             calls.add(request);
+            // Only this mock captures operations. Never write HTTP headers or
+            // credential-bearing RequestOptions to a contract fixture.
+            final directory = Platform.environment['SHIORI_ANILIST_CONTRACTS'];
+            if (directory != null && directory.isNotEmpty) {
+              final data = jsonEncode({'query': query, 'variables': variables});
+              final name = sha256.convert(utf8.encode(data));
+              File('$directory/$name.json').writeAsStringSync(data);
+            }
             final data = await respond(query, variables);
             handler.resolve(
               Response<dynamic>(
