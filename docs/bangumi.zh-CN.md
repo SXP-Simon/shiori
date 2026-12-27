@@ -71,9 +71,17 @@ python3 tool/bangumi/build_index.py --verify
 
 脚本核对锁定的 npm 包摘要后只读数据文件。去掉 `--verify` 可重新生成，传入 `--archive 文件路径` 可在本地检查同一版本。
 
-日常的 `flutter test` 使用本机样本。以下可选命令会访问公开服务，不需要令牌。第一项只报告当前网络下各服务的可达性，第二项检查 Bangumi 公开数据的解析。
+Bangumi 测试默认使用本机样本。完整的 `flutter test` 还包含需要联网的 [9anime 集成测试](../test/engine_live_test.dart)。如果只想离线检查 Bangumi 功能和自动选线，可在项目根目录运行第一条命令。安装 FFmpeg 后还可用第二条命令逐帧比对本地生成的 HLS 样本。
+
+```sh
+flutter test test/bgm_*_test.dart test/bangumi_*_test.dart test/theater_aggregation_test.dart
+flutter test --dart-define=SHIORI_HLS_FFMPEG=true test/subscription_download_test.dart
+```
+
+以下可选命令访问公开服务，无需令牌。它们分别报告当前网络的可达性、核对 Bangumi 公开数据、检查 KazumiRules 目录。目录检查只解析规则，不会播放视频。
 
 ```sh
 flutter test -r expanded test/bgm_connectivity_check.dart
 SHIORI_BANGUMI_PUBLIC_READS=1 flutter test test/bangumi_client_test.dart
+flutter test --dart-define=SHIORI_RULE_INDEX=https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json test/sources/directory_live_check.dart
 ```

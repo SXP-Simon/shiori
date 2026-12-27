@@ -71,9 +71,17 @@ python3 tool/bangumi/build_index.py --verify
 
 The script verifies the pinned npm archive digest and reads only the data file. Omit `--verify` to regenerate the index, or use `--archive FILE` with a local copy of the pinned package.
 
-The regular `flutter test` suite uses local fixtures. These optional checks use public data without a token. The first reports reachability from the current network. The second checks how Shiori reads Bangumi responses.
+The Bangumi tests use fixtures by default. A full `flutter test` also runs the existing [9anime integration tests](../test/engine_live_test.dart), which need a working connection. To check just the Bangumi integration offline and compare locally generated HLS frames with FFmpeg installed, run the following from the project root.
+
+```sh
+flutter test test/bgm_*_test.dart test/bangumi_*_test.dart test/theater_aggregation_test.dart
+flutter test --dart-define=SHIORI_HLS_FFMPEG=true test/subscription_download_test.dart
+```
+
+The optional checks below read public data without a token. They report service reachability, validate Bangumi responses, and check the public KazumiRules directory. Directory checks parse rules without starting a video.
 
 ```sh
 flutter test -r expanded test/bgm_connectivity_check.dart
 SHIORI_BANGUMI_PUBLIC_READS=1 flutter test test/bangumi_client_test.dart
+flutter test --dart-define=SHIORI_RULE_INDEX=https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json test/sources/directory_live_check.dart
 ```
