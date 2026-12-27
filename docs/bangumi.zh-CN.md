@@ -71,6 +71,8 @@ Shiori 不依赖 Animeko 的中心服务。订阅媒体使用只监听本机回�
 python3 tool/bangumi/build_index.py --verify
 ```
 
+更新快照时，可安装 Zopfli 后运行 `python3 tool/bangumi/build_index.py --zopfli` 生成仓库中的紧凑版本。不加参数时使用 Python 自带的 gzip。两种方式解压后的数据完全一致。构建应用和校验数据都无需 Zopfli。
+
 脚本核对锁定的 npm 包摘要后只读数据文件。去掉 `--verify` 可重新生成，传入 `--archive 文件路径` 可在本地检查同一版本。
 
 Bangumi 测试默认使用本机样本。完整的 `flutter test` 还包含需要联网的 [9anime 集成测试](../test/engine_live_test.dart)。如果只想离线检查 Bangumi 功能和自动选线，可在项目根目录运行第一条命令。安装 FFmpeg 后还可用第二条命令逐帧比对本地生成的 HLS 样本。

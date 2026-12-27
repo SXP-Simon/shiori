@@ -71,6 +71,8 @@ The bundled offline index is derived from [bangumi-data](https://github.com/bang
 python3 tool/bangumi/build_index.py --verify
 ```
 
+When refreshing the snapshot, install Zopfli and run `python3 tool/bangumi/build_index.py --zopfli` to reproduce the compact file in this repository. Omitting the flag uses Python’s gzip encoder. Both produce identical uncompressed data. App builds and verification do not need Zopfli.
+
 The script verifies the pinned npm archive digest and reads only the data file. Omit `--verify` to regenerate the index, or use `--archive FILE` with a local copy of the pinned package.
 
 The Bangumi tests use fixtures by default. A full `flutter test` also runs the existing [9anime integration tests](../test/engine_live_test.dart), which need a working connection. To check just the Bangumi integration offline and compare locally generated HLS frames with FFmpeg installed, run the following from the project root.

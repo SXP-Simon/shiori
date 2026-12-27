@@ -11,7 +11,9 @@ import hashlib
 import io
 import json
 import re
+import subprocess
 import tarfile
+import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -117,10 +119,25 @@ def build(blob):
     return buf.getvalue().encode("utf-8")
 
 
+def compact(raw):
+    """Emit standard gzip so every platform can use its existing decoder."""
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder) / "bangumi.tsv"
+        source.write_bytes(raw)
+        data = subprocess.check_output(["zopfli", "--gzip", "--i80", "-c", str(source)])
+    if gzip.decompress(data) != raw:
+        raise ValueError("Catalogue changed during compression")
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path)
-    parser.add_argument("--verify", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", action="store_true")
+    mode.add_argument(
+        "--zopfli", action="store_true", help="Recreate the compact checked-in gzip with Zopfli"
+    )
     args = parser.parse_args()
     if args.archive:
         blob = args.archive.read_bytes()
@@ -133,11 +150,8 @@ def main():
             raise SystemExit("Snapshot does not match the pinned upstream release")
     else:
         OUTPUT.parent.mkdir(exist_ok=True, parents=True)
-        with (
-            OUTPUT.open("wb") as out,
-            gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as data,
-        ):
-            data.write(raw)
+        data = compact(raw) if args.zopfli else gzip.compress(raw, compresslevel=9, mtime=0)
+        OUTPUT.write_bytes(data)
     print(f"{len(raw.splitlines())} entries, {OUTPUT.stat().st_size} bytes")
 
 
