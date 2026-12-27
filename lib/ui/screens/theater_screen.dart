@@ -45,6 +45,7 @@ import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 import 'package:shiori/ui/player/source_picker.dart';
+import 'package:shiori/ui/player/web_player.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
@@ -680,7 +681,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sleepCountdownTimer?.cancel();
     _deviceControls.dispose();
     if (widget._providedVideo == null) _player.dispose();
-    unawaited(_applyWebFullscreenChrome(false));
+    if (_webFullscreen) {
+      _webFullscreen = false;
+      _webCustomHideCallback?.call();
+      unawaited(_applyWebFullscreenChrome(false));
+    }
     unawaited(_setWakelock(false));
     super.dispose();
   }
@@ -2374,37 +2379,49 @@ class _TheaterScreenState extends State<TheaterScreen> {
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setUserAgent(StreamResolver.mobileUserAgent);
     if (!Platform.isMacOS) await controller.setBackgroundColor(Colors.black);
+    final android = controller.platform is AndroidWebViewController;
+    bool current() =>
+        _isCurrentMedia(generation) && identical(_webController, controller);
     await controller.addJavaScriptChannel(
       'ShioriSniffer',
       onMessageReceived: (message) {
-        if (!_isCurrentMedia(generation)) return;
+        if (!current()) return;
+        if (android && message.message == webFullscreenMessage) {
+          if (_webViewActive) {
+            unawaited(_onWebFullscreenTap(controller, generation));
+          }
+          return;
+        }
         final candidate = StreamResolver.webMediaUrl(message.message);
         if (candidate == null || _sniffedM3u8 == candidate) return;
         setState(() => _sniffedM3u8 = candidate);
-        _cancelProbeTimer();
         if (autoSwitchOnSniff &&
             !_autoplayPaused &&
             !_editingSources &&
-            _webViewActive &&
-            identical(_webController, controller)) {
+            _webViewActive) {
           unawaited(_openSniffedNative(candidate, referer: url));
         }
       },
     );
     void injectSniffer({required bool loading}) {
-      if (_isCurrentMedia(generation)) {
+      if (current()) {
         if (_webPageLoading != loading) {
           _webPageLoading = loading;
           if (_webViewActive) _sourceChanged();
         }
-        unawaited(controller.runJavaScript(_snifferScript).catchError((_) {}));
+        final script = android
+            ? installWebFullscreen +
+                  syncWebFullscreen(_webFullscreen) +
+                  _snifferScript
+            : _snifferScript;
+        unawaited(controller.runJavaScript(script).catchError((_) {}));
       }
     }
 
     await controller.setNavigationDelegate(
       NavigationDelegate(
         onWebResourceError: (error) {
-          if (error.isForMainFrame == true && _isCurrentMedia(generation)) {
+          if (error.isForMainFrame == true && current()) {
             _fail(generation, playbackFailure(error.description));
           }
         },
@@ -2425,36 +2442,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
         await platform.setCustomWidgetCallbacks(
           onShowCustomWidget:
               (Widget customWidget, OnHideCustomWidgetCallback onHideCallback) {
-                if (!_isCurrentMedia(generation)) {
+                if (!current() || _webCustomHideCallback != null) {
                   onHideCallback();
                   return;
                 }
-                controller
-                    .runJavaScript(r'''
-(function() {
-  try {
-    var v = document.querySelector('video');
-    window.__shioriWasPlaying = !!(v && !v.paused && !v.ended);
-  } catch (_) {}
-})();
-''')
-                    .catchError((_) {});
                 setState(() {
                   _webCustomFullscreenView = customWidget;
                   _webCustomHideCallback = onHideCallback;
                   _webFullscreen = true;
                 });
-                _applyWebFullscreenChrome(true);
+                unawaited(_applyWebFullscreenChrome(true));
               },
           onHideCustomWidget: () {
-            if (!_isCurrentMedia(generation)) return;
-            setState(() {
-              _webCustomFullscreenView = null;
-              _webCustomHideCallback = null;
-              _webFullscreen = false;
-            });
-            _applyWebFullscreenChrome(false);
-            _recoverWebVideoAfterResize();
+            if (!current() || _webCustomHideCallback == null) return;
+            _setWebFullscreen(false, fromBrowser: true);
           },
         );
       } catch (_) {}
@@ -2611,14 +2612,29 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 ]
               : DeviceOrientation.values,
         ),
-        SystemChrome.setEnabledSystemUIMode(
-          fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-        ),
+        fullscreen
+            ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky)
+            : SystemChrome.setEnabledSystemUIMode(
+                SystemUiMode.manual,
+                overlays: SystemUiOverlay.values,
+              ),
       ]);
+      if (!fullscreen && !_webFullscreen) await _restoreEdgeToEdge();
     } on PlatformException {
       // Android may reject an orientation change while leaving the player.
     } on MissingPluginException {
       // The activity can already be detached.
+    }
+  }
+
+  Future<void> _restoreEdgeToEdge() async {
+    if (!Platform.isAndroid || _webFullscreen) return;
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } on PlatformException {
+      // The manual restore already showed both bars on older Android versions.
+    } on MissingPluginException {
+      // The activity has detached.
     }
   }
 
@@ -2629,8 +2645,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final ctrl = _webController;
     if (ctrl == null || !_webViewActive) return;
     final generation = _mediaGeneration;
+    final active = _webFullscreen;
     Future<void>.delayed(const Duration(milliseconds: 340), () {
       if (!_isCurrentMedia(generation) ||
+          active != _webFullscreen ||
           _autoplayPaused ||
           _webController != ctrl ||
           !_webViewActive) {
@@ -2667,37 +2685,42 @@ class _TheaterScreenState extends State<TheaterScreen> {
     });
   }
 
-  void _toggleWebFullscreen() {
-    // If inside an HTML5 custom fullscreen view (e.g. web player's own ⛶ icon),
-    // ask WebView to exit it cleanly so both DOM and Flutter state stay in sync.
-    if (_webFullscreen && _webCustomHideCallback != null) {
-      final cb = _webCustomHideCallback;
-      _webCustomHideCallback = null;
-      setState(() {
-        _webCustomFullscreenView = null;
-        _webFullscreen = false;
-      });
-      _applyWebFullscreenChrome(false);
-      cb?.call();
-      _recoverWebVideoAfterResize();
-      return;
+  Future<void> _onWebFullscreenTap(
+    WebViewController controller,
+    int generation,
+  ) async {
+    try {
+      final tapped = await controller
+          .runJavaScriptReturningResult(takeWebFullscreen)
+          .timeout(const Duration(seconds: 2));
+      if (tapped == true &&
+          _isCurrentMedia(generation) &&
+          identical(_webController, controller) &&
+          _webViewActive &&
+          _webCustomHideCallback == null) {
+        _setWebFullscreen(!_webFullscreen);
+      }
+    } catch (_) {
+      // The document can be replaced while the channel message is in flight.
     }
+  }
 
-    // Snapshot whether <video> is currently playing before rotating/resizing.
-    _webController
-        ?.runJavaScript(r'''
-(function() {
-  try {
-    var v = document.querySelector('video');
-    window.__shioriWasPlaying = !!(v && !v.paused && !v.ended);
-  } catch (_) {}
-})();
-''')
-        .catchError((_) {});
-
-    final next = !_webFullscreen;
-    setState(() => _webFullscreen = next);
-    _applyWebFullscreenChrome(next);
+  void _setWebFullscreen(bool active, {bool fromBrowser = false}) {
+    final controller = _webController;
+    if (controller == null || _webFullscreen == active) return;
+    final hide = _webCustomHideCallback;
+    unawaited(
+      controller
+          .runJavaScript(rememberWebPlayback + syncWebFullscreen(active))
+          .catchError((_) {}),
+    );
+    setState(() {
+      _webCustomFullscreenView = null;
+      _webCustomHideCallback = null;
+      _webFullscreen = active;
+    });
+    if (!fromBrowser) hide?.call();
+    unawaited(_applyWebFullscreenChrome(active));
     _recoverWebVideoAfterResize();
   }
 
@@ -3309,10 +3332,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     return defaultEnterNativeFullscreen();
   }
 
-  Future<void> _exitNativeFullscreen() {
+  Future<void> _exitNativeFullscreen() async {
     final exit = defaultExitNativeFullscreen();
     _webTransition.fullscreenExited();
-    return exit;
+    await exit;
+    await _restoreEdgeToEdge();
   }
 
   @override
@@ -3321,7 +3345,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       canPop: !_webFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _webFullscreen) {
-          _toggleWebFullscreen();
+          _setWebFullscreen(false);
         }
       },
       child: ListenableBuilder(
@@ -3604,10 +3628,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildWebViewStage(BuildContext context) {
-    // Pure unobstructed WebView surface—never permanently overlap the web player's
-    // own title bar, back button, or fullscreen controls.
-    // All secondary controls (切回原生 HLS / 全屏) live cleanly in the below-stage
-    // console when not fullscreen; in fullscreen, system Back exits via PopScope.
+    // The page owns the only fullscreen control. System Back also exits.
     return ColoredBox(
       color: Colors.black,
       child: Stack(
@@ -3617,8 +3638,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _sourceOverlay(context),
           if (_webCustomFullscreenView != null)
             Positioned.fill(child: _webCustomFullscreenView!),
-          if (_webFullscreen)
-            NouveauWebFullscreenExitButton(onTap: _toggleWebFullscreen),
         ],
       ),
     );
@@ -3943,12 +3962,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
                             _sniffedM3u8!,
                             referer: _selected?.embedUrl ?? _currentWatchUrl,
                           ),
-                        ),
-                      if (_webViewActive)
-                        NouveauTheaterRoutePill(
-                          icon: Icons.fullscreen_rounded,
-                          label: context.tr('全屏', 'Full screen'),
-                          onTap: _toggleWebFullscreen,
                         ),
                       if (_effectiveSlug.isNotEmpty && epNum > 0)
                         _buildDownloadPill(epNum, epTitle, showTitle),

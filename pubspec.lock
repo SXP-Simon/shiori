@@ -569,8 +569,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "5e2870242e139aea2236d541d18ee94777838d01"
-      resolved-ref: "5e2870242e139aea2236d541d18ee94777838d01"
+      ref: "b1a9d1540b9757856964e3958bf94f16bb05f499"
+      resolved-ref: "b1a9d1540b9757856964e3958bf94f16bb05f499"
       url: "https://github.com/SXP-Simon/shiori-ui.git"
     source: git
     version: "0.3.0-pre.1"
