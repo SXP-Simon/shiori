@@ -6,7 +6,7 @@
 
 - [Shiori main · 9c7e542](https://github.com/SXP-Simon/shiori/commit/9c7e542d5892ad1bc0501c3bb70b650f3ef9d93b) 已从 `40061bf` 直接推送。`c39eeee` 合并 `feat/bangumi-aggregation`，完整保留 `8fe163e` 及此前的提交和主线 README 展示图。未走 PR，未 squash。
 - [Shiori UI main · 7724aed](https://github.com/SXP-Simon/shiori-ui/commit/7724aedb0f35397e2bb56e3fcfa5400cf82839f4) 已直接推送。应用依赖及锁文件指向该提交。两个仓库都更新了中英文 README 和更新日志。
-- 正式标签 [v0.0.6](https://github.com/SXP-Simon/shiori/tree/v0.0.6) 于 2026-12-27 17:02 UTC 推送，已核对指向 `9c7e542`，版本 `0.0.6+12`。**已触发[正式版发布 CI 52141905494](https://github.com/SXP-Simon/shiori/actions/runs/52141905494)，无需再打标签或发起另一版。** 如果尚未结束，接手时优先查看该任务和[发布页](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6)。
+- 正式标签 [v0.0.6](https://github.com/SXP-Simon/shiori/tree/v0.0.6) 于 2026-12-27 17:02 UTC 推送，已核对指向 `9c7e542`，版本 `0.0.6+12`。**已触发[正式版发布 CI 52141905494](https://github.com/SXP-Simon/shiori/actions/runs/52141905494)，无需再打标签或发起另一版。** 首轮 Windows、Linux、macOS、iOS、Apple 播放器源码检查通过，Android 在下载 Kotlin 依赖时遇到 Maven Central HTTP 429，已于 17:14 UTC 启动仅重试失败作业。如果尚未结束，接手时优先查看该任务和[发布页](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6)。
 
 ## 本轮变更
 
