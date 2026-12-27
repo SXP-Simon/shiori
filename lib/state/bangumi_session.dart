@@ -43,7 +43,7 @@ class BangumiSession extends ChangeNotifier {
   Future<void>? _tail;
   Future<void>? _synchronizing, _checking;
   (int, bool)? _reading;
-  final _details = <int, Future<void>>{};
+  final _details = <(int, bool), Future<void>>{};
   final _conflicts = <int>{};
   final _favorites = <(bool, int)>{};
   final _indexWriters = <int>{};
@@ -326,7 +326,7 @@ class BangumiSession extends ChangeNotifier {
       if (!load) _again = true;
       return current;
     }
-    _retry?.cancel();
+    if (!readOnly) _retry?.cancel();
     _error = null;
     _reading = load ? (type, next) : null;
     final future = _run(ticket, manual, load, next, only, type, readOnly)
@@ -408,13 +408,20 @@ class BangumiSession extends ChangeNotifier {
         }
       }
       if (load && _enabled(ticket, manual)) {
-        await _pull(ticket, manual, next, type);
+        await _pull(
+          ticket,
+          manual,
+          next,
+          type,
+          refreshEpisodes: manual && !readOnly && type == 2,
+        );
       }
-      if (_current(ticket)) _attempt = 0;
+      if (_current(ticket) && !readOnly) _attempt = 0;
     } catch (e) {
       if (!_current(ticket)) return;
       _error = _message(e);
-      if (e is BangumiError &&
+      if (!readOnly &&
+          e is BangumiError &&
           e.temporary &&
           _enabled(ticket, false) &&
           pendingCount > 0 &&
@@ -432,7 +439,13 @@ class BangumiSession extends ChangeNotifier {
     }
   }
 
-  Future<void> _pull(int ticket, bool manual, bool next, int type) async {
+  Future<void> _pull(
+    int ticket,
+    bool manual,
+    bool next,
+    int type, {
+    required bool refreshEpisodes,
+  }) async {
     final prior = next ? _pages[type] : null;
     final starting = _shelf;
     // A later page may finish after a new local edit or an individual
@@ -459,6 +472,37 @@ class BangumiSession extends ChangeNotifier {
         'Unexpected Bangumi collection type.',
       );
     }
+    bool stale(BangumiEntry item) {
+      final id = item.subjectId, old = starting.entries[id];
+      return type == 2 &&
+          old != null &&
+          (starting.staleEpisodes.contains(id) ||
+              old.progress != item.progress ||
+              starting.episodes.containsKey(id) &&
+                  old.updatedAt != item.updatedAt);
+    }
+
+    // Refresh only changed titles already on the device. A first sync or
+    // browsing the library should not trigger a request for every series.
+    final details = <int, Map<int, BangumiEpisodeState>>{};
+    BangumiError? detailError;
+    if (refreshEpisodes) {
+      for (final item in page.items) {
+        final id = item.subjectId;
+        if (!_enabled(ticket, manual)) return;
+        if (!stale(item) ||
+            pending(id) ||
+            !identical(starting.entries[id], entry(id))) {
+          continue;
+        }
+        try {
+          details[id] = await client.episodeStates(id);
+        } on BangumiError catch (error) {
+          detailError = error;
+          if (error.temporary || error.status == 401) break;
+        }
+      }
+    }
     await _commit(ticket, (s) {
       if (!_enabled(ticket, manual)) return false;
       bool clean(int id) =>
@@ -467,7 +511,13 @@ class BangumiSession extends ChangeNotifier {
       for (final item in page.items) {
         final id = item.subjectId;
         missing.remove(id);
-        if (clean(id)) s.entries[id] = item;
+        if (!clean(id)) continue;
+        s.entries[id] = item;
+        if (details[id] case final states?) {
+          s.replaceEpisodes(id, states);
+        } else if (stale(item)) {
+          s.staleEpisodes.add(id);
+        }
       }
       if (!page.hasMore) {
         for (final record in missing.entries) {
@@ -487,32 +537,35 @@ class BangumiSession extends ChangeNotifier {
         missing: missing,
       );
     }
+    if (detailError != null) throw detailError;
   }
 
-  Future<void> refreshSubject(int subjectId) {
+  /// A user-requested refresh may read the title while auto-sync is paused.
+  /// Never publish edits or replace any title with a pending local draft.
+  Future<void> refreshSubject(int subjectId, {bool manual = false}) {
     final ticket = epoch;
-    if (!_enabled(ticket, false) || pending(subjectId)) return Future.value();
-    return _details[subjectId] ??= _pullDetail(ticket, subjectId).whenComplete(
-      () {
-        if (_current(ticket)) _details.remove(subjectId);
-      },
-    );
+    if (!_enabled(ticket, manual) || pending(subjectId)) return Future.value();
+    final key = (subjectId, manual);
+    return _details[key] ??= _pullDetail(ticket, subjectId, manual)
+        .whenComplete(() {
+          if (_current(ticket)) _details.remove(key);
+        });
   }
 
-  Future<void> _pullDetail(int ticket, int id) async {
+  Future<void> _pullDetail(int ticket, int id, bool manual) async {
     final prior = entry(id);
     final priorMarks = _shelf.episodes[id];
     try {
       await _ensureOwner(ticket);
-      if (!_enabled(ticket, false) || pending(id)) return;
+      if (!_enabled(ticket, manual) || pending(id)) return;
       final remote = await client.collection(id);
-      if (!_enabled(ticket, false)) return;
+      if (!_enabled(ticket, manual)) return;
       final states = remote == null || remote.subject.type != 2
           ? const <int, BangumiEpisodeState>{}
           : await client.episodeStates(id);
-      if (!_enabled(ticket, false)) return;
+      if (!_enabled(ticket, manual)) return;
       await _commit(ticket, (s) {
-        if (!_enabled(ticket, false) || pending(id)) return false;
+        if (!_enabled(ticket, manual) || pending(id)) return false;
         final current = entry(id);
         if (!identical(prior, current)) {
           // A concurrent library page can import the same row while we
@@ -530,7 +583,7 @@ class BangumiSession extends ChangeNotifier {
           s.remove(id);
         } else {
           s.entries[id] = remote;
-          if (remote.subject.type == 2) s.episodes[id] = states;
+          if (remote.subject.type == 2) s.replaceEpisodes(id, states);
         }
         return true;
       });
@@ -546,9 +599,10 @@ class BangumiSession extends ChangeNotifier {
   /// next edit receives a new pending object. Acknowledgements only retire
   /// the version which actually went to the service.
   Future<void> _push(int ticket, bool manual, int id) async {
-    final job = _shelf.pending[id];
+    final initial = _shelf.pending[id];
     final desired = entry(id);
-    if (job == null || desired == null) return;
+    if (initial == null || desired == null) return;
+    var job = initial;
     final states = _shelf.episodes[id] ?? const <int, BangumiEpisodeState>{};
     bool fresh() =>
         _enabled(ticket, manual) && identical(job, _shelf.pending[id]);
@@ -566,6 +620,19 @@ class BangumiSession extends ChangeNotifier {
 
     final edits = job.unsent(desired, remote);
     if (edits.isNotEmpty) {
+      // Persist intent before dispatch. A lost response or process exit can
+      // otherwise make a later undo indistinguishable from an untouched field.
+      // A create already compares every field, including empty ones.
+      if (job.before != null && !job.submitted.containsAll(edits.keys)) {
+        final sending = job.submitting(edits.keys);
+        await _commit(ticket, (s) {
+          if (!fresh()) return false;
+          s.pending[id] = sending;
+          return true;
+        });
+        job = sending;
+        if (!fresh()) return;
+      }
       await client.saveCollection(id, edits, create: remote == null);
       if (!_enabled(ticket, manual)) return;
     }
@@ -616,7 +683,7 @@ class BangumiSession extends ChangeNotifier {
         s.pending.remove(id);
         s.entries[id] = saved;
         if (job.episodes.isNotEmpty) {
-          s.episodes[id] = {...previous, ...acknowledged};
+          s.replaceEpisodes(id, {...previous, ...acknowledged});
         }
         s.syncedAt = _now;
       } else {
@@ -799,7 +866,7 @@ class BangumiSession extends ChangeNotifier {
         s.remove(id);
         if (remote != null) {
           s.entries[id] = remote;
-          if (remote.subject.type == 2) s.episodes[id] = states;
+          if (remote.subject.type == 2) s.replaceEpisodes(id, states);
         }
       }
       return true;

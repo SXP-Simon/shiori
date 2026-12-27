@@ -31,6 +31,7 @@ class _Server extends BangumiClient {
   bool offline = false;
   bool reject = false;
   bool loseResponse = false;
+  bool failEpisodeRead = false;
   int meCalls = 0, perPage = 100;
   int episodeReads = 0;
   final started = Completer<void>();
@@ -107,6 +108,7 @@ class _Server extends BangumiClient {
   Future<Map<int, BangumiEpisodeState>> episodeStates(int subjectId) async {
     _check();
     episodeReads++;
+    if (failEpisodeRead) throw BangumiError('离线', 'Offline');
     final result = Map.of(states(owner!.id, subjectId));
     await _pause(blockEpisodes);
     return result;
@@ -157,9 +159,11 @@ class _Server extends BangumiClient {
 }
 
 class _Unwritable extends BangumiStore {
+  bool fail = true;
   @override
-  Future<void> save(int? accountId, BangumiJson data) =>
-      Future.error(StateError('Disk full'));
+  Future<void> save(int? accountId, BangumiJson data) => fail
+      ? Future.error(StateError('Disk full'))
+      : super.save(accountId, data);
 }
 
 Future<BangumiSession> _session(
@@ -331,6 +335,28 @@ void main() {
   });
 
   test(
+    'An existing edit stays queued if storage fails just before dispatch',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final store = _Unwritable()..fail = false;
+      final session = await _session(api, store: store);
+      await session.login(_a);
+      await session.refresh();
+      await session.save(_watch.copyWith(rate: 6));
+      store.fail = true;
+      await session.refresh();
+      expect(api.writes, isEmpty);
+      expect(session.pendingCount, 1);
+      expect(session.entry(15)?.rate, 6);
+      store.fail = false;
+      await session.refresh();
+      expect(api.writes.single.$3, {'rate': 6});
+      expect(session.pendingCount, 0);
+    },
+  );
+
+  test(
     'Guest import is explicit, private and skips titles already on the server',
     () async {
       final api = _Server();
@@ -471,6 +497,100 @@ void main() {
       await session.refresh();
       expect(api.writes, hasLength(2));
       expect(session.pendingCount, 0);
+    },
+  );
+
+  test(
+    'A cleared draft survives a lost response and restart without retaining the erased text',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      const removed = 'This comment was sent by mistake';
+      await session.save(
+        _watch.copyWith(comment: removed, tags: ['travel'], rate: 9),
+      );
+      api.loseResponse = true;
+      await session.refresh();
+      expect(api.records(1)[15]?.comment, removed);
+      expect(session.pendingCount, 1);
+      await session.save(_watch);
+      await session.setEpisode(_series, _first, _watched);
+      final prefs = await SharedPreferences.getInstance();
+      final shelf = prefs.getString('shiori_bangumi_v1_shelf_1')!;
+      expect(shelf, isNot(contains(removed)));
+      expect(shelf, isNot(contains(_a)));
+
+      final backend = _Server();
+      backend.records(1)[15] = api.records(1)[15]!.copyWith(isPrivate: true);
+      final restored = await _session(backend);
+      await restored.refresh();
+      expect(restored.entry(15)?.comment, isEmpty);
+      expect(restored.pendingCount, 1);
+      expect(restored.conflicts, {15});
+      expect(backend.writes, isEmpty);
+      final review = await restored.compare(15);
+      await restored.resolve(
+        15,
+        keepLocal: true,
+        expected: review.remote,
+        expectedEpisodes: review.remoteStates,
+        verify: true,
+      );
+      expect(backend.writes.first.$3, {'comment': '', 'tags': [], 'rate': 0});
+      expect(backend.records(1)[15]?.comment, isEmpty);
+      expect(backend.records(1)[15]?.isPrivate, isTrue);
+      expect(backend.states(1, 15)[101], _watched);
+      expect(restored.pendingCount, 0);
+    },
+  );
+
+  test(
+    'An interrupted write is remembered only by the account that sent it',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      api.blockWrite = Completer<void>();
+      await session.save(_watch.copyWith(rate: 5));
+      final upload = session.refresh();
+      await api.started.future;
+      await session.login(_b);
+      api.blockWrite!.complete();
+      await upload;
+      expect(session.pendingCount, 0);
+      expect(api.records(2), isEmpty);
+      expect(api.records(1)[15]?.rate, 5);
+      await session.login(_a);
+      await session.save(_watch);
+      await session.refresh();
+      expect(session.conflicts, {15});
+      expect(session.entry(15)?.rate, 0);
+      await session.resolve(15, keepLocal: false);
+      expect(session.entry(15)?.rate, 5);
+      expect(api.writes, hasLength(1));
+    },
+  );
+
+  test(
+    'Reverting edits never dispatched lets unrelated cloud changes through',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      await session.save(_watch.copyWith(comment: 'Local only'));
+      await session.save(_watch);
+      api.records(1)[15] = _watch.copyWith(comment: 'Website');
+      await session.refresh();
+      expect(session.entry(15)?.comment, 'Website');
+      expect(session.conflicts, isEmpty);
+      expect(api.writes, isEmpty);
     },
   );
 
@@ -644,6 +764,125 @@ void main() {
       expect(session.entry(16), isNull);
       expect(api.writes, isEmpty);
       expect(api.episodeReads, 0);
+    },
+  );
+
+  test(
+    'Explicit detail refresh reads episode marks while paused without sending drafts',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch.copyWith(progress: 1);
+      api.states(1, 15)[101] = _watched;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.save(_read);
+      await session.refreshSubject(15);
+      expect(api.episodeReads, 0);
+      await session.refreshSubject(15, manual: true);
+      expect(session.episodeState(101), _watched);
+      await session.setEpisode(_series, _first, BangumiEpisodeState.none);
+      await session.refreshSubject(15, manual: true);
+      expect(session.episodeState(101), BangumiEpisodeState.none);
+      expect(api.episodeReads, 1);
+      expect(session.pendingCount, 2);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'Sync now refreshes changed marks after browsing and restarting with auto-sync off',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      expect(api.episodeReads, 0);
+      api.records(1)[15] = _watch.copyWith(progress: 1, updatedAt: 10);
+      api.states(1, 15)[101] = _watched;
+      await session.refresh();
+      expect(session.entry(15)?.progress, 1);
+      expect(session.episodeState(101), _watched);
+      expect(api.episodeReads, 1);
+      api.records(1)[15] = _watch.copyWith(progress: 1, updatedAt: 20);
+      api.states(1, 15)
+        ..remove(101)
+        ..[102] = _watched;
+      await session.loadCollection(2);
+      expect(api.episodeReads, 1);
+      final restored = await _session(api);
+      await restored.refresh();
+      expect(restored.episodeState(101), BangumiEpisodeState.none);
+      expect(restored.episodeState(102), _watched);
+      await restored.refresh();
+      expect(api.episodeReads, 2);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'A failed episode request keeps the last good snapshot and can be retried',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch.copyWith(progress: 1);
+      api.states(1, 15)[101] = _watched;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refreshSubject(15, manual: true);
+      api.records(1)[15] = _watch;
+      api.states(1, 15).clear();
+      api.failEpisodeRead = true;
+      await session.refresh();
+      expect(session.lastError, isNotNull);
+      expect(session.episodeState(101), _watched);
+      api.failEpisodeRead = false;
+      await session.refresh();
+      expect(session.lastError, isNull);
+      expect(session.episodeState(101), BangumiEpisodeState.none);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'An episode refresh finishing late cannot discard a paused edit',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      api.records(1)[15] = _watch.copyWith(progress: 1);
+      api.states(1, 15)[101] = _watched;
+      api.blockEpisodes = Completer<void>();
+      final sync = session.refresh();
+      await api.started.future;
+      await session.setEpisode(_series, _first, BangumiEpisodeState.dropped);
+      api.blockEpisodes!.complete();
+      await sync;
+      expect(session.episodeState(101), BangumiEpisodeState.dropped);
+      expect(session.pendingCount, 1);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Browsing a library page does not cancel an automatic upload retry',
+    (tester) async {
+      final api = _Server();
+      final session = await _session(api, automatic: true);
+      await session.login(_a);
+      await tester.pump();
+      api.offline = true;
+      await session.save(_watch);
+      await tester.pump();
+      expect(session.pendingCount, 1);
+      expect(session.lastError, isNotNull);
+      api.offline = false;
+      await session.loadCollection(1);
+      expect(api.writes, isEmpty);
+      await tester.pump(const Duration(seconds: 11));
+      expect(api.writes, hasLength(1));
+      expect(session.pendingCount, 0);
     },
   );
 

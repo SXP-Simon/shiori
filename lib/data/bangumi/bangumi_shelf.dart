@@ -78,17 +78,29 @@ void validateBangumiEntry(BangumiEntry entry, {BangumiEntry? previous}) {
 /// The baseline is captured before the first edit and survives restarts.
 /// Episode changes refer to Bangumi IDs, not ordinals or playback URLs.
 class BangumiPending {
-  BangumiPending(this.before, [this.episodes = const {}]);
+  BangumiPending(
+    this.before, [
+    this.episodes = const {},
+    this.submitted = const {},
+  ]);
 
   final BangumiEntry? before;
   final Map<int, BangumiEpisodeState?> episodes;
+  // A timeout can mean that the server saved the previous draft. Retain only
+  // the field names, so reverting to the baseline still counts as an edit
+  // without keeping another copy of a comment the viewer just erased.
+  final Set<String> submitted;
 
   BangumiPending editEpisodes(Map<int, BangumiEpisodeState?> next) =>
-      BangumiPending(before, {...next, ...episodes});
+      BangumiPending(before, {...next, ...episodes}, submitted);
+
+  BangumiPending submitting(Iterable<String> keys) =>
+      BangumiPending(before, episodes, {...submitted, ...keys});
 
   BangumiJson toJson() => {
     if (before != null) 'before': _compact(before!),
     'episodes': episodes.map((k, v) => MapEntry('$k', v?.code)),
+    if (submitted.isNotEmpty) 'submitted': submitted.toList(),
   };
   factory BangumiPending.fromJson(BangumiJson json) => BangumiPending(
     json['before'] == null
@@ -100,6 +112,7 @@ class BangumiPending {
         v == null ? null : BangumiEpisodeState.parse(v)!,
       ),
     ),
+    (json['submitted'] as List?)?.cast<String>().toSet() ?? const {},
   );
 
   // Never send ep_status for animation. Bangumi computes it when it accepts
@@ -108,7 +121,7 @@ class BangumiPending {
     final values = _fields(desired);
     if (before != null) {
       final old = _fields(before!);
-      values.removeWhere((k, v) => _equal(v, old[k]));
+      values.removeWhere((k, v) => !submitted.contains(k) && _equal(v, old[k]));
     }
     return values;
   }
@@ -202,6 +215,9 @@ class BangumiShelf {
   final entries = <int, BangumiEntry>{};
   final episodes = <int, Map<int, BangumiEpisodeState>>{};
   final pending = <int, BangumiPending>{};
+  // Library pages only contain aggregate progress. A later manual sync can
+  // refresh changed episode lists even if a read-only page arrived first.
+  final staleEpisodes = <int>{};
   int syncedAt = 0;
 
   factory BangumiShelf.restore(BangumiJson? json) {
@@ -219,6 +235,9 @@ class BangumiShelf {
         (k, v) => MapEntry(int.parse(k), BangumiEpisodeState.parse(v)!),
       );
     }
+    for (final id in (json['staleEpisodes'] as List? ?? const []).cast<int>()) {
+      if (shelf.entries[id]?.subject.type == 2) shelf.staleEpisodes.add(id);
+    }
     for (final row in (json['pending'] as BangumiJson).entries) {
       final id = int.parse(row.key);
       final change = BangumiPending.fromJson(row.value as BangumiJson);
@@ -235,6 +254,7 @@ class BangumiShelf {
   BangumiShelf copy() => BangumiShelf()
     ..entries.addAll(entries)
     ..episodes.addAll(episodes)
+    ..staleEpisodes.addAll(staleEpisodes)
     ..pending.addAll(pending)
     ..syncedAt = syncedAt;
   BangumiJson toJson() => {
@@ -242,6 +262,7 @@ class BangumiShelf {
     'episodes': episodes.map(
       (k, v) => MapEntry('$k', v.map((id, s) => MapEntry('$id', s.code))),
     ),
+    if (staleEpisodes.isNotEmpty) 'staleEpisodes': staleEpisodes.toList(),
     'pending': pending.map((k, v) => MapEntry('$k', v.toJson())),
     'syncedAt': syncedAt,
   };
@@ -250,13 +271,23 @@ class BangumiShelf {
     entries.remove(subjectId);
     pending.remove(subjectId);
     episodes.remove(subjectId);
+    staleEpisodes.remove(subjectId);
+  }
+
+  void replaceEpisodes(int subjectId, Map<int, BangumiEpisodeState> states) {
+    episodes[subjectId] = states;
+    staleEpisodes.remove(subjectId);
   }
 
   void put(BangumiEntry entry, {required bool enqueue}) {
     final id = entry.subjectId;
     if (enqueue) {
       final prior = pending[id] ?? BangumiPending(entries[id]);
-      pending[id] = BangumiPending(prior.before, prior.episodes);
+      pending[id] = BangumiPending(
+        prior.before,
+        prior.episodes,
+        prior.submitted,
+      );
     }
     entries[id] = entry;
   }
