@@ -48,6 +48,17 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 [查看片源、收藏同步、推荐与网络设置指南](docs/bangumi.zh-CN.md)
 
+<details>
+<summary>查看大陆追番 / Bangumi 模式的中文界面（珊瑚玫瑰）</summary>
+
+![珊瑚玫瑰主题下大陆追番 / Bangumi 模式的桌面端首页](docs/preview/bangumi-desktop-rose-zh.png)
+
+| 首页 | 每周放送表 | 偏好设置 |
+| :---: | :---: | :---: |
+| ![大陆追番模式下的手机端首页](docs/preview/bangumi-home-rose-zh.png) | ![Bangumi 每周放送表界面](docs/preview/bangumi-calendar-rose-zh.png) | ![大陆追番模式、Bangumi 生态与聚合片源设置](docs/preview/bangumi-settings-rose-zh.png) |
+
+</details>
+
 ## 在 Shiori 看番
 
 - **找到想看的番剧**　放送表可以切换东京时间和本地时间。也可以搜索片名，按题材、类型和音轨筛选。

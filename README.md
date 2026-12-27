@@ -48,6 +48,17 @@ For Mainland playback, choose **Add playback sources → Browse KazumiRules** or
 
 [Learn about sources, sync, recommendations and network settings](docs/bangumi.md)
 
+<details>
+<summary>Mainland / Bangumi mode in Simplified Chinese (Coral Rose)</summary>
+
+![Shiori on desktop in Mainland / Bangumi mode with Simplified Chinese UI and Coral Rose theme](docs/preview/bangumi-desktop-rose-zh.png)
+
+| Home | Airing calendar | Settings |
+| :---: | :---: | :---: |
+| ![Mainland mode home in Simplified Chinese](docs/preview/bangumi-home-rose-zh.png) | ![Bangumi weekly airing schedule in Simplified Chinese](docs/preview/bangumi-calendar-rose-zh.png) | ![Preferences showing Mainland mode, Bangumi and aggregated sources](docs/preview/bangumi-settings-rose-zh.png) |
+
+</details>
+
 ## Watching in Shiori
 
 - **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
