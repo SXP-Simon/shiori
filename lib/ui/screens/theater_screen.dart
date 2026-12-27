@@ -2857,7 +2857,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
                   DeviceOrientation.landscapeLeft,
                   DeviceOrientation.landscapeRight,
                 ]
-              : DeviceOrientation.values,
+              // Restore the activity's original, system-controlled policy.
+              // FULL_USER can leave a portrait-locked phone in landscape.
+              : const <DeviceOrientation>[],
         ),
         fullscreen
             ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky)
