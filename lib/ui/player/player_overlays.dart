@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show PlayerState;
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -55,17 +54,6 @@ class SleepTimerState {
   };
 }
 
-String _formatDuration(Duration d) {
-  final total = d.inSeconds < 0 ? 0 : d.inSeconds;
-  final h = total ~/ 3600;
-  final m = (total % 3600) ~/ 60;
-  final s = total % 60;
-  if (h > 0) {
-    return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-  return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-}
-
 String _formatBitrate(num bps) {
   if (bps >= 1000000) return '${(bps / 1000000).toStringAsFixed(2)} Mbps';
   if (bps >= 1000) return '${(bps / 1000).round()} kbps';
@@ -92,7 +80,7 @@ List<(String, String)> collectPlayerInfoRows(
 
   final bufferAhead = state.buffer - state.position;
   final progressText = [
-    '${_formatDuration(state.position)} / ${_formatDuration(state.duration)}',
+    '${SleepTimerState.formatCountdown(state.position)} / ${SleepTimerState.formatCountdown(state.duration)}',
     if (bufferAhead > const Duration(milliseconds: 500))
       context.tr(
         '缓冲 +${bufferAhead.inSeconds}s',
@@ -182,10 +170,7 @@ Future<T?> _showDarkCinemaPanel<T>(
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: drawerWidth,
-                maxHeight: size.height - 20,
-              ),
+              constraints: BoxConstraints(maxWidth: drawerWidth),
               child: Material(
                 color: NouveauColors.cinemaPopup,
                 shape: RoundedRectangleBorder(
@@ -281,14 +266,49 @@ class _CinemaEpisodesPanel extends StatefulWidget {
 
 class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
   static const int _pageSize = 30;
-  late int _pageIndex = _initialPage();
+  final _ranges = ScrollController();
+  final _list = ScrollController();
+  late final _current = widget.episodes.indexWhere(
+    (e) => e.number == widget.currentEpisode,
+  );
+  late int _pageIndex = _current ~/ _pageSize;
+  late double _rangeExtent;
+  late double _episodeExtent;
 
-  int _initialPage() {
-    if (widget.episodes.length <= _pageSize) return 0;
-    final idx = widget.episodes.indexWhere(
-      (e) => e.number == widget.currentEpisode,
-    );
-    return idx < 0 ? 0 : idx ~/ _pageSize;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scale = MediaQuery.textScalerOf(context);
+    _rangeExtent = 60 + scale.scale(12) * 5;
+    _episodeExtent = 32 + scale.scale(14) * 1.5;
+    _revealSelection();
+  }
+
+  void _revealSelection() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      void center(ScrollController controller, int index, double extent) {
+        if (!controller.hasClients) return;
+        final position = controller.position;
+        final target = (index + 0.5) * extent - position.viewportDimension / 2;
+        controller.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+      }
+
+      center(_ranges, _pageIndex, _rangeExtent);
+      final index = _current - _pageIndex * _pageSize;
+      center(
+        _list,
+        index >= 0 && index < _pageSize ? index : 0,
+        _episodeExtent,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _ranges.dispose();
+    _list.dispose();
+    super.dispose();
   }
 
   @override
@@ -335,35 +355,48 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
         ),
         if (pageCount > 1)
           SizedBox(
-            height: 40,
-            child: ListView.separated(
+            height: 30 + MediaQuery.textScalerOf(context).scale(12) * 1.5,
+            child: ListView.builder(
+              controller: _ranges,
+              itemExtent: _rangeExtent,
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: pageCount,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (_, i) {
-                final lo = i * _pageSize + 1;
-                final hi = ((i + 1) * _pageSize).clamp(lo, total);
+                final first = i * _pageSize;
+                final last = (first + _pageSize - 1).clamp(first, total - 1);
+                final lo = widget.episodes[first].number;
+                final hi = widget.episodes[last].number;
                 final selected = i == _pageIndex;
-                return ChoiceChip(
-                  selected: selected,
-                  label: Text(
-                    '$lo–$hi',
-                    style: TextStyle(
-                      color: selected ? Colors.black : Colors.white70,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    selected: selected,
+                    showCheckmark: false,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        lo == hi ? '$lo' : '$lo–$hi',
+                        style: TextStyle(
+                          color: selected ? Colors.black : Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
                     ),
+                    selectedColor: accent,
+                    backgroundColor: Colors.white.withValues(alpha: 0.08),
+                    side: BorderSide(
+                      color: selected
+                          ? accent
+                          : Colors.white.withValues(alpha: 0.14),
+                    ),
+                    onSelected: (_) {
+                      setState(() => _pageIndex = i);
+                      _revealSelection();
+                    },
                   ),
-                  selectedColor: accent,
-                  backgroundColor: Colors.white.withValues(alpha: 0.08),
-                  side: BorderSide(
-                    color: selected
-                        ? accent
-                        : Colors.white.withValues(alpha: 0.14),
-                  ),
-                  onSelected: (_) => setState(() => _pageIndex = i),
                 );
               },
             ),
@@ -371,6 +404,8 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
         const SizedBox(height: 6),
         Flexible(
           child: ListView.builder(
+            controller: _list,
+            itemExtent: _episodeExtent,
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
             itemCount: slice.length,
             itemBuilder: (_, index) {
@@ -406,20 +441,24 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
                       child: Row(
                         children: [
                           SizedBox(
-                            width: 34,
-                            child: Text(
-                              ep.number.toString().padLeft(2, '0'),
-                              style: TextStyle(
-                                color: active
-                                    ? accent
-                                    : watched
-                                    ? Colors.white60
-                                    : Colors.white,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                            width: _episodeExtent - 14,
+                            child: FittedBox(
+                              alignment: AlignmentDirectional.centerStart,
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                ep.number.toString().padLeft(2, '0'),
+                                style: TextStyle(
+                                  color: active
+                                      ? accent
+                                      : watched
+                                      ? Colors.white60
+                                      : Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -815,13 +854,15 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                         color: Colors.white70,
                       ),
                       const SizedBox(width: 12),
-                      Text(
-                        context.tr('画面比例', 'Aspect ratio'),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          fontFamilyFallback: kNouveauCjkFallback,
+                      Flexible(
+                        child: Text(
+                          context.tr('画面比例', 'Aspect ratio'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            fontFamilyFallback: kNouveauCjkFallback,
+                          ),
                         ),
                       ),
                     ],
@@ -921,7 +962,12 @@ class _CustomSleepMinutesDialog extends StatefulWidget {
 
 class _CustomSleepMinutesDialogState extends State<_CustomSleepMinutesDialog> {
   final _textController = TextEditingController(text: '45');
-  int _minutes = 45;
+  int? _minutes = 45;
+
+  void _submit() {
+    final value = _minutes;
+    if (value != null) Navigator.of(context).pop(value);
+  }
 
   @override
   void dispose() {
@@ -933,6 +979,7 @@ class _CustomSleepMinutesDialogState extends State<_CustomSleepMinutesDialog> {
   Widget build(BuildContext context) {
     final accent = context.nouveau.cinemaAccent;
     return AlertDialog(
+      scrollable: true,
       backgroundColor: NouveauColors.cinemaPopup,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
@@ -972,17 +1019,23 @@ class _CustomSleepMinutesDialogState extends State<_CustomSleepMinutesDialog> {
           TextField(
             controller: _textController,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
             style: const TextStyle(color: Colors.white),
             decoration: InputDecoration(
               labelText: context.tr('分钟（1–180）', 'Minutes (1–180)'),
+              errorText: _minutes == null
+                  ? context.tr('请输入 1–180 的整数', 'Enter 1 to 180 minutes')
+                  : null,
               labelStyle: const TextStyle(color: Colors.white70),
             ),
             onChanged: (v) {
-              final parsed = int.tryParse(v);
-              if (parsed != null) {
-                setState(() => _minutes = parsed.clamp(1, 180));
-              }
+              final parsed = int.tryParse(v.trim(), radix: 10);
+              setState(() {
+                _minutes = parsed != null && parsed >= 1 && parsed <= 180
+                    ? parsed
+                    : null;
+              });
             },
           ),
         ],
@@ -1000,11 +1053,7 @@ class _CustomSleepMinutesDialogState extends State<_CustomSleepMinutesDialog> {
             backgroundColor: accent,
             foregroundColor: Colors.black,
           ),
-          onPressed: () {
-            final parsed = int.tryParse(_textController.text.trim());
-            final finalMinutes = (parsed ?? _minutes).clamp(1, 180);
-            Navigator.of(context).pop(finalMinutes);
-          },
+          onPressed: _minutes == null ? null : _submit,
           child: Text(context.tr('开启', 'Start')),
         ),
       ],
