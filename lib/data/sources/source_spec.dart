@@ -8,7 +8,11 @@ import 'source_http.dart';
 import 'source_models.dart';
 
 export 'source_directories.dart'
-    show kazumiDirectory, kazumiCdnDirectory, animekoSubsDirectory;
+    show
+        kazumiDirectory,
+        kazumiCdnDirectory,
+        kazumiFastlyDirectory,
+        animekoSubsDirectory;
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -195,7 +199,9 @@ class SourceEntry {
     }
     final origin = directory?.toString() ?? base.host;
     final slot = sourceDigest([
-      origin == kazumiCdnDirectory ? kazumiDirectory : origin,
+      origin == kazumiCdnDirectory || origin == kazumiFastlyDirectory
+          ? kazumiDirectory
+          : origin,
       field(data['id'], name).toLowerCase(),
     ]);
     return SourceEntry._(

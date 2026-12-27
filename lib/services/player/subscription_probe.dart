@@ -36,6 +36,18 @@ String? probeResult(Object value) {
   }
 }
 
+/// Only public HTTPS subframes may load inside the temporary probe WebView.
+/// Main-frame navigation remains strictly pinned by [matchesProbePage].
+@visibleForTesting
+bool allowsProbeSubframe(String url) {
+  try {
+    publicSourceUri(url);
+    return true;
+  } on SourceFailure {
+    return false;
+  }
+}
+
 /// Used only by SourceLibrary.resolveForPlayback. Read the top frame without
 /// exposing a message channel to every script and subframe in the WebView.
 /// The platform controls subresource loads and its shared first-party store.
@@ -124,10 +136,15 @@ Future<String?> probeSubscriptionPage(
       view.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
-            final allow = result.isCompleted
-                ? request.url == 'about:blank'
-                : polling == null && matchesProbePage(page, request.url);
-            return request.isMainFrame && allow
+            if (request.isMainFrame) {
+              final allow = result.isCompleted
+                  ? request.url == 'about:blank'
+                  : polling == null && matchesProbePage(page, request.url);
+              return allow
+                  ? NavigationDecision.navigate
+                  : NavigationDecision.prevent;
+            }
+            return !result.isCompleted && allowsProbeSubframe(request.url)
                 ? NavigationDecision.navigate
                 : NavigationDecision.prevent;
           },
@@ -202,11 +219,28 @@ function (page) {
       if (el.autoplay) el.autoplay = false;
       if (!el.paused) el.pause();
     }
+    function scanDoc(doc) {
+      doc.querySelectorAll('audio,video').forEach(silence);
+      doc.querySelectorAll('video,video source').forEach(function (el) {
+        direct = direct || media(el.getAttribute('src')) || media(el.currentSrc);
+      });
+    }
     function scan() {
       direct = '';
-      document.querySelectorAll('audio,video').forEach(silence);
-      document.querySelectorAll('video,video source').forEach(function (el) {
-        direct = direct || media(el.getAttribute('src')) || media(el.currentSrc);
+      scanDoc(document);
+      document.querySelectorAll('iframe[src]').forEach(function (el) {
+        try {
+          var frameUrl = new URL(el.getAttribute('src'), document.baseURI);
+          ['url', 'v'].forEach(function (key) {
+            direct = direct || media(frameUrl.searchParams.get(key));
+          });
+        } catch (_) {}
+        try {
+          if (el.contentDocument) scanDoc(el.contentDocument);
+          if (el.contentWindow && el.contentWindow.performance) {
+            resources(el.contentWindow.performance.getEntriesByType('resource'));
+          }
+        } catch (_) {}
       });
     }
     function resources(list) {
@@ -227,7 +261,7 @@ function (page) {
           .observe({entryTypes: ['resource']});
     } catch (_) {}
     window.__shioriObservedMedia = function () {
-      return direct || (document.querySelector('video') ? playlist : '');
+      return direct || (document.querySelector('video,iframe') ? playlist : '');
     };
   }
   return window.__shioriObservedMedia();

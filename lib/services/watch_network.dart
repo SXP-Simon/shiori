@@ -12,7 +12,14 @@ import 'package:shiori/services/bangumi_transport.dart';
 
 export 'package:shiori/services/bangumi_transport.dart' show BangumiConnection;
 
-enum NetworkService { bangumi, aniList, nineAnime, sourceCatalogs }
+enum NetworkService {
+  bangumi,
+  aniList,
+  nineAnime,
+  sourceCatalogs,
+  imageSearch,
+  appUpdates,
+}
 
 /// A user-configured CONNECT proxy. No hosted relay or credential field.
 /// Normal certificate verification and the original service origin stay intact.
@@ -146,6 +153,15 @@ class WatchNetwork extends HttpOverrides {
     if (isBuiltInSourceFile(url)) return NetworkService.sourceCatalogs;
     if (_knownPlayer(url.host) || _dynamicNineAnimeHosts.contains(url.host)) {
       return NetworkService.nineAnime;
+    }
+    if (url.host == 'api.trace.moe') return NetworkService.imageSearch;
+    if (const {
+      'api.github.com',
+      'github.com',
+      'release-assets.githubusercontent.com',
+      'objects.githubusercontent.com',
+    }.contains(url.host)) {
+      return NetworkService.appUpdates;
     }
     return null;
   }

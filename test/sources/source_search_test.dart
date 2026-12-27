@@ -80,6 +80,25 @@ void main() {
         ).single.reference,
         'x',
       );
+      expect(
+        matchSourceTitle(
+          ['葬送的芙莉莲'],
+          const [SourceHit(sourceId: 'a', title: '葬送的芙莉蓮', reference: 'f')],
+        ).single.reference,
+        'f',
+      );
+      expect(
+        matchSourceTitle(
+          ['进击的巨人'],
+          const [SourceHit(sourceId: 'a', title: '進擊的巨人', reference: 't')],
+        ).single.reference,
+        't',
+      );
+      expect(sourceEpisodeNumber('第01话 冒险的结束'), 1);
+      expect(sourceEpisodeNumber('第12集[简中][1080p]'), 12);
+      expect(sourceEpisodeNumber('EP03[BD]'), 3);
+      expect(sourceEpisodeNumber('第04话 特别篇 SP'), isNull);
+      expect(sourceEpisodeNumber('第05话 05-06'), isNull);
     },
   );
 

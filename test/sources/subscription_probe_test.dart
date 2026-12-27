@@ -63,6 +63,20 @@ void main() {
     expect(matchesProbePage(media, media.toString()), isFalse);
   });
 
+  test('subframe navigation allows only public HTTPS URLs', () {
+    expect(allowsProbeSubframe('https://player.example.com/embed'), isTrue);
+    for (final blocked in [
+      'http://player.example.com/embed',
+      'https://127.0.0.1/embed',
+      'https://localhost/embed',
+      'https://user@player.example.com/embed',
+      'javascript:alert(1)',
+      'about:blank',
+    ]) {
+      expect(allowsProbeSubframe(blocked), isFalse, reason: blocked);
+    }
+  });
+
   test('Android and WebKit result forms preserve signed URL bytes', () {
     const link = 'https://cdn.example/movie.m3u8?sig=a%2Bb%2Fc%3D&v=2';
     expect(probeResult(link), link);

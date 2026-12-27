@@ -320,6 +320,23 @@ void main() {
     expect(ech.requests, isEmpty);
   });
 
+  testWidgets('writes keep using ECH after ECH wins for a session', (t) async {
+    final transport = route();
+    direct.reply = (_) => throw const SocketException('SNI blocked');
+    expect((await transport.request(_api)).route, BangumiConnection.ech);
+    // Even if direct looks healthy later, an unretryable PATCH keeps using ECH
+    // until a read confirms direct has recovered.
+    direct.reply = _ok;
+    final patch = await transport.request(
+      _api.resolve('/v0/users/-/collections/1/episodes'),
+      method: 'PATCH',
+      headers: const {'Authorization': 'Bearer fixture'},
+    );
+    expect(patch.route, BangumiConnection.ech);
+    expect(direct.requests, hasLength(1));
+    expect(ech.requests.map((r) => r.method), ['GET', 'PATCH']);
+  });
+
   testWidgets(
     'sign-out aborts both pending reads without affecting the next login',
     (t) async {

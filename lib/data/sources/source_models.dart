@@ -14,6 +14,7 @@ List<String> sourceTitles(AnimeDetail detail) => <String>{
     detail.enTitle,
     detail.jpTitle,
     detail.altTitle,
+    ...detail.aliases,
     detail.nativeTitle,
     detail.romajiTitle,
   ])

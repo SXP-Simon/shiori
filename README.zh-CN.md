@@ -21,15 +21,15 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 开始使用
 
-按设备选择下方的 v0.0.6 安装包。也可以在[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)查看所有附件。
+按设备选择下方的 v0.0.7 安装包。也可以在[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)查看所有附件。
 
 | 平台 | 下载 | 安装与升级 |
 | --- | --- | --- |
-| Android 7.0 及以上 | [ARM64（推荐）](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-arm64-v8a.apk) · [32 位 ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-x86_64.apk) · [通用包](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-universal.apk) | 大多数手机选 ARM64，不确定时选通用包。打开 APK，按提示允许安装，可覆盖旧版。 |
-| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-windows-x64.zip) | 退出旧版，完整解压到新文件夹，运行 `shiori.exe`。保留同目录的 DLL 和 `data` 文件夹。 |
-| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-linux-x64.deb) | 在兼容的 Ubuntu 或 Debian 桌面系统上，从下载目录运行 `sudo apt install ./Shiori-v0.0.6-linux-x64.deb`。 |
-| macOS | [Apple 芯片 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-x64.zip) | 退出旧版，解压后将 `Shiori.app` 移到「应用程序」。 |
-| iOS 与 iPadOS 13 及以上 | [未签名 IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-ios-unsigned.ipa) | 按 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签。升级请沿用原账户和应用标识。 |
+| Android 7.0 及以上 | [ARM64（推荐）](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-arm64-v8a.apk) · [32 位 ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-x86_64.apk) · [通用包](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-universal.apk) | 大多数手机选 ARM64，不确定时选通用包。打开 APK，按提示允许安装，可覆盖旧版。 |
+| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-windows-x64.zip) | 退出旧版，完整解压到新文件夹，运行 `shiori.exe`。保留同目录的 DLL 和 `data` 文件夹。 |
+| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-linux-x64.deb) | 在兼容的 Ubuntu 或 Debian 桌面系统上，从下载目录运行 `sudo apt install ./Shiori-v0.0.7-linux-x64.deb`。 |
+| macOS | [Apple 芯片 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-macos-x64.zip) | 退出旧版，解压后将 `Shiori.app` 移到「应用程序」。 |
+| iOS 与 iPadOS 13 及以上 | [未签名 IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-ios-unsigned.ipa) | 按 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签。升级请沿用原账户和应用标识。 |
 
 - **Android** 的 `.apk.gz` 供应用内更新使用。手动安装请下载表中的 APK。
 - **Linux** 包在 Ubuntu 24.04 构建。APT 会安装 GTK 3、`libgles2`、`libmpv2` 等依赖。保存登录信息需解锁系统密钥环。

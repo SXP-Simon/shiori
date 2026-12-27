@@ -204,7 +204,10 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
     final all = widget.episodes;
     final kinds = all.map((v) => v.type).toSet();
     final main = playbackEpisodes(subject.id, all);
-    final detail = subject.playback(all);
+    final detail = subject.playback(
+      all,
+      extraAliases: app.catalog.index.aliasesFor(subject.id),
+    );
     final byId = {
       for (final item in detail.episodes)
         bangumiWatch(item.watchUrl)!.episode: item,
@@ -536,7 +539,12 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                     },
                     builder: (data) {
                       final subject = data.subject;
-                      final detail = subject.playback(data.episodes);
+                      final detail = subject.playback(
+                        data.episodes,
+                        extraAliases: controller.catalog.index.aliasesFor(
+                          subject.id,
+                        ),
+                      );
                       final ep = detail.episodes
                           .where(
                             (v) => bangumiWatch(v.watchUrl)?.episode == e.id,

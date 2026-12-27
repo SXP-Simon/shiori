@@ -142,10 +142,12 @@ class BangumiSubject {
       json['collection'],
     ).map((k, v) => MapEntry(labels[k] ?? k, _i(v)));
     final info = _info(json);
+    const aliasKeys = {'别名', '中文名', '简体中文名', '繁体中文名', '其他名称'};
     final aliases = <String>{
       ..._strings(json['aliases']),
       for (final item in _list(json['infobox']).whereType<BangumiJson>())
-        if (item['key'] == '别名') ..._values(item['value'] ?? item['values']),
+        if (aliasKeys.contains(item['key']))
+          ..._values(item['value'] ?? item['values']),
     }..remove('');
     final platform = json['platform'];
     return BangumiSubject(

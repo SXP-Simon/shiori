@@ -21,15 +21,15 @@ Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what ai
 
 ## Get started
 
-Choose the v0.0.6 installer for your device below. The [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) lists all assets.
+Choose the v0.0.7 installer for your device below. The [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) lists all assets.
 
 | Platform | Download | Installation and updates |
 | --- | --- | --- |
-| Android 7.0+ | [ARM64 (recommended)](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-arm64-v8a.apk) · [32-bit ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-x86_64.apk) · [Universal](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
-| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
-| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.6-linux-x64.deb` in the download folder. |
-| macOS | [Apple silicon 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
-| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
+| Android 7.0+ | [ARM64 (recommended)](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-arm64-v8a.apk) · [32-bit ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-x86_64.apk) · [Universal](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
+| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
+| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.7-linux-x64.deb` in the download folder. |
+| macOS | [Apple silicon 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
+| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
 
 - **Android** uses `.apk.gz` for in-app updates. Choose the APK above for manual installation.
 - **Linux** builds use Ubuntu 24.04. APT installs GTK 3, `libgles2`, `libmpv2` and other dependencies. Unlock your system keyring to save sign-ins.

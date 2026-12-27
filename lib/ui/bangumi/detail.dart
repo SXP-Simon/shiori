@@ -290,7 +290,11 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
         if (progress != null) progress.episodeNumber,
       };
       final detail = isAnime
-          ? s!.playback(episodes, sourceNumbers: localExtra)
+          ? s!.playback(
+              episodes,
+              sourceNumbers: localExtra,
+              extraAliases: app.catalog.index.aliasesFor(id),
+            )
           : null;
       final item = detail == null ? null : nextBgmEpisode(app, detail);
       final active = app.sources.enabledCount;

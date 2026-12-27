@@ -224,7 +224,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: nouveauSystemBars(Theme.of(context).brightness),
               child: NouveauNetworkImageScope(
-                resolve: controller.network.bangumi.resolveImage,
+                resolve: controller.network.bangumi.imageResolver,
                 child: child!,
               ),
             );

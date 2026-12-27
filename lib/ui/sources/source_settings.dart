@@ -427,7 +427,7 @@ class SourceSettingsScreen extends StatelessWidget {
                 PrismListRow(
                   title: context.tr('通过 jsDelivr 浏览', 'Browse via jsDelivr'),
                   subtitle: context.tr(
-                    'GitHub 连接不畅时可用，内容可能有延迟',
+                    '国内网络推荐，无需连接 GitHub，更新可能稍有延迟',
                     'An alternate CDN. Updates may arrive later.',
                   ),
                   leading: const PrismGlyphBadge(icon: Icons.cloud_outlined),
@@ -437,7 +437,7 @@ class SourceSettingsScreen extends StatelessWidget {
                 PrismListRow(
                   title: context.tr('浏览 Animeko 订阅源', 'Browse Animeko sources'),
                   subtitle: context.tr(
-                    'creamycake-anime · T0–T4 分级片源',
+                    'creamycake-anime · 国内可直连的分级片源目录',
                     'creamycake-anime · T0–T4 tiered feed',
                   ),
                   leading: const PrismGlyphBadge(icon: Icons.layers_outlined),

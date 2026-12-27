@@ -91,6 +91,17 @@ bool isPublicSourceAddress(InternetAddress address) {
       !(a == 203 && b == 0 && c == 113);
 }
 
+/// Standard TUN Fake-IP virtual address pools used by Clash, Mihomo, Sing-box,
+/// Surge and Shadowrocket. These remain rejected by [isPublicSourceAddress] and
+/// are only permitted after authoritative public DNS verifies the hostname.
+bool _isVirtualTunnelAddress(InternetAddress address) {
+  final bytes = address.rawAddress;
+  if (bytes.length == 4) {
+    return bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19);
+  }
+  return bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc;
+}
+
 class SourceRequest {
   const SourceRequest(
     this.uri, {
@@ -170,7 +181,10 @@ class PublicSourceReader implements SourceReader {
   PublicSourceReader({
     Dio? client,
     Future<List<InternetAddress>> Function(String)? lookup,
+    Future<List<InternetAddress>> Function(String)? publicDnsLookup,
   }) : _lookup = lookup ?? InternetAddress.lookup,
+       _publicDnsLookup =
+           publicDnsLookup ?? (lookup == null ? resolvePublicDns : null),
        _catalog = client,
        _dio = client ?? Dio() {
     if (client == null) {
@@ -180,12 +194,89 @@ class PublicSourceReader implements SourceReader {
     }
   }
 
+  /// Isolated, credential-free DoH query used only to verify that a hostname
+  /// mapped to a TUN Fake-IP address resolves to public IPs globally. Tries
+  /// AliDNS first for Mainland direct connectivity and falls back once to
+  /// Cloudflare DoH for overseas-routed VPNs.
+  static Future<List<InternetAddress>> resolvePublicDns(String host) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 3)
+      ..idleTimeout = const Duration(seconds: 4);
+    Future<List<InternetAddress>> query(
+      Uri uri, {
+      Map<String, String> headers = const {},
+    }) async {
+      final req = await client.getUrl(uri);
+      req.followRedirects = false;
+      headers.forEach(req.headers.set);
+      final res = await req.close();
+      if (res.statusCode != 200) return const [];
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in res) {
+        if (bytes.length + chunk.length > 65536) {
+          throw const FormatException('Invalid DNS response');
+        }
+        bytes.add(chunk);
+      }
+      final body = jsonDecode(utf8.decode(bytes.takeBytes()));
+      if (body is! Map || body['Status'] != 0) return const [];
+      final answers = body['Answer'];
+      if (answers is! List) return const [];
+      final parsed = <InternetAddress>[];
+      for (final item in answers) {
+        if (item is! Map) continue;
+        final recordType = item['type'];
+        final data = item['data'];
+        if ((recordType == 1 || recordType == 28) && data is String) {
+          final addr = InternetAddress.tryParse(data.trim());
+          if (addr != null) parsed.add(addr);
+        }
+      }
+      return parsed;
+    }
+
+    Future<List<InternetAddress>> resolveVia(
+      String authority,
+      String path, {
+      Map<String, String> headers = const {},
+    }) async {
+      final results = await Future.wait([
+        query(
+          Uri.https(authority, path, {'name': host, 'type': '1'}),
+          headers: headers,
+        ),
+        query(
+          Uri.https(authority, path, {'name': host, 'type': '28'}),
+          headers: headers,
+        ),
+      ]).timeout(const Duration(seconds: 3));
+      return [...results[0], ...results[1]];
+    }
+
+    try {
+      try {
+        final primary = await resolveVia('dns.alidns.com', '/resolve');
+        if (primary.isNotEmpty) return primary;
+      } catch (_) {
+        // Fall through to Cloudflare DoH below.
+      }
+      return await resolveVia(
+        'cloudflare-dns.com',
+        '/dns-query',
+        headers: const {'accept': 'application/dns-json'},
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   final Dio _dio;
   // Stock HTTPS, as in the connectivity check. Some VPNs return virtual
   // addresses to local DNS queries and resolve the real host in the tunnel.
   // This isolated client only makes fixed, anonymous directory GETs.
   Dio? _catalog;
   final Future<List<InternetAddress>> Function(String) _lookup;
+  final Future<List<InternetAddress>> Function(String)? _publicDnsLookup;
   final _recent = <String, (DateTime, Future<List<InternetAddress>>)>{};
   static const maxBytes = 2 * 1024 * 1024;
 
@@ -208,10 +299,23 @@ class PublicSourceReader implements SourceReader {
   Future<List<InternetAddress>> _publicLookup(String host) async {
     final addresses = await _lookup(host).timeout(const Duration(seconds: 7));
     if (addresses.isEmpty) throw const SourceFailure(SourceIssue.network);
-    if (!addresses.every(isPublicSourceAddress)) {
-      throw const NonPublicSourceAddress();
+    if (addresses.every(isPublicSourceAddress)) return addresses;
+    final publicDns = _publicDnsLookup;
+    if (publicDns != null &&
+        addresses.every(
+          (a) => isPublicSourceAddress(a) || _isVirtualTunnelAddress(a),
+        )) {
+      List<InternetAddress> verified;
+      try {
+        verified = await publicDns(host).timeout(const Duration(seconds: 4));
+      } catch (_) {
+        throw const NonPublicSourceAddress();
+      }
+      if (verified.isNotEmpty && verified.every(isPublicSourceAddress)) {
+        return addresses;
+      }
     }
-    return addresses;
+    throw const NonPublicSourceAddress();
   }
 
   HttpClient createHttpClient() {
@@ -220,10 +324,11 @@ class PublicSourceReader implements SourceReader {
     // and TLS verification. For direct traffic, connect to a validated IP and
     // preserve the original hostname for SNI and certificate verification.
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
-      final addresses = await _addresses(uri);
+      publicSourceUri(uri.toString());
       if (proxyHost != null && proxyPort != null) {
         return Socket.startConnect(proxyHost, proxyPort);
       }
+      final addresses = await _addresses(uri);
       final first = addresses.first;
       final alternate = addresses
           .where((a) => a.type != first.type)

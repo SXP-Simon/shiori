@@ -174,6 +174,8 @@ void main() {
         '<script type="application/ld+json">{"@graph":[{"@type":"VideoObject","contentUrl":"/show.m3u8"}]}</script>',
         '<script type="application/json" id="player">{"sources":[{"src":"/show.m3u8"}]}</script>',
         '<script>var player_info={"url":"/show.m3u8","encrypt":0};</script>',
+        '<script>window.player_aaaa={"url":"/show.m3u8","encrypt":0};</script>',
+        '<iframe src="https://player.example.com/dp.php?url=https%3A%2F%2Fa.example%2Fshow.m3u8"></iframe>',
         SourceDocument(
           Uri.parse('https://a.example/show.json'),
           '{"file":"/show.m3u8"}',
@@ -181,9 +183,11 @@ void main() {
         ),
         '<div>${'文' * 9000}</div><video><source src="/show.m3u8"></video>',
       ]) {
+        reader.requests.clear();
         reader.reply = (_, _) => sample;
         final media = await library.resolve(road, 1);
         expect(media.m3u8Url, 'https://a.example/show.m3u8');
+        expect(reader.requests, hasLength(1));
       }
       reader.reply = (_, _) => '<video src="/show.mp4"></video>';
       expect(

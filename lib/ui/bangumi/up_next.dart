@@ -452,7 +452,10 @@ class _Show extends StatelessWidget {
       : 3;
 
   void _play(BuildContext context, int number) {
-    final detail = subject.playback(episodes);
+    final detail = subject.playback(
+      episodes,
+      extraAliases: app.catalog.index.aliasesFor(subject.id),
+    );
     final item = detail.episodes.where((e) => e.number == number).firstOrNull;
     if (item != null) playBgmEpisode(context, app, detail, item);
   }

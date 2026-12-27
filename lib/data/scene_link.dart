@@ -70,6 +70,9 @@ abstract final class SceneImageLink {
         if (stopped || cancelToken?.isCancelled == true) throw _cancelled;
         return addresses;
       },
+      publicDnsLookup: identical(lookup, InternetAddress.lookup)
+          ? PublicSourceReader.resolvePublicDns
+          : null,
     );
     HttpClient? client;
     try {

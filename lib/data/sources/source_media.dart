@@ -200,7 +200,7 @@ _Page _parsePage(SourceDocument page) {
         'application/json',
       ].contains(script.attributes['type']);
       final declaration = RegExp(
-        r'^(?:var|let|const)\s+player_\w+\s*=\s*',
+        r'^(?:(?:var|let|const)\s+|window\.)player_\w+\s*=\s*',
       ).firstMatch(raw);
       if (!typed && declaration == null) continue;
       final literal = declaration == null
@@ -315,6 +315,25 @@ Future<HlsStreamSource> resolveJsonApiMedia(
   );
 }
 
+_Media? _embeddedMediaParam(Uri uri, {required bool hlsOnly}) {
+  for (final param in const ['url', 'v']) {
+    final rawParam = uri.queryParameters[param]?.trim() ?? '';
+    if (!rawParam.startsWith('https://')) continue;
+    final embedded = _publicLink(rawParam.replaceAll(' ', '%20'), uri);
+    if (embedded != null &&
+        !_dash(embedded, null) &&
+        isMediaUri(embedded) &&
+        (!hlsOnly || _hls(embedded))) {
+      return (
+        uri: embedded,
+        hls: _hls(embedded),
+        tracks: const <SubtitleItem>[],
+      );
+    }
+  }
+  return null;
+}
+
 Future<HlsStreamSource> resolveSourceMedia(
   SourceReader reader,
   SourceEntry entry,
@@ -335,22 +354,7 @@ Future<HlsStreamSource> resolveSourceMedia(
       selected = (uri: url, hls: _hls(url), tracks: const <SubtitleItem>[]);
       break;
     }
-    for (final param in const ['url', 'v']) {
-      final rawParam = url.queryParameters[param]?.trim() ?? '';
-      if (!rawParam.startsWith('https://')) continue;
-      final embedded = _publicLink(rawParam.replaceAll(' ', '%20'), url);
-      if (embedded != null &&
-          !_dash(embedded, null) &&
-          isMediaUri(embedded) &&
-          (!hlsOnly || _hls(embedded))) {
-        selected = (
-          uri: embedded,
-          hls: _hls(embedded),
-          tracks: const <SubtitleItem>[],
-        );
-        break;
-      }
-    }
+    selected = _embeddedMediaParam(url, hlsOnly: hlsOnly);
     if (selected != null) break;
     if (!entry.domains.contains(url.host) && entry.isWebPage) {
       throw const SourceFailure(SourceIssue.blocked);
@@ -384,6 +388,8 @@ Future<HlsStreamSource> resolveSourceMedia(
         result.videos.where((item) => item.hls).firstOrNull ??
         (hlsOnly ? null : result.videos.firstOrNull);
     if (selected != null || result.frame == null) break;
+    selected = _embeddedMediaParam(result.frame!, hlsOnly: hlsOnly);
+    if (selected != null) break;
     // An embedded HTML page is allowed only at a reviewed rule endpoint.
     if (!entry.domains.contains(result.frame!.host) &&
         !isMediaUri(result.frame!)) {

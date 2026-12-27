@@ -792,6 +792,14 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                           '9anime、原生播放与缓存',
                           '9anime, native playback and downloads',
                         ),
+                        NetworkService.imageSearch => context.tr(
+                          '以图搜番 (trace.moe)',
+                          'Image search (trace.moe)',
+                        ),
+                        NetworkService.appUpdates => context.tr(
+                          'GitHub 应用更新',
+                          'GitHub app updates',
+                        ),
                       }),
                       onChanged: ready
                           ? (v) {

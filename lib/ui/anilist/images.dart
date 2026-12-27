@@ -48,8 +48,12 @@ class AniListInlineImage extends StatelessWidget {
       final w = math.min(desired, limit);
       final h = math.min(w * .68, preview ? 280.0 : 460.0);
       final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+      final base = NetworkImage(url);
+      final resolve = context
+          .dependOnInheritedWidgetOfExactType<NouveauNetworkImageScope>()
+          ?.resolve;
       final provider = ResizeImage(
-        NetworkImage(url),
+        resolve?.call(base) ?? base,
         width: (w * dpr).ceil().clamp(48, 1600),
         height: (h * dpr).ceil().clamp(48, 1800),
         policy: ResizeImagePolicy.fit,
@@ -457,7 +461,12 @@ class _ZoomPictureState extends State<_ZoomPicture> {
       maxScale: 6,
       child: _Picture(
         provider: ResizeImage(
-          NetworkImage(widget.url),
+          context
+                  .dependOnInheritedWidgetOfExactType<
+                    NouveauNetworkImageScope
+                  >()
+                  ?.resolve(NetworkImage(widget.url)) ??
+              NetworkImage(widget.url),
           width: 3072,
           height: 3072,
           policy: ResizeImagePolicy.fit,

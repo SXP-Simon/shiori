@@ -116,6 +116,7 @@ void main() {
         index,
         index.resolve('星路-1.0.json'),
         Uri.parse(kazumiCdnDirectory).resolve('A.json'),
+        Uri.parse(kazumiFastlyDirectory).resolve('A.json'),
         Uri.parse(animekoSubsDirectory),
       ]) {
         expect(
@@ -123,6 +124,14 @@ void main() {
           'PROXY 127.0.0.1:7890',
         );
       }
+      expect(
+        network.service(Uri.parse('https://api.trace.moe/search')),
+        NetworkService.imageSearch,
+      );
+      expect(
+        network.service(Uri.parse('https://api.github.com/repos/a/b/releases')),
+        NetworkService.appUpdates,
+      );
       final adapter = _FixtureAdapter(
         (_) => throw StateError('unsafe request'),
       );
@@ -209,6 +218,68 @@ void main() {
     await reader.checkMedia(site, CancelToken());
     expect(calls, 3);
   });
+  test(
+    'Fake-IP virtual addresses require verified public DoH answers',
+    () async {
+      var dohCalls = 0;
+      Future<void> check(
+        List<String> local,
+        Future<List<InternetAddress>> Function(String) doh, {
+        required bool allow,
+      }) async {
+        dohCalls = 0;
+        final reader = PublicSourceReader(
+          lookup: (_) async => local.map(InternetAddress.new).toList(),
+          publicDnsLookup: (host) {
+            dohCalls++;
+            return doh(host);
+          },
+        );
+        addTearDown(reader.close);
+        final call = reader.checkMedia(site, CancelToken());
+        if (allow) {
+          await call;
+        } else {
+          await expectLater(call, throwsA(isA<NonPublicSourceAddress>()));
+        }
+      }
+
+      await check(
+        ['198.18.0.25', 'fdfe:dcba:9876::10'],
+        (_) async => [InternetAddress('104.21.12.34')],
+        allow: true,
+      );
+      expect(dohCalls, 1);
+
+      for (final badDoh in [
+        <InternetAddress>[],
+        [InternetAddress('192.168.1.1')],
+        [InternetAddress('127.0.0.1')],
+        [InternetAddress('198.18.0.1')],
+      ]) {
+        await check(['198.18.0.25'], (_) async => badDoh, allow: false);
+        expect(dohCalls, 1);
+      }
+      await check(
+        ['198.18.0.25'],
+        (_) async => throw const SocketException('DoH unreachable'),
+        allow: false,
+      );
+      expect(dohCalls, 1);
+
+      for (final local in [
+        ['192.168.1.5'],
+        ['198.18.0.25', '127.0.0.1'],
+      ]) {
+        await check(
+          local,
+          (_) async => [InternetAddress('104.21.12.34')],
+          allow: false,
+        );
+        expect(dohCalls, 0);
+      }
+    },
+  );
   test('TLS failures are distinct from address policy or proxy DNS', () {
     for (final error in [
       const HandshakeException('private'),

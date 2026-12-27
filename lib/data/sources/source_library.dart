@@ -24,6 +24,7 @@ export 'source_spec.dart'
         SourceFormat,
         kazumiDirectory,
         kazumiCdnDirectory,
+        kazumiFastlyDirectory,
         animekoSubsDirectory;
 
 const _cancelled = SourceFailure(SourceIssue.cancelled);

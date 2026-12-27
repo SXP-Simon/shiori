@@ -261,6 +261,7 @@ class AnimeDetail {
     required this.enTitle,
     required this.jpTitle,
     this.altTitle = '',
+    this.aliases = const [],
     this.nativeTitle = '',
     this.romajiTitle = '',
     required this.posterUrl,
@@ -294,6 +295,7 @@ class AnimeDetail {
   final String enTitle;
   final String jpTitle;
   final String altTitle;
+  final List<String> aliases;
   final String nativeTitle;
   final String romajiTitle;
   final String posterUrl;

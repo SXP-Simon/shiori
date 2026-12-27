@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.7
+
+- Support Fake-IP VPN tunnels for playback sources and streams after verifying public DNS over HTTPS.
+- Keep Bangumi collection and 80% episode progress writes on ECH during active encrypted sessions.
+- Merge offline index and infobox aliases, fold Traditional and Simplified titles and parse titled episodes.
+- Extract direct stream URLs from player iframe parameters and improve WebKit subframe detection.
+- Add a Fastly mirror fallback for KazumiRules and optional proxy routing for trace.moe and app updates.
+- Prevent redundant Bangumi cover rebuilds and load inline Bangumi post images through ECH.
+
 ## v0.0.6
 
 - Tap Shiori to switch catalogs. Both can sync with Bangumi.

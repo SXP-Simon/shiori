@@ -115,10 +115,11 @@ class _SourceReviewState extends State<_SourceReview> {
   );
 
   Widget _retry(BuildContext context) {
-    final mirror = switch (_input) {
-      kazumiDirectory => kazumiCdnDirectory,
-      kazumiCdnDirectory => kazumiDirectory,
-      _ => null,
+    final mirrors = switch (_input) {
+      kazumiDirectory => const [kazumiCdnDirectory, kazumiFastlyDirectory],
+      kazumiCdnDirectory => const [kazumiFastlyDirectory, kazumiDirectory],
+      kazumiFastlyDirectory => const [kazumiCdnDirectory, kazumiDirectory],
+      _ => const <String>[],
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -128,18 +129,24 @@ class _SourceReviewState extends State<_SourceReview> {
           icon: Icons.refresh_rounded,
           onPressed: _load,
         ),
-        if (mirror != null)
+        for (final mirror in mirrors)
           TextButton.icon(
             onPressed: () {
               _input = mirror;
               _load();
             },
             icon: const Icon(Icons.swap_horiz_rounded),
-            label: Text(
-              mirror == kazumiCdnDirectory
-                  ? context.tr('通过 jsDelivr 浏览', 'Browse via jsDelivr')
-                  : context.tr('通过 GitHub 浏览', 'Browse via GitHub'),
-            ),
+            label: Text(switch (mirror) {
+              kazumiCdnDirectory => context.tr(
+                '通过 jsDelivr 浏览',
+                'Browse via jsDelivr',
+              ),
+              kazumiFastlyDirectory => context.tr(
+                '通过 Fastly 镜像浏览',
+                'Browse via Fastly mirror',
+              ),
+              _ => context.tr('通过 GitHub 浏览', 'Browse via GitHub'),
+            }),
           ),
       ],
     );

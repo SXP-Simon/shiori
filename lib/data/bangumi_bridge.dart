@@ -250,6 +250,7 @@ extension BangumiShow on BangumiSubject {
   AnimeDetail playback(
     List<BangumiEpisode> episodes, {
     Iterable<int> sourceNumbers = const [],
+    Iterable<String> extraAliases = const [],
   }) {
     final indexed = playbackEpisodes(id, episodes);
     // ID zero means the user explicitly opened a source-only slot. This
@@ -258,6 +259,16 @@ extension BangumiShow on BangumiSubject {
       ...indexed.keys,
       ...sourceNumbers,
     }.where((n) => n > 0 && n <= 999999).toList()..sort();
+    final cjk = RegExp(r'[\u3400-\u9fff]');
+    final merged = <String>{
+      for (final raw in [...aliases, ...extraAliases])
+        if (raw.trim().isNotEmpty && raw.trim() != title && raw.trim() != name)
+          raw.trim(),
+    };
+    final orderedAliases = <String>[
+      ...merged.where(cjk.hasMatch),
+      ...merged.where((a) => !cjk.hasMatch(a)),
+    ];
     return AnimeDetail(
       slug: slug,
       infoUrl: siteUrl,
@@ -268,7 +279,8 @@ extension BangumiShow on BangumiSubject {
       synopsis: summary,
       type: platform,
       year: year > 0 ? '$year' : '',
-      altTitle: aliases.where((a) => a != title && a != name).firstOrNull ?? '',
+      altTitle: orderedAliases.firstOrNull ?? '',
+      aliases: orderedAliases,
       episodesCount: episodeCount == 0 ? '' : '$episodeCount',
       aired: date,
       score: score > 0 ? score.toStringAsFixed(1) : '',

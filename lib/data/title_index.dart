@@ -23,6 +23,16 @@ class TitleIndex {
   /// Never perform I/O from a tile build. Load the index in the background
   /// only for local search, cross-references and Bangumi title localization.
   String? englishTitle(int id) => _ready?.english[id];
+  List<String> aliasesFor(int id) {
+    final rows = _ready;
+    final i = rows?.byBangumi[id];
+    if (rows == null || i == null) return const [];
+    return [
+      for (var j = 8; j < _Rows._width; j++)
+        if (rows._columns[j].has(i)) rows._columns[j][i],
+    ];
+  }
+
   Future<void> prepare() async {
     if (_ready == null) await _rows;
   }

@@ -499,9 +499,11 @@ class AppController extends ChangeNotifier {
       subject = (await catalog.index.find(bangumi: id))?.subject;
     }
     if (subject != null && subject.type == 2 && savedNumbers.isNotEmpty) {
+      await catalog.index.prepare();
       return subject.playback(
         cached?.episodes ?? const [],
         sourceNumbers: savedNumbers,
+        extraAliases: catalog.index.aliasesFor(id),
       );
     }
     final saved = cached != null && cached.episodes.isNotEmpty
@@ -514,9 +516,11 @@ class AppController extends ChangeNotifier {
     if (subject == null || subject.type != 2) {
       throw LocalizedStateError('番剧资料暂不可用', 'Title details are unavailable.');
     }
+    await catalog.index.prepare();
     return subject.playback(
       saved?.episodes ?? const [],
       sourceNumbers: savedNumbers,
+      extraAliases: catalog.index.aliasesFor(id),
     );
   }
 

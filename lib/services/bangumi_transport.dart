@@ -38,6 +38,7 @@ class BangumiTransport {
   _Bootstrap? _dns;
   int _active = 0;
   bool _closed = false;
+  bool _echConfirmed = false;
   DateTime? _preferEchUntil;
 
   static const _hosts = {'api.bgm.tv', 'next.bgm.tv', 'lain.bgm.tv'};
@@ -106,15 +107,18 @@ class BangumiTransport {
     }
     final proxy = proxyFor(uri) != 'DIRECT';
     final auto = mode == BangumiConnection.auto && !proxy;
+    final read = _read(method, uri);
     final preferEch =
-        auto && (_preferEchUntil?.isAfter(DateTime.now()) ?? false);
+        auto &&
+        ((_preferEchUntil?.isAfter(DateTime.now()) ?? false) ||
+            (!read && _echConfirmed));
     final primary = !proxy && (mode == BangumiConnection.ech || preferEch)
         ? BangumiConnection.ech
         : BangumiConnection.direct;
     final secondary = preferEch
         ? BangumiConnection.direct
         : BangumiConnection.ech;
-    final retry = auto && _read(method, uri);
+    final retry = auto && read;
     final stop = Completer<void>();
     final result = Completer<BangumiResponse>();
     Timer? delayed;
@@ -188,9 +192,11 @@ class BangumiTransport {
         }
         if (ignore(route)) return;
         if (auto && status >= 200 && status < 300) {
-          if (route == BangumiConnection.ech && !preferEch) {
-            _preferEchUntil = DateTime.now().add(const Duration(minutes: 10));
-          } else if (route == BangumiConnection.direct && preferEch) {
+          if (route == BangumiConnection.ech) {
+            _echConfirmed = true;
+            _preferEchUntil = DateTime.now().add(const Duration(minutes: 30));
+          } else if (route == BangumiConnection.direct) {
+            _echConfirmed = false;
             _preferEchUntil = null;
           }
         }

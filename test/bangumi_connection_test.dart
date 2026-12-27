@@ -165,6 +165,7 @@ void main() {
         }),
       );
       addTearDown(transport.close);
+      expect(transport.imageResolver, same(transport.imageResolver));
       for (final raw in [
         'https://s4.anilist.co/test.png',
         'http://lain.bgm.tv/test.jpg',

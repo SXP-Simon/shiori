@@ -5,7 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shiori/services/bangumi_transport.dart';
 
+final _resolvers = Expando<NetworkImage Function(NetworkImage)>();
+
 extension BangumiArtwork on BangumiTransport {
+  NetworkImage Function(NetworkImage) get imageResolver =>
+      _resolvers[this] ??= resolveImage;
+
   NetworkImage resolveImage(NetworkImage image) {
     final uri = Uri.tryParse(image.url);
     if (uri == null ||

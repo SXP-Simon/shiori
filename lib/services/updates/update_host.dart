@@ -130,7 +130,6 @@ class NativeUpdateHost implements UpdateHost {
     final client = _clientFactory()
       ..autoUncompress = false
       ..connectionTimeout = const Duration(seconds: 20);
-    client.findProxy = HttpClient.findProxyFromEnvironment;
     cancellation.abort = () => client.close(force: true);
 
     Directory? runDir;

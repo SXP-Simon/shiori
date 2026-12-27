@@ -18,6 +18,7 @@ BangumiJson _compact(BangumiEntry entry) {
       'score': s.score,
       'rank': s.rank,
       'platform': s.platform,
+      if (s.aliases.isNotEmpty) 'aliases': s.aliases.take(8).toList(),
     },
   };
 }

@@ -368,7 +368,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    for (final alias in widget.titles.take(5))
+                    for (final alias in widget.titles.take(8))
                       ActionChip(
                         onPressed: () {
                           _query.text = alias;

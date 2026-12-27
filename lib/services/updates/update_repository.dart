@@ -18,7 +18,6 @@ class UpdateRepository {
     for (var redirects = 0; ; redirects++) {
       final client = _clientFactory()
         ..connectionTimeout = const Duration(seconds: 15);
-      client.findProxy = HttpClient.findProxyFromEnvironment;
       try {
         final request = await client
             .getUrl(uri)
