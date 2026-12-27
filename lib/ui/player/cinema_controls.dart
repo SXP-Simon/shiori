@@ -103,8 +103,9 @@ class _CinemaControlsState extends State<CinemaControls> {
     );
   }
 
-  Widget _buffering(BuildContext context) =>
-      NouveauCinemaLoadingOverlay(label: context.tr('正在缓冲', 'Buffering'));
+  // The stage owns a continuous status from discovery through buffering.
+  // Drawing a second indicator here would obscure it during source changes.
+  Widget _buffering(BuildContext _) => const SizedBox.shrink();
 
   Widget _buildTitleBar(BuildContext context, List<Widget> actions) {
     final subtitleListenable = widget.subtitle;

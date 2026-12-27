@@ -413,6 +413,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool _nativePlaying = false;
 
   bool _resolving = true;
+  bool _switchingLine = false;
+  bool _webPageLoading = false;
   String? _resolveError;
   int _resolveToken = 0;
   int _mediaGeneration = 0;
@@ -682,6 +684,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _errorTimer?.cancel();
     _errorTimer = null;
     _webClock?.cancel();
+    _webPageLoading = false;
     _priorityTimer?.cancel();
     if (_webViewActive) {
       final previous = _webController;
@@ -805,7 +808,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _player.stream.position.listen((pos) {
         if (!_liveNative) return;
         if (pos > _position) _gatewayIssue = null;
+        final started = _position == Duration.zero && pos > Duration.zero;
         _position = pos;
+        if (started) _sourceRevision.value++;
         _observeMotion(
           position: pos,
           playing: _player.state.playing,
@@ -820,6 +825,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         unawaited(_window.syncPlaying(playing));
         if (!_liveNative) return;
         _nativePlaying = playing;
+        _sourceRevision.value++;
         if (!playing) {
           _selection.active?.motion.interrupt();
           _cancelProbeTimer();
@@ -832,6 +838,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _subs.add(
       _player.stream.buffering.listen((buffering) {
         if (!_liveNative) return;
+        _sourceRevision.value++;
         if (buffering) {
           _selection.active?.motion.interrupt();
           _cancelProbeTimer();
@@ -1311,6 +1318,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _online = false;
     _legacyPending = false;
     _legacyIssue = null;
+    _switchingLine = false;
     _legacyOptions = const [];
     _cacheOption = null;
     _options = const [];
@@ -1742,8 +1750,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (!mounted || _editingSources || !_isEnabled(option)) return;
     if (manual) _persistProgressNow();
     final resume = _resumePosition();
+    final switching = _selection.attempted;
     final attempt = _selection.start(option, manual: manual);
     if (attempt == null) return;
+    _switchingLine = switching;
     if (manual) _resumeAfterSleep();
     final generation = _beginMediaChange();
     _pendingSeekSeconds = resume;
@@ -1782,7 +1792,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     cancel,
                     onView: (view) {
                       if (_isCurrentMedia(generation)) {
-                        setState(() => _bgSnifferController = view);
+                        _bgSnifferController = view;
+                        _sourceChanged();
                       }
                     },
                   )
@@ -2219,6 +2230,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       final altUrl = src.alternateUrl(_altOriginIndex);
       if (altUrl != null) {
         _altOriginIndex++;
+        _switchingLine = true;
         _pendingSeekSeconds = _resumePosition();
         final next = _beginMediaChange();
         _resolving = true;
@@ -2321,8 +2333,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
         }
       },
     );
-    void injectSniffer(String _) {
+    void injectSniffer({required bool loading}) {
       if (_isCurrentMedia(generation)) {
+        if (_webPageLoading != loading) {
+          _webPageLoading = loading;
+          if (_webViewActive) _sourceChanged();
+        }
         unawaited(controller.runJavaScript(_snifferScript).catchError((_) {}));
       }
     }
@@ -2337,8 +2353,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         onNavigationRequest: (request) => _isAllowedHost(request.url)
             ? NavigationDecision.navigate
             : NavigationDecision.prevent,
-        onPageStarted: injectSniffer,
-        onPageFinished: injectSniffer,
+        onPageStarted: (_) => injectSniffer(loading: true),
+        onPageFinished: (_) => injectSniffer(loading: false),
       ),
     );
     final platform = controller.platform;
@@ -2384,6 +2400,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
 
     if (!_isCurrentMedia(generation)) return;
+    _webPageLoading = true;
     await controller.loadRequest(
       Uri.parse(url),
       headers: const {
@@ -2426,6 +2443,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
         timer.cancel();
         return;
       }
+      // Some embeds continue loading unrelated resources after video starts.
+      if (_webPageLoading && timer.tick >= 12) {
+        _webPageLoading = false;
+        _sourceChanged();
+      }
       if (busy || _editingSources) return;
       busy = true;
       final wasPaused = _pausedBySleep;
@@ -2457,6 +2479,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
             pos < 0 ||
             pos > duration + 1) {
           return;
+        }
+        if (_webPageLoading && fields[3] == '1') {
+          _webPageLoading = false;
+          _sourceChanged();
         }
         if (wasPaused && fields[3] == '1' && fields[5] != '1') {
           _resumeAfterSleep();
@@ -2499,6 +2525,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _resumeAfterSleep();
     _resolving = true;
     final generation = _beginMediaChange();
+    _sourceChanged();
     try {
       await _openNativeSource(
         sniffedSource,
@@ -2652,37 +2679,66 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _player.seek(Duration(seconds: nextSec));
   }
 
+  ({IconData icon, String title, String? detail}) _loadingStatus(
+    BuildContext host,
+  ) {
+    final line = _selected;
+    if (line == null) {
+      return (
+        icon: Icons.radar_rounded,
+        title: host.tr('正在查找片源', 'Finding sources'),
+        detail: _waitingSubscriptions
+            ? '${_series.answered} / ${widget.controller.sources.enabledCount}'
+            : null,
+      );
+    }
+    final (icon, title) = switch (line.mode) {
+      _PlaybackMode.localFile => (
+        Icons.offline_pin_rounded,
+        host.tr('正在打开缓存', 'Opening download'),
+      ),
+      _ when _bgSnifferController != null => (
+        Icons.travel_explore_rounded,
+        host.tr('正在检测片源', 'Checking source'),
+      ),
+      _ when _switchingLine => (
+        Icons.swap_horiz_rounded,
+        host.tr('正在切换线路', 'Switching source'),
+      ),
+      _PlaybackMode.webView || _PlaybackMode.sniffer => (
+        Icons.public_rounded,
+        host.tr('正在加载播放页', 'Loading player'),
+      ),
+      _ => (Icons.link_rounded, host.tr('正在连接', 'Connecting')),
+    };
+    return (icon: icon, title: title, detail: line.local ? null : line.label);
+  }
+
   String _pickerStatus(BuildContext host) {
     if (_resolveError != null) return _resolveError!;
     final current = _selected;
-    if (current != null) {
-      final preferred = _pinned;
-      if (preferred != null &&
-          _options.any(
-            (option) =>
-                option.line == preferred &&
-                _selection.failure(option) != null &&
-                current.line != preferred,
-          )) {
-        return host.tr(
-          '本番偏好暂不可用，当前使用 ${current.label}',
-          'Preferred source unavailable. Using ${current.label}.',
-        );
-      }
-      if (_resolving) {
-        return host.tr(
-          '正在连接 ${current.label}',
-          'Connecting to ${current.label}',
-        );
-      }
-      return host.tr('当前使用 ${current.label}', 'Using ${current.label}');
+    if (_pausedBySleep && current == null) {
+      return host.tr('已定时暂停', 'Paused by sleep timer');
     }
-    if (_waitingSubscriptions) {
-      final count =
-          '${_series.answered}/${widget.controller.sources.enabledCount}';
-      return host.tr('正在查找本集线路 · $count', 'Finding sources · $count');
+    if (_resolving || _webPageLoading || current == null) {
+      final loading = _loadingStatus(host);
+      final detail = loading.detail;
+      return detail == null ? loading.title : '${loading.title} · $detail';
     }
-    return host.tr('正在查找本集线路…', 'Finding sources…');
+    final preferred = _pinned;
+    if (preferred != null &&
+        _options.any(
+          (option) =>
+              option.line == preferred &&
+              _selection.failure(option) != null &&
+              current.line != preferred,
+        )) {
+      return host.tr(
+        '本番偏好暂不可用，当前使用 ${current.label}',
+        'Preferred source unavailable. Using ${current.label}.',
+      );
+    }
+    return host.tr('当前使用 ${current.label}', 'Using ${current.label}');
   }
 
   Future<void> _pin(String? line) async {
@@ -3171,13 +3227,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (!isFullscreen(host)) return controls;
       return Stack(
         fit: StackFit.expand,
-        children: [
-          controls,
-          ValueListenableBuilder(
-            valueListenable: _sourceRevision,
-            builder: (_, _, _) => _sourceOverlay(host),
-          ),
-        ],
+        children: [controls, _sourceOverlay(host)],
       );
     },
   );
@@ -3239,6 +3289,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final text = Theme.of(host).textTheme;
     final title = _resolveError == null ? _pickerStatus(host) : _resolveError!;
     final working = _online && _waiting;
+    final icon = _resolving || _webPageLoading
+        ? _loadingStatus(host).icon
+        : Icons.dns_rounded;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -3247,7 +3300,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
-              const PrismGlyphBadge(icon: Icons.dns_rounded),
+              PrismGlyphBadge(icon: icon),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -3280,7 +3333,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  Widget _sourceOverlay(BuildContext host) {
+  // One indicator per stage, including the dedicated fullscreen route.
+  // Source events and the first position only rebuild this small overlay.
+  Widget _sourceOverlay(BuildContext host) => ValueListenableBuilder(
+    valueListenable: _sourceRevision,
+    builder: (_, _, _) => _stageStatus(host),
+  );
+
+  Widget _stageStatus(BuildContext host) {
+    if (_window.value == CinemaMode.floating) return const SizedBox.shrink();
     if (_pausedBySleep && _selected == null && _resolveError == null) {
       return Center(
         child: FilledButton.icon(
@@ -3290,11 +3351,28 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       );
     }
-    if (_resolving) {
-      return NouveauCinemaLoadingOverlay(label: _pickerStatus(host));
+    if (_resolving || _webPageLoading) {
+      final feedback = _loadingStatus(host);
+      return NouveauCinemaLoadingOverlay(
+        icon: feedback.icon,
+        label: feedback.title,
+        detail: feedback.detail,
+      );
     }
     final error = _resolveError;
-    if (error == null || _window.value == CinemaMode.floating) {
+    if (error == null) {
+      if (_liveNative &&
+          _nativePlaying &&
+          !_pausedBySleep &&
+          !_player.state.completed &&
+          (_player.state.buffering ||
+              (_position == Duration.zero &&
+                  !_selection.active!.motion.started))) {
+        return NouveauCinemaLoadingOverlay(
+          icon: Icons.play_arrow_rounded,
+          label: host.tr('正在缓冲', 'Buffering'),
+        );
+      }
       return const SizedBox.shrink();
     }
     final setup =
@@ -3314,12 +3392,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Icon(
+                setup ? Icons.add_link_rounded : Icons.link_off_rounded,
+                color: accent,
+                size: 20,
+              ),
+              const SizedBox(height: 5),
               Text(
                 error,
                 textAlign: TextAlign.center,
-                style: Theme.of(
-                  host,
-                ).textTheme.bodyMedium?.copyWith(color: Colors.white),
+                style: const TextStyle(
+                  fontFamily: kNouveauCjkFont,
+                  fontSize: 12,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(height: 4),
               Wrap(
@@ -3445,6 +3531,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         fit: StackFit.expand,
         children: [
           if (_webController != null) _buildWebViewSurface(),
+          _sourceOverlay(context),
           if (_webCustomFullscreenView != null)
             Positioned.fill(child: _webCustomFullscreenView!),
           if (_webFullscreen)

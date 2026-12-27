@@ -77,7 +77,14 @@ class PlayerSourcePicker extends StatelessWidget {
         children: [
           Row(
             children: [
-              const PrismGlyphBadge(icon: Icons.dns_rounded),
+              if (pending)
+                NouveauCinemaSpinner(
+                  icon: Icons.radar_rounded,
+                  size: 32,
+                  color: palette.accentInk,
+                )
+              else
+                const PrismGlyphBadge(icon: Icons.dns_rounded),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

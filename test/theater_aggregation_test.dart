@@ -81,6 +81,7 @@ class _Backend extends Fake implements NativePlayer {
       buffering: false,
       completed: false,
     );
+    _events.buffering(false);
     _events.playing(play);
   }
 
@@ -188,6 +189,7 @@ class _Library extends SourceLibrary {
   final searchFailures = <String, SourceIssue>{};
   final sides = <String, List<SubtitleItem>>{};
   final captions = <(String, String, CancelToken?)>[];
+  Completer<void>? searching;
   Completer<String?>? delayedCaption;
   @override
   Future<String?> subtitle(
@@ -223,6 +225,7 @@ class _Library extends SourceLibrary {
   }) async* {
     queries++;
     requests.add((subjectKey, titles));
+    if (searching case final gate?) await gate.future;
     var index = 0;
     for (final name in [...enabled]) {
       final issue = searchFailures[name];
@@ -489,6 +492,79 @@ class _Theater {
 }
 
 void main() {
+  testWidgets('one live badge from discovery through failover and buffering', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    final search = app.library.searching = Completer<void>();
+    final first = app.library.delays['A1'] = Completer<void>();
+    final second = app.library.delays['B1'] = Completer<void>();
+    app.library.failures['A1'] = SourceIssue.invalid;
+    await app.show(
+      width: 320,
+      height: 640,
+      scale: 1.5,
+      language: AppLanguage.zh,
+    );
+
+    final status = find.byType(NouveauCinemaLoadingOverlay);
+    void check(IconData icon, String title, [String? source]) {
+      expect(status, findsOneWidget);
+      final panel = tester.widget<NouveauCinemaLoadingOverlay>(status);
+      expect(panel.icon, icon);
+      expect(panel.label, title);
+      expect(panel.detail, source);
+      expect(tester.takeException(), isNull);
+    }
+
+    check(Icons.radar_rounded, '正在查找片源', '0 / 4');
+    search.complete();
+    await app.drain();
+    check(Icons.link_rounded, '正在连接', 'A · Main');
+    app.backend.buffer(true);
+    first.complete();
+    await app.drain();
+    check(Icons.swap_horiz_rounded, '正在切换线路', 'B · Main');
+    second.complete();
+    await app.drain();
+    check(Icons.play_arrow_rounded, '正在缓冲');
+    app.backend.tick(const Duration(milliseconds: 250));
+    await app.drain();
+    expect(status, findsNothing);
+    app.backend.buffer(true);
+    await app.drain();
+    check(Icons.play_arrow_rounded, '正在缓冲');
+    app.backend.buffer(false);
+    await app.drain();
+    expect(status, findsNothing);
+  });
+
+  testWidgets('manual switching shows the new line and remains actionable', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show(width: 760, height: 380);
+    await app.confirm();
+    final loading = app.library.delays['B1'] = Completer<void>();
+    await app.tap('Playback source');
+    final picker = tester.widget<PlayerSourcePicker>(
+      find.byType(PlayerSourcePicker),
+    );
+    picker.items[1].onPlay!();
+    await app.drain();
+    expect(find.text('Switching source'), findsOneWidget);
+    final panel = tester.widget<NouveauCinemaLoadingOverlay>(
+      find.byType(NouveauCinemaLoadingOverlay),
+    );
+    expect(panel.detail, 'B · Main');
+    loading.complete();
+    await app.drain();
+    await app.confirm();
+    expect(find.byType(NouveauCinemaLoadingOverlay), findsNothing);
+    expect(app.backend.opened.last, endsWith('B1.m3u8'));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'sleep after episode consumes repeated completion notifications',
     (tester) async {
