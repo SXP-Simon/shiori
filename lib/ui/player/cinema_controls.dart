@@ -439,7 +439,12 @@ class _CinemaControlsState extends State<CinemaControls> {
                   ),
                 ),
               ),
-            _captions(pip, top: captionTop, bottom: captionBottom),
+            // Keep the cue's own bounds when the shortcut Focus surrounds
+            // the video. Otherwise the entire player is labelled as a cue.
+            Semantics(
+              explicitChildNodes: true,
+              child: _captions(pip, top: captionTop, bottom: captionBottom),
+            ),
             if (!pip && widget.showInfo != null)
               ValueListenableBuilder<bool>(
                 valueListenable: widget.showInfo!,

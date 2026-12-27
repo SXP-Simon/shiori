@@ -85,6 +85,7 @@ void main() {
             seek: seeks.add,
             capture: (_) => captures++,
             float: (_) => floated++,
+            onToggleInfo: () {},
           ),
         );
         Widget page(double width) => MaterialApp(
@@ -109,6 +110,11 @@ void main() {
         await tester.pump();
         final captions = find.text('Shiori · 字幕 · テスト');
         expect(captions, findsOneWidget);
+        // The info shortcut's Focus must not claim the cue for the entire video.
+        expect(
+          tester.getSemantics(captions).rect.size,
+          tester.getSize(captions),
+        );
         expect(
           tester.widget<Text>(captions).style!.fontSize,
           greaterThanOrEqualTo(15),
