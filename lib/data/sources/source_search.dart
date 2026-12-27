@@ -110,37 +110,14 @@ SourceRequest _apiRequest(SourceEntry entry, String key, JsonMap vars) {
   return SourceRequest(url, headers: headers, postData: post);
 }
 
-String _fillBraces(
-  String template,
-  Map<String, String> values, {
-  bool encode = false,
-}) =>
+String _jsonUrl(String template, Map<String, String> values) =>
     template.replaceAllMapped(RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}'), (match) {
       final key = match[1]!;
       if (!values.containsKey(key)) throw badRule;
       final value = values[key]!;
       if (value == '..' || value == '.') throw badRule;
-      return encode ? Uri.encodeComponent(value) : value;
+      return Uri.encodeComponent(value);
     });
-
-String _fillJsonTemplate(String template, Map<String, String> values) {
-  var result = template;
-  for (final entry in values.entries) {
-    final token = '{${entry.key}}';
-    final quoted = '"$token"';
-    if (result.contains(quoted)) {
-      result = result.replaceAll(quoted, jsonEncode(entry.value));
-    } else if (result.contains(token)) {
-      final isNumber = RegExp(r'^\d{1,18}$').hasMatch(entry.value);
-      result = result.replaceAll(
-        token,
-        isNumber ? entry.value : jsonEncode(entry.value),
-      );
-    }
-  }
-  if (RegExp(r'\{[A-Za-z][A-Za-z0-9_]*\}').hasMatch(result)) throw badRule;
-  return result;
-}
 
 /// Builds a public HTTPS request for an Animeko `json-api` section
 /// (`search`, `subject`, or `play`) without exposing credentials.
@@ -150,24 +127,28 @@ SourceRequest jsonApiRequest(
   Map<String, String> vars,
 ) {
   final template = asMap(asMap(entry.data[section])['request']);
-  final uri = _site(
-    entry,
-    _fillBraces(field(template['url']), vars, encode: true),
-  );
+  final uri = _site(entry, _jsonUrl(field(template['url']), vars));
+  // The video's Referer is for the media host. The API has its own headers.
   final headers = {
-    ..._headers(entry),
+    'user-agent': entry.agent,
     for (final e in asMap(template['headers']).entries) e.key: field(e.value),
   };
   String? post;
   if (template['method'] == 'POST') {
     final rawBody = field(template['body']);
+    // PublicSourceReader distinguishes POST by a non-null body.
+    post = '';
     if (rawBody.isNotEmpty) {
       headers['content-type'] = 'application/json';
-      post = _fillJsonTemplate(rawBody, vars);
-      if (post.length > 32768) throw badRule;
+      post = fillJsonApiBody(rawBody, vars);
     }
   }
-  return SourceRequest(uri, headers: headers, postData: post);
+  return SourceRequest(
+    uri,
+    headers: headers,
+    postData: post,
+    episodePage: section == 'play',
+  );
 }
 
 SourceRequest _query(SourceEntry entry, String keyword) {
@@ -398,12 +379,9 @@ class _Group {
   final _ambiguous = <int>{};
   final urls = <int, String>{};
 
-  void add(SourceEntry entry, String name, String href, {int? explicitNumber}) {
-    final number = explicitNumber ?? sourceEpisodeNumber(name);
-    if (number == null ||
-        _ambiguous.contains(number) ||
-        href.isEmpty ||
-        href.startsWith('#')) {
+  void add(SourceEntry entry, String name, String href) {
+    final number = sourceEpisodeNumber(name);
+    if (number == null || href.isEmpty || href.startsWith('#')) {
       return;
     }
     try {
@@ -413,21 +391,25 @@ class _Group {
           !entry.domains.contains(uri.host)) {
         return;
       }
-      final value = uri.toString();
-      if (urls.containsKey(number) && urls[number] != value) {
-        // Do not pick arbitrarily between e.g. two cuts with the same label.
-        urls.remove(number);
-        _ambiguous.add(number);
-        return;
-      }
-      urls[number] = value;
+      put(number, uri.toString());
     } on SourceFailure {
       // One untrusted link cannot invalidate other episodes.
     }
   }
+
+  void put(int number, String value) {
+    if (_ambiguous.contains(number)) return;
+    if (urls.containsKey(number) && urls[number] != value) {
+      // Do not pick arbitrarily between e.g. two cuts with the same label.
+      urls.remove(number);
+      _ambiguous.add(number);
+      return;
+    }
+    urls[number] = value;
+  }
 }
 
-List<_Group> _jsonApiGroups(SourceEntry entry, SourceHit hit, String raw) {
+List<_Group> _jsonApiGroups(SourceEntry entry, String raw) {
   final doc = jsonDecode(raw);
   final subject = asMap(entry.data['subject']);
   final grouped = asMap(subject['channelFormatGrouped']);
@@ -435,7 +417,6 @@ List<_Group> _jsonApiGroups(SourceEntry entry, SourceHit hit, String raw) {
   final typeMapping = asMap(epCfg['typeMapping']);
   final selectType = field(epCfg['selectType']);
   final selectSort = field(epCfg['selectSort']);
-  final urlTemplate = field(epCfg['episodeUrlTemplate']);
   final groups = <_Group>[];
   for (final channel in valuesAt(doc, grouped['selectChannels']).take(32)) {
     final group = _Group(valueAt(channel, grouped['selectChannelName']));
@@ -444,7 +425,7 @@ List<_Group> _jsonApiGroups(SourceEntry entry, SourceHit hit, String raw) {
       if (selectType.isNotEmpty) {
         final rawType = valueAt(ep, selectType).toLowerCase();
         final mapped = field(typeMapping[rawType]);
-        if (mapped.isNotEmpty && mapped != 'MainStory') continue;
+        if (mapped.isNotEmpty && mapped.toLowerCase() != 'mainstory') continue;
       }
       int? epNum;
       if (selectSort.isNotEmpty) {
@@ -462,16 +443,9 @@ List<_Group> _jsonApiGroups(SourceEntry entry, SourceHit hit, String raw) {
       final epName = valueAt(ep, epCfg['selectName']);
       epNum ??= sourceEpisodeNumber(epName);
       final epId = valueAt(ep, epCfg['selectId']);
-      if (epNum == null || !RegExp(r'^[a-zA-Z0-9_.-]{1,120}$').hasMatch(epId)) {
-        continue;
-      }
-      final href = urlTemplate.isNotEmpty
-          ? _fillBraces(urlTemplate, {
-              'subjectId': hit.reference,
-              'id': epId,
-            }, encode: true)
-          : 'https://${entry.base.host}/__shiori_ep__/$epId';
-      group.add(entry, epName, href, explicitNumber: epNum);
+      // The play API needs the stable ID, not a browser URL. Keep the ID
+      // in memory instead of rebuilding and reverse-parsing the URL template.
+      if (epNum != null && isJsonEpisodeId(epId)) group.put(epNum, epId);
     }
   }
   return groups;
@@ -644,7 +618,7 @@ typedef _ChapterInput = (SourceEntry, SourceHit, int, String, bool, bool);
 List<SourceRoad> _roads(_ChapterInput input) {
   final (entry, hit, priority, raw, refresh, sameOrigin) = input;
   final groups = entry.format == SourceFormat.jsonApi
-      ? _jsonApiGroups(entry, hit, raw)
+      ? _jsonApiGroups(entry, raw)
       : entry.apiChapters
       ? _apiGroups(entry, hit, raw)
       : entry.format == SourceFormat.animeko
@@ -676,6 +650,10 @@ List<SourceRoad> _roads(_ChapterInput input) {
     final name = cleanSourceLabel(group.label);
     final episodes = <int, String>{};
     for (final e in group.urls.entries) {
+      if (entry.format == SourceFormat.jsonApi) {
+        episodes[e.key] = e.value;
+        continue;
+      }
       final uri = Uri.parse(e.value);
       // The player may reuse the search across episodes, but a temporary
       // media address must never become a persisted or cross-episode URL.

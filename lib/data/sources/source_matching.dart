@@ -115,9 +115,10 @@ List<String> buildSourceQueries(
   bool firstWordOnly = false,
 }) {
   final queries = <String>[];
-  void add(String raw) {
+  void add(String raw, {bool exact = false}) {
     final cleaned = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (cleaned.length < 2 || queries.length >= 3) return;
+    // Single-character titles are valid. Only suppress one-letter guesses.
+    if (cleaned.length < (exact ? 1 : 2) || queries.length >= 3) return;
     if (!queries.any((q) => q.toLowerCase() == cleaned.toLowerCase())) {
       queries.add(cleaned);
     }
@@ -131,7 +132,7 @@ List<String> buildSourceQueries(
           : stripped;
       add(candidate);
     }
-    add(title);
+    add(title, exact: true);
   }
   for (final title in titles.take(2)) {
     final stripped = title

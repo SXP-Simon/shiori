@@ -101,7 +101,9 @@ class SourceRoad {
   /// Indistinguishable channels may be tried, but never carried between episodes.
   final bool rememberable;
 
-  /// In-memory only. Keys are real episode labels, not positions in a playlist.
+  /// In-memory only. Keys are real episode numbers, not playlist positions.
+  /// JSON API rules keep opaque episode IDs. Other rules use URLs or a
+  /// placeholder requesting a new short-lived link at playback time.
   final Map<int, String> episodes;
 }
 

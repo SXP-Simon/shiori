@@ -1,0 +1,317 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/sources/source_library.dart';
+
+import 'fixtures.dart';
+
+Map<String, dynamic> _rule({
+  bool fallback = false,
+  String episodePage = 'https://shows.example/episodes/{subjectId}/{id}',
+  int interval = 0,
+  String searchHeaders = '',
+  String searchBody = '{"q":"{keyword}","page":{page}}',
+}) => {
+  'id': 'example',
+  'factoryId': 'json-api',
+  'arguments': {
+    'name': 'API',
+    'searchConfig': {
+      'baseUrl': 'https://shows.example',
+      'requestInterval': interval,
+      'search': {
+        'request': {
+          'url': 'https://api.shows.example/find',
+          'method': 'POST',
+          'headers': searchHeaders,
+          'body': searchBody,
+        },
+      },
+      'subject': {
+        'request': {'url': 'https://api.shows.example/show/{id}'},
+        'channelFormatId': 'grouped',
+        'episodes': {
+          'selectSort': r'$.number',
+          'selectType': r'$.kind',
+          'typeMapping': 'main=MainStory\nsp=SP',
+          'episodeUrlTemplate': episodePage,
+        },
+      },
+      'play': {
+        'request': {
+          'url': 'https://api.shows.example/play',
+          'method': 'POST',
+          'body': '{"episode_id":{id}}',
+        },
+        'selectCandidates': r'$.candidates[*]',
+        'selectCandidateChannel': r'$.channel',
+        'fallbackToFirstCandidate': fallback,
+      },
+    },
+  },
+};
+
+SourceFixture _site(Object response) => SourceFixture(
+  (request, _) => switch (request.uri.path) {
+    '/find' => [
+      {'id': 13, 'title': testName},
+    ],
+    '/show/13' => {
+      'sources': [
+        {
+          'name': 'North',
+          'episodes': [
+            {'id': 328, 'number': 1, 'kind': 'sp'},
+            {'id': 329, 'number': 1, 'kind': 'main'},
+          ],
+        },
+      ],
+    },
+    '/play' => response,
+    _ => throw StateError('Unexpected metadata endpoint'),
+  },
+);
+
+Matcher _rejects(SourceIssue issue) =>
+    throwsA(isA<SourceFailure>().having((e) => e.issue, 'issue', issue));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  const wrong = {'channel': 'West', 'url': 'https://cdn.example/west.m3u8'};
+  const right = {'channel': 'north', 'url': 'https://cdn.example/north.m3u8'};
+
+  test('a missing channel does not silently play a different line', () async {
+    final reader = _site({
+      'candidates': [wrong],
+      'url': 'https://cdn.example/default.m3u8',
+    });
+    final library = await installed(reader, _rule());
+    addTearDown(library.dispose);
+    final row = (await library.search([testName]).single).roads.single;
+    await expectLater(library.resolve(row, 1), _rejects(SourceIssue.missing));
+    expect(reader.played, isEmpty);
+    reader.reply = (_, _) => {
+      'candidates': [wrong, right],
+    };
+    final media = await library.resolve(row, 1);
+    expect(media.m3u8Url, right['url']);
+  });
+
+  test(
+    'explicit fallback skips unusable candidates and prefers matching lines',
+    () async {
+      final reader = _site({
+        'candidates': [
+          {'url': <String>[]},
+          wrong,
+          right,
+        ],
+      });
+      final library = await installed(reader, _rule(fallback: true));
+      addTearDown(library.dispose);
+      final row = (await library.search([testName]).single).roads.single;
+      expect((await library.resolve(row, 1)).m3u8Url, right['url']);
+      reader.reply = (_, _) => {
+        'candidates': [wrong],
+      };
+      expect((await library.resolve(row, 1)).m3u8Url, wrong['url']);
+    },
+  );
+
+  test(
+    'API lookup needs one detail read and a fresh media request on each play',
+    () async {
+      final reader = _site({
+        'candidates': [right],
+      });
+      final library = await installed(
+        reader,
+        _rule(episodePage: '/播放/{subjectId}/{id}'),
+      );
+      addTearDown(library.dispose);
+      final row = (await library.search([testName]).single).roads.single;
+      expect(library.pageFor(row, 1), isNull);
+      expect((await library.resolve(row, 1)).m3u8Url, right['url']);
+      reader.reply = (_, _) => {
+        'candidates': [
+          {'channel': 'North', 'url': 'https://cdn.example/updated.m3u8'},
+        ],
+      };
+      expect((await library.resolve(row, 1)).m3u8Url, endsWith('updated.m3u8'));
+      expect(reader.requests.map((r) => r.uri.path), [
+        '/find',
+        '/show/13',
+        '/play',
+        '/play',
+      ]);
+      for (final play in reader.requests.skip(2)) {
+        expect(jsonDecode(play.postData!), {'episode_id': 329});
+        expect(
+          play.episodePage,
+          isTrue,
+          reason: '404 or 410 concerns only this episode',
+        );
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('shiori_subscriptions_v1')!;
+      expect(saved, isNot(contains('329')));
+      expect(saved, isNot(contains('cdn.example')));
+    },
+  );
+
+  test(
+    'request interval also applies from lookup to automatic and manual details',
+    () async {
+      final reader = _site({});
+      final library = await installed(reader, _rule(interval: 600000));
+      addTearDown(library.dispose);
+      final id = library.entries.single.id;
+      final batch = await library.search([testName]).single;
+      expect(batch.failure?.issue, SourceIssue.limited);
+      final hit = SourceHit(sourceId: id, title: testName, reference: '13');
+      await expectLater(library.inspect(hit), _rejects(SourceIssue.limited));
+      expect(reader.requests, hasLength(1));
+    },
+  );
+
+  test(
+    'round-tripping ignored per-request headers preserves matching and playback IDs',
+    () {
+      final rule = _rule(
+        searchHeaders:
+            'Content-Type: application/json\nAuthorization: Bearer sb_publishable_abcdefghijklmnop',
+      );
+      final entry = SourceEntry.parse(rule);
+      final encoded = jsonEncode(entry.toStorage());
+      expect(encoded, isNot(contains('Authorization')));
+      expect(encoded, isNot(contains('sb_publishable')));
+      expect(
+        SourceEntry.restore(jsonDecode(encoded) as Map<String, dynamic>).id,
+        entry.id,
+      );
+    },
+  );
+
+  test(
+    'title text is escaped once, even inside a larger JSON string',
+    () async {
+      const title = '星 "路" {page} {id} \\';
+      final reader = _site({});
+      final library = await installed(
+        reader,
+        _rule(searchBody: '{"q":"%{keyword}%","p":{page},"k":"{keyword}"}'),
+      );
+      addTearDown(library.dispose);
+      await library.lookup(library.entries.single.id, title);
+      expect(jsonDecode(reader.requests.single.postData!), {
+        'q': '%$title%',
+        'p': 1,
+        'k': title,
+      });
+    },
+  );
+
+  test('a search template cannot rely on a GET body or an ignored header', () {
+    final rule = _rule();
+    final request =
+        rule['arguments']['searchConfig']['search']['request']
+            as Map<String, dynamic>;
+    request['method'] = 'GET';
+    expect(() => SourceEntry.parse(rule), throwsA(isA<SourceFailure>()));
+    request['body'] = '';
+    request['headers'] = 'Accept: {keyword}';
+    expect(() => SourceEntry.parse(rule), throwsA(isA<SourceFailure>()));
+  });
+
+  test('single-character titles still run an exact lookup', () async {
+    const name = '蛍';
+    final reader = SourceFixture(
+      (request, _) =>
+          request.uri.path == '/search' ? searchHtml(title: name) : roadHtml(),
+    );
+    final library = await installed(reader, xpathRule());
+    addTearDown(library.dispose);
+    final batch = await library.search([name]).single;
+    expect(batch.roads.single.title, name);
+    expect(reader.requests.first.uri.queryParameters['q'], name);
+  });
+  test('API-only headers and video referers remain isolated', () async {
+    final reader = _site({
+      'candidates': [right],
+    });
+    final rule = _rule();
+    final config = rule['arguments']['searchConfig'] as Map<String, dynamic>;
+    config['play']['referer'] = 'https://shows.example/player/';
+    final library = await installed(reader, rule);
+    addTearDown(library.dispose);
+    final row = (await library.search([testName]).single).roads.single;
+    final stream = await library.resolve(row, 1);
+    expect(stream.headers['Referer'], 'https://shows.example/player/');
+    expect(
+      reader.requests.any((r) => r.headers.containsKey('referer')),
+      isFalse,
+    );
+  });
+
+  test(
+    'a referer cannot persist private URL fragments or send them as headers',
+    () {
+      for (final play in [true, false]) {
+        final rule = _rule();
+        final config =
+            rule['arguments']['searchConfig'] as Map<String, dynamic>;
+        const address = 'https://shows.example/#access_token=private';
+        if (play) {
+          config['play']['referer'] = address;
+        } else {
+          config['headers'] = 'Referer: $address';
+        }
+        expect(() => SourceEntry.parse(rule), throwsA(isA<SourceFailure>()));
+      }
+    },
+  );
+
+  test(
+    'POST without a JSON body keeps its method and supports root video selectors',
+    () async {
+      final reader = _site({
+        'data': {'file': 'https://cdn.example/video.mp4'},
+      });
+      final rule = _rule();
+      final play =
+          rule['arguments']['searchConfig']['play'] as Map<String, dynamic>;
+      play['request'] = {
+        'method': 'POST',
+        'url': 'https://api.shows.example/play?id={id}',
+      };
+      play['selectCandidates'] = '';
+      play['selectVideoUrl'] = r'$.data.file';
+      final library = await installed(reader, rule);
+      addTearDown(library.dispose);
+      final row = (await library.search([testName]).single).roads.single;
+      final stream = await library.resolve(row, 1);
+      expect(stream.m3u8Url, endsWith('video.mp4'));
+      expect(reader.requests.last.postData, '');
+      expect(reader.requests.last.uri.queryParameters['id'], '329');
+    },
+  );
+
+  test(
+    'single-URL JSON responses without a channel selector remain playable',
+    () async {
+      final reader = _site({'url': 'https://cdn.example/video.mp4'});
+      final rule = _rule();
+      final play =
+          rule['arguments']['searchConfig']['play'] as Map<String, dynamic>;
+      play.remove('selectCandidates');
+      play.remove('selectCandidateChannel');
+      final library = await installed(reader, rule);
+      addTearDown(library.dispose);
+      final row = (await library.search([testName]).single).roads.single;
+      expect((await library.resolve(row, 1)).m3u8Url, endsWith('video.mp4'));
+    },
+  );
+}

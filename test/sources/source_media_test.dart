@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -203,6 +205,23 @@ void main() {
       );
     },
   );
+
+  test('MacCMS URL decoding keeps the original signed query bytes', () async {
+    final (library, road, reader) = await session();
+    const signed =
+        'https://cdn.example/show.m3u8?sig=a%2Bb%2Fc%3D&key=foo%26bar';
+    for (final address in [signed, Uri.encodeComponent(signed)]) {
+      for (final encoding in [1, 2]) {
+        final payload = jsonEncode({
+          'encrypt': encoding,
+          'url': encoding == 1 ? address : base64Encode(utf8.encode(address)),
+        });
+        reader.reply = (_, _) => '<script>var player_info=$payload;</script>';
+        final media = await library.resolve(road, 1);
+        expect(media.m3u8Url, signed, reason: 'encoding $encoding');
+      }
+    }
+  });
 
   test(
     'no arbitrary JSON, scripts, untrusted frames, encrypted or challenge data',

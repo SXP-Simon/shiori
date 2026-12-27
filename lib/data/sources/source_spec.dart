@@ -184,7 +184,7 @@ class SourceEntry {
     final agent = field(data['userAgent']);
     if (!validSourceHeader(agent)) throw badRule;
     if (field(data['referer']).isNotEmpty) {
-      publicSourceUri(field(data['referer']));
+      _headerUrl(field(data['referer']));
     }
     final origin = directory?.toString() ?? base.host;
     final slot = sourceDigest([
@@ -253,6 +253,13 @@ void _publicFields(Object? value, [int depth = 0]) {
       _publicFields(item, depth + 1);
     }
   }
+}
+
+void _headerUrl(String value) {
+  // A URL fragment is never part of an HTTP request target. Keeping it in
+  // an explicit Origin or Referer header can send private client-side data.
+  if (value.contains('#')) throw unsupportedRule;
+  _publicFields(publicSourceUri(value).queryParameters);
 }
 
 JsonMap _kazumi(JsonMap raw) {
@@ -356,7 +363,7 @@ JsonMap _api(JsonMap raw, {required bool search}) {
       throw unsupportedRule;
     }
     if (name == 'referer' || name == 'origin') {
-      _publicFields(publicSourceUri(value).queryParameters);
+      _headerUrl(value);
     }
     if (name != 'content-type') headers[name] = value;
   }
@@ -473,8 +480,12 @@ List<Object?> valuesAt(Object? raw, Object? expression) {
   return selected;
 }
 
-String valueAt(Object? raw, Object? expression) =>
-    field(valuesAt(raw, expression).firstOrNull);
+// A malformed response row must not discard the other search results,
+// episodes or media candidates. Rule inputs themselves stay strict.
+String valueAt(Object? raw, Object? expression) {
+  final value = valuesAt(raw, expression).firstOrNull;
+  return value is String || value is num && value.isFinite ? field(value) : '';
+}
 
 // Animeko's JSON search defaults use two literal alternatives per row.
 // Keep this separate from Kazumi paths. Never run a filter or expression.
@@ -627,7 +638,7 @@ Map<String, String> _parseHeaderLines(Object? raw) {
     }
     if (!sourceHeaderNames.contains(name)) throw unsupportedRule;
     if (name == 'referer' || name == 'origin') {
-      _publicFields(publicSourceUri(value).queryParameters);
+      _headerUrl(value);
     }
     if (name != 'content-type') out[name] = value;
   }
@@ -637,11 +648,38 @@ Map<String, String> _parseHeaderLines(Object? raw) {
 String _encodeHeaderLines(Map<String, String> headers) =>
     headers.entries.map((e) => '${e.key}: ${e.value}').join('\n');
 
+bool isJsonEpisodeId(String value) =>
+    value != '.' &&
+    value != '..' &&
+    RegExp(r'^[a-zA-Z0-9_.-]{1,120}$').hasMatch(value);
+
+final _jsonPart = RegExp(r'"(?:[^"\\]|\\.)*"|\{([A-Za-z][A-Za-z0-9_]*)\}');
+final _jsonNumber = RegExp(r'^(?:0|[1-9][0-9]{0,17})$');
+
+/// Substitute the original tokens only. A title can contain literal braces,
+/// quotes, or another token's spelling without changing the rest of the body.
+String fillJsonApiBody(String template, Map<String, String> values) {
+  String value(Match token) => values[token[1]] ?? (throw badRule);
+  final body = template.replaceAllMapped(_jsonPart, (part) {
+    if (part[1] != null) {
+      final raw = value(part);
+      return _jsonNumber.hasMatch(raw) ? raw : jsonEncode(raw);
+    }
+    final literal = part[0]!;
+    if (!literal.contains('{')) return literal;
+    final text = jsonDecode(literal) as String;
+    return jsonEncode(text.replaceAllMapped(_braceVariable, value));
+  });
+  if (body.length > 32768) throw badRule;
+  _publicFields(jsonDecode(body));
+  return body;
+}
+
 JsonMap _jsonApiRequest(
-  JsonMap raw, {
+  JsonMap request, {
   required Map<String, String> baseHeaders,
+  required String variable,
 }) {
-  final request = asMap(raw);
   final url = field(request['url']);
   final method = field(request['method'], 'GET').toUpperCase();
   if (!url.startsWith('https://') || !['GET', 'POST'].contains(method)) {
@@ -649,7 +687,11 @@ JsonMap _jsonApiRequest(
   }
   final headers = {...baseHeaders, ..._parseHeaderLines(request['headers'])};
   final body = field(request['body']);
-  if (body.length > 32768) throw badRule;
+  if (body.length > 32768 ||
+      !url.split('#').first.contains(variable) &&
+          !(method == 'POST' && body.contains(variable))) {
+    throw badRule;
+  }
   if (body.isNotEmpty) {
     // Validate body template is JSON once placeholders are substituted.
     final probe = body.replaceAll(_braceVariable, '1');
@@ -684,19 +726,18 @@ JsonMap _jsonApi(JsonMap raw) {
   final searchRequest = _jsonApiRequest(
     asMap(search['request']),
     baseHeaders: baseHeaders,
+    variable: '{keyword}',
   );
   final subjectRequest = _jsonApiRequest(
     asMap(subject['request']),
     baseHeaders: baseHeaders,
+    variable: '{id}',
   );
   final playRequest = _jsonApiRequest(
     asMap(play['request']),
     baseHeaders: baseHeaders,
+    variable: '{id}',
   );
-  if (!jsonEncode(searchRequest).contains('{keyword}')) throw badRule;
-  if (!jsonEncode(subjectRequest).contains('{id}')) throw badRule;
-  if (!jsonEncode(playRequest).contains('{id}')) throw badRule;
-
   String reqPath(JsonMap map, String key, [String fallback = '']) {
     final value = field(map[key], fallback);
     if (value.isNotEmpty) validatePath(value);
@@ -758,9 +799,23 @@ JsonMap _jsonApi(JsonMap raw) {
     'selectCandidates': reqPath(play, 'selectCandidates', r'$.candidates[*]'),
     'selectCandidateChannel': reqPath(play, 'selectCandidateChannel'),
     'selectVideoUrl': reqPath(play, 'selectVideoUrl', r'$.url'),
-    'fallbackToFirstCandidate': play['fallbackToFirstCandidate'] == true,
+    'fallbackToFirstCandidate':
+        play['fallbackToFirstCandidate'] == null ||
+        play['fallbackToFirstCandidate'] == true,
     'referer': field(play['referer']),
   };
+  // Persist only effective request headers. A section containing only
+  // stripped headers must keep the same source identity after restart.
+  JsonMap storedRequest(JsonMap request, JsonMap section) {
+    final headers = _parseHeaderLines(asMap(section['request'])['headers']);
+    return {
+      'url': request['url'],
+      'method': request['method'],
+      'body': request['body'],
+      if (headers.isNotEmpty) 'headers': _encodeHeaderLines(headers),
+    };
+  }
+
   // Deterministic sanitized rule payload for storage round-tripping.
   final sanitizedRaw = <String, dynamic>{
     'factoryId': 'json-api',
@@ -775,15 +830,7 @@ JsonMap _jsonApi(JsonMap raw) {
         'requestInterval': interval,
         'search': <String, dynamic>{
           ...searchOut,
-          'request': <String, dynamic>{
-            'url': searchRequest['url'],
-            'method': searchRequest['method'],
-            'body': searchRequest['body'],
-            if (field(asMap(search['request'])['headers']).isNotEmpty)
-              'headers': _encodeHeaderLines(
-                _parseHeaderLines(asMap(search['request'])['headers']),
-              ),
-          },
+          'request': storedRequest(searchRequest, search),
         },
         'subject': <String, dynamic>{
           ...subjectOut,
@@ -791,27 +838,11 @@ JsonMap _jsonApi(JsonMap raw) {
             ...asMap(subjectOut['episodes']),
             'typeMapping': field(episodes['typeMapping']),
           },
-          'request': <String, dynamic>{
-            'url': subjectRequest['url'],
-            'method': subjectRequest['method'],
-            'body': subjectRequest['body'],
-            if (field(asMap(subject['request'])['headers']).isNotEmpty)
-              'headers': _encodeHeaderLines(
-                _parseHeaderLines(asMap(subject['request'])['headers']),
-              ),
-          },
+          'request': storedRequest(subjectRequest, subject),
         },
         'play': <String, dynamic>{
           ...playOut,
-          'request': <String, dynamic>{
-            'url': playRequest['url'],
-            'method': playRequest['method'],
-            'body': playRequest['body'],
-            if (field(asMap(play['request'])['headers']).isNotEmpty)
-              'headers': _encodeHeaderLines(
-                _parseHeaderLines(asMap(play['request'])['headers']),
-              ),
-          },
+          'request': storedRequest(playRequest, play),
         },
       },
     },

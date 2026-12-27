@@ -51,7 +51,7 @@ class SourceLibrary extends ChangeNotifier {
   int get revision => _revision;
   bool isEnabled(String sourceId) =>
       _entries.any((e) => e.id == sourceId && e.enabled);
-  final _searchAt = <String, DateTime>{};
+  final _requestAt = <String, DateTime>{};
   final _jobs = <CancelToken, String?>{};
   bool _closed = false;
   Map<String, _Binding> _bindings = {};
@@ -169,7 +169,7 @@ class SourceLibrary extends ChangeNotifier {
       if (_closed) return;
       _entries = List.unmodifiable(records);
       _bindings = pins;
-      _searchAt.removeWhere((key, _) => !keep.contains(key));
+      _requestAt.removeWhere((key, _) => !keep.contains(key));
       _revision++;
       for (final job in _jobs.entries) {
         if (job.value != null && !isEnabled(job.value!)) job.key.cancel();
@@ -244,22 +244,51 @@ class SourceLibrary extends ChangeNotifier {
         );
       });
 
+  /// JSON API rules share an interval across search, detail and playback.
+  /// Other source types retain their existing search-only interval.
+  Future<void> _waitForRequest(
+    SourceEntry entry,
+    CancelToken token,
+    Duration budget,
+  ) async {
+    final interval = Duration(
+      milliseconds: entry.data['interval'] as int? ?? 450,
+    );
+    while (!token.isCancelled && isEnabled(entry.id)) {
+      final now = DateTime.now();
+      final earliest = _requestAt[entry.id]?.add(interval);
+      if (earliest == null || !earliest.isAfter(now)) {
+        _requestAt[entry.id] = now;
+        return;
+      }
+      final delay = earliest.difference(now);
+      if (delay >= budget) throw const SourceFailure(SourceIssue.limited);
+      // Recheck after waking. Another request may have started first, and
+      // cancelled requests must not reserve future slots.
+      await Future<void>.delayed(delay);
+    }
+    throw _cancelled;
+  }
+
   Future<List<SourceHit>> _lookup(
     SourceEntry entry,
     String keyword,
     CancelToken token,
   ) async {
-    final interval = entry.data['interval'] as int? ?? 450;
-    final now = DateTime.now();
-    final last = _searchAt[entry.id];
-    final earliest = last?.add(Duration(milliseconds: interval));
-    final start = earliest != null && earliest.isAfter(now) ? earliest : now;
-    final delay = start.difference(now);
-    if (delay >= searchBudget) throw const SourceFailure(SourceIssue.limited);
-    _searchAt[entry.id] = start;
-    if (delay > Duration.zero) await Future<void>.delayed(delay);
-    if (token.isCancelled || !isEnabled(entry.id)) throw _cancelled;
+    await _waitForRequest(entry, token, searchBudget);
     return searchSource(_reader, entry, keyword, token);
+  }
+
+  Future<List<SourceRoad>> _readRoads(
+    SourceEntry entry,
+    SourceHit hit,
+    int priority,
+    CancelToken token,
+  ) async {
+    if (entry.format == SourceFormat.jsonApi) {
+      await _waitForRequest(entry, token, searchBudget);
+    }
+    return readSourceRoads(_reader, entry, hit, priority, token);
   }
 
   /// The manual picker shows unfiltered search results for one enabled site.
@@ -279,8 +308,7 @@ class SourceLibrary extends ChangeNotifier {
       _run(
         cancelToken,
         searchBudget,
-        (token) => readSourceRoads(
-          _reader,
+        (token) => _readRoads(
           _active(hit.sourceId),
           hit,
           entries.indexWhere((e) => e.id == hit.sourceId),
@@ -313,13 +341,7 @@ class SourceLibrary extends ChangeNotifier {
       if (selected.length > 1) throw _missing;
       if (selected.isEmpty) continue;
       if (token.isCancelled || !isEnabled(entry.id)) throw _cancelled;
-      final roads = await readSourceRoads(
-        _reader,
-        entry,
-        selected.single,
-        priority,
-        token,
-      );
+      final roads = await _readRoads(entry, selected.single, priority, token);
       if (roads.isEmpty) throw _missing;
       return roads;
     }
@@ -403,12 +425,13 @@ class SourceLibrary extends ChangeNotifier {
 
   Uri? pageFor(SourceRoad road, int episode) {
     if (!isEnabled(road.sourceId)) return null;
+    final entry = _active(road.sourceId);
+    if (entry.format == SourceFormat.jsonApi) return null;
     final raw = road.episodes[episode];
     if (raw == null) return null;
     try {
       final uri = publicSourceUri(raw);
-      if (isMediaUri(uri) ||
-          !_active(road.sourceId).domains.contains(uri.host)) {
+      if (isMediaUri(uri) || !entry.domains.contains(uri.host)) {
         return null;
       }
       return uri;
@@ -467,6 +490,20 @@ class SourceLibrary extends ChangeNotifier {
   }) => _run(cancelToken, resolveBudget, (token) async {
     final entry = _active(road.sourceId);
     var url = road.episodes[episode];
+    if (url == null) throw _missing;
+    if (entry.format == SourceFormat.jsonApi) {
+      await _waitForRequest(entry, token, resolveBudget);
+      final media = await resolveJsonApiMedia(
+        _reader,
+        entry,
+        road,
+        url,
+        token,
+        hlsOnly: hlsOnly,
+      );
+      if (!isEnabled(road.sourceId)) throw _cancelled;
+      return media;
+    }
     if (url == freshLink) {
       final refreshed = await readSourceRoads(
         _reader,

@@ -36,10 +36,17 @@ String? _decodeMacCmsUrl(String raw, Object? encrypt) {
   if (encrypt == null || encrypt == 0 || encrypt == '0' || encrypt == false) {
     return value;
   }
+  // Some pages wrap a ready-to-use URL, others percent-encode the
+  // entire URL. Decoding an already clear URL would change its signature.
+  String unwrap(String text) {
+    final clear = text.startsWith('https://') || text.startsWith('//');
+    return (clear ? text : Uri.decodeComponent(text)).replaceAll(' ', '%20');
+  }
+
   try {
     if (encrypt == 1 || encrypt == '1') {
       if (!value.contains('%') && !value.startsWith('https://')) return null;
-      return Uri.decodeComponent(value).replaceAll(' ', '%20');
+      return unwrap(value);
     }
     if (encrypt == 2 || encrypt == '2') {
       // Strict Base64 check prevents arbitrary paths like "/private.m3u8" from
@@ -50,7 +57,7 @@ String? _decodeMacCmsUrl(String raw, Object? encrypt) {
         return null;
       }
       final decoded = utf8.decode(base64Decode(value));
-      return Uri.decodeComponent(decoded).replaceAll(' ', '%20');
+      return unwrap(decoded);
     }
   } on FormatException {
     return null;
@@ -230,52 +237,25 @@ _Page _parsePage(SourceDocument page) {
   return (videos: videos, frame: frame);
 }
 
-String? _extractJsonApiEpisodeId(SourceEntry entry, Uri url) {
-  final raw = url.toString();
-  final template = field(
-    asMap(asMap(entry.data['subject'])['episodes'])['episodeUrlTemplate'],
-  );
-  if (template.isNotEmpty && template.contains('{id}')) {
-    final buffer = StringBuffer('^');
-    final parts = RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}');
-    var cursor = 0;
-    for (final match in parts.allMatches(template)) {
-      buffer.write(RegExp.escape(template.substring(cursor, match.start)));
-      if (match[1] == 'id') {
-        buffer.write(r'(?<id>[A-Za-z0-9_.-]{1,120})');
-      } else {
-        buffer.write(r'[^/?#]+');
-      }
-      cursor = match.end;
-    }
-    buffer.write(RegExp.escape(template.substring(cursor)));
-    buffer.write(r'$');
-    final matched = RegExp(buffer.toString()).firstMatch(raw);
-    if (matched != null) return matched.namedGroup('id');
-  }
-  final fallback = RegExp(
-    r'/__shiori_ep__/([A-Za-z0-9_.-]{1,120})$',
-  ).firstMatch(url.path);
-  return fallback?[1];
-}
-
-Future<HlsStreamSource> _resolveJsonApiMedia(
+Future<HlsStreamSource> resolveJsonApiMedia(
   SourceReader reader,
   SourceEntry entry,
   SourceRoad road,
-  Uri initial,
+  String epId,
   CancelToken token, {
   required bool hlsOnly,
 }) async {
-  final epId = _extractJsonApiEpisodeId(entry, initial);
-  if (epId == null || epId.isEmpty) throw unsupportedRule;
+  if (!isJsonEpisodeId(epId)) throw badRule;
   final playCfg = asMap(entry.data['play']);
   final request = jsonApiRequest(entry, 'play', {'id': epId});
   final doc = await reader.read(request, token);
   if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
   final decoded = jsonDecode(doc.text);
-  final candidates = valuesAt(decoded, playCfg['selectCandidates']);
-  final channelPath = field(playCfg['selectCandidateChannel']);
+  final listPath = field(playCfg['selectCandidates']);
+  final candidates = listPath.isEmpty ? [decoded] : valuesAt(decoded, listPath);
+  final channelPath = listPath.isEmpty
+      ? ''
+      : field(playCfg['selectCandidateChannel']);
   final videoPath = field(playCfg['selectVideoUrl'], r'$.url');
 
   Uri? parseMedia(String raw) {
@@ -291,38 +271,34 @@ Future<HlsStreamSource> _resolveJsonApiMedia(
     }
   }
 
-  Uri? exactMatch;
-  Uri? fallbackMatch;
+  Uri? chosen;
+  final expected = road.name.toLowerCase();
   for (final item in candidates.take(24)) {
     final uri = parseMedia(valueAt(item, videoPath));
     if (uri == null) continue;
-    final channelName = channelPath.isEmpty
-        ? ''
-        : valueAt(item, channelPath).trim();
-    if (channelName.isNotEmpty && channelName == road.name) {
-      exactMatch ??= uri;
+    if (channelPath.isEmpty ||
+        valueAt(item, channelPath).toLowerCase() == expected) {
+      chosen = uri;
       break;
     }
-    fallbackMatch ??= uri;
+    if (playCfg['fallbackToFirstCandidate'] == true) chosen ??= uri;
   }
-  final chosen =
-      exactMatch ??
-      fallbackMatch ??
-      (decoded is JsonMap && decoded['url'] is String
-          ? parseMedia(decoded['url'] as String)
-          : null);
-  if (chosen == null) throw unsupportedRule;
+  if (chosen == null && channelPath.isEmpty && candidates.isEmpty) {
+    chosen = parseMedia(valueAt(decoded, videoPath));
+  }
+  // A line can be absent for one episode. Never attribute another line's
+  // stream to it when the site explicitly forbids a first-choice fallback.
+  if (chosen == null) throw const SourceFailure(SourceIssue.missing);
   await reader.checkMedia(chosen, token);
-  final referer = field(playCfg['referer']).isNotEmpty
-      ? field(playCfg['referer'])
-      : entry.referer.isNotEmpty
-      ? entry.referer
-      : '${entry.base.origin}/';
+  final referer = field(playCfg['referer']);
   return HlsStreamSource(
     id: road.id,
     name: '${entry.name} · ${road.name}',
     m3u8Url: chosen.toString(),
-    headers: {'User-Agent': entry.agent, 'Referer': referer},
+    headers: {
+      'User-Agent': entry.agent,
+      'Referer': referer.isNotEmpty ? referer : '${entry.base.origin}/',
+    },
   );
 }
 
@@ -335,16 +311,6 @@ Future<HlsStreamSource> resolveSourceMedia(
   required bool hlsOnly,
 }) async {
   if (entry.data['useNativePlayer'] == false) throw unsupportedRule;
-  if (entry.format == SourceFormat.jsonApi) {
-    return _resolveJsonApiMedia(
-      reader,
-      entry,
-      road,
-      initial,
-      token,
-      hlsOnly: hlsOnly,
-    );
-  }
   var url = initial;
   _Media? selected;
   var referer = entry.referer.isEmpty ? '${entry.base.origin}/' : entry.referer;
