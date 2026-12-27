@@ -28,6 +28,7 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/media_tracks.dart';
 import 'package:shiori/services/player/playback_environment.dart';
+import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/services/player/playback_proxy.dart';
 import 'package:shiori/services/player/playback_session.dart';
 import 'package:shiori/services/player/series_sources.dart';
@@ -94,6 +95,7 @@ class TheaterScreen extends StatefulWidget {
     this.initialProgress,
     this.initialAudio,
   }) : _providedVideo = null,
+       _gateway = PlaybackGateway.open,
        _elapsed = null;
 
   /// A widget test supplies an in-memory player instead of a platform texture.
@@ -103,6 +105,7 @@ class TheaterScreen extends StatefulWidget {
     required this.controller,
     required this.watchUrl,
     required VideoController video,
+    PlaybackLink gateway = PlaybackGateway.open,
     Duration Function()? elapsed,
     this.infoUrl,
     this.animeDetail,
@@ -110,7 +113,10 @@ class TheaterScreen extends StatefulWidget {
     this.initialProgress,
     this.initialAudio,
   }) : _providedVideo = video,
+       _gateway = gateway,
        _elapsed = elapsed;
+
+  final PlaybackLink _gateway;
 
   final Duration Function()? _elapsed;
 
@@ -373,6 +379,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   static const _autoNextKey = 'shiori_autoplay_next_v1';
   SourceIssue? _legacyIssue;
   CancelToken? _resolvingRoad;
+  Future<void>? _stoppingGateway;
+  SourceIssue? _gatewayIssue;
   Timer? _priorityTimer;
   Timer? _errorTimer;
   Timer? _webClock;
@@ -562,7 +570,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _priorityTimer?.cancel();
     _webClock?.cancel();
     _errorTimer?.cancel();
-    _resolvingRoad?.cancel();
+    _releaseSubscription();
     _nextSubtitleRequest();
     _aniListMatch.clear();
     _saveTimer?.cancel();
@@ -601,14 +609,40 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _probeTimer = null;
   }
 
+  void _releaseSubscription() {
+    final token = _resolvingRoad;
+    _resolvingRoad = null;
+    if (token == null) return;
+    if (_nativeGeneration == null && _openingGeneration == null) {
+      token.cancel();
+      return;
+    }
+    // Let libavformat stop first. Closing the loopback socket while the
+    // demuxer is reading ahead triggers retries on the item being replaced.
+    // A hung decoder must never prevent cancellation.
+    final stopping = _player
+        .stop()
+        .timeout(const Duration(milliseconds: 350))
+        .catchError((_) {});
+    _stoppingGateway = stopping;
+    unawaited(
+      stopping.whenComplete(() {
+        token.cancel();
+        if (identical(_stoppingGateway, stopping)) _stoppingGateway = null;
+      }),
+    );
+  }
+
+  Future<void> _stopNativePlayback() => _stoppingGateway ?? _player.stop();
+
   int _beginMediaChange() {
     final generation = ++_mediaGeneration;
     _webTransition.cancel();
+    _releaseSubscription();
     _nativeGeneration = null;
     _openingGeneration = null;
     _nativePlaying = false;
-    _resolvingRoad?.cancel();
-    _resolvingRoad = null;
+    _gatewayIssue = null;
     _errorTimer?.cancel();
     _errorTimer = null;
     _webClock?.cancel();
@@ -733,6 +767,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _subs.add(
       _player.stream.position.listen((pos) {
         if (!_liveNative) return;
+        if (pos > _position) _gatewayIssue = null;
         _position = pos;
         _observeMotion(
           position: pos,
@@ -1090,7 +1125,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sourceChanged();
 
     try {
-      await _player.stop();
+      await _stopNativePlayback();
     } catch (_) {}
 
     if (!mounted || token != _resolveToken) return;
@@ -1211,7 +1246,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _selection.cancel(allowRetry: true);
       _beginMediaChange();
       _resolving = true;
-      unawaited(_player.stop().catchError((_) {}));
+      unawaited(_stopNativePlayback().catchError((_) {}));
     }
     if (!_editingSources && _online) {
       if (_allowSubscriptions && _selection.active == null) {
@@ -1497,7 +1532,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     try {
       if (manual) {
-        await _player.stop();
+        await _stopNativePlayback();
         if (!_isCurrentMedia(generation)) return;
       }
       switch (option.mode) {
@@ -1521,8 +1556,40 @@ class _TheaterScreenState extends State<TheaterScreen> {
               !_selection.isCurrent(attempt)) {
             return;
           }
+          final local = await widget._gateway(media, token, (
+            issue, {
+            required startup,
+          }) {
+            if (!_isCurrentMedia(generation) || token.isCancelled) return;
+            _gatewayIssue = issue;
+            // mpv can remain in buffering on a rejected initial request.
+            // A failed optional rendition must never interrupt working video.
+            if (startup &&
+                !attempt.motion.started &&
+                !_editingSources &&
+                !_capturing) {
+              _fail(generation, issue);
+            }
+          });
+          if (!_isCurrentMedia(generation) ||
+              !_isEnabled(option) ||
+              !_selection.isCurrent(attempt)) {
+            return;
+          }
+          if (local.scheme != 'http' ||
+              local.host != '127.0.0.1' ||
+              local.userInfo.isNotEmpty ||
+              !local.hasPort) {
+            throw const SourceFailure(SourceIssue.blocked);
+          }
+          // Never pass the upstream address or its headers to the media engine.
           await _openNativeSource(
-            media,
+            HlsStreamSource(
+              id: media.id,
+              name: media.name,
+              m3u8Url: local.toString(),
+              subtitles: media.subtitles,
+            ),
             generation,
             probeTimeout: const Duration(seconds: 12),
           );
@@ -1633,6 +1700,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     if (!mounted || !current()) return false;
     if (!configured) {
+      _releaseSubscription();
       _selection.fail(_selection.active!, SourceIssue.blocked);
       _stopWithMessage(
         subscription
@@ -1892,6 +1960,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (!_isCurrentMedia(generation)) return;
     final option = _selected;
     if (option == null) return;
+    if (option.road != null) reason = _gatewayIssue ?? reason;
     final src = option.source;
     if (src != null &&
         reason != SourceIssue.offline &&
@@ -1931,7 +2000,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _beginMediaChange();
     _resolving = true;
     _sourceChanged();
-    unawaited(_player.stop().catchError((_) {}));
+    unawaited(_stopNativePlayback().catchError((_) {}));
     if (issue == SourceIssue.offline || issue == SourceIssue.cancelled) {
       _stopWithMessage(SourceFailure(issue).message(context.appLanguage));
       return;
@@ -1967,7 +2036,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     try {
-      await _player.stop();
+      await _stopNativePlayback();
     } catch (_) {}
 
     if (!_isCurrentMedia(generation)) return;
@@ -3448,6 +3517,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
               controller: widget.controller,
               detail: _detail,
               slug: _effectiveSlug,
+              currentEpisode: _currentEpisodeNumber,
+              watchUrl: _currentWatchUrl,
               beforeOpen: _pauseForNavigation,
             )
           else

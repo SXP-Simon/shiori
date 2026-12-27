@@ -15,6 +15,7 @@ import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
@@ -42,6 +43,8 @@ class _Backend extends Fake implements NativePlayer {
   bool disposed = false;
 
   final opened = <String>[];
+  final requestHeaders = <Map<String, String>?>[];
+  bool rejectProxy = false;
   final properties = <String, String>{};
   final seeks = <Duration>[];
   final subtitles = <SubtitleTrack>[];
@@ -57,6 +60,7 @@ class _Backend extends Fake implements NativePlayer {
     bool synchronized = true,
   }) async {
     opened.add((playable as Media).uri);
+    requestHeaders.add(playable.httpHeaders);
     state = state.copyWith(
       position: Duration.zero,
       duration: const Duration(seconds: 100),
@@ -138,7 +142,7 @@ class _Backend extends Fake implements NativePlayer {
   Future<String> getProperty(
     String name, {
     bool waitForInitialization = true,
-  }) async => properties[name] ?? '';
+  }) async => rejectProxy && name == 'http-proxy' ? '' : properties[name] ?? '';
 
   void tick(Duration at) {
     state = state.copyWith(position: at);
@@ -247,6 +251,7 @@ class _Library extends SourceLibrary {
       id: attempt,
       name: attempt,
       m3u8Url: 'https://media.example.org/$attempt.m3u8',
+      headers: const {'Referer': 'https://example.org/'},
       subtitles: sides[attempt] ?? const [],
     );
   }
@@ -338,6 +343,7 @@ class _Controller extends AppController {
 
 class _Theater {
   final library = _Library();
+  final transports = <String, (CancelToken, GatewayFailure)>{};
   final backend = _Backend();
   late final video = _Video(Player(platformPlayer: backend));
   final resolver = _Resolver();
@@ -412,6 +418,10 @@ class _Theater {
             animeDetail: detail,
             initialAudio: AudioTrack.dub,
             video: video,
+            gateway: (source, cancel, failure) async {
+              transports[source.id] = (cancel, failure);
+              return Uri.parse('http://127.0.0.1:12345/${source.id}.m3u8');
+            },
             elapsed: () => tester.binding.clock.now().difference(start),
           ),
         ),
@@ -475,6 +485,46 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'the gateway isolates failures, cancellation and URLs by attempt',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      final first = app.transports['A1']!;
+      expect(app.backend.opened.single, 'http://127.0.0.1:12345/A1.m3u8');
+      expect(app.backend.properties['http-proxy'], 'direct://');
+      expect(app.backend.requestHeaders.single, isEmpty);
+      app.backend.buffer(true);
+      first.$2(SourceIssue.blocked, startup: false);
+      await app.drain();
+      expect(app.library.attempts, ['A1']);
+      first.$2(SourceIssue.blocked, startup: true);
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(first.$1.isCancelled, isTrue);
+      first.$2(SourceIssue.offline, startup: true);
+      await app.drain();
+      expect(app.backend.opened.last, 'http://127.0.0.1:12345/B1.m3u8');
+      expect(app.transports['B1']!.$1.isCancelled, isFalse);
+      await app.tap('Next episode');
+      expect(app.transports['B1']!.$1.isCancelled, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a player without the required proxy controls never opens a subscription',
+    (tester) async {
+      final app = _Theater(tester);
+      app.backend.rejectProxy = true;
+      await app.show();
+      expect(app.backend.opened, isEmpty);
+      expect(app.transports['A1']!.$1.isCancelled, isTrue);
+      expect(find.text('Cannot safely open this source.'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('late source is ignored after manual episode change', (
     tester,
   ) async {

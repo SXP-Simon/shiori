@@ -119,12 +119,10 @@ void main() {
         ),
         isTrue,
       );
-      expect(
-        native.protocols,
-        endsWith('protocol_whitelist=tcp,tls,https,crypto,data'),
-      );
-      expect(native.writes.last, '');
+      expect(native.protocols, endsWith('protocol_whitelist=tcp,http,crypto'));
+      expect(native.writes.last, 'direct://');
       expect(await apply(nineAnime: false), isTrue);
+      expect(native.writes.last, '');
       expect(native.protocols, contains('file'));
       expect(native.protocols, isNot(contains('httpproxy')));
     },

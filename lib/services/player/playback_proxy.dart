@@ -14,11 +14,14 @@ class PlaybackProxy {
     required bool Function() current,
     bool subscription = false,
   }) async {
-    final target = nineAnime && !subscription ? configured ?? '' : '';
-    final address = WatchNetwork.parse(target);
-    if (address == null || (target.isNotEmpty && target != 'http://$address')) {
+    final proxy = nineAnime && !subscription ? configured ?? '' : '';
+    final address = WatchNetwork.parse(proxy);
+    if (address == null || (proxy.isNotEmpty && proxy != 'http://$address')) {
       return false;
     }
+    // libavformat consults http_proxy if no option was supplied. An explicit
+    // non-HTTP value selects direct transport, keeping loopback URLs local.
+    final target = subscription ? 'direct://' : proxy;
     if (!_proxySet && !_restricted && target.isEmpty && !subscription) {
       return current();
     }
@@ -36,10 +39,10 @@ class PlaybackProxy {
         _proxySet = target.isNotEmpty;
       }
       if (!current()) return false;
-      // Keep media_kit 1.2's HLS demuxer settings. Imported playlists must
-      // not open a local file. FFmpeg needs httpproxy for a CONNECT tunnel.
+      // Subscriptions have already been rewritten to loopback HTTP. FFmpeg
+      // needs crypto for standard HLS and httpproxy for 9anime CONNECT.
       final protocols = subscription
-          ? 'tcp,tls,https,crypto,data'
+          ? 'tcp,http,crypto'
           : target.isNotEmpty
           ? 'tcp,tls,http,https,crypto,data,httpproxy'
           : const PlayerConfiguration().protocolWhitelist.join(',');
