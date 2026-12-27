@@ -3,6 +3,10 @@
 在项目根目录使用 Flutter 3.44.8、JDK 17 和 Android SDK 36。复现 CI 的分架构 APK 或通用包时，先按下文的[播放器构建步骤](#android-播放器构建)准备相应架构的动态库。
 
 ```bash
+sdkmanager 'ndk;28.2.13676358' 'cmake;3.22.1'
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub

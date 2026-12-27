@@ -83,6 +83,11 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             'ndk;25.2.9519653' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          # Flutter native hooks select the runner's ambient NDK independently
+          # of Gradle. Pin both the compiler and CMake for repeatable ELF hashes.
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           cache="$RUNNER_TEMP/mpv-inputs"
           output="$RUNNER_TEMP/shiori-mpv"
           tools="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
