@@ -19,9 +19,14 @@ import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/app_update_sheet.dart';
 
 class RootShell extends StatefulWidget {
-  const RootShell({super.key, required this.controller});
+  const RootShell({
+    super.key,
+    required this.controller,
+    this.now = DateTime.now,
+  });
 
   final AppController controller;
+  final DateTime Function() now;
 
   @override
   State<RootShell> createState() => _RootShellState();
@@ -43,6 +48,29 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
 
   late List<Widget> _pages;
   late (bool, bool) _mode;
+  DateTime? _today;
+  Timer? _dayTimer;
+
+  // Home and Schedule stay mounted together. Share one midnight timer and
+  // check the wall clock on resume in case the app slept through several days.
+  void _scheduleDay() {
+    _dayTimer?.cancel();
+    final app = widget.controller;
+    if (!app.isMainland) {
+      _today = null;
+      return;
+    }
+    final day = bangumiDay(widget.now());
+    final previous = _today;
+    _today = day.date;
+    if (_lifecycleState == AppLifecycleState.resumed) {
+      _dayTimer = Timer(day.untilTomorrow, _scheduleDay);
+    }
+    if (previous != null && previous != _today) {
+      setState(_buildPages);
+      unawaited(app.catalog.refresh());
+    }
+  }
 
   void _buildPages() {
     final app = widget.controller;
@@ -51,6 +79,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       if (app.isMainland)
         BangumiFront(
           controller: app,
+          today: _today,
           onHistory: _openShelfHistory,
           onSearch: _openSearch,
         )
@@ -61,7 +90,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
           onSearch: _openSearch,
         ),
       if (app.isMainland)
-        BangumiCalendar(controller: app)
+        BangumiCalendar(controller: app, today: _today)
       else
         ScheduleScreen(controller: app),
       if (app.useBangumi)
@@ -80,6 +109,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   void _modeChanged() {
     final app = widget.controller;
     if (_mode == (app.isMainland, app.useBangumi)) return;
+    if (_mode.$1 != app.isMainland) _scheduleDay();
     setState(() {
       if (_mode.$1 != app.isMainland && _selectedIndex != 1) _visited.remove(1);
       if (_mode.$2 != app.useBangumi && _selectedIndex != 2) _visited.remove(2);
@@ -88,12 +118,15 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   }
 
   late final UpdatePromptCoordinator _updateCoordinator;
-  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+  late AppLifecycleState _lifecycleState;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _lifecycleState =
+        WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
+    _scheduleDay();
     _buildPages();
     widget.controller.addListener(_modeChanged);
     _updateCoordinator = UpdatePromptCoordinator(
@@ -113,15 +146,19 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
     if (state == AppLifecycleState.resumed) {
+      _scheduleDay();
       _updateCoordinator.evaluate();
       if (widget.controller.useBangumi) {
         unawaited(widget.controller.bangumi.syncIfNeeded());
       }
+    } else {
+      _dayTimer?.cancel();
     }
   }
 
   @override
   void dispose() {
+    _dayTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_modeChanged);
     _updateCoordinator.dispose();

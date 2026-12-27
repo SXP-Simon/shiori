@@ -15,7 +15,19 @@ import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-DateTime _tokyo() => DateTime.now().toUtc().add(const Duration(hours: 9));
+const _jstOffset = Duration(hours: 9);
+
+/// UTC calendar components represent the Japanese date even on a device
+/// crossing a daylight saving boundary. The duration is real elapsed time.
+({DateTime date, Duration untilTomorrow}) bangumiDay(DateTime instant) {
+  final now = instant.toUtc().add(_jstOffset);
+  final date = DateTime.utc(now.year, now.month, now.day);
+  return (
+    date: date,
+    untilTomorrow: date.add(const Duration(days: 1)).difference(now),
+  );
+}
+
 String _day(BuildContext context, int weekday) => (context.isChinese
     ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
     : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])[weekday - 1];
@@ -26,9 +38,11 @@ class BangumiFront extends StatelessWidget {
     required this.controller,
     required this.onHistory,
     required this.onSearch,
+    this.today,
   });
   final AppController controller;
   final VoidCallback onHistory, onSearch;
+  final DateTime? today;
   @override
   Widget build(BuildContext context) {
     final app = controller;
@@ -38,8 +52,9 @@ class BangumiFront extends StatelessWidget {
       builder: (context, _) => LayoutBuilder(
         builder: (context, bounds) {
           final loading = data.loading && data.empty;
-          final weekday = _tokyo().weekday;
-          final today = data.calendar[weekday] ?? [];
+          final date = today ?? bangumiDay(DateTime.now()).date;
+          final weekday = date.weekday;
+          final airing = data.calendar[weekday] ?? [];
           final progress = app.resumeList
               .where((v) => bangumiIdFromSlug(v.slug) != null)
               .toList();
@@ -52,7 +67,7 @@ class BangumiFront extends StatelessWidget {
               .where((v) => v.status == BangumiStatus.wish)
               .map((v) => v.subject)
               .toList();
-          final picks = (data.trending.isNotEmpty ? data.trending : today)
+          final picks = (data.trending.isNotEmpty ? data.trending : airing)
               .take(5)
               .toList();
           final x = math.max(16.0, (bounds.maxWidth - 1080) / 2);
@@ -167,7 +182,7 @@ class BangumiFront extends StatelessWidget {
                   ),
                   shelf(following),
                 ],
-                if (today.isNotEmpty ||
+                if (airing.isNotEmpty ||
                     (data.loading && data.calendar.isEmpty)) ...[
                   inset(
                     BgmLabel(
@@ -179,7 +194,7 @@ class BangumiFront extends StatelessWidget {
                       ),
                     ),
                   ),
-                  shelf(today, loading: today.isEmpty),
+                  shelf(airing, loading: airing.isEmpty),
                 ],
                 inset(
                   BgmLabel(
@@ -216,7 +231,7 @@ class BangumiFront extends StatelessWidget {
                               context,
                               app,
                               focus: false,
-                              year: _tokyo().year,
+                              year: date.year,
                               sort: 'date',
                             ),
                           ),
@@ -664,8 +679,9 @@ class _OfflineInfo extends StatelessWidget {
 }
 
 class BangumiCalendar extends StatefulWidget {
-  const BangumiCalendar({super.key, required this.controller});
+  const BangumiCalendar({super.key, required this.controller, this.today});
   final AppController controller;
+  final DateTime? today;
   @override
   State<BangumiCalendar> createState() => _BangumiCalendarState();
 }
@@ -673,7 +689,7 @@ class BangumiCalendar extends StatefulWidget {
 class _BangumiCalendarState extends State<BangumiCalendar> {
   AppController get app => widget.controller;
   BangumiCatalog get data => app.catalog;
-  int? weekday;
+  DateTime? selectedDate;
   bool following = false, byTime = false;
   @override
   void initState() {
@@ -687,9 +703,12 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([data, app, app.bangumi]),
     builder: (context, _) {
-      final now = _tokyo();
+      final now = widget.today ?? bangumiDay(DateTime.now()).date;
       final dates = List.generate(7, (i) => now.add(Duration(days: i)));
-      final day = weekday ?? now.weekday;
+      // A chosen date stays selected while it belongs to this week. When
+      // it passes, fall back to today instead of jumping ahead seven days.
+      final selected = math.max(0, dates.indexWhere((v) => v == selectedDate));
+      final day = dates[selected].weekday;
       final items = (data.calendar[day] ?? const <BangumiSubject>[]).where((s) {
         final status = app.bangumi.entry(s.id)?.status;
         return !following ||
@@ -699,7 +718,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
       final x = bgmInset(context);
       final times = <int, DateTime>{};
       if (byTime) {
-        final instant = DateTime.now();
+        final instant = now.subtract(_jstOffset);
         for (final item in items) {
           final time = data.index.broadcast(item.id, day, instant);
           if (time != null) times[item.id] = time;
@@ -764,8 +783,9 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                       ).formatFullDate(d),
                     ),
                 ],
-                selectedIndex: dates.indexWhere((v) => v.weekday == day),
-                onSelect: (n) => setState(() => weekday = dates[n].weekday),
+                selectedIndex: selected,
+                onSelect: (n) =>
+                    setState(() => selectedDate = n == 0 ? null : dates[n]),
               ),
             ),
             SliverToBoxAdapter(
@@ -877,7 +897,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                 child: NouveauCrestEmptyState(
                   title: following
                       ? context.tr(
-                          '今天没有追看的作品',
+                          '这天没有追看的作品',
                           'Nothing on your list this day.',
                         )
                       : context.tr('这天还没有排期', 'No shows scheduled this day.'),
