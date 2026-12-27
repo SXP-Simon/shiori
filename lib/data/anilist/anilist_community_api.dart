@@ -26,9 +26,27 @@ const _replyFields =
 ''';
 const _reviewFields =
     '''
-  id summary score rating ratingAmount userRating createdAt updatedAt private
+  id userId mediaId summary score rating ratingAmount userRating createdAt updatedAt private
   user { $_userFields } media { $_cardFields isReviewBlocked }
 ''';
+
+/// The mutation may have reached AniList. A subsequent send is a new
+/// message, unlike retrying the read-only recipient check.
+class AniListMessageDeliveryUnconfirmed extends LocalizedStateError {
+  AniListMessageDeliveryUnconfirmed()
+    : super(
+        '未能确认发送结果。请先检查“已发送”，避免重复留言。',
+        'Delivery could not be confirmed. Check Sent before trying again.',
+      );
+}
+
+// The author or media node can be missing, for example after a deletion.
+// Never attach a body to a different profile or title.
+bool _reviewIdentityMatches(AniListJson row) =>
+    (row['user'] == null ||
+        (row['user'] is Map && row['userId'] == row['user']['id'])) &&
+    (row['media'] == null ||
+        (row['media'] is Map && row['mediaId'] == row['media']['id']));
 
 mixin _CommunityQueries on _AniListTransport {
   Future<AniListPage<AniListNotification>> fetchNotifications({
@@ -404,10 +422,6 @@ mixin _CommunityQueries on _AniListTransport {
         }
       }
     ''';
-    LocalizedStateError uncertain() => LocalizedStateError(
-      '未能确认发送结果。请先检查“已发送”，避免重复留言。',
-      'Delivery could not be confirmed. Check Sent before trying again.',
-    );
     final AniListJson data;
     try {
       data = await _query(
@@ -419,7 +433,7 @@ mixin _CommunityQueries on _AniListTransport {
       rethrow;
     } on LocalizedStateError {
       // Never reflect submitted private text in a server-supplied error.
-      throw uncertain();
+      throw AniListMessageDeliveryUnconfirmed();
     }
     final saved = data['SaveMessageActivity'];
     if (saved is! Map ||
@@ -428,7 +442,7 @@ mixin _CommunityQueries on _AniListTransport {
         saved['messengerId'] != viewerId ||
         saved['recipientId'] != recipient.id ||
         saved['isPrivate'] != isPrivate) {
-      throw uncertain();
+      throw AniListMessageDeliveryUnconfirmed();
     }
     return saved['id'] as int;
   }
@@ -560,7 +574,7 @@ mixin _CommunityQueries on _AniListTransport {
       }
       for (final field in ['recipient', 'messenger']) {
         final id = result['${field}Id'];
-        if (result.containsKey('${field}Id') &&
+        if ((result['isPrivate'] == true || result.containsKey('${field}Id')) &&
             (id is! int || id <= 0 || _node(result[field])['id'] != id)) {
           throw LocalizedStateError(
             '无法确认留言的收发双方',
@@ -658,10 +672,34 @@ mixin _CommunityQueries on _AniListTransport {
     );
   }
 
+  // A server error may include the Markdown submitted in the mutation.
+  // Keep authorization and local validation errors, but do not display
+  // arbitrary server text for private messages or their replies.
+  Future<AniListJson> _writeContent(
+    String query, {
+    required String token,
+    required AniListJson variables,
+    required bool isPrivate,
+  }) async {
+    try {
+      return await _query(query, token: token, variables: variables);
+    } on AniListAuthorizationError {
+      rethrow;
+    } on LocalizedStateError {
+      if (!isPrivate) rethrow;
+      throw LocalizedStateError(
+        '未能确认操作结果，请先刷新原帖查看',
+        'Could not confirm the change. Refresh the original post to check.',
+      );
+    }
+  }
+
   Future<AniListActivityItem> postReply({
     required int id,
     required String token,
     required String text,
+    required int viewerId,
+    required bool isPrivate,
     bool thread = false,
     int? parentId,
   }) async {
@@ -669,7 +707,7 @@ mixin _CommunityQueries on _AniListTransport {
         '''
       mutation (\$id:Int!, \$text:String!) {
         result: SaveActivityReply(activityId:\$id,text:\$text) {
-          $_replyFields text(asHtml:true,htmlVersion:2)
+          $_replyFields activityId text(asHtml:true,htmlVersion:2)
         }
       }
     ''';
@@ -681,9 +719,10 @@ mixin _CommunityQueries on _AniListTransport {
         }
       }
     ''';
-    final data = await _query(
+    final data = await _writeContent(
       thread ? comment : reply,
       token: token,
+      isPrivate: isPrivate,
       variables: {
         'id': id,
         'text': text.trim(),
@@ -694,7 +733,12 @@ mixin _CommunityQueries on _AniListTransport {
       '回复未能发送',
       'Could not send your reply',
     ));
-    if (saved['id'] is! int || (saved['id'] as int) <= 0) {
+    if (saved['id'] is! int ||
+        (saved['id'] as int) <= 0 ||
+        (isPrivate &&
+            (saved['activityId'] != id ||
+                _node(saved['user'])['id'] != viewerId ||
+                saved['text'] is! String))) {
       throw LocalizedStateError(
         '未能确认回复是否发送',
         'Could not confirm whether your reply was sent',
@@ -719,6 +763,13 @@ mixin _CommunityQueries on _AniListTransport {
         post.isLocked ||
         (post.isPrivate && post.kind != 'message') ||
         (root != null && (root.id <= 0 || root.isLocked))) {
+      return false;
+    }
+    if (root?.isPrivate == true &&
+        (root!.kind != 'message' ||
+            root.author == null ||
+            root.recipient == null ||
+            (userId != root.author!.id && userId != root.recipient!.id))) {
       return false;
     }
     return switch (post.kind) {
@@ -910,7 +961,7 @@ mixin _CommunityQueries on _AniListTransport {
         'Use 2 to 10,000 characters.',
       );
     }
-    final data = await _query(
+    final data = await _writeContent(
       switch (post.kind) {
         'text' => activity,
         'message' => message,
@@ -919,6 +970,7 @@ mixin _CommunityQueries on _AniListTransport {
         _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
       },
       token: token,
+      isPrivate: post.isPrivate || root?.isPrivate == true,
       variables: {
         'id': post.id,
         'root': ?root?.id,
@@ -1104,7 +1156,9 @@ mixin _CommunityQueries on _AniListTransport {
       data['Page'],
       'reviews',
       AniListReview.fromGraphQl,
-      where: (row) => row['media'] is! Map || _publicMedia(_node(row['media'])),
+      where: (row) =>
+          _reviewIdentityMatches(row) &&
+          (row['media'] is! Map || _publicMedia(_node(row['media']))),
     );
   }
 
@@ -1112,11 +1166,11 @@ mixin _CommunityQueries on _AniListTransport {
     const query =
         'query (\$id:Int!) { Review(id:\$id) { $_reviewFields body(asHtml:true,htmlVersion:2) } }';
     final data = await _query(query, token: token, variables: {'id': id});
-    final review = AniListReview.fromGraphQl(_node(data['Review']));
-    if (review.id != id || id <= 0) {
+    final row = _node(data['Review']);
+    if (!_reviewIdentityMatches(row) || row['id'] != id || id <= 0) {
       throw LocalizedStateError('找不到这篇长评', 'Review not found.');
     }
-    return review;
+    return AniListReview.fromGraphQl(row);
   }
 
   /// AniList accepts only the review ID for deletion. Verify the signed-in
@@ -1189,6 +1243,7 @@ mixin _CommunityQueries on _AniListTransport {
     const query =
         '''
       query (\$media:Int!,\$user:Int!) {
+        Viewer { id }
         Page(page:1,perPage:1) {
           reviews(mediaId:\$media,userId:\$user) { $_reviewFields rawBody:body(asHtml:false) }
         }
@@ -1200,12 +1255,14 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'media': mediaId, 'user': userId},
     );
     final entries = _node(data['Page'])['reviews'];
-    if (entries is! List) {
+    if (_node(data['Viewer'])['id'] != userId || entries is! List) {
       throw LocalizedStateError('未能读取已有长评', 'Could not load your review');
     }
     if (entries.isEmpty) return null;
-    final review = AniListReview.fromGraphQl(_node(entries.first));
-    if (review.author?.id != userId ||
+    final row = _node(entries.first);
+    final review = AniListReview.fromGraphQl(row);
+    if (!_reviewIdentityMatches(row) ||
+        review.author?.id != userId ||
         review.media?.id != mediaId ||
         review.id <= 0) {
       throw LocalizedStateError(
@@ -1213,17 +1270,30 @@ mixin _CommunityQueries on _AniListTransport {
         'The account or title changed. Try again.',
       );
     }
+    if (!review.visibilityKnown ||
+        review.updatedAt <= 0 ||
+        row['rawBody'] is! String ||
+        review.rawBody.trim().isEmpty ||
+        row['summary'] is! String ||
+        row['score'] is! int) {
+      throw LocalizedStateError(
+        '未能确认长评原文或可见范围，请刷新后重试',
+        'Could not confirm the original review or its visibility. Refresh and try again.',
+      );
+    }
     return review;
   }
 
   Future<AniListReview> saveReview({
     required String token,
+    required int viewerId,
     required int mediaId,
     required String summary,
     required String body,
     required int score,
     required bool isPrivate,
-    int? id,
+    required AniListReview? previous,
+    required bool Function() isCurrent,
   }) async {
     if (summary.trim().isEmpty ||
         body.trim().isEmpty ||
@@ -1234,6 +1304,28 @@ mixin _CommunityQueries on _AniListTransport {
         'Enter a summary, review and score from 0 to 100.',
       );
     }
+    // The same review may have been created, edited, hidden or removed on
+    // another device. Check the original Markdown, even within one second.
+    final latest = await findMyReview(
+      mediaId: mediaId,
+      userId: viewerId,
+      token: token,
+    );
+    if (!isCurrent() ||
+        latest?.id != previous?.id ||
+        latest?.author?.id != previous?.author?.id ||
+        latest?.media?.id != previous?.media?.id ||
+        latest?.updatedAt != previous?.updatedAt ||
+        latest?.summary != previous?.summary ||
+        latest?.rawBody != previous?.rawBody ||
+        latest?.score != previous?.score ||
+        latest?.isPrivate != previous?.isPrivate ||
+        latest?.reviewBlocked == true) {
+      throw LocalizedStateError(
+        '账号或长评已变更，请先保留草稿，再重新打开',
+        'Your account or review changed. Keep a copy of your draft and reopen the editor.',
+      );
+    }
     const query =
         '''
       mutation (\$id:Int,\$media:Int!,\$summary:String!,\$body:String!,\$score:Int!,\$private:Boolean!) {
@@ -1242,21 +1334,43 @@ mixin _CommunityQueries on _AniListTransport {
         }
       }
     ''';
-    final data = await _query(
-      query,
-      token: token,
-      variables: {
-        'id': ?id,
-        'media': mediaId,
-        'summary': summary.trim(),
-        'body': body,
-        'score': score,
-        'private': isPrivate,
-      },
+    LocalizedStateError uncertain() => LocalizedStateError(
+      '未能确认保存结果，请先检查长评列表',
+      'Saving could not be confirmed. Check your reviews before retrying.',
     );
-    return AniListReview.fromGraphQl(
-      _node(data['SaveReview'], ('长评保存失败', 'Could not save your review')),
-    );
+    final AniListJson data;
+    try {
+      data = await _query(
+        query,
+        token: token,
+        variables: {
+          'id': ?previous?.id,
+          'media': mediaId,
+          'summary': summary.trim(),
+          'body': body,
+          'score': score,
+          'private': isPrivate,
+        },
+      );
+    } on AniListAuthorizationError {
+      rethrow;
+    } on LocalizedStateError {
+      // Errors from a remote server may echo private text.
+      if (isPrivate || previous?.isPrivate == true) throw uncertain();
+      rethrow;
+    }
+    final row = data['SaveReview'];
+    if (row is! AniListJson || !_reviewIdentityMatches(row)) throw uncertain();
+    final saved = AniListReview.fromGraphQl(row);
+    if (saved.id <= 0 ||
+        (previous != null && previous.id != saved.id) ||
+        saved.author?.id != viewerId ||
+        saved.media?.id != mediaId ||
+        row['private'] != isPrivate ||
+        saved.body.isEmpty) {
+      throw uncertain();
+    }
+    return saved;
   }
 
   Future<int> createThread({
@@ -1313,8 +1427,12 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': id, 'rating': rating},
     );
-    return AniListReview.fromGraphQl(
-      _node(data['RateReview'], ('评价失败', 'Could not submit your rating')),
-    );
+    final row = _node(data['RateReview']);
+    if (row['id'] != id ||
+        row['private'] != false ||
+        !_reviewIdentityMatches(row)) {
+      throw LocalizedStateError('未能确认评价结果', 'Could not confirm your rating.');
+    }
+    return AniListReview.fromGraphQl(row);
   }
 }

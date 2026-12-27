@@ -50,6 +50,10 @@ const _activity = {
 };
 const _review = {
   'id': 22,
+  'userId': 42,
+  'mediaId': 1,
+  'private': false,
+  'updatedAt': 1700000000,
   'body': '<b>Full review</b>',
   'summary': 'My impressions',
   'score': 86,
@@ -115,6 +119,7 @@ class _Community {
       myReview = {
         ..._review,
         'user': _viewer,
+        'userId': 123,
         'private': vars['private'],
         'summary': vars['summary'],
         'body': vars['body'],
@@ -125,6 +130,7 @@ class _Community {
     }
     if (q.contains('rawBody:body')) {
       return {
+        'Viewer': _viewer,
         'Page': {
           'reviews': [?myReview],
         },
@@ -200,6 +206,9 @@ class _Community {
                 'id': 30,
                 '__typename': 'MessageActivity',
                 'messenger': _user,
+                'messengerId': 42,
+                'recipient': _viewer,
+                'recipientId': 123,
                 'isPrivate': true,
                 'message': 'Private text',
               }
@@ -216,6 +225,11 @@ class _Community {
       };
     }
     if (q.contains('Review(')) return {'Review': myReview ?? _review};
+    if (q.contains('ProgressTarget')) {
+      return {
+        'Media': {..._anime, 'episodes': 12, 'mediaListEntry': _entry},
+      };
+    }
     if (q.contains('Media(')) {
       return {
         'Media': {

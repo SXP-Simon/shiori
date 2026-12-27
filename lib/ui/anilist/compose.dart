@@ -60,6 +60,7 @@ Future<bool> _confirmActivityChange({
 class _CommunityEditor extends StatefulWidget {
   const _CommunityEditor({
     required this.controller,
+    required this.epoch,
     this.reviewMedia,
     this.previous,
     this.threadMediaId,
@@ -67,6 +68,7 @@ class _CommunityEditor extends StatefulWidget {
     this.message,
   });
   final AppController controller;
+  final int epoch;
   final AniListRef? reviewMedia;
   final AniListReview? previous;
   final int? threadMediaId;
@@ -86,6 +88,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
   late bool _private;
   late String _category;
   bool _saving = false;
+  bool _deliveryUnconfirmed = false;
   String? _error;
   bool get _review => widget.reviewMedia != null;
   AppController get controller => widget.controller;
@@ -93,9 +96,11 @@ class _CommunityEditorState extends State<_CommunityEditor> {
   @override
   void initState() {
     super.initState();
-    _epoch = widget.message?.epoch ?? controller.aniListSession.epoch;
+    _epoch = widget.epoch;
     controller.aniListSession.addListener(_onSession);
-    final old = widget.previous;
+    final old = _epoch == controller.aniListSession.epoch
+        ? widget.previous
+        : null;
     _heading.text = old?.summary ?? '';
     _body.text = old?.rawBody ?? '';
     _score = old?.score.clamp(0, 100) ?? 0;
@@ -104,6 +109,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
   }
 
   bool get _changed =>
+      _category != widget.category ||
       _heading.text != (widget.previous?.summary ?? '') ||
       _body.text != (widget.previous?.rawBody ?? '') ||
       _score != (widget.previous?.score ?? 0) ||
@@ -139,23 +145,31 @@ class _CommunityEditorState extends State<_CommunityEditor> {
           children: [
             NouveauVineButton(
               label: context.tr('继续编辑', 'Keep editing'),
-              onPressed: () => Navigator.pop(sheet, false),
+              onPressed: () => finishAniListRoute(sheet, false),
             ),
             const SizedBox(height: 10),
             NouveauVineButton(
               label: context.tr('放弃修改', 'Discard'),
               secondary: true,
-              onPressed: () => Navigator.pop(sheet, true),
+              onPressed: () => finishAniListRoute(sheet, true),
             ),
           ],
         ),
       ),
     );
-    if (mounted && discard == true) Navigator.pop(context);
+    if (mounted &&
+        discard == true &&
+        _epoch == controller.aniListSession.epoch) {
+      finishAniListRoute<int>(context);
+    }
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || ModalRoute.of(context)?.isCurrent != true) return;
+    final app = controller;
+    final session = app.aniListSession;
+    final viewer = app.anilistUser?.id;
+    final token = app.anilistToken;
     final message = widget.message;
     if (message != null &&
         (_body.text.trim().runes.length < 2 ||
@@ -183,7 +197,8 @@ class _CommunityEditorState extends State<_CommunityEditor> {
       );
       return;
     }
-    if (_epoch != controller.aniListSession.epoch ||
+    if (viewer == null ||
+        _epoch != session.epoch ||
         !controller.isAniListAuthenticated) {
       setState(
         () => _error = context.tr(
@@ -202,17 +217,29 @@ class _CommunityEditorState extends State<_CommunityEditor> {
       if (message != null) {
         _focus.unfocus();
         final name = message.recipient.name;
+        final audience = context.isChinese
+            ? '给 @$name\n${_visibility(context, _private)}'
+            : 'To @$name\n${_visibility(context, _private)}';
         final confirmed = await _confirmActivityChange(
           context: context,
           controller: controller,
           epoch: _epoch,
-          title: _private
+          title: _deliveryUnconfirmed
+              ? context.tr('上次留言可能已发送', 'Your last message may have been sent')
+              : _private
               ? context.tr('发送私密留言？', 'Send privately?')
               : context.tr('公开发布留言？', 'Post publicly?'),
-          prompt: context.isChinese
-              ? '给 @$name\n${_visibility(context, _private)}'
-              : 'To @$name\n${_visibility(context, _private)}',
-          action: _private
+          prompt: _deliveryUnconfirmed
+              ? context.tr(
+                  '请先检查“已发送”。继续可能造成重复留言。\n\n$audience',
+                  'Check Sent first. Sending again may create a duplicate.\n\n$audience',
+                )
+              : audience,
+          action: _deliveryUnconfirmed
+              ? (_private
+                    ? context.tr('再次发送私密留言', 'Send privately again')
+                    : context.tr('再次公开发布', 'Post publicly again'))
+              : _private
               ? context.tr('确认发送', 'Send')
               : context.tr('确认公开发布', 'Post publicly'),
           icon: _private ? Icons.lock_outline_rounded : Icons.public_rounded,
@@ -234,19 +261,30 @@ class _CommunityEditorState extends State<_CommunityEditor> {
           text: _body.text,
           isCurrent: active,
         );
-        controller.aniListSession.activitiesChanged(_epoch);
+        session.activitiesChanged(_epoch);
       } else if (_review) {
-        _requireExistingReview(controller, widget.previous);
-        final result = await controller.anilist.saveReview(
-          token: controller.anilistToken,
+        final previous = widget.previous;
+        _requireExistingReview(app, previous);
+        final result = await app.anilist.saveReview(
+          token: token,
+          viewerId: viewer,
           mediaId: widget.reviewMedia!.id,
-          id: widget.previous?.id,
+          previous: previous,
+          isCurrent: () =>
+              mounted &&
+              session.epoch == _epoch &&
+              app.anilistUser?.id == viewer &&
+              app.anilistToken == token &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              (previous == null ||
+                  (!session.isReviewDeleted(previous.id) &&
+                      !session.isDeletingReview(previous.id))),
           summary: _heading.text,
           body: _body.text,
           score: _score,
           isPrivate: _private,
         );
-        controller.aniListSession.recordReview(result, _epoch, edited: true);
+        session.recordReview(result, _epoch, edited: true);
         id = result.id;
       } else {
         id = await controller.anilist.createThread(
@@ -256,27 +294,17 @@ class _CommunityEditorState extends State<_CommunityEditor> {
           title: _heading.text,
           body: _body.text,
         );
-        controller.aniListSession.threadsChanged(_epoch);
+        session.threadsChanged(_epoch);
       }
-      if (!mounted) return;
-      if (controller.aniListSession.epoch != _epoch) {
-        throw LocalizedStateError(
-          '账号已变更，请重新打开',
-          'Your account changed. Reopen this page.',
-        );
-      }
-      final route = ModalRoute.of(context);
-      if (route != null && !route.isCurrent) {
-        // A deep link may have opened while the server accepted this draft.
-        // Close the editor without popping the newly opened page.
-        Navigator.of(context).removeRoute(route, id);
-      } else {
-        Navigator.pop(context, id);
-      }
+      if (!mounted || session.epoch != _epoch) return;
+      finishAniListRoute(context, id);
     } catch (e) {
-      if (mounted) {
+      if (mounted && session.epoch == _epoch) {
         setState(() {
           _saving = false;
+          if (e is AniListMessageDeliveryUnconfirmed) {
+            _deliveryUnconfirmed = true;
+          }
           _error = aniListError(context, e);
         });
       }
@@ -301,6 +329,9 @@ class _CommunityEditorState extends State<_CommunityEditor> {
     final theme = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
     final message = widget.message;
+    // A switch can still be toggled back before publishing. Drafts and
+    // their local previews stay protected until they are actually posted.
+    final sensitive = message != null || _review;
     final title = message != null
         ? context.tr('写留言', 'New message')
         : _review
@@ -368,6 +399,9 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                       key: const ValueKey('anilist-heading'),
                       controller: _heading,
                       enabled: !_saving,
+                      enableIMEPersonalizedLearning: !sensitive,
+                      enableSuggestions: !sensitive,
+                      autocorrect: !sensitive,
                       onChanged: (_) => setState(() {}),
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
@@ -392,9 +426,9 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     controller: _body,
                     focusNode: _focus,
                     enabled: !_saving,
-                    enableIMEPersonalizedLearning: message == null,
-                    enableSuggestions: message == null,
-                    autocorrect: message == null,
+                    enableIMEPersonalizedLearning: !sensitive,
+                    enableSuggestions: !sensitive,
+                    autocorrect: !sensitive,
                     maxLines: null,
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
@@ -417,7 +451,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                   editor: _body,
                   focus: _focus,
                   enabled: !_saving,
-                  privateMessage: message != null && _private,
+                  privateMessage: sensitive,
                   onChanged: () => setState(() {}),
                 ),
                 Text(
@@ -515,21 +549,29 @@ Future<int?> _editReview(
   AniListRef media, {
   int? reviewId,
 }) async {
-  if (!await requireAniListAccount(context, controller) || !context.mounted) {
+  final epoch = controller.aniListSession.epoch;
+  if (!await requireAniListAccount(context, controller) ||
+      !context.mounted ||
+      ModalRoute.of(context)?.isCurrent != true ||
+      controller.aniListSession.epoch != epoch) {
     return null;
   }
-  final epoch = controller.aniListSession.epoch;
+  final token = controller.anilistToken;
   final viewer = controller.anilistUser?.id;
   if (viewer == null) return null;
+  bool active() =>
+      context.mounted &&
+      epoch == controller.aniListSession.epoch &&
+      token == controller.anilistToken &&
+      viewer == controller.anilistUser?.id &&
+      ModalRoute.of(context)?.isCurrent == true;
   try {
     final previous = await controller.anilist.findMyReview(
-      token: controller.anilistToken,
+      token: token,
       userId: viewer,
       mediaId: media.id,
     );
-    if (!context.mounted || controller.aniListSession.epoch != epoch) {
-      return null;
-    }
+    if (!context.mounted || !active()) return null;
     _requireExistingReview(controller, previous);
     if (reviewId != null && previous?.id != reviewId) {
       throw LocalizedStateError(
@@ -547,13 +589,16 @@ Future<int?> _editReview(
       MaterialPageRoute(
         builder: (_) => _CommunityEditor(
           controller: controller,
+          epoch: epoch,
           reviewMedia: media,
           previous: previous,
         ),
       ),
     );
   } catch (e) {
-    if (context.mounted) aniListToast(context, aniListError(context, e));
+    if (context.mounted && active()) {
+      aniListToast(context, aniListError(context, e));
+    }
     return null;
   }
 }

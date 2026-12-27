@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/data/anilist/anilist_client.dart'
+    show AniListMessageDeliveryUnconfirmed;
 import 'package:shiori/data/anilist/anilist_markup.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -60,7 +62,8 @@ class _AniListFeedState extends State<AniListFeed> {
     final epoch = controller.aniListSession.epoch;
     if (!await requireAniListAccount(context, controller) ||
         !mounted ||
-        epoch != controller.aniListSession.epoch) {
+        epoch != controller.aniListSession.epoch ||
+        ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
     final posted = await showAniListPostActivitySheet(
@@ -70,6 +73,7 @@ class _AniListFeedState extends State<AniListFeed> {
     );
     if (posted == true && mounted && epoch == controller.aniListSession.epoch) {
       setState(() => _filter = 'personal');
+      if (ModalRoute.of(context)?.isCurrent != true) return;
       aniListToast(
         context,
         context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
@@ -414,7 +418,9 @@ class _PostCard extends StatelessWidget {
           return;
         }
       } catch (e) {
-        if (context.mounted && epoch == controller.aniListSession.epoch) {
+        if (context.mounted &&
+            epoch == controller.aniListSession.epoch &&
+            ModalRoute.of(context)?.isCurrent == true) {
           aniListToast(context, aniListError(context, e));
         }
         return;

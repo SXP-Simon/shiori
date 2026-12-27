@@ -60,17 +60,29 @@ class _AniListThreadsState extends State<AniListThreads> {
 
   Future<void> _compose() async {
     final controller = widget.controller;
-    if (!await requireAniListAccount(context, controller) || !mounted) return;
+    final epoch = controller.aniListSession.epoch;
+    bool active() =>
+        mounted &&
+        controller.aniListSession.epoch == epoch &&
+        ModalRoute.of(context)?.isCurrent == true;
+    if (!await requireAniListAccount(context, controller) ||
+        !mounted ||
+        !active()) {
+      return;
+    }
+    final mediaId = widget.mediaId;
+    final category = _category;
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => _CommunityEditor(
           controller: controller,
-          category: _category,
-          threadMediaId: widget.mediaId,
+          epoch: epoch,
+          category: category,
+          threadMediaId: mediaId,
         ),
       ),
     );
-    if (id != null && mounted) {
+    if (id != null && mounted && active()) {
       await pushAniListPage(
         context,
         AniListDiscussionScreen(controller: controller, id: id, thread: true),

@@ -182,14 +182,11 @@ class AniListReviewScreen extends StatefulWidget {
 }
 
 class _AniListReviewScreenState extends State<AniListReviewScreen> {
-  AniListReview? _voted;
+  AniListReview? _updated;
   bool _busy = false;
   AppController get controller => widget.controller;
-  Future<void> _edit(
-    AniListReview review,
-    Future<void> Function() refresh,
-  ) async {
-    if (_busy || review.media == null) return;
+  Future<void> _edit(AniListReview review) async {
+    if (_busy || !review.visibilityKnown || review.media == null) return;
     final epoch = controller.aniListSession.epoch;
     setState(() => _busy = true);
     final id = await _editReview(
@@ -199,20 +196,27 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
       reviewId: review.id,
     );
     if (!mounted) return;
-    if (id != null && epoch == controller.aniListSession.epoch) {
-      setState(() => _voted = controller.aniListSession.review(review));
-      await refresh();
-    }
-    if (mounted) setState(() => _busy = false);
+    setState(() {
+      // SaveReview already returned the rendered body and its visibility.
+      // An immediate replica read could restore a stale public copy.
+      if (id == widget.id && epoch == controller.aniListSession.epoch) {
+        _updated = controller.aniListSession.review(review);
+      }
+      _busy = false;
+    });
   }
 
   Future<void> _vote(AniListReview review, String vote) async {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
     if (_busy ||
+        !review.isPublic ||
         !await requireAniListAccount(context, controller) ||
-        !mounted) {
+        !mounted ||
+        epoch != session.epoch ||
+        ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    final epoch = controller.aniListSession.epoch;
     setState(() => _busy = true);
     try {
       final updated = await controller.anilist.rateReview(
@@ -220,12 +224,69 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
         id: widget.id,
         rating: review.userRating == vote ? 'NO_VOTE' : vote,
       );
-      controller.aniListSession.recordReview(updated, epoch);
-      if (mounted && controller.aniListSession.epoch == epoch) {
-        setState(() => _voted = updated);
+      if (updated.author?.id != review.author?.id ||
+          updated.media?.id != review.media?.id) {
+        throw LocalizedStateError(
+          '长评已变更，请刷新',
+          'Review changed. Refresh to check.',
+        );
+      }
+      session.recordReview(updated, epoch);
+      if (mounted && session.epoch == epoch && widget.id == updated.id) {
+        setState(() => _updated = updated);
       }
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(context, e));
+      if (mounted &&
+          session.epoch == epoch &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        aniListToast(context, aniListError(context, e));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _share(AniListReview review) async {
+    if (_busy || !review.isPublic) return;
+    final app = controller;
+    final session = app.aniListSession;
+    final epoch = session.epoch;
+    bool active() =>
+        mounted &&
+        widget.id == review.id &&
+        session.epoch == epoch &&
+        !session.isReviewDeleted(review.id) &&
+        !session.isDeletingReview(review.id) &&
+        ModalRoute.of(context)?.isCurrent == true;
+    setState(() => _busy = true);
+    try {
+      // Never hand a stale title to a system share sheet if the author has
+      // since made the review private or changed the text.
+      final latest = await app.anilist.fetchReview(
+        review.id,
+        token: app.anilistToken,
+      );
+      if (!mounted || !active()) return;
+      if (!latest.isPublic ||
+          latest.author?.id != review.author?.id ||
+          latest.media?.id != review.media?.id ||
+          latest.summary != review.summary ||
+          latest.updatedAt != review.updatedAt) {
+        if (_canReadReview(app, latest)) setState(() => _updated = latest);
+        throw LocalizedStateError(
+          '长评或可见范围已变更，请重新确认',
+          'The review or its visibility changed. Check it before sharing.',
+        );
+      }
+      await shareAniList(
+        context,
+        app,
+        title: latest.summary,
+        url: 'https://anilist.co/review/${latest.id}',
+        subject: context.tr('长评', 'Reviews'),
+      );
+    } catch (e) {
+      if (mounted && active()) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -321,12 +382,12 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
           !_canReadReview(controller, result)) {
         throw LocalizedStateError('无法查看这篇长评', 'Review unavailable.');
       }
-      _voted = null;
+      _updated = null;
       return result;
     },
     builder: (context, initial, refresh) => LayoutBuilder(
       builder: (context, box) {
-        final review = _voted ?? initial;
+        final review = _updated ?? initial;
         final inset = aniListInset(
           box.maxWidth,
         ).clamp((box.maxWidth - 760) / 2, double.infinity);
@@ -367,7 +428,11 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
               const SizedBox(height: 12),
               const NouveauWaveDivider(blossom: true),
               const SizedBox(height: 16),
-              AniListRichText(controller: controller, source: review.body),
+              AniListRichText(
+                controller: controller,
+                source: review.body,
+                privateMessage: !review.isPublic,
+              ),
               const SizedBox(height: 22),
               AniListPanel(
                 child: Column(
@@ -389,13 +454,21 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
                           NouveauFactPill(
                             label: context.tr('私密长评', 'Private review'),
                           ),
+                        if (!review.visibilityKnown)
+                          NouveauFactPill(
+                            label: context.tr(
+                              '可见范围未确认',
+                              'Visibility unconfirmed',
+                            ),
+                          ),
                         if (self &&
+                            review.visibilityKnown &&
                             !review.reviewBlocked &&
                             review.media != null)
                           NouveauTheaterRoutePill(
                             label: context.tr('编辑长评', 'Edit review'),
                             icon: Icons.edit_outlined,
-                            onTap: _busy ? null : () => _edit(review, refresh),
+                            onTap: _busy ? null : () => _edit(review),
                           ),
                         if (self &&
                             review.canDelete(controller.anilistUser?.id))
@@ -415,7 +488,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
                               );
                             },
                           ),
-                        if (!self && !review.isPrivate) ...[
+                        if (!self && review.isPublic) ...[
                           vote(
                             'UP_VOTE',
                             context.tr('有用', 'Helpful'),
@@ -427,20 +500,11 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
                             Icons.thumb_down_outlined,
                           ),
                         ],
-                        if (!review.isPrivate)
+                        if (review.isPublic)
                           NouveauTheaterRoutePill(
                             label: context.tr('分享', 'Share'),
                             icon: Icons.share_outlined,
-                            onTap: _busy
-                                ? null
-                                : () => shareAniList(
-                                    context,
-                                    controller,
-                                    title: review.summary,
-                                    url:
-                                        'https://anilist.co/review/${review.id}',
-                                    subject: context.tr('长评', 'Reviews'),
-                                  ),
+                            onTap: _busy ? null : () => _share(review),
                           ),
                       ],
                     ),

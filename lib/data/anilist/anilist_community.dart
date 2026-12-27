@@ -320,6 +320,7 @@ class AniListReview {
     required this.userRating,
     required this.createdAt,
     this.updatedAt = 0,
+    this.visibilityKnown = false,
     this.isPrivate = false,
     this.rawBody = '',
     this.reviewBlocked = false,
@@ -336,13 +337,18 @@ class AniListReview {
   final String userRating;
   final int createdAt;
   final int updatedAt;
+  // Review.private is nullable. The server can return readable text without
+  // confirming whether sharing or changing its visibility is appropriate.
+  final bool visibilityKnown;
   final bool isPrivate;
+  bool get isPublic => visibilityKnown && !isPrivate;
   final String rawBody;
   final bool reviewBlocked;
   final AniListRef? media;
   final AniListRef? author;
 
   bool canDelete(int? viewerId) =>
+      visibilityKnown &&
       viewerId != null &&
       viewerId > 0 &&
       author?.id == viewerId &&
@@ -359,6 +365,7 @@ class AniListReview {
       id: _asInt(data['id']),
       summary: _string(data['summary']),
       rawBody: data['rawBody']?.toString() ?? '',
+      visibilityKnown: data['private'] is bool,
       isPrivate: data['private'] == true,
       reviewBlocked: media['isReviewBlocked'] == true,
       body: _string(data['body']),

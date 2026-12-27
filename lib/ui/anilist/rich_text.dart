@@ -38,6 +38,7 @@ class _AniListRichTextState extends State<AniListRichText> {
   final _gestures = <dom.Node, TapGestureRecognizer>{};
   final _shown = <dom.Node>{};
   Set<String>? _approvedImages;
+  late int _epoch;
   bool _expanded = false;
 
   @override
@@ -47,6 +48,7 @@ class _AniListRichTextState extends State<AniListRichText> {
   }
 
   void _parse() {
+    _epoch = widget.controller.aniListSession.epoch;
     _document = parseAniListMarkup(widget.source);
     _expanded = false;
     _shown.clear();
@@ -58,6 +60,8 @@ class _AniListRichTextState extends State<AniListRichText> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
         oldWidget.privateMessage != widget.privateMessage ||
+        (widget.privateMessage &&
+            _epoch != widget.controller.aniListSession.epoch) ||
         oldWidget.controller != widget.controller) {
       _clearGestures();
       _parse();
@@ -79,6 +83,9 @@ class _AniListRichTextState extends State<AniListRichText> {
 
   Future<void> _openLink(String url) async {
     final controller = widget.controller;
+    if (widget.privateMessage && _epoch != controller.aniListSession.epoch) {
+      return;
+    }
     if (widget.privateMessage &&
         AniListLink.parse(url, relative: true) == null) {
       final session = controller.aniListSession;

@@ -442,6 +442,25 @@ void main() {
     },
   );
 
+  testWidgets('An unconfirmed send warns before a duplicate can be posted', (
+    t,
+  ) async {
+    final s = _Social()..saved = {'id': 0};
+    await s.open(t, s.button);
+    await _tap(t, find.text('留言'));
+    await t.enterText(find.byType(TextField), 'A private draft');
+    await _tap(t, find.text('发送私密留言'));
+    await _tap(t, find.text('确认发送'));
+    expect(s.writes, hasLength(1));
+    expect(find.text('A private draft'), findsOneWidget);
+    await _tap(t, find.text('发送私密留言'));
+    expect(find.text('上次留言可能已发送'), findsOneWidget);
+    expect(find.text('再次发送私密留言'), findsOneWidget);
+    await _tap(t, find.text('取消'));
+    expect(s.writes, hasLength(1));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'Public messages need explicit opt-in and survive a blocked send',
     (t) async {
@@ -546,6 +565,55 @@ void main() {
     expect(find.textContaining('可见范围已变更'), findsOneWidget);
     expect(s.writes, isEmpty);
   });
+
+  test(
+    'Private links need both participants and private replies verify the author and activity',
+    () async {
+      final s = _Social();
+      for (final key in [
+        'messenger',
+        'messengerId',
+        'recipient',
+        'recipientId',
+      ]) {
+        s.incoming = {..._incoming}..remove(key);
+        await expectLater(
+          s.api.client.fetchActivity(6, token: 'test'),
+          throwsStateError,
+        );
+      }
+      Future<AniListActivityItem> reply() => s.api.client.postReply(
+        id: 6,
+        token: 'test',
+        text: 'Sensitive text',
+        viewerId: 10,
+        isPrivate: true,
+      );
+      AniListJson result = {
+        'id': 1,
+        'user': _viewer,
+        'activityId': 6,
+        'text': 'Hi',
+      };
+      s.api.respond = (_, _) => {'result': result};
+      expect((await reply()).author?.id, 10);
+      result = {...result, 'user': _other};
+      await expectLater(reply(), throwsStateError);
+      result = {...result, 'user': _viewer, 'activityId': 7};
+      await expectLater(reply(), throwsStateError);
+      s.api.error = 'Error in Sensitive text';
+      await expectLater(
+        reply(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('Sensitive text')),
+          ),
+        ),
+      );
+    },
+  );
 
   testWidgets('Private activity links reject a third viewer', (t) async {
     final s = _Social()

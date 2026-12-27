@@ -216,7 +216,7 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
       }
       onChanged?.call(rendered);
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(context, e));
+      if (mounted && active()) aniListToast(context, aniListError(context, e));
     } finally {
       if (mounted) {
         setState(() {

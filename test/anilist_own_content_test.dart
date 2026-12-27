@@ -80,7 +80,14 @@ class _Community {
   Completer<AniListJson>? pendingWrite;
 
   AniListJson get activity => {
-    if (message) ...{..._message, 'isPrivate': private} else ..._text,
+    if (message) ...{
+      ..._message,
+      'messengerId': 42,
+      'recipientId': 12,
+      'recipient': _other,
+      'isPrivate': private,
+    } else
+      ..._text,
     if (updated && !message) 'text': '<p>Updated activity</p>',
     'isLocked': locked,
   };

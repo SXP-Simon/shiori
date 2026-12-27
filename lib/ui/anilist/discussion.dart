@@ -86,7 +86,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         if (widget.thread) controller.aniListSession.threadsChanged(epoch);
       }
     } catch (e) {
-      if (mounted && epoch == controller.aniListSession.epoch) {
+      if (mounted &&
+          epoch == controller.aniListSession.epoch &&
+          ModalRoute.of(context)?.isCurrent == true) {
         aniListToast(context, aniListError(context, e));
       }
     } finally {
@@ -103,9 +105,12 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
     if (!await requireAniListAccount(context, controller) ||
         !mounted ||
         epoch != controller.aniListSession.epoch ||
-        epoch != _epoch) {
+        epoch != _epoch ||
+        ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
+    final viewer = controller.anilistUser?.id;
+    if (viewer == null) return;
     final token = controller.anilistToken;
     final id = widget.id;
     final source = parent ?? post;
@@ -165,6 +170,8 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         }
         saved = await controller.anilist.postReply(
           token: token,
+          viewerId: viewer,
+          isPrivate: post.isPrivate,
           id: id,
           text: message,
           thread: widget.thread,
@@ -172,6 +179,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         );
       },
     );
+    if (!mounted) return;
     final reply = saved;
     if (sent != true ||
         reply == null ||
@@ -189,7 +197,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       (_posted[parentId] ??= []).insert(0, reply);
       if (parentId != null) _collapsed.remove(parentId);
     });
-    aniListToast(context, context.tr('已发送回复', 'Reply sent'));
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      aniListToast(context, context.tr('已发送回复', 'Reply sent'));
+    }
   }
 
   void _clearPosted() {
@@ -220,9 +230,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
     );
     if (post.isPrivate &&
         (viewer == null ||
-            (post.recipient != null &&
-                viewer != post.author?.id &&
-                viewer != post.recipient!.id))) {
+            post.author == null ||
+            post.recipient == null ||
+            (viewer != post.author?.id && viewer != post.recipient!.id))) {
       throw LocalizedStateError(
         '这条留言仅收发双方可见',
         'This message is only available to the sender and recipient.',

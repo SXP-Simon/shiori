@@ -1,6 +1,6 @@
 part of 'community.dart';
 
-typedef _MessageTarget = ({AniListRef recipient, int viewerId, int epoch});
+typedef _MessageTarget = ({AniListRef recipient, int viewerId});
 
 /// Always open the composer for a resolved profile, never a name copied from
 /// a link. The editor is bound to the account that opened it.
@@ -47,7 +47,8 @@ class _AniListMessageButtonState extends State<AniListMessageButton> {
         MaterialPageRoute(
           builder: (_) => _CommunityEditor(
             controller: controller,
-            message: (recipient: recipient, viewerId: viewer, epoch: epoch),
+            epoch: epoch,
+            message: (recipient: recipient, viewerId: viewer),
           ),
         ),
       );
