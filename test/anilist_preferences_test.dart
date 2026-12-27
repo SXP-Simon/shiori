@@ -438,6 +438,50 @@ void main() {
     },
   );
 
+  for (final tab in AniListEditTab.values) {
+    testWidgets(
+      'The ${tab.name} skeleton keeps its header and replaces loading semantics',
+      (t) async {
+        final a = _Account();
+        final small = tab != AniListEditTab.profile;
+        await a.start(
+          t,
+          size: small ? const Size(290, 570) : const Size(390, 844),
+          scale: small ? 1.75 : 1.0,
+        );
+        final wait = a.delay = Completer<AniListJson>();
+        final ctx = t.element(find.byType(AniListUserScreen));
+        unawaited(openAniListEditor(ctx, a.controller, initial: tab));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 450));
+        await t.pump(const Duration(milliseconds: 100));
+        final selected = find.text(switch (tab) {
+          AniListEditTab.profile => '主页',
+          AniListEditTab.preferences => '偏好',
+          AniListEditTab.notifications => '通知',
+        });
+        final header = t.getRect(selected);
+        final about = small ? null : t.getTopLeft(find.text('个人简介'));
+        expect(find.bySemanticsLabel('正在加载资料'), findsOneWidget);
+        expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+        expect(find.byType(TextField), findsNothing);
+        expect(
+          t.widget<TextButton>(find.widgetWithText(TextButton, '保存')).enabled,
+          isFalse,
+        );
+        wait.complete({'Viewer': a.viewer});
+        await t.pumpAndSettle();
+        expect(find.bySemanticsLabel('正在加载资料'), findsNothing);
+        expect(t.getRect(selected), header);
+        if (about != null) {
+          expect(t.getTopLeft(find.text('个人简介')).dy, closeTo(about.dy, 8));
+        }
+        expect(a.mutations, isEmpty);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'The banner and share sheet use the loaded username for a renamed account',
     (t) async {
@@ -488,6 +532,128 @@ void main() {
       {'profileColor': 'pink'},
     ]);
   });
+
+  testWidgets('A partial response becomes the baseline when undoing a field', (
+    t,
+  ) async {
+    final a = _Account();
+    await a.start(t);
+    await _tap(t, find.text('编辑资料'));
+    await t.enterText(_about, 'Saved elsewhere');
+    await _tap(t, find.byTooltip('粉色'));
+    a.api.respond = (q, v) {
+      if (q.contains('UpdateUser(')) {
+        a.bio = v['about'] as String;
+        return {'UpdateUser': a.viewer};
+      }
+      return a.respond(q, v);
+    };
+    await _tap(t, find.text('保存'));
+    expect(find.textContaining('部分修改'), findsOneWidget);
+    expect(a.bio, 'Saved elsewhere');
+    a.api.respond = a.respond;
+    await t.enterText(_about, _bio);
+    await _tap(t, find.byTooltip('红色'));
+    await _tap(t, find.text('保存'));
+    expect(a.mutations.single, {'profileColor': 'red', 'about': _bio});
+    expect(a.bio, _bio);
+  });
+
+  testWidgets('Changing accounts while the discard sheet is up stays safe', (
+    t,
+  ) async {
+    final a = _Account();
+    await a.start(t);
+    await _tap(t, find.text('编辑资料'));
+    await t.enterText(_about, 'local bio');
+    await t.pump();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('继续编辑'), findsOneWidget);
+    final logout = a.controller.disconnectAniList();
+    await t.pumpAndSettle();
+    await logout;
+    expect(find.text('local bio'), findsNothing);
+    await _tap(t, find.text('继续编辑'));
+    expect(find.text('账号已变更'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Saving closes the editor under a link and keeps the new page on top',
+    (t) async {
+      final a = _Account();
+      await a.start(t);
+      await _tap(t, find.text('编辑资料'));
+      await t.enterText(_about, 'Sent once');
+      await t.pump();
+      final wait = a.delay = Completer<AniListJson>();
+      await t.tap(find.text('保存'));
+      // Dio schedules its interceptor on the event queue after the tap.
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 20));
+      expect(
+        a.api.calls.where(
+          (e) => e.data['query'].toString().contains('ViewerPreferences'),
+        ),
+        hasLength(2),
+      );
+      final navigator = Navigator.of(t.element(_about));
+      navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => const Scaffold(body: Text('Incoming link')),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 500));
+      wait.complete({'Viewer': a.viewer});
+      await t.pumpAndSettle();
+      expect(find.text('Incoming link'), findsOneWidget);
+      expect(find.text('已保存到 AniList'), findsNothing);
+      expect(a.mutations.single, {'about': 'Sent once'});
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(_about, findsNothing);
+      expect(find.text('编辑资料'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test(
+    'An incomplete switch list must not implicitly unmute another category',
+    () {
+      final a = _Account();
+      final draft = AniListPreferenceDraft(
+        AniListPreferences.fromGraphQl(a.viewer),
+      );
+      draft.setFlag(_Key.notificationOptions, 'ACTIVITY_MESSAGE', false);
+      (a.options['notificationOptions'] as List).removeWhere(
+        (e) => e['type'] == 'ACTIVITY_LIKE',
+      );
+      final partial = AniListPreferences.fromGraphQl(a.viewer);
+      expect(
+        () => draft.variablesFor(partial),
+        throwsA(isA<AniListPreferenceConflict>()),
+      );
+      expect(draft.canRebaseOn(partial), isFalse);
+    },
+  );
+
+  testWidgets(
+    'Local preview does not contact image hosts embedded in unpublished Markdown',
+    (t) async {
+      final a = _Account();
+      await a.start(t);
+      await _tap(t, find.text('编辑资料'));
+      expect(
+        t.widget<TextField>(_about).enableIMEPersonalizedLearning,
+        isFalse,
+      );
+      await t.enterText(_about, 'img(https://example.org/image.png)');
+      await _tap(t, find.byTooltip('预览'));
+      expect(find.text('加载外部图片'), findsOneWidget);
+      expect(a.mutations, isEmpty);
+    },
+  );
 
   testWidgets('Only an authenticated owner can open the editor', (t) async {
     final a = _Account();
@@ -580,9 +746,18 @@ void main() {
       await a.start(t);
       await _tap(t, find.text('编辑资料'));
       await t.enterText(_about, 'Never transmit');
+      await t.pump();
       final wait = a.delay = Completer<AniListJson>();
       await t.tap(find.text('保存'));
+      // Dio schedules its interceptor on the event queue after the tap.
       await t.pump();
+      await t.pump(const Duration(milliseconds: 20));
+      expect(
+        a.api.calls.where(
+          (e) => e.data['query'].toString().contains('ViewerPreferences'),
+        ),
+        hasLength(2),
+      );
       final out = a.controller.disconnectAniList();
       await t.pumpAndSettle();
       await out;

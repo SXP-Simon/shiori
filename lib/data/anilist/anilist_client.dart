@@ -357,49 +357,113 @@ class AniListClient extends _AniListTransport
     return media;
   }
 
-  /// Load custom lists and scoring dimensions only when the user opens the
-  /// extra controls. The viewer's settings define the order of advancedScores.
+  /// Only request the fields needed for progress. An omitted or malformed
+  /// entry is not proof that we can create a new public record.
+  Future<AniListMediaInfo> fetchProgressTarget({
+    required String token,
+    required int mediaId,
+  }) async {
+    if (token.trim().isEmpty) throw AniListAuthorizationError();
+    final data = await _query(
+      '''
+      query ProgressTarget(\$id:Int!) {
+        Media(id:\$id) {
+          id type isAdult episodes chapters
+          mediaListEntry { $_entryFields }
+        }
+      }
+      ''',
+      token: token,
+      variables: {'id': mediaId},
+    );
+    final row = _node(data['Media']);
+    final entry = row['mediaListEntry'];
+    if (row['id'] != mediaId ||
+        row['isAdult'] == true ||
+        !row.containsKey('mediaListEntry') ||
+        entry != null &&
+            (entry is! Map ||
+                entry['id'] is! int ||
+                (entry['id'] as int) <= 0 ||
+                entry['mediaId'] != mediaId ||
+                entry['progress'] is! int ||
+                entry['private'] is! bool ||
+                AniListMediaStatus.fromApi(entry['status']?.toString()) ==
+                    null)) {
+      throw LocalizedStateError(
+        '无法核对线上进度，请刷新列表',
+        'Could not verify the online entry. Refresh your list.',
+      );
+    }
+    return AniListMediaInfo.fromGraphQl(row);
+  }
+
+  /// The viewer settings define both the native score scale and the order of
+  /// the advanced scores. On save, verify the latest entry in the same request.
   Future<({List<String> lists, List<String> dimensions})> fetchEntryOptions({
     required String token,
     required int userId,
     required AniListKind kind,
     AniListMediaListEntry? verify,
+    AniListMediaListEntry? draft,
     String? scoreFormat,
+    bool loadSettings = true,
+    bool checkAdvanced = false,
   }) async {
     if (userId <= 0 || token.trim().isEmpty || !kind.isMedia) {
       throw AniListAuthorizationError();
     }
     final field = kind == AniListKind.anime ? 'animeList' : 'mangaList';
-    // Membership and advanced scores are replaced as entire arrays. Check
-    // the entry alongside the current account options before changing them.
-    const check = r'''
-      MediaList(id:$entry) {
-        id userId mediaId customLists(asArray:false) hiddenFromStatusLists advancedScores
-      }
-    ''';
+    final settingsField = loadSettings
+        ? '$field { customLists advancedScoring advancedScoringEnabled }'
+        : '';
+    final viewerFields = loadSettings || scoreFormat != null
+        ? 'mediaListOptions { scoreFormat $settingsField }'
+        : '';
+    final checkingNew = draft != null && verify == null;
     final data = await _query(
       '''
-        query ${verify == null ? '' : r'($entry:Int!)'} {
-          Viewer {
-            id mediaListOptions {
-              scoreFormat
-              $field { customLists advancedScoring advancedScoringEnabled }
-            }
-          }
-          ${verify == null ? '' : check}
+        query ${verify != null
+          ? r'CheckSavedEntry($entry:Int!)'
+          : checkingNew
+          ? r'CheckNewEntry($media:Int!)'
+          : ''} {
+          Viewer { id $viewerFields }
+          ${verify != null
+          ? 'MediaList(id:\$entry) { userId $_entryFields }'
+          : checkingNew
+          ? r'Media(id:$media) { id mediaListEntry { id } }'
+          : ''}
         }
       ''',
       token: token,
-      variables: verify == null ? null : {'entry': verify.id},
+      variables: verify != null
+          ? {'entry': verify.id}
+          : checkingNew
+          ? {'media': draft.mediaId}
+          : null,
     );
     final viewer = _node(data['Viewer']);
     if (viewer['id'] != userId) throw AniListAuthorizationError();
-    final options = _node(viewer['mediaListOptions']);
+    final options = viewerFields.isEmpty
+        ? const <String, dynamic>{}
+        : _node(viewer['mediaListOptions']);
     if (scoreFormat != null && options['scoreFormat'] != scoreFormat) {
       throw LocalizedStateError(
         '评分制已变更，请刷新账号资料',
         'Scoring changed. Refresh your account.',
       );
+    }
+    if (checkingNew) {
+      final media = _node(data['Media']);
+      if (media['id'] != draft.mediaId ||
+          !media.containsKey('mediaListEntry') ||
+          media['mediaListEntry'] != null) {
+        throw LocalizedStateError(
+          '这部作品的列表记录已变更，请刷新后重新打开',
+          'This title’s entry changed. Refresh and reopen it.',
+        );
+      }
     }
     if (verify != null) {
       final row = _node(data['MediaList']);
@@ -413,12 +477,17 @@ class AniListClient extends _AniListTransport
       if (row['userId'] != userId ||
           latest.id != verify.id ||
           latest.mediaId != verify.mediaId ||
-          !understood<bool>(row['customLists']) ||
-          latest.hiddenFromStatusLists != verify.hiddenFromStatusLists ||
-          latest.customLists.length != verify.customLists.length ||
-          !latest.customLists.containsAll(verify.customLists) ||
-          scoreFormat != null &&
-              (!understood<num>(row['advancedScores']) ||
+          draft != null && latest.conflictsWith(verify, draft) ||
+          loadSettings &&
+              (!row.containsKey('customLists') ||
+                  !understood<bool>(row['customLists']) ||
+                  latest.hiddenFromStatusLists !=
+                      verify.hiddenFromStatusLists ||
+                  latest.customLists.length != verify.customLists.length ||
+                  !latest.customLists.containsAll(verify.customLists)) ||
+          checkAdvanced &&
+              (!row.containsKey('advancedScores') ||
+                  !understood<num>(row['advancedScores']) ||
                   latest.advancedScores.length !=
                       verify.advancedScores.length ||
                   verify.advancedScores.entries.any(
@@ -429,6 +498,9 @@ class AniListClient extends _AniListTransport
           'This entry changed. Refresh this title and try again.',
         );
       }
+    }
+    if (!loadSettings) {
+      return (lists: const <String>[], dimensions: const <String>[]);
     }
     final settings = _node(options[field]);
     List<String> names(Object? value) {
@@ -550,6 +622,12 @@ class AniListClient extends _AniListTransport
         'Could not sync with AniList',
       )),
     );
+    if (isPrivate != null && saved.isPrivate != isPrivate) {
+      throw LocalizedStateError(
+        '未能确认记录的可见性，请刷新列表后核对',
+        'Could not confirm visibility. Refresh your list to check this entry.',
+      );
+    }
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         (entryId != null && saved.id != entryId)) {
@@ -654,7 +732,7 @@ class AniListClient extends _AniListTransport
     const query = r'''
       query ($user:Int!, $status:MediaListStatus, $type:MediaType!, $chunk:Int!) {
         MediaListCollection(userId:$user,type:$type,status:$status,chunk:$chunk,
-          perChunk:1000,sort:[UPDATED_TIME_DESC, MEDIA_ID]) {
+          perChunk:500,sort:[UPDATED_TIME_DESC, MEDIA_ID]) {
           hasNextChunk
           lists { name isCustomList status entries {
             id mediaId status progress score(format:POINT_10_DECIMAL) viewerScore:score private updatedAt

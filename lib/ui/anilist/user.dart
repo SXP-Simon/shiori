@@ -618,6 +618,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
             AniListRichText(
               controller: controller,
               source: profile.about,
+              privateMessage: profile.isLocked,
               expandable: true,
             ),
           ],

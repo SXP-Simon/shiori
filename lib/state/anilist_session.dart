@@ -31,7 +31,7 @@ class AniListSession extends ChangeNotifier {
   final _favourites = <AniListKey, AniListFavourite>{};
   final _likes = <AniListLikeKey, AniListLike>{};
   final _entries = <int, AniListMediaListEntry>{};
-  final _deletedEntries = <int>{};
+  final _deletedEntries = <int, int>{};
   final _pendingEdits = <int, Future<void>>{};
   final _replyCounts = <AniListLikeKey, int>{};
   final _reviews = <int, AniListReview>{};
@@ -131,7 +131,8 @@ class AniListSession extends ChangeNotifier {
       (isLiked: post.isLiked, likeCount: post.likeCount);
   // A removal only invalidates the old list entry. Re-adding the same
   // series on AniList creates a different entry with its own privacy settings.
-  bool wasRemoved(int entryId) => _deletedEntries.contains(entryId);
+  bool wasRemoved(int entryId) => _deletedEntries.containsKey(entryId);
+  bool removedTitle(int mediaId) => _deletedEntries.containsValue(mediaId);
 
   AniListMediaListEntry? entry(AniListMediaInfo media) {
     final saved = _entries[media.id];
@@ -360,7 +361,7 @@ class AniListSession extends ChangeNotifier {
 
   void recordDeletion(AniListMediaListEntry entry, int epoch) {
     if (epoch != _epoch) return;
-    _deletedEntries.add(entry.id);
+    _deletedEntries[entry.id] = entry.mediaId;
     if (_entries[entry.mediaId]?.id == entry.id) {
       _entries.remove(entry.mediaId);
     }

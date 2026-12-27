@@ -71,6 +71,7 @@ class AppController extends ChangeNotifier {
 
   int _accountRequest = 0;
   int? _verifyingEpoch;
+  int _unreadRevision = 0;
   bool _authorizationExpired = false;
   bool get aniListAuthorizationExpired => _authorizationExpired;
   String _anilistToken = '';
@@ -359,13 +360,19 @@ class AppController extends ChangeNotifier {
   Future<AniListUser?> refreshAniListProfile() async {
     final epoch = aniListSession.epoch;
     if (_anilistToken.isNotEmpty) {
-      final user = await anilist.fetchViewer(_anilistToken);
+      final revision = _unreadRevision;
+      var user = await anilist.fetchViewer(_anilistToken);
       if (epoch != aniListSession.epoch) return null;
       if (user.id != _anilistUser?.id) {
         throw LocalizedStateError(
           '账号已变更，请重新连接 AniList',
           'Your account changed. Reconnect to AniList.',
         );
+      }
+      // An older Viewer response may arrive after a successful mark-as-read.
+      // Keep its other profile fields without restoring a stale badge.
+      if (revision != _unreadRevision) {
+        user = _withUnread(user, _anilistUser!.unreadNotifications);
       }
       _anilistUser = user;
       notifyListeners();
@@ -399,15 +406,16 @@ class AppController extends ChangeNotifier {
     await store.saveAniListAccount(const AniListAccount.reader(null));
   }
 
+  AniListUser _withUnread(AniListUser user, int count) =>
+      AniListUser.fromJson({...user.toJson(), 'unreadNotifications': count});
+
   Future<void> markAniListNotificationsRead() async {
     final epoch = aniListSession.epoch;
     await anilist.markNotificationsRead(_anilistToken);
     final user = _anilistUser;
     if (epoch != aniListSession.epoch || user == null) return;
-    _anilistUser = AniListUser.fromJson({
-      ...user.toJson(),
-      'unreadNotifications': 0,
-    });
+    _unreadRevision++;
+    _anilistUser = _withUnread(user, 0);
     notifyListeners();
     await store.saveAniListUser(_anilistUser!);
   }
@@ -442,6 +450,7 @@ class AppController extends ChangeNotifier {
     return aniListSession.editEntry(mediaId, () async {
       final epoch = aniListSession.epoch;
       final token = _anilistToken;
+      AniListMediaListEntry? original;
       if (incrementFrom != null) {
         // A tap can wait behind a playback update or an edit. Never apply
         // +1 to a title a second time or rewind the new progress.
@@ -453,14 +462,45 @@ class AppController extends ChangeNotifier {
             latest.status != incrementFrom.status) {
           return null;
         }
-        isPrivate = latest.isPrivate || !_anilistPublicUpdates;
-      }
-      if (automatic) {
+        final media = await anilist.fetchProgressTarget(
+          token: token,
+          mediaId: mediaId,
+        );
+        if (epoch != aniListSession.epoch) return null;
+        final remote = media.mediaListEntry;
+        if (remote == null ||
+            media.kind != latest.kind ||
+            remote.id != latest.entryId ||
+            remote.status != latest.status ||
+            remote.progress != latest.progress ||
+            episodeNumber != remote.progress + 1) {
+          throw LocalizedStateError(
+            '记录已变更，请刷新列表',
+            'This entry changed. Refresh the list.',
+          );
+        }
+        original = remote;
+        totalEpisodes = media.total;
+        if ((totalEpisodes ?? 0) > 0 && episodeNumber > totalEpisodes!) {
+          throw LocalizedStateError(
+            '集数已变更，请刷新列表',
+            'The total changed. Refresh the list.',
+          );
+        }
+        if (remote.status == AniListMediaStatus.repeating) {
+          status = episodeNumber == totalEpisodes
+              ? AniListMediaStatus.completed
+              : AniListMediaStatus.repeating;
+        }
+        isPrivate =
+            remote.isPrivate || latest.isPrivate || !_anilistPublicUpdates;
+      } else if (automatic) {
         if (!_anilistAutoSync || episodeNumber <= 0) return null;
-        final media = await anilist.fetchMedia(id: mediaId, token: token);
-        if (media == null ||
-            media.id != mediaId ||
-            media.isManga ||
+        final media = await anilist.fetchProgressTarget(
+          mediaId: mediaId,
+          token: token,
+        );
+        if (media.isManga ||
             aniListSession.epoch != epoch ||
             !_anilistAutoSync) {
           return null;
@@ -469,11 +509,14 @@ class AppController extends ChangeNotifier {
         // that count, rewind an entry or expose an existing private record.
         final remote = media.mediaListEntry;
         final entry = aniListSession.entry(media);
-        if (remote != null &&
-            aniListSession.wasRemoved(remote.id) &&
-            entry == null) {
+        // Never recreate an entry known to have been removed in another
+        // session. Update by the observed entry ID whenever one exists.
+        if (remote != null && aniListSession.wasRemoved(remote.id) ||
+            remote == null &&
+                (entry != null || aniListSession.removedTitle(mediaId))) {
           return null;
         }
+        original = remote;
         for (final known in [?entry, ?remote]) {
           if (aniListSession.wasRemoved(known.id)) continue;
           if (known.progress >= episodeNumber ||
@@ -504,10 +547,15 @@ class AppController extends ChangeNotifier {
       final saved = await anilist.saveMediaListEntry(
         token: token,
         mediaId: mediaId,
+        original: original,
         status: resolvedStatus,
         progress: progress,
         score: score,
-        isPrivate: isPrivate ?? !_anilistPublicUpdates,
+        // An automatic update must never publish a private entry, even
+        // when privacy changed between the read and the mutation.
+        isPrivate: automatic || incrementFrom != null
+            ? (isPrivate == true ? true : null)
+            : isPrivate ?? !_anilistPublicUpdates,
         notes: notes,
         repeat: repeat,
       );
@@ -559,28 +607,36 @@ class AppController extends ChangeNotifier {
     final hiddenChanged =
         draft.hiddenFromStatusLists !=
         (original?.hiddenFromStatusLists ?? false);
-    if (groupsChanged || hiddenChanged || ratingsChanged) {
-      final format = anilistUser?.scoreFormat;
-      final confirmed = await anilist.fetchEntryOptions(
-        token: _anilistToken,
-        userId: anilistUser?.id ?? 0,
-        kind: media.kind,
-        verify: original,
-        scoreFormat: ratingsChanged ? format : null,
+    final nativeChanged = draft.viewerScore != original?.viewerScore;
+    final format = anilistUser?.scoreFormat;
+    if ((nativeChanged || ratingsChanged) && format == null) {
+      throw LocalizedStateError(
+        '请刷新账号以确认评分制',
+        'Refresh your account to verify scoring.',
       );
-      if (epoch != aniListSession.epoch) return null;
-      if (!draft.customLists.every(confirmed.lists.contains) ||
-          ratingsChanged &&
-              (format == null ||
-                  !listEquals(
-                    confirmed.dimensions,
-                    draft.advancedScores.keys.toList(),
-                  ))) {
-        throw LocalizedStateError(
-          '分组或评分项已变更，请刷新作品后重试',
-          'Lists or scoring categories changed. Refresh this title and try again.',
-        );
-      }
+    }
+    final confirmed = await anilist.fetchEntryOptions(
+      token: _anilistToken,
+      userId: anilistUser?.id ?? 0,
+      kind: media.kind,
+      verify: original,
+      draft: draft,
+      scoreFormat: ratingsChanged || nativeChanged ? format : null,
+      loadSettings: groupsChanged || hiddenChanged || ratingsChanged,
+      checkAdvanced: ratingsChanged,
+    );
+    if (epoch != aniListSession.epoch) return null;
+    if ((groupsChanged || hiddenChanged) &&
+            !draft.customLists.every(confirmed.lists.contains) ||
+        ratingsChanged &&
+            !listEquals(
+              confirmed.dimensions,
+              draft.advancedScores.keys.toList(),
+            )) {
+      throw LocalizedStateError(
+        '分组或评分项已变更，请刷新作品后重试',
+        'Lists or scoring categories changed. Refresh this title and try again.',
+      );
     }
     final saved = await anilist.saveMediaListEntry(
       token: _anilistToken,
@@ -597,7 +653,7 @@ class AppController extends ChangeNotifier {
       viewerScore: draft.viewerScore == original?.viewerScore
           ? null
           : draft.viewerScore,
-      isPrivate: draft.isPrivate == original?.isPrivate
+      isPrivate: draft.isPrivate == (original?.isPrivate ?? false)
           ? null
           : draft.isPrivate,
       notes: draft.notes == (original?.notes ?? '') ? null : draft.notes,

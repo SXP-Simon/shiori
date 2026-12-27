@@ -693,7 +693,7 @@ void main() {
         automatic: true,
       );
       expect(writes.single, {
-        'id': 17,
+        'entryId': 101,
         'status': 'REPEATING',
         'private': true,
         'progress': 4,

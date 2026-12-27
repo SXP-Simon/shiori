@@ -151,7 +151,8 @@ class AniListPreferenceDraft {
     }
     for (final MapEntry(:key, value: changes) in _flags.entries) {
       final latest = _options(current, key);
-      if (latest == null || !changes.keys.every(latest.containsKey)) {
+      if (latest == null ||
+          !_options(base, key)!.keys.every(latest.containsKey)) {
         conflicts.add(key);
         continue;
       }
@@ -187,7 +188,8 @@ class AniListPreferenceDraft {
       _changes.keys.every(current.values.containsKey) &&
       _flags.entries.every((e) {
         final options = _options(current, e.key);
-        return options != null && e.value.keys.every(options.containsKey);
+        return options != null &&
+            _options(base, e.key)!.keys.every(options.containsKey);
       });
 
   /// Called only after the user has reviewed the other device's changes.

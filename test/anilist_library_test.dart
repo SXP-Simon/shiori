@@ -137,6 +137,7 @@ void main() {
       expect(api.calls, hasLength(3));
       expect(api.query, contains(r'chunk:$chunk'));
       expect(api.query, contains('hasNextChunk'));
+      expect(api.query, contains('perChunk:500'));
       for (final (i, call) in api.calls.indexed) {
         expect(call.data['variables'], {
           'chunk': i + 1,
@@ -447,6 +448,16 @@ void main() {
       final row = {..._entry(5, 'Manga', status: 'REPEATING'), 'private': true};
       api.respond = (query, vars) {
         if (query.contains('Viewer')) return {'Viewer': _reader};
+        if (query.contains('ProgressTarget')) {
+          return {
+            'Media': {
+              'id': 5,
+              'type': 'MANGA',
+              'chapters': 23,
+              'mediaListEntry': row,
+            },
+          };
+        }
         if (query.contains('SaveMediaListEntry')) {
           writes.add(vars);
           return writes.length == 1
@@ -481,7 +492,7 @@ void main() {
       await _tap(tester, find.byTooltip('进度 +1'));
       expect(writes, hasLength(2));
       expect(writes.last, {
-        'id': 5,
+        'entryId': 105,
         'status': 'REPEATING',
         'private': true,
         'progress': 4,

@@ -183,6 +183,40 @@ class AniListMediaListEntry {
   final String notes;
   final int updatedAt;
 
+  /// Compare only the fields this user edited. A newer episode from playback
+  /// should not prevent saving notes, nor should saving notes rewind it.
+  bool conflictsWith(
+    AniListMediaListEntry before,
+    AniListMediaListEntry draft,
+  ) {
+    bool conflict(Object? old, Object? wanted, Object? remote) =>
+        old != wanted && old != remote && wanted != remote;
+    (int, int, int) date(AniListDate value) =>
+        (value.year, value.month, value.day);
+    return conflict(before.status, draft.status, status) ||
+        conflict(before.progress, draft.progress, progress) ||
+        conflict(
+          before.progressVolumes,
+          draft.progressVolumes,
+          progressVolumes,
+        ) ||
+        conflict(before.repeat, draft.repeat, repeat) ||
+        conflict(before.score, draft.score, score) ||
+        conflict(before.viewerScore, draft.viewerScore, viewerScore) ||
+        conflict(before.notes, draft.notes, notes) ||
+        conflict(before.priority, draft.priority, priority) ||
+        conflict(
+          date(before.startedAt),
+          date(draft.startedAt),
+          date(startedAt),
+        ) ||
+        conflict(
+          date(before.completedAt),
+          date(draft.completedAt),
+          date(completedAt),
+        );
+  }
+
   factory AniListMediaListEntry.fromGraphQl(Map<String, dynamic> map) {
     return AniListMediaListEntry(
       id: _asInt(map['id']),

@@ -128,6 +128,7 @@ class _AniListConnectSheet extends StatefulWidget {
 
 class _AniListConnectSheetState extends State<_AniListConnectSheet> {
   int _mode = 0; // 0 = OAuth Token, 1 = Public username
+  late int _epoch;
   late final TextEditingController _clientIdCtrl;
   final TextEditingController _tokenCtrl = TextEditingController();
   final TextEditingController _usernameCtrl = TextEditingController();
@@ -142,10 +143,24 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
       text: widget.controller.anilistClientId,
     );
     _usernameCtrl.text = widget.controller.anilistUser?.name ?? '';
+    _epoch = widget.controller.aniListSession.epoch;
+    widget.controller.aniListSession.addListener(_accountChanged);
+  }
+
+  void _accountChanged() {
+    final epoch = widget.controller.aniListSession.epoch;
+    if (epoch == _epoch) return;
+    _epoch = epoch;
+    // Never offer the previous account's credentials for resubmission.
+    // A sign-in initiated here still needs to await secure storage.
+    _tokenCtrl.clear();
+    _usernameCtrl.clear();
+    if (!_busy) finishAniListRoute(context);
   }
 
   @override
   void dispose() {
+    widget.controller.aniListSession.removeListener(_accountChanged);
     _clientIdCtrl.dispose();
     _tokenCtrl.dispose();
     _usernameCtrl.dispose();
@@ -155,6 +170,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
   Future<void> _openOAuthPage() async {
     final cid = _clientIdCtrl.text.trim();
     if (cid.isNotEmpty) await widget.controller.setAniListClientId(cid);
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     final opened = await ShioriShare.openExternalUrl(
       cid.isEmpty
           ? AniListClient.developerSettingsUrl
@@ -177,14 +193,21 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
       _error = null;
     });
     final route = ModalRoute.of(context);
-    bool active() => mounted && route?.isCurrent == true;
+    final epoch = widget.controller.aniListSession.epoch;
+    bool active() =>
+        mounted &&
+        route?.isCurrent == true &&
+        epoch == widget.controller.aniListSession.epoch;
     try {
       if (_mode == 0) {
         final cid = _clientIdCtrl.text.trim();
         if (cid.isNotEmpty) {
           await widget.controller.setAniListClientId(cid);
         }
-        if (!active()) return;
+        if (!active()) {
+          if (mounted) setState(() => _busy = false);
+          return;
+        }
         await widget.controller.connectAniListWithToken(
           _tokenCtrl.text.trim(),
           isActive: active,
@@ -195,8 +218,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           isActive: active,
         );
       }
-      if (!mounted || !active()) return;
-      Navigator.of(context).pop();
+      if (mounted) finishAniListRoute(context);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -557,6 +579,23 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     }
   }
 
+  /// A confirmation is a separate route. Retiring the editor on sign-out
+  /// must retire the title and actions in that route too.
+  Widget _confirmation(WidgetBuilder child) {
+    final session = widget.controller.aniListSession;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (sheet, _) => mounted && _epoch == session.epoch
+          ? child(sheet)
+          : TextButton(
+              onPressed: () => finishAniListRoute(sheet, false),
+              child: Text(
+                sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
+              ),
+            ),
+    );
+  }
+
   Future<void> _leave() async {
     if (_saving) return;
     final discard =
@@ -565,8 +604,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
               context: context,
               title: context.tr('放弃未保存的修改？', 'Discard unsaved changes?'),
               titleIcon: Icons.edit_note_rounded,
-              child: Builder(
-                builder: (sheet) => Column(
+              child: _confirmation(
+                (sheet) => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     NouveauVineButton(
@@ -584,7 +623,11 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
               ),
             ) ==
             true;
-    if (mounted && discard) Navigator.pop(context);
+    if (mounted &&
+        discard &&
+        _epoch == widget.controller.aniListSession.epoch) {
+      finishAniListRoute(context);
+    }
   }
 
   String? _validationError() {
@@ -666,8 +709,15 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       }
       if (!mounted) return;
       _checkAccount();
-      Navigator.pop(context, widget.media.copyWith(mediaListEntry: saved));
-      aniListToast(context, context.tr('已同步到 AniList', 'Synced with AniList'));
+      if (finishAniListRoute(
+        context,
+        widget.media.copyWith(mediaListEntry: saved),
+      )) {
+        aniListToast(
+          context,
+          context.tr('已同步到 AniList', 'Synced with AniList'),
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -685,8 +735,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       context: context,
       title: context.tr('从 AniList 列表移除？', 'Remove from your list?'),
       titleIcon: Icons.delete_outline_rounded,
-      child: Builder(
-        builder: (sheet) => Column(
+      child: _confirmation(
+        (sheet) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
@@ -710,18 +760,26 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
         ),
       ),
     );
-    if (confirm != true || !mounted) return;
+    if (confirm != true ||
+        !mounted ||
+        _epoch != widget.controller.aniListSession.epoch) {
+      return;
+    }
     setState(() => _saving = true);
     try {
       _checkAccount();
       await widget.controller.deleteAniListEntry(entry);
       if (!mounted) return;
       _checkAccount();
-      Navigator.pop(context, widget.media.copyWith(clearEntry: true));
-      aniListToast(
+      if (finishAniListRoute(
         context,
-        context.tr('已从 AniList 列表移除', 'Removed from your list'),
-      );
+        widget.media.copyWith(clearEntry: true),
+      )) {
+        aniListToast(
+          context,
+          context.tr('已从 AniList 列表移除', 'Removed from your list'),
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1192,12 +1250,7 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
         await widget.controller.postAniListActivity(text);
       }
       if (!mounted || _epoch != widget.controller.aniListSession.epoch) return;
-      final route = ModalRoute.of(context);
-      if (route != null && !route.isCurrent) {
-        Navigator.of(context).removeRoute(route, true);
-      } else {
-        Navigator.of(context).pop(true);
-      }
+      finishAniListRoute(context, true);
     } catch (e) {
       if (!mounted) return;
       setState(() {

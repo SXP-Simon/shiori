@@ -87,6 +87,8 @@ class _Library {
         }
         return {
           'Viewer': viewer,
+          if (vars.containsKey('media'))
+            'Media': {..._series, 'mediaListEntry': entry},
           if (vars.containsKey('entry'))
             'MediaList': {...?entry, 'userId': 41, ...?externalEdit},
         };
@@ -295,6 +297,8 @@ void main() {
       api.respond = (query, vars) {
         if (query.contains('Viewer')) {
           return {
+            if (query.contains('CheckSavedEntry'))
+              'MediaList': {...played, 'userId': 41},
             'Viewer': {'id': 41, 'name': 'Viewer'},
           };
         }

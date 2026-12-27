@@ -38,7 +38,7 @@ Future<bool> openAniListEditor(
     ),
   );
   if (saved != true || controller.aniListSession.epoch != epoch) return false;
-  if (context.mounted) {
+  if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
     aniListToast(context, context.tr('已保存到 AniList', 'Saved to AniList'));
   }
   return true;
@@ -95,42 +95,7 @@ class AniListProfileEditor extends StatelessWidget {
               viewerId: viewerId,
             );
           },
-          loading: AniListPageScaffold(
-            title: title,
-            child: LayoutBuilder(
-              builder: (context, box) => ListView(
-                padding: EdgeInsets.symmetric(horizontal: _inset(box.maxWidth)),
-                children: [
-                  const NouveauStreamingShimmer(
-                    width: 264,
-                    height: 38,
-                    radius: 22,
-                  ),
-                  const SizedBox(height: 16),
-                  if (initial == AniListEditTab.profile) ...[
-                    const AniListSkeleton.notification(),
-                    const SizedBox(height: 24),
-                    const NouveauSkeletonLine(fraction: .35, height: 22),
-                    const SizedBox(height: 10),
-                    const AniListPanel(
-                      child: NouveauParagraphSkeleton(lines: 6),
-                    ),
-                    const SizedBox(height: 24),
-                    const NouveauSkeletonLine(fraction: .5, height: 22),
-                    const SizedBox(height: 12),
-                    const NouveauSkeletonLine(fraction: .95, height: 38),
-                  ] else
-                    for (var i = 0; i < 7; i++)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 16),
-                        child: AniListPanel(
-                          child: NouveauParagraphSkeleton(lines: 2),
-                        ),
-                      ),
-                ],
-              ),
-            ),
-          ),
+          loading: _editorScaffold(context, tab: initial),
           errorBuilder: (_, error, retry) => AniListPageScaffold(
             title: title,
             child: AniListFailure(error, retry: retry),
@@ -143,6 +108,213 @@ class AniListProfileEditor extends StatelessWidget {
 }
 
 double _inset(double width) => width > 744 ? (width - 712) / 2 : 16;
+
+// Keep the app bar, selected segment and insets fixed across the first response.
+Widget _editorScaffold(
+  BuildContext context, {
+  required AniListEditTab tab,
+  ValueChanged<AniListEditTab>? onTab,
+  VoidCallback? onSave,
+  bool saving = false,
+  ScrollController? scroll,
+  List<Widget>? children,
+}) {
+  final loading = children == null;
+  final small =
+      MediaQuery.sizeOf(context).width <
+      300 * (MediaQuery.textScalerOf(context).scale(16) / 16);
+  final compact =
+      MediaQuery.viewInsetsOf(context).bottom > 0 &&
+      MediaQuery.sizeOf(context).height -
+              MediaQuery.viewInsetsOf(context).bottom <
+          310;
+  return AniListPageScaffold(
+    title: small
+        ? context.tr('编辑', 'Edit')
+        : context.tr('编辑资料', 'Edit profile'),
+    actions: [
+      if (saving)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 18),
+          child: SizedBox.square(
+            dimension: 19,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        )
+      else
+        TextButton.icon(
+          onPressed: onSave,
+          icon: small ? null : const Icon(Icons.check_rounded, size: 18),
+          label: Text(context.tr('保存', 'Save')),
+        ),
+    ],
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final inset = _inset(box.maxWidth);
+        final tabs = AniListTabs(
+          segmented: true,
+          value: tab,
+          values: {
+            AniListEditTab.profile: context.tr('主页', 'Profile'),
+            AniListEditTab.preferences: context.tr('偏好', 'Options'),
+            AniListEditTab.notifications: context.tr('通知', 'Alerts'),
+          },
+          padding: EdgeInsets.fromLTRB(inset, 3, inset, 12),
+          onChanged: onTab ?? (_) {},
+        );
+        final content = Column(
+          children: [
+            if (!compact && box.maxHeight > 190) tabs,
+            Expanded(
+              child: AbsorbPointer(
+                absorbing: saving,
+                child: ListView(
+                  key: loading ? null : PageStorageKey(tab),
+                  controller: scroll,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(inset, 4, inset, 36),
+                  children: [
+                    if (!compact && box.maxHeight <= 190) tabs,
+                    ...?children,
+                    if (loading) ..._editorSkeleton(context, tab),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+        if (!loading) return content;
+        return Semantics(
+          container: true,
+          liveRegion: true,
+          label: context.tr('正在加载资料', 'Loading profile'),
+          excludeSemantics: true,
+          child: ExcludeFocus(child: IgnorePointer(child: content)),
+        );
+      },
+    ),
+  );
+}
+
+List<Widget> _editorSkeleton(BuildContext context, AniListEditTab tab) {
+  if (tab != AniListEditTab.profile) {
+    final alerts = tab == AniListEditTab.notifications;
+    return [
+      if (alerts)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 16),
+          child: NouveauSkeletonLine(fraction: .92, lineHeight: 20),
+        ),
+      for (final count in (alerts ? const [1, 7, 4] : const [2, 2, 6])) ...[
+        const NouveauSkeletonLine(fraction: .35, height: 18, lineHeight: 28),
+        const SizedBox(height: 10),
+        PrismGroupedCard(
+          children: [
+            for (var index = 0; index < count; index++)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: alerts && count > 1
+                          ? NouveauSkeletonLine(
+                              fraction: index.isEven ? .56 : .7,
+                              lineHeight: 24,
+                            )
+                          : const NouveauParagraphSkeleton(lines: 2),
+                    ),
+                    const SizedBox(width: 16),
+                    const NouveauStreamingShimmer(
+                      width: 46,
+                      height: 26,
+                      radius: 16,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 22),
+      ],
+    ];
+  }
+  return [
+    const AniListPanel(
+      padding: EdgeInsets.all(16),
+      child: Row(
+        children: [
+          NouveauStreamingShimmer(width: 62, height: 62, radius: 18),
+          SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              children: [
+                NouveauSkeletonLine(fraction: .5, height: 18, lineHeight: 28),
+                NouveauSkeletonLine(fraction: .32, lineHeight: 24),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 20),
+    PrismSectionHeader(
+      icon: Icons.edit_note_rounded,
+      title: _fieldName(context, _Field.about),
+    ),
+    const SizedBox(height: 9),
+    AniListPanel(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+      child: Column(
+        children: [
+          const NouveauParagraphSkeleton(lines: 4),
+          const SizedBox(height: 28),
+          LayoutBuilder(
+            builder: (context, box) => Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (
+                  var i = 0;
+                  i < (box.maxWidth / 42).floor().clamp(1, 7);
+                  i++
+                )
+                  const NouveauStreamingShimmer(
+                    width: 20,
+                    height: 20,
+                    radius: 6,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 22),
+    PrismSectionHeader(
+      icon: Icons.palette_outlined,
+      title: _fieldName(context, _Field.profileColor),
+    ),
+    const SizedBox(height: 8),
+    const NouveauSkeletonLine(fraction: .78, height: 10, lineHeight: 18),
+    const SizedBox(height: 10),
+    Wrap(
+      spacing: 2,
+      runSpacing: 6,
+      children: [
+        for (final _ in aniListProfileColors.keys)
+          const Padding(
+            padding: EdgeInsets.all(10),
+            child: NouveauStreamingShimmer(width: 28, height: 28, radius: 14),
+          ),
+      ],
+    ),
+    const SizedBox(height: 22),
+    const AniListPanel(child: NouveauParagraphSkeleton(lines: 4)),
+  ];
+}
 
 class _ProfileForm extends StatefulWidget {
   const _ProfileForm({required this.route, required this.initial});
@@ -307,17 +479,20 @@ class _ProfileFormState extends State<_ProfileForm> {
       // Some account options are restricted by AniList. Don't discard an
       // unsaved field when the server silently ignores it.
       if (!_draft.appliedTo(saved)) {
+        // For a partial write, accepted fields now have a new baseline.
+        // Reverting one must send its original value on the next save.
+        if (_draft.canRebaseOn(saved)) {
+          _draft = _draft.rebase(saved);
+          _about.text = _draft[_Field.about] as String? ?? '';
+          _badge.text = _draft[_Field.donatorBadge] as String? ?? '';
+        }
         _failure = LocalizedStateError(
           '部分修改没有生效，请核对后重试。草稿已保留。',
           'Some changes did not take effect. Your draft is still here.',
         );
         return;
       }
-      if (_active) {
-        Navigator.pop(context, true);
-      } else {
-        _draft = AniListPreferenceDraft(saved);
-      }
+      finishAniListRoute(context, true);
     } on AniListPreferenceConflict catch (conflict) {
       if (_active) {
         setState(() => _saving = false);
@@ -336,98 +511,39 @@ class _ProfileFormState extends State<_ProfileForm> {
 
   @override
   Widget build(BuildContext context) {
-    final small =
-        MediaQuery.sizeOf(context).width <
-        300 * (MediaQuery.textScalerOf(context).scale(16) / 16);
-    final compact =
-        MediaQuery.viewInsetsOf(context).bottom > 0 &&
-        MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom <
-            310;
     return PopScope<bool>(
       canPop: !_draft.changed && !_saving,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _leave();
       },
-      child: AniListPageScaffold(
-        title: small
-            ? context.tr('编辑', 'Edit')
-            : context.tr('编辑资料', 'Edit profile'),
-        actions: [
-          if (_saving)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
-              child: SizedBox.square(
-                dimension: 19,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else
-            TextButton.icon(
-              onPressed: _draft.changed ? _save : null,
-              icon: small ? null : const Icon(Icons.check_rounded, size: 18),
-              label: Text(context.tr('保存', 'Save')),
-            ),
-        ],
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final inset = _inset(box.maxWidth);
-            final tabs = AniListTabs(
-              segmented: true,
-              value: _tab,
-              values: {
-                AniListEditTab.profile: context.tr('主页', 'Profile'),
-                AniListEditTab.preferences: context.tr('偏好', 'Options'),
-                AniListEditTab.notifications: context.tr('通知', 'Alerts'),
-              },
-              padding: EdgeInsets.fromLTRB(inset, 3, inset, 12),
-              onChanged: (tab) {
-                FocusScope.of(context).unfocus();
-                setState(() => _tab = tab);
-              },
-            );
-            return Column(
-              children: [
-                if (!compact && box.maxHeight > 190) tabs,
-                Expanded(
-                  child: AbsorbPointer(
-                    absorbing: _saving,
-                    child: ListView(
-                      key: PageStorageKey(_tab),
-                      controller: _scroll,
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: EdgeInsets.fromLTRB(inset, 4, inset, 36),
-                      children: [
-                        if (!compact && box.maxHeight <= 190) tabs,
-                        if (_failure != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 14),
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                aniListError(context, _failure!),
-                                style: TextStyle(
-                                  color: context.nouveau.scheme.error,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ...switch (_tab) {
-                          AniListEditTab.profile => _profile(context),
-                          AniListEditTab.preferences => _preferences(context),
-                          AniListEditTab.notifications => _notifications(
-                            context,
-                          ),
-                        },
-                      ],
-                    ),
-                  ),
+      child: _editorScaffold(
+        context,
+        tab: _tab,
+        onTab: (tab) {
+          FocusScope.of(context).unfocus();
+          setState(() => _tab = tab);
+        },
+        saving: _saving,
+        onSave: _draft.changed ? _save : null,
+        scroll: _scroll,
+        children: [
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  aniListError(context, _failure!),
+                  style: TextStyle(color: context.nouveau.scheme.error),
                 ),
-              ],
-            );
+              ),
+            ),
+          ...switch (_tab) {
+            AniListEditTab.profile => _profile(context),
+            AniListEditTab.preferences => _preferences(context),
+            AniListEditTab.notifications => _notifications(context),
           },
-        ),
+        ],
       ),
     );
   }
@@ -461,6 +577,7 @@ class _ProfileFormState extends State<_ProfileForm> {
             TextField(
               key: const ValueKey('anilist-about'),
               controller: _about,
+              enableIMEPersonalizedLearning: false,
               focusNode: _focus,
               minLines: 4,
               maxLines: 12,
@@ -485,6 +602,7 @@ class _ProfileFormState extends State<_ProfileForm> {
               controller: _controller,
               editor: _about,
               focus: _focus,
+              privateMessage: true,
               enabled: !_saving,
               onChanged: updateBio,
             ),

@@ -36,8 +36,11 @@ Future<String?> createAniListGroup(
             controller.anilistUser?.id == viewerId &&
             controller.isAniListAuthenticated;
         if (!current()) {
-          return Text(
-            sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
+          return TextButton(
+            onPressed: () => finishAniListRoute(sheet),
+            child: Text(
+              sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
+            ),
           );
         }
         return StatefulBuilder(
@@ -45,6 +48,7 @@ Future<String?> createAniListGroup(
             Future<void> save() async {
               final value = input.trim();
               if (busy || value.isEmpty || !current()) return;
+              final route = ModalRoute.of(form);
               update(() {
                 busy = true;
                 failure = null;
@@ -55,22 +59,23 @@ Future<String?> createAniListGroup(
                   token: controller.anilistToken,
                   kind: kind,
                   name: value,
-                  isActive: () => current() && form.mounted,
+                  isActive: () =>
+                      current() && form.mounted && route?.isActive == true,
                   alreadySubmitted: value == attempted,
                   onSubmit: () => attempted = value,
                 );
-                if (form.mounted &&
-                    current() &&
-                    ModalRoute.of(form)?.isCurrent == true) {
-                  Navigator.pop(form, result);
-                }
+                if (!form.mounted) return;
+                finishAniListRoute(form, current() ? result : null);
               } catch (e) {
-                if (form.mounted && current()) {
-                  update(() {
-                    busy = false;
-                    failure = e;
-                  });
+                if (!form.mounted) return;
+                if (!current()) {
+                  finishAniListRoute(form);
+                  return;
                 }
+                update(() {
+                  busy = false;
+                  failure = e;
+                });
               }
             }
 
