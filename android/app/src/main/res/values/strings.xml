@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="open_anilist">Open AniList in Shiori</string>
+    <string name="open_content_link">Open AniList or Bangumi in Shiori</string>
 </resources>

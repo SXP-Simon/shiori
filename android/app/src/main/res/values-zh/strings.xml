@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="open_anilist">在 Shiori 查看 AniList</string>
+    <string name="open_content_link">在 Shiori 查看 AniList 或 Bangumi</string>
 </resources>

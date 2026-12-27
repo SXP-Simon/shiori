@@ -33,22 +33,30 @@ class MainActivity : FlutterActivity() {
     private var pendingInstall: InstallRequest? = null
     private var verifyExecutor: ExecutorService? = null
 
-    // Browsers can also share a page title and URL as plain text. Forward
-    // only an AniList URL to Flutter, never the full shared text.
-    private fun prepareAniListLink(incoming: Intent) {
-        if (incoming.action != Intent.ACTION_SEND || incoming.type != "text/plain") return
-        val shared = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
-        val link = AniListShareLink.extract(shared) ?: "shiori://anilist/search/anime"
-        incoming.data = Uri.parse(link)
+    private fun prepareContentLink(incoming: Intent) {
+        when (incoming.action) {
+            Intent.ACTION_SEND -> {
+                if (incoming.type != "text/plain") return
+                val shared = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                val link = ContentShareLink.extract(shared) ?: "shiori://anilist/search/anime"
+                incoming.data = Uri.parse(link)
+            }
+            Intent.ACTION_VIEW -> {
+                val data = incoming.data ?: return
+                if (!ContentShareLink.isBangumiOrigin(data.scheme, data.host)) return
+                // Leave AniList, including OAuth callbacks, to its existing handler.
+                incoming.data = ContentShareLink.bangumiRoute(data.toString())?.let(Uri::parse)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        prepareAniListLink(intent)
+        prepareContentLink(intent)
         super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
-        prepareAniListLink(intent)
+        prepareContentLink(intent)
         super.onNewIntent(intent)
     }
 
@@ -110,7 +118,7 @@ class MainActivity : FlutterActivity() {
             file.parentFile?.parentFile == root &&
                 file.parentFile?.name?.startsWith("download-") == true &&
                 file.isFile &&
-                file.extension.equals("apk", ignoreCase = true)
+                file.extension.equals("apk", ignoreCase = true),
         ) {
             "Invalid update APK path"
         }
@@ -153,11 +161,11 @@ class MainActivity : FlutterActivity() {
                     if (pendingInstall !== request) return@runOnUiThread
                     if (
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                            !packageManager.canRequestPackageInstalls()
+                        !packageManager.canRequestPackageInstalls()
                     ) {
                         if (!allowPermissionRequest) {
                             failInstall(
-                                IllegalStateException("Installation permission was not granted")
+                                IllegalStateException("Installation permission was not granted"),
                             )
                             return@runOnUiThread
                         }
@@ -214,7 +222,11 @@ class MainActivity : FlutterActivity() {
     }
 
     @Deprecated("Android activity permission flow delivers this callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == CinemaHost.CREATE_PNG) {
             cinema?.documentSelected(if (resultCode == RESULT_OK) data?.data else null)
