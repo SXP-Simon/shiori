@@ -573,8 +573,8 @@ class _CinemaControlsState extends State<CinemaControls> {
               ),
             if (swipe != null)
               CinemaSwipeFeedback(seek: swipe, child: deviceHud)
-            else if (deviceHud != null)
-              deviceHud,
+            else
+              ?deviceHud,
           ],
         );
 

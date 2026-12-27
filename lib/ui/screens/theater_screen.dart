@@ -3058,7 +3058,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final generation = _mediaGeneration;
     unawaited(
       _player.seek(target).catchError((_) {
-        if (_isCurrentMedia(generation) && _liveNative) {
+        if (mounted && _isCurrentMedia(generation) && _liveNative) {
           _notice(context.tr('暂时无法跳转到此处', 'Could not seek to this position.'));
         }
       }),
