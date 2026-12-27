@@ -1,0 +1,636 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+double bgmInset(BuildContext context) =>
+    math.max(16, (MediaQuery.sizeOf(context).width - 1080) / 2);
+EdgeInsets bgmPadding(
+  BuildContext context, {
+  double top = 16,
+  double bottom = 112,
+}) {
+  final x = bgmInset(context);
+  return EdgeInsets.fromLTRB(x, top, x, bottom);
+}
+
+String bgmTitle(AppController controller, BangumiSubject s) {
+  if (controller.titleLanguage == TitleLanguage.jp && s.name.isNotEmpty) {
+    return s.name;
+  }
+  if (!controller.appLanguage.isChinese && s.type == 2) {
+    return controller.catalog.index.englishTitle(s.id) ?? s.title;
+  }
+  return s.title;
+}
+
+String bgmType(BuildContext context, int type) => switch (type) {
+  1 => context.tr('书籍', 'Books'),
+  3 => context.tr('音乐', 'Music'),
+  4 => context.tr('游戏', 'Games'),
+  6 => context.tr('三次元', 'Live action'),
+  _ => context.tr('动画', 'Anime'),
+};
+
+/// Use calendar components in fixed zones. A midnight airing in Japan
+/// can fall on the previous date in China.
+String bgmBroadcastTime(BuildContext context, DateTime instant) {
+  final china = instant.toUtc().add(const Duration(hours: 8));
+  final japan = instant.toUtc().add(const Duration(hours: 9));
+  String clock(DateTime t) =>
+      '${t.month}/${t.day} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  return context.tr(
+    '北京 ${clock(china)}  ·  日本 ${clock(japan)}',
+    'Beijing ${clock(china)}  ·  JST ${clock(japan)}',
+  );
+}
+
+String bgmDate(int seconds) {
+  if (seconds <= 0) return '';
+  final t = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  return '${t.year}.${t.month.toString().padLeft(2, '0')}.${t.day.toString().padLeft(2, '0')}';
+}
+
+String bgmError(BuildContext context, Object? error) =>
+    error is LocalizedStateError || error is LocalizedArgumentError
+    ? localizedErrorMessage(error!, chinese: context.isChinese)!
+    : context.tr(
+        '暂时无法加载，请检查网络后重试',
+        'Could not load this section. Check your connection.',
+      );
+
+void bgmNotice(BuildContext context, String label) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(label), behavior: SnackBarBehavior.floating),
+    );
+}
+
+Future<void> bgmAction(
+  BuildContext context,
+  Future<void> Function() action,
+) async {
+  try {
+    await action();
+  } catch (e) {
+    if (context.mounted) bgmNotice(context, bgmError(context, e));
+  }
+}
+
+Future<T?> pushBgm<T>(BuildContext context, Widget child) =>
+    Navigator.of(context).push<T>(MaterialPageRoute<T>(builder: (_) => child));
+
+class BgmScaffold extends StatelessWidget {
+  const BgmScaffold({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions = const [],
+    this.url,
+  });
+  final String title;
+  final List<Widget> actions;
+  final Widget child;
+  final String? url;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      titleSpacing: 0,
+      actions: [
+        ...actions,
+        if (url != null)
+          IconButton(
+            tooltip: context.tr('分享', 'Share'),
+            onPressed: () => ShioriShare.showShareSheet(
+              context,
+              title: title,
+              primaryUrl: url!,
+              subject: 'Bangumi',
+            ),
+            icon: const Icon(Icons.ios_share_rounded),
+          ),
+      ],
+    ),
+    body: SafeArea(top: false, child: child),
+  );
+}
+
+class BgmStrip extends StatelessWidget {
+  const BgmStrip({
+    super.key,
+    required this.children,
+    this.padding = EdgeInsets.zero,
+  });
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+  @override
+  Widget build(BuildContext context) => NouveauDragScroll(
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: padding,
+      child: Row(
+        children: [
+          for (final (i, v) in children.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            v,
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class BgmTabs<T> extends StatefulWidget {
+  const BgmTabs({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+    this.padding = EdgeInsets.zero,
+    this.compact = true,
+  });
+  final Map<T, String> options;
+  final T selected;
+  final ValueChanged<T> onSelect;
+  final EdgeInsetsGeometry padding;
+  final bool compact;
+  @override
+  State<BgmTabs<T>> createState() => _BgmTabsState<T>();
+}
+
+class _BgmTabsState<T> extends State<BgmTabs<T>> {
+  final _key = GlobalKey();
+  @override
+  void initState() {
+    super.initState();
+    _reveal(false);
+  }
+
+  @override
+  void didUpdateWidget(BgmTabs<T> old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _reveal(true);
+  }
+
+  void _reveal(bool animate) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _key.currentContext;
+      final render = c?.findRenderObject();
+      if (!mounted || c == null || render == null || !render.attached) return;
+      Scrollable.maybeOf(c, axis: Axis.horizontal)?.position.ensureVisible(
+        render,
+        alignment: .5,
+        duration: animate && !MediaQuery.disableAnimationsOf(c)
+            ? NouveauMotion.quick
+            : Duration.zero,
+        curve: NouveauMotion.ease,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => BgmStrip(
+    padding: widget.padding,
+    children: [
+      PrismSegmentedPill<T>(
+        options: [
+          for (final option in widget.options.entries)
+            PillOption<T>(
+              value: option.key,
+              label: option.value,
+              key: option.key == widget.selected ? _key : null,
+            ),
+        ],
+        selected: widget.selected,
+        onChanged: widget.onSelect,
+        compact: widget.compact,
+      ),
+    ],
+  );
+}
+
+class BgmMessage extends StatelessWidget {
+  const BgmMessage(
+    this.text, {
+    super.key,
+    this.retry,
+    this.action,
+    this.icon = Icons.info_outline_rounded,
+  });
+  final String text;
+  final VoidCallback? retry;
+  final String? action;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final message = Text(
+      text,
+      style: Theme.of(
+        context,
+      ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+    );
+    final button = action != null
+        ? TextButton(onPressed: retry, child: Text(action!))
+        : IconButton(
+            onPressed: retry,
+            tooltip: context.tr('重试', 'Retry'),
+            icon: const Icon(Icons.refresh_rounded),
+          );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: retry,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Row(
+            children: [
+              Icon(icon, size: 19, color: scheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (ctx, bounds) {
+                    if (retry == null) return message;
+                    final large = MediaQuery.textScalerOf(ctx).scale(14) > 18;
+                    if (action != null && (bounds.maxWidth < 310 || large)) {
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [message, button],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: message),
+                        const SizedBox(width: 6),
+                        button,
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Built on first appearance; rebuilding the theme or an unrelated
+/// progress indicator does not reissue requests or shuffle the shelf.
+class BgmRead<T extends Object> extends StatefulWidget {
+  const BgmRead({
+    super.key,
+    required this.load,
+    required this.builder,
+    this.placeholder,
+    this.identity,
+    this.onError,
+  });
+  final Future<T> Function() load;
+  final Widget Function(T) builder;
+  final Widget? placeholder;
+  final Object? identity;
+  final Widget Function(Object, VoidCallback)? onError;
+  @override
+  State<BgmRead<T>> createState() => _BgmReadState<T>();
+}
+
+class _BgmReadState<T extends Object> extends State<BgmRead<T>>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  late Future<T> future = Future.sync(widget.load);
+  @override
+  void didUpdateWidget(BgmRead<T> old) {
+    super.didUpdateWidget(old);
+    if (old.identity != widget.identity) future = Future.sync(widget.load);
+  }
+
+  void _retry() => setState(() => future = Future.sync(widget.load));
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return FutureBuilder<T>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return widget.placeholder ?? const NouveauParagraphSkeleton();
+        }
+        if (snap.hasError) {
+          return widget.onError?.call(snap.error!, _retry) ??
+              BgmMessage(bgmError(context, snap.error), retry: _retry);
+        }
+        return widget.builder(snap.requireData);
+      },
+    );
+  }
+}
+
+/// A paginated sliver retaining loaded items on a failed next page. Only the
+/// response that belongs to the current filter/account may extend the list.
+class BgmPaged<T> extends StatefulWidget {
+  const BgmPaged({
+    super.key,
+    required this.request,
+    required this.itemKey,
+    required this.sliver,
+    this.identity,
+    this.before = const [],
+    this.empty,
+    this.failure,
+    this.loading,
+    this.bottom = 112,
+  });
+  final Future<BangumiPage<T>> Function(int offset) request;
+  final Object Function(T item) itemKey;
+  final Widget Function(List<T> items) sliver;
+  final Object? identity;
+  final List<Widget> before;
+  final Widget? empty, loading;
+  final Widget Function(Object error, VoidCallback retry)? failure;
+  final double bottom;
+  @override
+  State<BgmPaged<T>> createState() => _BgmPagedState<T>();
+}
+
+class _BgmPagedState<T> extends State<BgmPaged<T>> {
+  final _scroll = ScrollController();
+  final _items = <T>[];
+  final _seen = <Object>{};
+  int _ticket = 0;
+  int? _offset = 0;
+  bool _loading = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_nearEnd);
+    unawaited(_fetch());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(BgmPaged<T> old) {
+    super.didUpdateWidget(old);
+    if (widget.identity != old.identity) {
+      // Scrolled-under app bars also listen to these notifications. Send
+      // them after the new filter's slivers have been laid out.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients && _scroll.offset != 0) {
+          _scroll.jumpTo(0);
+        }
+      });
+      unawaited(_fetch(reset: true));
+    }
+  }
+
+  void _nearEnd() {
+    if (_scroll.hasClients &&
+        _scroll.position.extentAfter < 360 &&
+        _error == null &&
+        _items.isNotEmpty) {
+      unawaited(_fetch());
+    }
+  }
+
+  Future<void> _fetch({bool reset = false}) async {
+    if (!reset && (_loading || _offset == null)) return;
+    final ticket = ++_ticket;
+    setState(() {
+      if (reset) {
+        _offset = 0;
+        _items.clear();
+        _seen.clear();
+      }
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final start = _offset!;
+      final page = await widget.request(start);
+      if (!mounted || _ticket != ticket) return;
+      _items.addAll(page.items.where((v) => _seen.add(widget.itemKey(v))));
+      _offset = page.hasMore && page.nextOffset > start
+          ? page.nextOffset
+          : null;
+    } catch (e) {
+      if (mounted && _ticket == ticket) _error = e;
+    } finally {
+      if (mounted && _ticket == ticket) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget wrap(Widget child) => SliverToBoxAdapter(child: child);
+    final error = _error;
+    return RefreshIndicator(
+      onRefresh: () => _fetch(reset: true),
+      child: CustomScrollView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          for (final child in widget.before) wrap(child),
+          if (_items.isNotEmpty) widget.sliver(_items),
+          if (error != null)
+            wrap(
+              _items.isEmpty && widget.failure != null
+                  ? widget.failure!(error, _fetch)
+                  : Padding(
+                      padding: bgmPadding(context, bottom: 12),
+                      child: BgmMessage(
+                        bgmError(context, error),
+                        retry: _fetch,
+                      ),
+                    ),
+            )
+          else if (_loading)
+            wrap(
+              _items.isEmpty
+                  ? widget.loading ??
+                        const NouveauPosterGridSkeleton(shrinkWrap: true)
+                  : const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Center(
+                        child: CircularProgressIndicator.adaptive(),
+                      ),
+                    ),
+            )
+          else if (_offset != null)
+            wrap(
+              Center(
+                child: TextButton.icon(
+                  onPressed: _fetch,
+                  icon: const Icon(Icons.expand_more_rounded),
+                  label: Text(context.tr('加载更多', 'Load more')),
+                ),
+              ),
+            )
+          else if (_items.isEmpty)
+            wrap(
+              widget.empty ??
+                  NouveauCrestEmptyState(
+                    title: context.tr('暂无结果', 'No results'),
+                    bottomPadding: 28,
+                  ),
+            ),
+          wrap(SizedBox(height: widget.bottom)),
+        ],
+      ),
+    );
+  }
+}
+
+class BgmPosterGrid extends StatelessWidget {
+  const BgmPosterGrid({
+    super.key,
+    required this.controller,
+    required this.items,
+    required this.onOpen,
+  });
+  final AppController controller;
+  final List<BangumiSubject> items;
+  final ValueChanged<BangumiSubject> onOpen;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, c) {
+      final layout = NouveauPosterLayout.of(context, c.crossAxisExtent);
+      return SliverPadding(
+        padding: EdgeInsets.fromLTRB(layout.padding, 12, layout.padding, 6),
+        sliver: SliverGrid.builder(
+          gridDelegate: layout.grid,
+          itemCount: items.length,
+          itemBuilder: (_, i) => _Poster(
+            controller: controller,
+            subject: items[i],
+            onTap: () => onOpen(items[i]),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Poster extends StatelessWidget {
+  const _Poster({
+    required this.controller,
+    required this.subject,
+    required this.onTap,
+  });
+  final AppController controller;
+  final BangumiSubject subject;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => NouveauPosterCard(
+    title: bgmTitle(controller, subject),
+    posterUrl: subject.coverUrl,
+    badgeFallback: subject.score > 0
+        ? '★ ${subject.score.toStringAsFixed(1)}'
+        : subject.relation.isNotEmpty
+        ? subject.relation
+        : subject.platform,
+    onTap: onTap,
+  );
+}
+
+class BgmShelf extends StatelessWidget {
+  const BgmShelf({
+    super.key,
+    required this.controller,
+    required this.onOpen,
+    required this.items,
+    this.loading = false,
+    this.inset = 0,
+  });
+  final AppController controller;
+  final List<BangumiSubject> items;
+  final ValueChanged<BangumiSubject> onOpen;
+  final bool loading;
+  final double inset;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width >= 780 ? 152.0 : 121.0;
+    return SizedBox(
+      height: w / .67 + NouveauPosterLayout.captionHeight(context),
+      child: NouveauDragScroll(
+        child: ListView.separated(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          scrollDirection: Axis.horizontal,
+          primary: false,
+          itemCount: loading ? 6 : items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 12),
+          itemBuilder: (_, i) => SizedBox(
+            width: w,
+            child: loading
+                ? NouveauPosterSkeleton(index: i)
+                : _Poster(
+                    controller: controller,
+                    subject: items[i],
+                    onTap: () => onOpen(items[i]),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BgmFace extends StatelessWidget {
+  const BgmFace({
+    super.key,
+    required this.url,
+    this.size = 48,
+    this.poster = false,
+  });
+  final String url;
+  final double size;
+  final bool poster;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size,
+    height: poster ? size * 1.42 : size,
+    child: NouveauNetworkImage(
+      url: url,
+      decodeToDisplaySize: true,
+      borderRadius: BorderRadius.circular(poster ? 11 : size / 2),
+    ),
+  );
+}
+
+class BgmLabel extends StatelessWidget {
+  const BgmLabel(this.text, {super.key, this.trailing, this.icon, this.count});
+  final String text;
+  final Widget? trailing;
+  final IconData? icon;
+  final int? count;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 22, bottom: 12),
+    child: PrismSectionHeader(
+      title: text,
+      trailing: trailing,
+      icon: icon,
+      badge: count != null ? '$count' : null,
+    ),
+  );
+}

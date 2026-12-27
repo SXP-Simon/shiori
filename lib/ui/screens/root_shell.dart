@@ -1,9 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/updates/update_prompt_coordinator.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/bangumi/front.dart';
+import 'package:shiori/ui/bangumi/hub.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anilist_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
@@ -22,10 +28,10 @@ class RootShell extends StatefulWidget {
 }
 
 class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
-  static const List<IconData> _dockIcons = <IconData>[
+  List<IconData> get _dockIcons => <IconData>[
     Icons.home_rounded,
     Icons.schedule_rounded,
-    ShioriIcons.anilist,
+    widget.controller.useBangumi ? Icons.live_tv_rounded : ShioriIcons.anilist,
     Icons.bookmark_rounded,
     Icons.tune_rounded,
   ];
@@ -35,7 +41,52 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   final _visited = <int>{0};
 
-  late final List<Widget> _pages;
+  late List<Widget> _pages;
+  late (bool, bool) _mode;
+
+  void _buildPages() {
+    final app = widget.controller;
+    _mode = (app.isMainland, app.useBangumi);
+    _pages = [
+      if (app.isMainland)
+        BangumiFront(
+          controller: app,
+          onHistory: _openShelfHistory,
+          onSearch: _openSearch,
+        )
+      else
+        HomeScreen(
+          controller: app,
+          onNavigateTab: _openShelfHistory,
+          onSearch: _openSearch,
+        ),
+      if (app.isMainland)
+        BangumiCalendar(controller: app)
+      else
+        ScheduleScreen(controller: app),
+      if (app.useBangumi)
+        BangumiHub(controller: app, embedded: true)
+      else
+        AniListScreen(controller: app, embedded: true),
+      ShelfScreen(
+        controller: app,
+        onGoDiscover: _openSearch,
+        paneNotifier: _shelfPaneNotifier,
+      ),
+      ShelfScreen(controller: app, settingsOnly: true),
+    ];
+  }
+
+  void _modeChanged() {
+    final app = widget.controller;
+    if (_mode == (app.isMainland, app.useBangumi)) return;
+    setState(() {
+      if (_mode.$1 != app.isMainland && _selectedIndex != 1) _visited.remove(1);
+      if (_mode.$2 != app.useBangumi && _selectedIndex != 2) _visited.remove(2);
+      _buildPages();
+    });
+  }
+
   late final UpdatePromptCoordinator _updateCoordinator;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
@@ -43,21 +94,8 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _pages = <Widget>[
-      HomeScreen(
-        controller: widget.controller,
-        onNavigateTab: _openShelfHistory,
-        onSearch: _openSearch,
-      ),
-      ScheduleScreen(controller: widget.controller),
-      AniListScreen(controller: widget.controller, embedded: true),
-      ShelfScreen(
-        controller: widget.controller,
-        onGoDiscover: _openSearch,
-        paneNotifier: _shelfPaneNotifier,
-      ),
-      ShelfScreen(controller: widget.controller, settingsOnly: true),
-    ];
+    _buildPages();
+    widget.controller.addListener(_modeChanged);
     _updateCoordinator = UpdatePromptCoordinator(
       controller: widget.controller.updates,
       ready: () {
@@ -76,12 +114,16 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     _lifecycleState = state;
     if (state == AppLifecycleState.resumed) {
       _updateCoordinator.evaluate();
+      if (widget.controller.useBangumi) {
+        unawaited(widget.controller.bangumi.syncIfNeeded());
+      }
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_modeChanged);
     _updateCoordinator.dispose();
     _searchFocus.dispose();
     _shelfPaneNotifier.dispose();
@@ -89,6 +131,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   }
 
   void _openSearch() {
+    if (widget.controller.isMainland) {
+      openBangumiSearch(context, widget.controller);
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (routeContext) => Scaffold(
@@ -126,7 +172,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return NouveauAdaptiveShell(
-      railHeader: const ShioriWordmark(),
+      railHeader: ViewingBrand(controller: widget.controller),
       railDecoration: const NouveauSprig(),
       selectedIndex: _selectedIndex,
       onSelect: _onSelectTab,
@@ -134,7 +180,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       labels: [
         context.tr('首页', 'Home'),
         context.tr('放送表', 'Schedule'),
-        'AniList',
+        trackingName(widget.controller),
         context.tr('书签匣', 'Library'),
         context.tr('设置', 'Settings'),
       ],

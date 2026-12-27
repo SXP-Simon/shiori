@@ -6,6 +6,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -185,6 +187,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       _requestToken++;
       FocusScope.of(context).unfocus();
       setState(_stopSourceSearch);
+      final bgm = BangumiLink.fromText(_queryController.text);
+      if (bgm != null) {
+        pushAniListPage(context, bangumiPage(widget.controller, bgm));
+        return;
+      }
       final link = _input.link;
       if (link != null) {
         pushAniListPage(context, aniListLinkPage(widget.controller, link));
@@ -665,6 +672,15 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   Widget _buildGridArea(BuildContext context, TitleLanguage lang) {
     final palette = context.nouveau;
 
+    if (_input.keyword == null &&
+        BangumiLink.fromText(_queryController.text) != null) {
+      return NouveauCrestEmptyState(
+        title: context.tr('已识别 Bangumi 链接', 'Bangumi link detected'),
+        actionIcon: Icons.open_in_new_rounded,
+        actionLabel: context.tr('在 Shiori 中打开', 'Open in Shiori'),
+        onAction: _submitQuery,
+      );
+    }
     if (_input.issue case final issue?) {
       return AniListSearchNotice(issue: issue, onReset: _clearQuery);
     }

@@ -5,7 +5,7 @@ final _bareHost = RegExp(
   caseSensitive: false,
 );
 final _credentials = RegExp(
-  r'(?:access_token|refresh_token|id_token|token_type|oauth_token|client_secret)\s*=|[?#&](?:token|code|auth_token)=',
+  r'(?:access_token|refresh_token|id_token|token_type|oauth_token|client_secret)\s*=|(?:^|[\s?#&])(?:token|code|auth_token|secret)\s*=|(?:^|\s)bearer\s+',
   caseSensitive: false,
 );
 final _authPath = RegExp(
@@ -57,7 +57,7 @@ class AniListSearchInput {
     caseSensitive: false,
   );
   static final _ambiguousHost = RegExp(
-    r'anilist\.co(?:[/?#]|(?:\.[\w-]+)+/)',
+    r'(?:anilist\.co|bgm\.tv|bangumi\.tv|chii\.in)(?:[/?#]|(?:\.[\w-]+)+/)',
     caseSensitive: false,
   );
   static final _trailing = RegExp(r'[\])},.;；]+$');

@@ -119,7 +119,9 @@ static int my_application_command_line(GApplication* application,
 
   for (gchar** arg = args + 1; *arg; ++arg) {
     constexpr gchar kUriPrefix[] = "shiori://anilist/";
-    if (g_ascii_strncasecmp(*arg, kUriPrefix, sizeof(kUriPrefix) - 1) != 0 ||
+    constexpr gchar kBangumi[] = "shiori://bangumi/";
+    if ((g_ascii_strncasecmp(*arg, kUriPrefix, sizeof(kUriPrefix) - 1) != 0 &&
+         g_ascii_strncasecmp(*arg, kBangumi, sizeof(kBangumi) - 1) != 0) ||
         std::strlen(*arg) > 2048 ||
         !g_utf8_validate(*arg, -1, nullptr)) {
       continue;

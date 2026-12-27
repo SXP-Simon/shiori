@@ -3,6 +3,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 String bangumiStatusLabel(
@@ -37,7 +38,9 @@ class BangumiTrackingButton extends StatelessWidget {
     super.key,
     required this.session,
     required this.subject,
+    this.beforeOpen,
   });
+  final Future<void> Function()? beforeOpen;
   final BangumiSession session;
   final BangumiSubject subject;
   @override
@@ -54,7 +57,10 @@ class BangumiTrackingButton extends StatelessWidget {
             : item == null
             ? Icons.bookmark_add_outlined
             : Icons.bookmark_added_rounded,
-        onPressed: () => showBangumiTracking(ctx, session, subject),
+        onPressed: () async {
+          if (beforeOpen != null) await beforeOpen!();
+          if (ctx.mounted) await showBangumiTracking(ctx, session, subject);
+        },
       );
     },
   );
@@ -64,9 +70,9 @@ Future<void> showBangumiTracking(
   BuildContext context,
   BangumiSession session,
   BangumiSubject subject,
-) {
+) async {
   final epoch = session.epoch;
-  return showModalBottomSheet<void>(
+  final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -88,6 +94,17 @@ Future<void> showBangumiTracking(
               ),
             ),
     ),
+  );
+  if (saved == null || !context.mounted || epoch != session.epoch) return;
+  bgmNotice(
+    context,
+    !saved
+        ? context.tr('已移除本机收藏', 'Removed from this device')
+        : session.viewer == null
+        ? context.tr('已保存到本机收藏', 'Saved on this device')
+        : session.pending(subject.id)
+        ? context.tr('已保存到本机，等待同步', 'Saved on this device. Sync pending.')
+        : context.tr('已保存到 Bangumi', 'Saved to Bangumi'),
   );
 }
 
@@ -187,7 +204,7 @@ class _TrackingState extends State<_TrackingSheet> {
         await session.save(entry, expected: _entry, verify: true);
       }
       if (mounted && route?.isCurrent == true && session.epoch == _epoch) {
-        Navigator.pop(context);
+        Navigator.pop(context, !remove);
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);

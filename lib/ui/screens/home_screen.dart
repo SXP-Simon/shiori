@@ -6,6 +6,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 
@@ -96,10 +97,10 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(
         children: [
           if (showBrand)
-            const Expanded(
+            Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: ShioriWordmark(),
+                child: ViewingBrand(controller: widget.controller),
               ),
             )
           else
@@ -137,11 +138,37 @@ class _HomeScreenState extends State<HomeScreen> {
         final lang = controller.titleLanguage;
 
         if (!loading && feed.isEmpty && resumeList.isEmpty) {
-          return NouveauCrestEmptyState(
-            title: context.tr('暂时无法加载首页内容', 'Could not load the home feed'),
-            actionIcon: Icons.refresh_rounded,
-            actionLabel: context.tr('重新加载', 'Retry'),
-            onAction: controller.refreshHome,
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 112),
+            children: [
+              _header(context, 16),
+              const SizedBox(height: 32),
+              NouveauCrestEmptyState(
+                title: context.tr('暂时无法加载首页内容', 'Could not load the home feed'),
+                actionIcon: Icons.refresh_rounded,
+                actionLabel: context.tr('重新加载', 'Retry'),
+                onAction: controller.refreshHome,
+                bottomPadding: 12,
+              ),
+              Center(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () =>
+                          showViewingPreferences(context, controller),
+                      icon: const Icon(Icons.swap_horiz_rounded),
+                      label: Text(context.tr('切换追番模式', 'Switch viewing mode')),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => openConnections(context, controller),
+                      icon: const Icon(Icons.network_check_rounded),
+                      label: Text(context.tr('连接与诊断', 'Connections')),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           );
         }
 

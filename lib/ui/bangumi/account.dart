@@ -425,8 +425,8 @@ class _AccountState extends State<_AccountSheet> {
               ),
               Text(
                 context.tr(
-                  '已收藏的番剧播完后会标记对应章节。暂停同步时，修改保存在本机，点「立即同步」再上传。',
-                  'Finished episodes are marked watched for titles in your collection. Pause sync to keep edits here until you choose Sync now.',
+                  '已收藏的番剧在确认播放且进度达到 80% 后，自动将匹配的正片标为看过。暂停同步时，修改保存在本机，点「立即同步」再上传。',
+                  'After playback is confirmed, matched episodes of titles in your collection are marked watched at 80%. Pause sync to keep edits here until you choose Sync now.',
                 ),
                 style: text.bodySmall?.copyWith(
                   color: context.nouveau.scheme.onSurfaceVariant,

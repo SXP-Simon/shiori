@@ -7,6 +7,8 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/navigation.dart';
+import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/anilist/cast.dart';
 import 'package:shiori/ui/anilist/catalog.dart';
 import 'package:shiori/ui/anilist/common.dart';
@@ -447,6 +449,31 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     onTap: () => _tracking(media),
                   ),
                 AniListFavouriteButton(controller: controller, ref: media.ref),
+                if (!media.isManga && !media.isAdult)
+                  NouveauTheaterRoutePill(
+                    icon: Icons.live_tv_rounded,
+                    label: 'Bangumi',
+                    iconColor: scheme.primary,
+                    onTap: () async {
+                      final row = await controller.catalog.index.find(
+                        aniList: media.id,
+                        mal: media.idMal,
+                      );
+                      if (!context.mounted) return;
+                      if (row != null) {
+                        await openBgmSubject(context, controller, row.subject);
+                      } else {
+                        await openBangumiSearch(
+                          context,
+                          controller,
+                          initialQuery: media.nativeTitle.isEmpty
+                              ? title
+                              : media.nativeTitle,
+                          focus: false,
+                        );
+                      }
+                    },
+                  ),
                 // Keep the two sharing / preview controls together when
                 // a longer translated label forces the actions to wrap.
                 Wrap(

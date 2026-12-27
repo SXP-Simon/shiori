@@ -10,6 +10,7 @@ import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anilist_screen.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/settings_subpages.dart';
@@ -701,6 +702,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 20),
+            ServicesCard(controller: controller),
           ],
         ),
       ),
