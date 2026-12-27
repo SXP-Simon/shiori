@@ -145,7 +145,29 @@ class BangumiStore {
     if (!await prefs.setString(key, value)) throw _cannotSave();
   }
 
+  String _indexKey(int id) => '${_key}_index_${id}_';
+
+  Future<bool> unconfirmed(int id, String operation) async =>
+      (await SharedPreferences.getInstance()).get(
+        '${_indexKey(id)}$operation',
+      ) ==
+      true;
+
+  Future<void> markIndex(int id, String operation, bool pending) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = '${_indexKey(id)}$operation';
+    final ok = pending
+        ? await prefs.setBool(key, true)
+        : await prefs.remove(key);
+    if (!ok) throw _cannotSave();
+  }
+
   Future<void> clear(int accountId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final prefix = _indexKey(accountId);
+    for (final key in prefs.getKeys().where((k) => k.startsWith(prefix))) {
+      if (!await prefs.remove(key)) throw _cannotSave();
+    }
     if (!await (await SharedPreferences.getInstance()).remove(
       _shelf(accountId),
     )) {

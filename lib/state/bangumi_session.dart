@@ -19,6 +19,14 @@ LocalizedStateError _entryChanged() => LocalizedStateError(
   'The collection changed. Review it again.',
 );
 
+class BangumiIndexUnconfirmed extends LocalizedStateError {
+  BangumiIndexUnconfirmed()
+    : super(
+        '尚未确认上次目录操作的结果。不会自动重试，请先在 Bangumi 核对。',
+        'The previous index change is unconfirmed. Check Bangumi first. It will not be submitted again automatically.',
+      );
+}
+
 /// A separate offline shelf for guests and for each numeric Bangumi ID.
 /// Only short local transactions are serialized. Slow requests must not block
 /// saving the next episode, and an older response may never replace that edit.
@@ -38,6 +46,12 @@ class BangumiSession extends ChangeNotifier {
   final _details = <int, Future<void>>{};
   final _conflicts = <int>{};
   final _favorites = <(bool, int)>{};
+  final _indexWriters = <int>{};
+  final _uncertainIndexes = <(int, String)>{};
+  int _indexVersion = 0;
+  int get indexVersion => _indexVersion;
+  final _savedIndexes = <int, bool>{};
+  bool? indexSaved(int id) => _savedIndexes[id];
   final _pages = <int, ({int? next, Map<int, BangumiEntry> missing})>{};
   Map<int, BangumiEpisodeState>? _episodeLookup;
   Timer? _retry;
@@ -156,6 +170,7 @@ class BangumiSession extends ChangeNotifier {
     _details.clear();
     _conflicts.clear();
     _favorites.clear();
+    _savedIndexes.clear();
     _pages.clear();
     _episodeLookup = null;
     _error = null;
@@ -240,7 +255,10 @@ class BangumiSession extends ChangeNotifier {
       if (!_disposed) {
         _activate(null, guest ?? BangumiShelf(), locked: guest == null);
       }
-      if (forget && owner != null) await _store.clear(owner);
+      if (forget && owner != null) {
+        await _store.clear(owner);
+        _uncertainIndexes.removeWhere((m) => m.$1 == owner);
+      }
     });
   }
 
@@ -858,6 +876,95 @@ class BangumiSession extends ChangeNotifier {
       }
     }
     return count;
+  }
+
+  /// No automatic retry. Protect against double taps and process death in
+  /// the gap between a successful request and its response. Only the owner
+  /// can release an uncertain operation after checking the website.
+  Future<BangumiIndex> writeIndex(
+    BangumiIndexEdit edit, {
+    required int expectedEpoch,
+    bool Function()? active,
+  }) async {
+    void check() {
+      if (!_enabled(expectedEpoch, true) || active?.call() == false) {
+        throw LocalizedStateError(
+          '连接已变更，请重新确认',
+          'Connection changed. Review your choice again.',
+        );
+      }
+    }
+
+    check();
+    final id = viewer!.id;
+    if (!_indexWriters.add(id)) {
+      throw LocalizedStateError(
+        '正在提交目录修改，请稍候',
+        'An index change is already in progress.',
+      );
+    }
+    try {
+      final marker = (id, edit.key);
+      if (_uncertainIndexes.contains(marker) ||
+          await _store.unconfirmed(id, edit.key)) {
+        throw BangumiIndexUnconfirmed();
+      }
+      check();
+      await _ensureOwner(expectedEpoch, renew: true);
+      check();
+      await client.checkIndexEdit(edit, viewer!, check);
+      check();
+      await _store.markIndex(id, edit.key, true);
+      if (!_enabled(expectedEpoch, true) || active?.call() == false) {
+        await _store.markIndex(id, edit.key, false);
+        throw _entryChanged();
+      }
+      final BangumiIndex result;
+      try {
+        result = await client.writeIndex(edit);
+      } catch (e) {
+        // A transport failure or malformed success body gives no proof the
+        // server rolled back. Only explicit rejections can safely release it.
+        if (_current(expectedEpoch) &&
+            e is BangumiError &&
+            const {400, 401, 403, 404, 405, 409, 429}.contains(e.status)) {
+          await _store.markIndex(id, edit.key, false);
+          rethrow;
+        }
+        _uncertainIndexes.add(marker);
+        throw BangumiIndexUnconfirmed();
+      }
+      try {
+        await _store.markIndex(id, edit.key, false);
+      } catch (_) {
+        // A preference backend may evict its memory cache before persistence
+        // fails. Do not let the user resubmit an already accepted change.
+        _uncertainIndexes.add(marker);
+        throw BangumiIndexUnconfirmed();
+      }
+      if (_current(expectedEpoch)) _indexVersion++;
+      if (_current(expectedEpoch) &&
+          (edit.action == BangumiIndexAction.save ||
+              edit.action == BangumiIndexAction.remove)) {
+        _savedIndexes[result.id] = edit.action == BangumiIndexAction.save;
+        _changed();
+      }
+      return result;
+    } finally {
+      _indexWriters.remove(id);
+    }
+  }
+
+  Future<void> confirmIndexChecked(
+    BangumiIndexEdit edit, {
+    required int expectedEpoch,
+  }) async {
+    if (!_enabled(expectedEpoch, true) || _indexWriters.contains(viewer?.id)) {
+      throw _entryChanged();
+    }
+    final id = viewer!.id;
+    await _store.markIndex(id, edit.key, false);
+    _uncertainIndexes.remove((id, edit.key));
   }
 
   @override

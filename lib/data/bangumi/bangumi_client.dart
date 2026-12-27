@@ -939,4 +939,125 @@ class BangumiClient {
     query: {'type': ?type},
     accept: (v) => _visible(v.subject),
   );
+
+  /// v0 adds with an upsert. Check every page before submitting so an
+  /// existing comment or sort order is not silently replaced.
+  Future<void> checkIndexEdit(
+    BangumiIndexEdit edit,
+    BangumiUser viewer,
+    void Function() active,
+  ) async {
+    final target = edit.index;
+    if (target == null) {
+      if (edit.title.trim().isEmpty) {
+        throw LocalizedArgumentError('请填写目录名称', 'Enter an index title.');
+      }
+      return;
+    }
+    final current = await index(target.id);
+    active();
+    if (current.title != target.title ||
+        current.creator.username != target.creator.username) {
+      throw LocalizedStateError(
+        '目录已经变更，请重新打开',
+        'The index changed. Reopen it before continuing.',
+      );
+    }
+    final subject = edit.subject;
+    if (subject == null) return;
+    if (current.creator.username != viewer.username) {
+      throw LocalizedStateError(
+        '只能添加到自己创建的公开目录',
+        'Only your own public indexes can be changed.',
+      );
+    }
+    if (subject.id <= 0 ||
+        subject.nsfw ||
+        subject.locked ||
+        edit.sort < 0 ||
+        edit.sort > 4294967295) {
+      throw LocalizedArgumentError(
+        '请检查条目和排序值',
+        'Check the title and sort order.',
+      );
+    }
+    final seen = <int>{};
+    int? total;
+    int offset = 0;
+    while (true) {
+      final page = await indexSubjects(current.id, offset: offset, limit: 100);
+      active();
+      total ??= page.total;
+      final prior = seen.length;
+      for (final item in page.items) {
+        if (item.subject.id == subject.id) {
+          throw LocalizedStateError(
+            '该条目已在目录中，现有评语与排序未更改',
+            'Already in this index. Its note and position were kept.',
+          );
+        }
+        seen.add(item.subject.id);
+      }
+      if (total != page.total ||
+          seen.length - prior != page.items.length ||
+          page.hasMore && seen.length == prior ||
+          !page.hasMore && seen.length != total) {
+        throw LocalizedStateError(
+          '无法核对完整目录，请稍后重试',
+          'Could not check the entire index. Try again later.',
+        );
+      }
+      if (!page.hasMore) break;
+      offset = page.nextOffset;
+    }
+  }
+
+  Future<BangumiIndex> writeIndex(BangumiIndexEdit edit) async {
+    final target = edit.index;
+    try {
+      switch (edit.action) {
+        case BangumiIndexAction.create:
+          final result = BangumiIndex.fromJson(
+            _object(
+              await _request(
+                '/v0/indices',
+                method: 'POST',
+                mine: true,
+                data: {
+                  'title': edit.title.trim(),
+                  'description': edit.description.trim(),
+                },
+              ),
+            ),
+          );
+          if (result.id <= 0 || !result.visible) throw _invalid();
+          return result;
+        case BangumiIndexAction.add:
+          final result = _object(
+            await _request(
+              '/v0/indices/${_id(target!.id)}/subjects',
+              method: 'POST',
+              mine: true,
+              data: {
+                'subject_id': _id(edit.subject!.id),
+                'sort': edit.sort,
+                'comment': edit.description.trim(),
+              },
+            ),
+          );
+          if (result['id'] != edit.subject!.id) throw _invalid();
+          return target;
+        case BangumiIndexAction.save:
+        case BangumiIndexAction.remove:
+          await _request(
+            '/v0/indices/${_id(target!.id)}/collect',
+            method: edit.action == BangumiIndexAction.save ? 'POST' : 'DELETE',
+            mine: true,
+          );
+          return target;
+      }
+    } finally {
+      _revision++;
+    }
+  }
 }

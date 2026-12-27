@@ -619,3 +619,45 @@ class BangumiIndexItem {
   factory BangumiIndexItem.fromJson(BangumiJson json) =>
       BangumiIndexItem(BangumiSubject.fromJson(json), _s(json['comment']));
 }
+
+enum BangumiIndexAction { create, add, save, remove }
+
+/// Explicit one-shot website actions. Unlike collection edits, these are
+/// never processed by the offline synchronization queue.
+class BangumiIndexEdit {
+  const BangumiIndexEdit.create(this.title, this.description)
+    : action = BangumiIndexAction.create,
+      index = null,
+      subject = null,
+      sort = 0;
+  const BangumiIndexEdit.add(
+    BangumiIndex target,
+    BangumiSubject item, {
+    String comment = '',
+    this.sort = 0,
+  }) : action = BangumiIndexAction.add,
+       index = target,
+       subject = item,
+       title = '',
+       description = comment;
+  const BangumiIndexEdit.collect(BangumiIndex target, {required bool save})
+    : action = save ? BangumiIndexAction.save : BangumiIndexAction.remove,
+      index = target,
+      subject = null,
+      title = '',
+      description = '',
+      sort = 0;
+
+  final BangumiIndexAction action;
+  final BangumiIndex? index;
+  final BangumiSubject? subject;
+  final String title, description;
+  final int sort;
+
+  // Never put the title or user text in an operation marker.
+  String get key => switch (action) {
+    BangumiIndexAction.create => 'create',
+    BangumiIndexAction.add => 'add_${index!.id}_${subject!.id}',
+    _ => 'collect_${index!.id}',
+  };
+}

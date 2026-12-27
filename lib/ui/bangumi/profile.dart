@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/bangumi_bridge.dart' show BangumiLink;
+import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
@@ -8,6 +12,8 @@ import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+
+part 'profile_indexes.dart';
 
 String _count(String label, int? value) =>
     value == null ? label : '$label $value';
@@ -30,7 +36,7 @@ class BgmUserPage extends StatefulWidget {
 class _UserPageState extends State<BgmUserPage> {
   AppController get app => widget.controller;
   _Page _page = _Page.collection;
-  int _type = 2;
+  int _type = 2, _indexVersion = 0;
   BangumiStatus? _status;
   bool _characters = true, _saved = false, _followers = false;
 
@@ -43,7 +49,7 @@ class _UserPageState extends State<BgmUserPage> {
       url: url,
       actions: [BgmWebAction(url)],
       child: BgmRead<BangumiProfile>(
-        identity: username,
+        identity: (username, _indexVersion),
         load: () => app.bangumi.client.profile(username),
         placeholder: const _ProfileLoading(),
         onError: (e, retry) => SingleChildScrollView(
@@ -136,6 +142,16 @@ class _UserPageState extends State<BgmUserPage> {
         ),
         _Page.blogs => const SizedBox(height: 4),
       },
+      if (_page == _Page.indexes && !_saved)
+        _CreateIndex(
+          app: app,
+          user: user,
+          onCreated: (index) {
+            if (!mounted) return;
+            setState(() => _indexVersion++);
+            pushBgm<void>(context, BgmIndexPage(controller: app, id: index.id));
+          },
+        ),
     ];
     return switch (_page) {
       _Page.collection => BgmPaged<BangumiEntry>(
@@ -184,7 +200,11 @@ class _UserPageState extends State<BgmUserPage> {
       _Page.indexes => BgmIndexList(
         controller: app,
         before: header,
-        identity: (user.id, _saved),
+        identity: (user.id, _saved, _indexVersion),
+        savedBy: _saved ? user.id : null,
+        onChanged: () {
+          if (mounted) setState(() => _indexVersion++);
+        },
         request: (offset) => api.indexes(user, saved: _saved, offset: offset),
       ),
       _Page.friends => BgmPaged<BangumiUser>(
@@ -479,7 +499,13 @@ class BgmIndexList extends StatelessWidget {
     required this.identity,
     required this.request,
     this.before = const [],
+    this.onSelect,
+    this.onChanged,
+    this.savedBy,
   });
+  final ValueChanged<BangumiIndex>? onSelect;
+  final VoidCallback? onChanged;
+  final int? savedBy;
   final AppController controller;
   final Object identity;
   final Future<BangumiPage<BangumiIndex>> Function(int offset) request;
@@ -511,17 +537,36 @@ class BgmIndexList extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => pushBgm<void>(
-          context,
-          BgmIndexPage(controller: controller, id: item.id),
-        ),
+        onTap: onSelect == null
+            ? () async {
+                final version = controller.bangumi.indexVersion;
+                await pushBgm<void>(
+                  context,
+                  BgmIndexPage(
+                    controller: controller,
+                    id: item.id,
+                    savedBy: savedBy,
+                  ),
+                );
+                if (context.mounted &&
+                    controller.bangumi.indexVersion != version) {
+                  onChanged?.call();
+                }
+              }
+            : () => onSelect!(item),
       ),
     ),
   );
 }
 
 class BgmIndexPage extends StatefulWidget {
-  const BgmIndexPage({super.key, required this.controller, required this.id});
+  const BgmIndexPage({
+    super.key,
+    required this.controller,
+    required this.id,
+    this.savedBy,
+  });
+  final int? savedBy;
   final AppController controller;
   final int id;
   @override
@@ -530,6 +575,7 @@ class BgmIndexPage extends StatefulWidget {
 
 class _IndexState extends State<BgmIndexPage> {
   int? _type;
+  int _revision = 0;
   @override
   Widget build(BuildContext context) {
     final id = widget.id;
@@ -542,7 +588,7 @@ class _IndexState extends State<BgmIndexPage> {
       url: url,
       actions: [BgmWebAction(url)],
       child: BgmRead<BangumiIndex>(
-        identity: id,
+        identity: (id, _revision),
         load: () => client.index(id),
         placeholder: const _ProfileLoading(),
         onError: (e, retry) => SingleChildScrollView(
@@ -582,6 +628,14 @@ class _IndexState extends State<BgmIndexPage> {
                       if (index.updatedAt > 0) bgmDate(index.updatedAt),
                     ].join(' · '),
                     style: text.labelMedium,
+                  ),
+                  _IndexActions(
+                    app: app,
+                    index: index,
+                    savedBy: widget.savedBy,
+                    onAdded: () {
+                      if (mounted) setState(() => _revision++);
+                    },
                   ),
                   if (index.description.isNotEmpty) ...[
                     const SizedBox(height: 12),

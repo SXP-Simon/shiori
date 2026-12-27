@@ -38,6 +38,7 @@ class BgmCommunity extends StatefulWidget {
 
 class _CommunityState extends State<BgmCommunity> {
   _Section _section = _Section.comments;
+  int _revision = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +55,15 @@ class _CommunityState extends State<BgmCommunity> {
             tooltip: context.tr('写短评', 'Write a comment'),
             icon: const Icon(Icons.edit_note_rounded),
             onPressed: () => showBangumiTracking(context, app.bangumi, subject),
+          ),
+        if (section == _Section.indexes)
+          IconButton(
+            tooltip: context.tr('添加到我的目录', 'Add to my index'),
+            icon: const Icon(Icons.playlist_add_rounded),
+            onPressed: () async {
+              final changed = await addBgmToIndex(context, app, subject);
+              if (changed && mounted) setState(() => _revision++);
+            },
           ),
         BgmWebAction(
           '${subject.siteUrl}/${section == _Section.indexes ? 'index' : section.name}',
@@ -76,7 +86,10 @@ class _CommunityState extends State<BgmCommunity> {
             child: section == _Section.indexes
                 ? BgmIndexList(
                     controller: app,
-                    identity: id,
+                    identity: (id, _revision),
+                    onChanged: () {
+                      if (mounted) setState(() => _revision++);
+                    },
                     request: (offset) =>
                         service.subjectIndexes(id, offset: offset),
                   )
