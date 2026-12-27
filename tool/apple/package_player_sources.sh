@@ -69,8 +69,22 @@ def download(item):
         raise ValueError(f"Unexpected SHA-256 for {target.name}")
     print(f"Verified {target.name}", flush=True)
 
+# Some build networks cannot connect to freedesktop.org. The MacPorts
+# distfile is a byte-for-byte mirror of this exact release. Never replace
+# the digest from the upstream lock or accept a mismatched archive.
+def download_locked(item):
+    url, target, checksum = item
+    try:
+        download(item)
+    except (subprocess.CalledProcessError, ValueError):
+        if url != "https://pkgconfig.freedesktop.org/releases/pkg-config-0.29.2.tar.gz":
+            raise
+        mirror = "https://distfiles.macports.org/pkgconfig/pkg-config-0.29.2.tar.gz"
+        print("Retrying pkg-config from MacPorts", flush=True)
+        download((mirror, target, checksum))
+
 with ThreadPoolExecutor(max_workers=6) as workers:
-    list(workers.map(download, files))
+    list(workers.map(download_locked, files))
 
 # FreeType's Meson subproject fetches libpng outside the main download lock.
 # Include its locked zlib fallback too, even though the release uses Apple's zlib.
