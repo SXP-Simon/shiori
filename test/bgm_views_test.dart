@@ -655,6 +655,10 @@ void main() {
       expect(find.text('Airing today'), findsOneWidget);
       await _tap(t, find.byTooltip('Search anime'));
       expect(find.byType(BgmBrowse), findsOneWidget);
+      await _tap(t, find.byTooltip('Search by image'));
+      expect(find.text('Choose an anime screenshot'), findsOneWidget);
+      await t.pageBack();
+      await _frames(t);
       await t.enterText(find.byType(TextField), 'https://bgm.tv/subject/15');
       await t.testTextInput.receiveAction(TextInputAction.search);
       await _frames(t);

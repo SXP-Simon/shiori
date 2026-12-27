@@ -13,6 +13,13 @@ dependencies:
     sdk: flutter
   crypto: ^3.0.6
   dio: ^5.7.0
+  # Use the official file_selector implementations where they return paths.
+  # Android streams the selected document with a byte limit before Dart.
+  file_selector_platform_interface: ^2.7.0
+  file_selector_ios: ^0.5.3
+  file_selector_linux: ^0.9.4
+  file_selector_macos: ^0.9.5
+  file_selector_windows: ^0.9.3
   html: ^0.15.5
   intl: ^0.20.2
   markdown: ^7.3.1
@@ -38,7 +45,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: a7c640ed77b9f89f6dfe397e1d4dda63a25db3c3
+      ref: 555d53e3773dd3870c9a9c58d1167d3f02cc010e
 
 dev_dependencies:
   flutter_test:

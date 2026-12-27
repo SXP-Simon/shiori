@@ -14,6 +14,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/discover.dart' show AniListSearchNotice;
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/screens/scene_search_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({
@@ -498,6 +499,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         flex: wide ? 2 : 1,
                         child: NouveauSearchBar(
                           controller: _queryController,
+                          leadingAction: SceneSearchButton(
+                            controller: widget.controller,
+                          ),
                           focusNode: widget.searchFocus,
                           hintText: context.tr(
                             '搜片名或粘贴 AniList 链接',

@@ -12,6 +12,7 @@ import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
+import 'package:shiori/ui/screens/scene_search_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class BgmGroupsTile extends StatelessWidget {
@@ -300,6 +301,9 @@ class _BgmBrowseState extends State<BgmBrowse> {
     );
     final bar = NouveauSearchBar(
       controller: text,
+      leadingAction: type == 2
+          ? SceneSearchButton(controller: widget.controller, bangumi: true)
+          : null,
       focusNode: focus,
       onSubmitted: _submit,
       onClear: () => _submit(''),

@@ -28,6 +28,7 @@ class MainActivity : FlutterActivity() {
     )
 
     private var cinema: CinemaHost? = null
+    private var sceneImage: SceneImageHost? = null
     private var aniListCredentials: AniListCredentials? = null
     private var updatesChannel: MethodChannel? = null
     private var pendingInstall: InstallRequest? = null
@@ -66,6 +67,8 @@ class MainActivity : FlutterActivity() {
         aniListCredentials = AniListCredentials(flutterEngine.dartExecutor.binaryMessenger)
         cinema?.detach()
         cinema = CinemaHost(this, flutterEngine.dartExecutor.binaryMessenger)
+        sceneImage?.detach()
+        sceneImage = SceneImageHost(this, flutterEngine.dartExecutor.binaryMessenger)
         verifyExecutor = Executors.newSingleThreadExecutor()
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATES_CHANNEL)
         updatesChannel = channel
@@ -100,6 +103,8 @@ class MainActivity : FlutterActivity() {
         aniListCredentials = null
         cinema?.detach()
         cinema = null
+        sceneImage?.detach()
+        sceneImage = null
         updatesChannel?.setMethodCallHandler(null)
         updatesChannel = null
         verifyExecutor?.shutdownNow()
@@ -228,6 +233,7 @@ class MainActivity : FlutterActivity() {
         data: Intent?,
     ) {
         super.onActivityResult(requestCode, resultCode, data)
+        sceneImage?.onActivityResult(requestCode, resultCode, data)
         if (requestCode == CinemaHost.CREATE_PNG) {
             cinema?.documentSelected(if (resultCode == RESULT_OK) data?.data else null)
         }
