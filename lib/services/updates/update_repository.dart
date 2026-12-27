@@ -13,78 +13,79 @@ class UpdateRepository {
 
   final HttpClient Function() _clientFactory;
 
-  Future<String> _getText(
-    Uri uri, {
-    int redirects = 0,
-    bool githubApi = false,
-  }) async {
-    final client = _clientFactory()
-      ..connectionTimeout = const Duration(seconds: 15);
-    client.findProxy = HttpClient.findProxyFromEnvironment;
-    try {
-      final request = await client
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 15));
-      request.followRedirects = false;
-      request.headers.set(HttpHeaders.userAgentHeader, 'Shiori-Updater/1.0');
-      if (githubApi) {
-        request.headers.set(
-          HttpHeaders.acceptHeader,
-          'application/vnd.github+json',
+  Future<String> _getText(Uri uri, {bool githubApi = false}) async {
+    // Dispose of the previous response before requesting a redirect target.
+    for (var redirects = 0; ; redirects++) {
+      final client = _clientFactory()
+        ..connectionTimeout = const Duration(seconds: 15);
+      client.findProxy = HttpClient.findProxyFromEnvironment;
+      try {
+        final request = await client
+            .getUrl(uri)
+            .timeout(const Duration(seconds: 15));
+        request.followRedirects = false;
+        request.headers.set(HttpHeaders.userAgentHeader, 'Shiori-Updater/1.0');
+        if (githubApi && redirects == 0) {
+          request.headers.set(
+            HttpHeaders.acceptHeader,
+            'application/vnd.github+json',
+          );
+          request.headers.set('X-GitHub-Api-Version', '2022-11-28');
+        }
+        final response = await request.close().timeout(
+          const Duration(seconds: 15),
         );
-        request.headers.set('X-GitHub-Api-Version', '2022-11-28');
-      }
-      final response = await request.close().timeout(
-        const Duration(seconds: 15),
-      );
 
-      if (response.statusCode == 403 || response.statusCode == 429) {
-        throw const UpdateException(UpdateProblem.rateLimited);
-      }
+        if (response.statusCode == 403 || response.statusCode == 429) {
+          throw const UpdateException(UpdateProblem.rateLimited);
+        }
 
-      if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
-        final location = response.headers.value(HttpHeaders.locationHeader);
-        if (location == null || redirects >= 5) {
+        if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+          final location = response.headers.value(HttpHeaders.locationHeader);
+          if (location == null || redirects >= 5) {
+            throw const UpdateException(UpdateProblem.invalidResponse);
+          }
+          final next = uri.resolve(location);
+          if (next.scheme != 'https' ||
+              next.hasPort ||
+              next.userInfo.isNotEmpty ||
+              !const {
+                'api.github.com',
+                'github.com',
+                'release-assets.githubusercontent.com',
+                'objects.githubusercontent.com',
+              }.contains(next.host)) {
+            throw const UpdateException(UpdateProblem.invalidResponse);
+          }
+          uri = next;
+          continue;
+        }
+
+        if (response.statusCode != 200) {
+          throw const UpdateException(UpdateProblem.network);
+        }
+
+        const maxBytes = 2 * 1024 * 1024;
+        if (response.contentLength > maxBytes) {
           throw const UpdateException(UpdateProblem.invalidResponse);
         }
-        final next = uri.resolve(location);
-        if (next.scheme != 'https' ||
-            next.hasPort ||
-            next.userInfo.isNotEmpty ||
-            !const {
-              'api.github.com',
-              'github.com',
-              'release-assets.githubusercontent.com',
-              'objects.githubusercontent.com',
-            }.contains(next.host)) {
-          throw const UpdateException(UpdateProblem.invalidResponse);
+        final bytes = <int>[];
+        await for (final chunk in response.timeout(
+          const Duration(seconds: 20),
+        )) {
+          if (bytes.length + chunk.length > maxBytes) {
+            throw const UpdateException(UpdateProblem.invalidResponse);
+          }
+          bytes.addAll(chunk);
         }
-        // Redirect targets only need the plain download headers.
-        return _getText(next, redirects: redirects + 1);
-      }
-
-      if (response.statusCode != 200) {
+        return utf8.decode(bytes);
+      } on UpdateException {
+        rethrow;
+      } catch (_) {
         throw const UpdateException(UpdateProblem.network);
+      } finally {
+        client.close(force: true);
       }
-
-      const maxBytes = 2 * 1024 * 1024;
-      if (response.contentLength > maxBytes) {
-        throw const UpdateException(UpdateProblem.invalidResponse);
-      }
-      final bytes = <int>[];
-      await for (final chunk in response.timeout(const Duration(seconds: 20))) {
-        if (bytes.length + chunk.length > maxBytes) {
-          throw const UpdateException(UpdateProblem.invalidResponse);
-        }
-        bytes.addAll(chunk);
-      }
-      return utf8.decode(bytes);
-    } on UpdateException {
-      rethrow;
-    } catch (_) {
-      throw const UpdateException(UpdateProblem.network);
-    } finally {
-      client.close(force: true);
     }
   }
 

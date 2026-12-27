@@ -36,13 +36,23 @@ AppRelease _release(List<ReleaseAsset> assets) => AppRelease(
 class _Http implements HttpClient {
   final requests = <Uri>[];
   final responses = <_Response>[];
+  final sent = <_Request>[];
+  int closes = 0;
+
+  @override
+  void close({bool force = false}) {
+    if (force) closes++;
+  }
+
   @override
   bool autoUncompress = true;
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async {
     requests.add(url);
-    return _Request(responses.removeAt(0));
+    final request = _Request(responses.removeAt(0));
+    sent.add(request);
+    return request;
   }
 
   @override
@@ -171,6 +181,67 @@ void main() {
 
   Future<String> download(VerifiedPackage candidate) =>
       host.download(candidate, DownloadCancellation(), (_, _) {});
+
+  test(
+    'Updater closes each redirect and keeps API headers on the first request',
+    () async {
+      const location = 'https://release-assets.githubusercontent.com/release';
+      http.responses.addAll([
+        _Response([], statusCode: 307, location: location),
+        _Response([], statusCode: 429),
+      ]);
+      final before = <int>[];
+      final updates = UpdateRepository(
+        clientFactory: () {
+          before.add(http.closes);
+          return http;
+        },
+      );
+      await expectLater(
+        updates.latest(),
+        throwsA(
+          isA<UpdateException>().having(
+            (e) => e.problem,
+            'problem',
+            UpdateProblem.rateLimited,
+          ),
+        ),
+      );
+      expect(before, [0, 1]);
+      expect(http.closes, 2);
+      expect(http.requests.last, Uri.parse(location));
+      expect(http.sent.first.headers.value('X-GitHub-Api-Version'), isNotNull);
+      expect(http.sent.last.headers.value('X-GitHub-Api-Version'), isNull);
+      expect(http.sent.last.headers.value(HttpHeaders.acceptHeader), isNull);
+    },
+  );
+
+  test(
+    'Updater stops after five redirects and rejects a foreign destination',
+    () async {
+      http.responses.addAll([
+        _Response([], statusCode: 302, location: 'https://example.org/files'),
+        for (var i = 0; i < 6; i++)
+          _Response([], statusCode: 302, location: '/again'),
+      ]);
+      final invalid = throwsA(
+        isA<UpdateException>().having(
+          (e) => e.problem,
+          'problem',
+          UpdateProblem.invalidResponse,
+        ),
+      );
+      await expectLater(repository.latest(), invalid);
+      expect(http.requests, hasLength(1));
+      await expectLater(repository.latest(), invalid);
+      expect(http.requests, hasLength(7));
+      expect(http.closes, 7);
+      expect(
+        http.requests.every((uri) => uri.host == 'api.github.com'),
+        isTrue,
+      );
+    },
+  );
 
   test('desktop rejects an altered download before opening it', () async {
     final desktop = NativeUpdateHost(
