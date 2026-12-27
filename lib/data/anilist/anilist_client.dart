@@ -5,18 +5,25 @@ import 'package:dio/dio.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/localized_error.dart';
 
+part 'anilist_airing_api.dart';
 part 'anilist_catalog_api.dart';
 part 'anilist_community_api.dart';
+part 'anilist_favourite_order_api.dart';
+part 'anilist_preferences_api.dart';
+part 'anilist_user_stats_api.dart';
 
-const _personFields = 'id name { full native } image { large medium }';
+const _personFields =
+    'id name { userPreferred full native } image { large medium }';
 const _userFields = 'id name avatar { large medium }';
 const _cardFields = '''
   id type format isAdult averageScore seasonYear startDate { year }
-  title { english romaji native } coverImage { large medium }
+  title { userPreferred english romaji native } coverImage { large medium }
 ''';
 const _entryFields = '''
   id mediaId status progress score(format: POINT_10_DECIMAL)
-  repeat private notes updatedAt
+  viewerScore:score repeat private notes updatedAt progressVolumes priority
+  startedAt { year month day } completedAt { year month day }
+  hiddenFromStatusLists customLists(asArray:false) advancedScores
 ''';
 const _accountFields =
     '''
@@ -76,14 +83,11 @@ abstract class _AniListTransport {
     String? token,
     bool readOnly = true,
   }) async {
-    final remaining = _retryAt?.difference(DateTime.now()).inSeconds;
-    if (remaining != null && remaining >= 0) {
-      throw LocalizedStateError(
-        'AniList 请求较多，请在 ${remaining + 1} 秒后重试',
-        'AniList is busy. Try again in ${remaining + 1}s.',
-      );
-    }
+    _checkAllowance();
     final auth = token?.trim() ?? '';
+    // AniList chooses its own fallback for anonymous requests. Keep Shiori's
+    // existing title order for guests. Signed viewers get their AniList names.
+    if (auth.isEmpty) query = query.replaceAll(' userPreferred ', ' ');
     final mutation = query.trimLeft().startsWith('mutation');
     if (auth.isEmpty && mutation) {
       throw LocalizedStateError(
@@ -96,10 +100,13 @@ abstract class _AniListTransport {
     // only in-flight reads with identical credentials. Even a query may be a
     // write, e.g. resetting the notification counter.
     if (mutation || !readOnly) {
-      final result = await _send(query, variables, auth);
-      // A subsequent refresh must not join a read issued before this write.
-      _pending.removeWhere((key, _) => key.$2 == auth);
-      return result;
+      try {
+        return await _send(query, variables, auth);
+      } finally {
+        // Even when a response was lost, the server may have applied the
+        // write. A refresh must not join a read from before the write.
+        _pending.removeWhere((key, _) => key.$2 == auth);
+      }
     }
     final key = (query, auth, jsonEncode(variables));
     final pending = _pending[key];
@@ -113,6 +120,42 @@ abstract class _AniListTransport {
     }
   }
 
+  void _checkAllowance() {
+    final wait = _retryAt?.difference(DateTime.now());
+    if (wait == null || wait <= Duration.zero) return;
+    final seconds = (wait.inMicroseconds / Duration.microsecondsPerSecond)
+        .ceil();
+    throw LocalizedStateError(
+      'AniList 请求较多，请在 $seconds 秒后重试',
+      'AniList is busy. Try again in ${seconds}s.',
+    );
+  }
+
+  /// Respect the longest known cooldown, even for out-of-order responses.
+  /// The final successful read is still useful. Never replay writes on a timer.
+  void _readAllowance(Headers headers, {required bool limited}) {
+    int? number(String key) => int.tryParse(headers[key]?.firstOrNull ?? '');
+    if (!limited && number('x-ratelimit-remaining') != 0) return;
+    final now = DateTime.now();
+    final reset = number('x-ratelimit-reset');
+    final delay = limited ? number('retry-after') : null;
+    // Ignore stale or malformed timestamps, e.g. milliseconds sent as seconds.
+    final nowSeconds = now.millisecondsSinceEpoch ~/ 1000;
+    const day = Duration.secondsPerDay;
+    DateTime? until;
+    if (delay != null && delay > 0 && delay <= day) {
+      until = now.add(Duration(seconds: delay));
+    }
+    if (reset != null && reset > nowSeconds && reset <= nowSeconds + day) {
+      final end = DateTime.fromMillisecondsSinceEpoch(reset * 1000);
+      if (until == null || end.isAfter(until)) until = end;
+    }
+    if (until == null && !limited) return;
+    until ??= now.add(const Duration(minutes: 1));
+    if (_retryAt == null || until.isAfter(_retryAt!)) _retryAt = until;
+    if (limited) _checkAllowance();
+  }
+
   Future<AniListJson> _send(
     String query,
     AniListJson? variables,
@@ -124,6 +167,8 @@ abstract class _AniListTransport {
         AniListClient.endpoint,
         data: {'query': query, 'variables': ?variables},
         options: Options(
+          // Never follow a redirect carrying a viewer token or a private draft.
+          followRedirects: false,
           headers: {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
@@ -145,13 +190,23 @@ abstract class _AniListTransport {
       );
     }
     final status = response.statusCode;
-    if (status == 429) {
-      final seconds =
-          int.tryParse(response.headers.value('retry-after') ?? '') ?? 60;
-      _retryAt = DateTime.now().add(Duration(seconds: seconds));
+    final responseData = response.data;
+    final issues = responseData is Map ? responseData['errors'] : null;
+    final limited =
+        status == 429 ||
+        issues is List &&
+            issues.any((error) => error is Map && error['status'] == 429);
+    _readAllowance(response.headers, limited: limited);
+    if (status != null && status >= 300 && status < 400) {
       throw LocalizedStateError(
-        'AniList 请求较多，请在 $seconds 秒后重试',
-        'AniList is busy. Try again in ${seconds}s.',
+        'AniList 返回了意外的跳转，请检查网络连接',
+        'Unexpected redirect from AniList. Check your connection.',
+      );
+    }
+    if (status == 403) {
+      throw LocalizedStateError(
+        '无法访问这项内容，请检查账号权限和网络连接',
+        'Access denied. Check your account permissions and network connection.',
       );
     }
     if (status == 401) {
@@ -178,7 +233,13 @@ abstract class _AniListTransport {
 
 /// AniList GraphQL v2. All writes require an explicitly supplied OAuth token.
 class AniListClient extends _AniListTransport
-    with _CatalogQueries, _CommunityQueries {
+    with
+        _AiringQueries,
+        _CatalogQueries,
+        _CommunityQueries,
+        _FavouriteOrderQueries,
+        _PreferenceQueries,
+        _UserStatsQueries {
   AniListClient({Dio? dio}) : super(dio);
 
   static const endpoint = 'https://graphql.anilist.co';
@@ -237,7 +298,7 @@ class AniListClient extends _AniListTransport
   Future<AniListUser> fetchViewer(String token) async {
     try {
       final data = await _query(
-        'query { Viewer { $_accountFields unreadNotificationCount } }',
+        'query { Viewer { $_accountFields unreadNotificationCount mediaListOptions { scoreFormat } } }',
         token: token,
       );
       return AniListUser.fromGraphQl(
@@ -261,43 +322,243 @@ class AniListClient extends _AniListTransport
     );
   }
 
-  Future<AniListMediaListEntry> saveMediaListEntry({
+  /// Fetch a single up-to-date entry before opening the inline list editor.
+  /// The collection deliberately omits notes, dates and scoring breakdowns.
+  Future<AniListMediaInfo> fetchEntryMedia({
     required String token,
-    required int mediaId,
-    AniListMediaStatus? status,
-    int? progress,
-    double? score,
-    bool? isPrivate,
-    String? notes,
-    int? repeat,
+    required AniListListItem item,
   }) async {
-    // scoreRaw is always 0–100, independent of the user's display scale.
+    if (token.trim().isEmpty) throw AniListAuthorizationError();
     const query =
         '''
-      mutation (\$id: Int!, \$status: MediaListStatus, \$progress: Int, \$score: Int, \$private: Boolean, \$notes: String, \$repeat: Int) {
-        SaveMediaListEntry(mediaId: \$id, status: \$status, progress: \$progress,
-          scoreRaw: \$score, private: \$private, notes: \$notes, repeat: \$repeat) { $_entryFields }
+      query (\$id:Int!) {
+        Media(id:\$id) {
+          $_cardFields siteUrl episodes chapters volumes
+          isFavourite isFavouriteBlocked mediaListEntry { $_entryFields }
+        }
       }
     ''';
     final data = await _query(
       query,
+      variables: {'id': item.mediaId},
       token: token,
-      variables: {
-        'id': mediaId,
-        'status': ?status?.apiValue,
-        'progress': ?progress,
-        if (score != null) 'score': (score * 10).round().clamp(0, 100),
-        'private': ?isPrivate,
-        'notes': ?notes,
-        'repeat': ?repeat,
-      },
     );
-    return AniListMediaListEntry.fromGraphQl(
+    final media = AniListMediaInfo.fromGraphQl(_node(data['Media']));
+    if (media.isAdult ||
+        media.id != item.mediaId ||
+        media.kind != item.kind ||
+        media.mediaListEntry?.id != item.entryId ||
+        media.mediaListEntry?.mediaId != item.mediaId) {
+      throw LocalizedStateError(
+        '记录已变更，请刷新列表',
+        'This entry changed. Refresh the list.',
+      );
+    }
+    return media;
+  }
+
+  /// Load custom lists and scoring dimensions only when the user opens the
+  /// extra controls. The viewer's settings define the order of advancedScores.
+  Future<({List<String> lists, List<String> dimensions})> fetchEntryOptions({
+    required String token,
+    required int userId,
+    required AniListKind kind,
+    AniListMediaListEntry? verify,
+    String? scoreFormat,
+  }) async {
+    if (userId <= 0 || token.trim().isEmpty || !kind.isMedia) {
+      throw AniListAuthorizationError();
+    }
+    final field = kind == AniListKind.anime ? 'animeList' : 'mangaList';
+    // Membership and advanced scores are replaced as entire arrays. Check
+    // the entry alongside the current account options before changing them.
+    const check = r'''
+      MediaList(id:$entry) {
+        id userId mediaId customLists(asArray:false) hiddenFromStatusLists advancedScores
+      }
+    ''';
+    final data = await _query(
+      '''
+        query ${verify == null ? '' : r'($entry:Int!)'} {
+          Viewer {
+            id mediaListOptions {
+              scoreFormat
+              $field { customLists advancedScoring advancedScoringEnabled }
+            }
+          }
+          ${verify == null ? '' : check}
+        }
+      ''',
+      token: token,
+      variables: verify == null ? null : {'entry': verify.id},
+    );
+    final viewer = _node(data['Viewer']);
+    if (viewer['id'] != userId) throw AniListAuthorizationError();
+    final options = _node(viewer['mediaListOptions']);
+    if (scoreFormat != null && options['scoreFormat'] != scoreFormat) {
+      throw LocalizedStateError(
+        '评分制已变更，请刷新账号资料',
+        'Scoring changed. Refresh your account.',
+      );
+    }
+    if (verify != null) {
+      final row = _node(data['MediaList']);
+      // AniList may encode an empty JSON object as []. Never mistake an
+      // unrecognized, non-empty payload for a request to replace every key.
+      bool understood<T>(Object? value) =>
+          value == null ||
+          value is List && value.isEmpty ||
+          value is Map && value.values.every((item) => item is T);
+      final latest = AniListMediaListEntry.fromGraphQl(row);
+      if (row['userId'] != userId ||
+          latest.id != verify.id ||
+          latest.mediaId != verify.mediaId ||
+          !understood<bool>(row['customLists']) ||
+          latest.hiddenFromStatusLists != verify.hiddenFromStatusLists ||
+          latest.customLists.length != verify.customLists.length ||
+          !latest.customLists.containsAll(verify.customLists) ||
+          scoreFormat != null &&
+              (!understood<num>(row['advancedScores']) ||
+                  latest.advancedScores.length !=
+                      verify.advancedScores.length ||
+                  verify.advancedScores.entries.any(
+                    (e) => latest.advancedScores[e.key] != e.value,
+                  ))) {
+        throw LocalizedStateError(
+          '记录已变更，请刷新作品后重试',
+          'This entry changed. Refresh this title and try again.',
+        );
+      }
+    }
+    final settings = _node(options[field]);
+    List<String> names(Object? value) {
+      if (value == null) return const [];
+      if (value is List &&
+          value.every((n) => n is String && n.trim().isNotEmpty) &&
+          value.toSet().length == value.length) {
+        return value.cast<String>();
+      }
+      throw LocalizedStateError(
+        '无法识别列表设置，请在 AniList 确认',
+        'Check your list settings on AniList',
+      );
+    }
+
+    return (
+      lists: names(settings['customLists']),
+      dimensions: settings['advancedScoringEnabled'] == true
+          ? names(settings['advancedScoring'])
+          : const <String>[],
+    );
+  }
+
+  Future<AniListMediaListEntry> saveMediaListEntry({
+    required String token,
+    required int mediaId,
+    AniListMediaListEntry? original,
+    AniListMediaStatus? status,
+    int? progress,
+    int? progressVolumes,
+    double? score,
+    double? viewerScore,
+    bool? isPrivate,
+    String? notes,
+    int? repeat,
+    int? priority,
+    AniListDate? startedAt,
+    AniListDate? completedAt,
+    bool? hiddenFromStatusLists,
+    List<String>? customLists,
+    List<double>? advancedScores,
+  }) async {
+    // Omitted fields must not reset edits made elsewhere. Empty lists, false,
+    // zero and FuzzyDateInput with three nulls are intentional changes.
+    final definitions = <String>[];
+    final arguments = <String>[];
+    final variables = <String, dynamic>{};
+    void add(String field, String type, Object? value, {String? variable}) {
+      if (value == null) return;
+      final key = variable ?? field;
+      definitions.add('\$$key:$type!');
+      arguments.add('$field:\$$key');
+      variables[key] = value;
+    }
+
+    Map<String, int?>? date(AniListDate? value) => value == null
+        ? null
+        : {
+            'year': value.year > 0 ? value.year : null,
+            'month': value.month > 0 ? value.month : null,
+            'day': value.day > 0 ? value.day : null,
+          };
+    final entryId = original?.id;
+    if (mediaId <= 0 ||
+        (original != null &&
+            (original.id <= 0 || original.mediaId != mediaId)) ||
+        (viewerScore != null && score != null) ||
+        (viewerScore != null &&
+            (!viewerScore.isFinite || viewerScore < 0 || viewerScore > 100)) ||
+        (priority != null && (priority < 0 || priority > 255)) ||
+        (progress != null && progress < 0) ||
+        (progressVolumes != null && progressVolumes < 0) ||
+        (repeat != null && (repeat < 0 || repeat > 1000)) ||
+        (advancedScores?.any((s) => !s.isFinite || s < 0 || s > 100) ??
+            false)) {
+      throw LocalizedArgumentError('请检查列表记录', 'Check your list entry');
+    }
+    if (entryId == null) {
+      add('mediaId', 'Int', mediaId, variable: 'id');
+    } else {
+      add('id', 'Int', entryId, variable: 'entryId');
+    }
+    add('status', 'MediaListStatus', status?.apiValue);
+    add('progress', 'Int', progress);
+    add('progressVolumes', 'Int', progressVolumes);
+    // Use the viewer's native scoring system when known. Older locally saved
+    // profiles and non-editor callers still provide a normalized score.
+    if (score != null) {
+      add(
+        'scoreRaw',
+        'Int',
+        (score * 10).round().clamp(0, 100),
+        variable: 'score',
+      );
+    }
+    add('score', 'Float', viewerScore, variable: 'viewerScore');
+    add('private', 'Boolean', isPrivate);
+    add('notes', 'String', notes);
+    add('repeat', 'Int', repeat);
+    add('priority', 'Int', priority);
+    add('startedAt', 'FuzzyDateInput', date(startedAt));
+    add('completedAt', 'FuzzyDateInput', date(completedAt));
+    add('hiddenFromStatusLists', 'Boolean', hiddenFromStatusLists);
+    add('customLists', '[String]', customLists);
+    add('advancedScores', '[Float]', advancedScores);
+    if (original != null && variables.length == 1) return original;
+    final data = await _query(
+      '''
+        mutation (${definitions.join(',')}) {
+          SaveMediaListEntry(${arguments.join(',')}) { $_entryFields }
+        }
+      ''',
+      token: token,
+      variables: variables,
+    );
+    final saved = AniListMediaListEntry.fromGraphQl(
       _node(data['SaveMediaListEntry'], (
         'AniList 同步失败',
         'Could not sync with AniList',
       )),
     );
+    if (saved.mediaId != mediaId ||
+        saved.id <= 0 ||
+        (entryId != null && saved.id != entryId)) {
+      throw LocalizedStateError(
+        '请刷新列表并核对记录',
+        'Refresh your list to check this entry.',
+      );
+    }
+    return saved;
   }
 
   Future<void> deleteMediaListEntry({
@@ -395,22 +656,24 @@ class AniListClient extends _AniListTransport
         MediaListCollection(userId:$user,type:$type,status:$status,chunk:$chunk,
           perChunk:1000,sort:[UPDATED_TIME_DESC, MEDIA_ID]) {
           hasNextChunk
-          lists { status entries {
-            id mediaId status progress score(format:POINT_10_DECIMAL) private updatedAt
-            media { episodes chapters siteUrl isAdult title { english romaji native } coverImage { large medium } }
+          lists { name isCustomList status entries {
+            id mediaId status progress score(format:POINT_10_DECIMAL) viewerScore:score private updatedAt
+            priority progressVolumes hiddenFromStatusLists
+            media { episodes chapters volumes siteUrl isAdult title { userPreferred english romaji native } coverImage { large medium } }
           } }
         }
       }
     ''';
-    Iterable<AniListJson> entries(Object? lists) sync* {
+    Iterable<(AniListJson, String?)> entries(Object? lists) sync* {
       if (lists is! List) return;
       for (final group in lists.whereType<Map>()) {
         final rows = group['entries'];
         if (rows is! List) continue;
+        final name = group['isCustomList'] == true ? group['name'] : null;
         for (final row in rows.whereType<Map>()) {
           final entry = _node(row);
           entry['status'] ??= group['status'] ?? status?.apiValue;
-          yield entry;
+          yield (entry, name is String && name.isNotEmpty ? name : null);
         }
       }
     }
@@ -436,19 +699,31 @@ class AniListClient extends _AniListTransport
       ));
       final more = collection['hasNextChunk'] == true;
       final ids = StringBuffer();
-      for (final entry in entries(collection['lists'])) {
-        if (more) ids.write("${entry['id']}:${entry['updatedAt']},");
+      for (final (entry, group) in entries(collection['lists'])) {
+        if (more) ids.write("${entry['id']}:${entry['updatedAt']}:$group,");
         final media = entry['media'];
         if (media is! Map || media['isAdult'] == true) continue;
         final record = AniListMediaListEntry.fromGraphQl(entry);
         final id = record.mediaId;
         if (id <= 0 ||
             record.id <= 0 ||
-            (status != null && status != record.status) ||
-            (byMedia[id]?.updatedAt ?? -1) >= record.updatedAt) {
+            (status != null && status != record.status)) {
+          continue;
+        }
+        // A title may belong to several custom groups. Read the group name
+        // once per section instead of requesting a full customLists JSON map
+        // for every copy of every row.
+        final old = byMedia[id];
+        final same =
+            old != null &&
+            old.entryId == record.id &&
+            old.updatedAt == record.updatedAt;
+        if (old != null && old.updatedAt >= record.updatedAt) {
+          if (same && group != null) old.customLists.add(group);
           continue;
         }
         final ref = AniListRef.fromGraphQl(kind, _node(media)..['id'] = id);
+        final volumes = media['volumes'];
         final total =
             media[kind == AniListKind.manga ? 'chapters' : 'episodes'];
         byMedia[id] = AniListListItem(
@@ -458,7 +733,13 @@ class AniListClient extends _AniListTransport
           isPrivate: record.isPrivate,
           status: record.status,
           progress: record.progress,
+          progressVolumes: record.progressVolumes,
+          totalVolumes: volumes is int && volumes > 0 ? volumes : null,
+          priority: record.priority,
+          hiddenFromStatusLists: record.hiddenFromStatusLists,
+          customLists: {?group},
           score: record.score,
+          viewerScore: record.viewerScore,
           title: ref.name,
           coverUrl: ref.imageUrl,
           totalEpisodes: total is int && total > 0 ? total : null,

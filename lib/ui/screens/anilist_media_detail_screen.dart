@@ -352,7 +352,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     final entry = controller.aniListSession.entry(media);
     final scheme = context.nouveau.scheme;
     final title =
-        controller.titleLanguage == TitleLanguage.jp &&
+        media.preferredTitle.isEmpty &&
+            controller.titleLanguage == TitleLanguage.jp &&
             media.romajiTitle.isNotEmpty
         ? media.romajiTitle
         : media.bestTitle;

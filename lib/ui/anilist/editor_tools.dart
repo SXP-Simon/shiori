@@ -6,6 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'common.dart';
+import 'private_content.dart';
 import 'rich_text.dart';
 
 /// Formatting controls shared by quick replies, activities and the full editor.
@@ -17,6 +18,7 @@ class AniListEditorTools extends StatelessWidget {
     required this.editor,
     required this.focus,
     this.enabled = true,
+    this.privateMessage = false,
     this.onChanged,
   });
 
@@ -24,6 +26,7 @@ class AniListEditorTools extends StatelessWidget {
   final TextEditingController editor;
   final FocusNode focus;
   final bool enabled;
+  final bool privateMessage;
   final VoidCallback? onChanged;
 
   TextSelection get _range => editor.selection.isValid
@@ -75,7 +78,11 @@ class AniListEditorTools extends StatelessWidget {
           ? context.tr('插入网络图片', 'Insert image')
           : context.tr('插入链接', 'Insert link'),
       titleIcon: image ? Icons.image_outlined : Icons.link_rounded,
-      child: _LinkInput(image: image, initial: initial ?? ''),
+      child: aniListPrivateOverlay(
+        controller.aniListSession,
+        epoch,
+        _LinkInput(image: image, initial: initial ?? ''),
+      ),
     );
     if (!context.mounted ||
         url == null ||
@@ -120,10 +127,14 @@ class AniListEditorTools extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (controller.aniListSession.epoch == epoch)
-              AniListRichText(controller: controller, source: html)
+              AniListRichText(
+                controller: controller,
+                source: html,
+                privateMessage: privateMessage,
+              )
             else
               Text(
-                context.tr(
+                ctx.tr(
                   '账号已变更，请重新打开',
                   'Your account changed. Reopen this page.',
                 ),
@@ -131,7 +142,7 @@ class AniListEditorTools extends StatelessWidget {
             const SizedBox(height: 16),
             NouveauVineButton(
               secondary: true,
-              label: context.tr('返回编辑', 'Back to editor'),
+              label: ctx.tr('返回编辑', 'Back to editor'),
               onPressed: () => Navigator.of(ctx).pop(),
             ),
           ],
@@ -238,6 +249,8 @@ class _LinkInputState extends State<_LinkInput> {
         autofocus: true,
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.done,
+        enableIMEPersonalizedLearning: false,
+        enableSuggestions: false,
         autocorrect: false,
         onSubmitted: (_) => _accept(),
         decoration: InputDecoration(

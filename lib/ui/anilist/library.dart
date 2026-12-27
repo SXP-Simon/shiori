@@ -4,12 +4,15 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 import 'cast.dart';
 import 'common.dart';
 import 'detail_widgets.dart';
 import 'discover.dart';
+import 'favourite_order.dart';
 import 'navigation.dart';
+import 'tracking_score.dart';
 
 class AniListFavourites extends StatefulWidget {
   const AniListFavourites({
@@ -50,11 +53,32 @@ class _AniListFavouritesState extends State<AniListFavourites> {
               widget.refresh,
               mine ? session.favouritesRevision : 0,
             ),
-            header: AniListTabs<AniListKind>(
+            header: Padding(
               padding: EdgeInsets.fromLTRB(inset, 4, inset, 14),
-              values: {...aniListCategories(context)}..remove(AniListKind.user),
-              value: _kind,
-              onChanged: (v) => setState(() => _kind = v),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AniListTabs<AniListKind>(
+                      values: {...aniListCategories(context)}
+                        ..remove(AniListKind.user),
+                      value: _kind,
+                      onChanged: (v) => setState(() => _kind = v),
+                    ),
+                  ),
+                  if (mine)
+                    IconButton.filledTonal(
+                      tooltip: context.tr('调整喜欢顺序', 'Reorder favorites'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.swap_vert_rounded),
+                      onPressed: () => openAniListFavouriteOrder(
+                        context,
+                        controller,
+                        userId: widget.userId,
+                        kind: _kind,
+                      ),
+                    ),
+                ],
+              ),
             ),
             posters: _kind.isMedia,
             columns: !_kind.isMedia,
@@ -100,7 +124,9 @@ class AniListLibrary extends StatefulWidget {
     required this.controller,
     required this.userId,
     this.initialManga = false,
+    this.initialStatus,
     this.onKindChanged,
+    this.onStatusChanged,
     this.bottom = 32,
     this.refresh = 0,
   });
@@ -108,7 +134,9 @@ class AniListLibrary extends StatefulWidget {
   final int userId;
   final double bottom;
   final bool initialManga;
+  final AniListMediaStatus? initialStatus;
   final ValueChanged<AniListKind>? onKindChanged;
+  final ValueChanged<AniListMediaStatus?>? onStatusChanged;
   final int refresh;
 
   @override
@@ -121,7 +149,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
   late AniListKind _kind = _initialKind;
   final _search = TextEditingController();
   String _sort = 'updated';
-  AniListMediaStatus? _filter;
+  late AniListMediaStatus? _filter = widget.initialStatus;
+  (int, String)? _selection;
+  (AppController, int, int)? _opening;
+  String get _group =>
+      _selection?.$1 == controller.aniListSession.epoch ? _selection!.$2 : '';
   final _writing = <(AppController, int, int)>{};
   AppController get controller => widget.controller;
   bool get _mine =>
@@ -136,7 +168,14 @@ class _AniListLibraryState extends State<AniListLibrary> {
         (oldWidget.initialManga != widget.initialManga &&
             _kind != _initialKind)) {
       _kind = _initialKind;
-      _filter = null;
+      _filter = widget.initialStatus;
+      _selection = null;
+      _opening = null;
+      _search.clear();
+    } else if (oldWidget.initialStatus != widget.initialStatus &&
+        _filter != widget.initialStatus) {
+      _filter = widget.initialStatus;
+      _selection = null;
       _search.clear();
     }
   }
@@ -145,6 +184,41 @@ class _AniListLibraryState extends State<AniListLibrary> {
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  Future<void> _edit(AniListListItem item) async {
+    final key = (controller, controller.aniListSession.epoch, item.mediaId);
+    if (!_mine || _opening == key || _writing.contains(key)) return;
+    bool current() =>
+        mounted &&
+        _opening == key &&
+        _mine &&
+        item.kind == _kind &&
+        key.$1 == controller &&
+        key.$2 == controller.aniListSession.epoch &&
+        TickerMode.of(context) &&
+        ModalRoute.isCurrentOf(context) == true;
+    setState(() => _opening = key);
+    try {
+      final media = await controller.anilist.fetchEntryMedia(
+        token: controller.anilistToken,
+        item: item,
+      );
+      if (!mounted || !current()) return;
+      if (controller.aniListSession.entry(media)?.id != item.entryId) {
+        aniListToast(
+          context,
+          context.tr('记录已变更，请刷新列表', 'This entry changed. Refresh the list.'),
+        );
+        return;
+      }
+      setState(() => _opening = null);
+      await showAniListEntrySheet(context, controller, media);
+    } catch (e) {
+      if (mounted && current()) aniListToast(context, aniListError(context, e));
+    } finally {
+      if (mounted && _opening == key) setState(() => _opening = null);
+    }
   }
 
   Future<void> _increment(AniListListItem item) async {
@@ -162,6 +236,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
       final next = item.progress + 1;
       final saved = await controller.syncAniListProgress(
         mediaId: item.mediaId,
+        incrementFrom: item,
         episodeNumber: next,
         totalEpisodes: item.totalEpisodes,
         isPrivate: item.isPrivate || !controller.anilistPublicUpdates,
@@ -188,6 +263,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
     final primary = switch (_sort) {
       'name' => a.title.compareTo(b.title),
       'score' => b.score.compareTo(a.score),
+      'priority' => b.priority.compareTo(a.priority),
       'progress' => b.progress.compareTo(a.progress),
       _ => 0,
     };
@@ -224,9 +300,12 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     setState(() {
                       _kind = v;
                       _filter = null;
+                      _selection = null;
+                      _opening = null;
                       _search.clear();
                     });
                     widget.onKindChanged?.call(v);
+                    widget.onStatusChanged?.call(null);
                   },
                 ),
                 AniListPicker(
@@ -236,6 +315,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     'name': context.tr('按片名', 'Title'),
                     'score': context.tr('按评分', 'Score'),
                     'progress': context.tr('按进度', 'Progress'),
+                    'priority': context.tr('按优先级', 'Priority'),
                   },
                   selected: _sort,
                   onChanged: (v) => setState(() => _sort = v),
@@ -283,17 +363,31 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     final mine = _mine;
                     final counts = <AniListMediaStatus?, int>{};
                     final results = <AniListListItem>[];
+                    final groups = <String>{};
+                    final group = _group;
                     var changed = false;
                     for (final original in items) {
                       final item = mine ? session.listItem(original) : original;
-                      if (item == null ||
+                      if (item == null) continue;
+                      groups.addAll(item.customLists);
+                      if ((group.isNotEmpty &&
+                              !item.customLists.contains(group)) ||
                           (query.isNotEmpty &&
                               !item.title.toLowerCase().contains(query))) {
                         continue;
                       }
                       counts[null] = (counts[null] ?? 0) + 1;
-                      counts[item.status] = (counts[item.status] ?? 0) + 1;
-                      if (_filter != null && item.status != _filter) continue;
+                      // "All" keeps even a hidden entry reachable. Custom
+                      // groups can be narrowed by status independently.
+                      final visible =
+                          !item.hiddenFromStatusLists || group.isNotEmpty;
+                      if (visible) {
+                        counts[item.status] = (counts[item.status] ?? 0) + 1;
+                      }
+                      if (_filter != null &&
+                          (!visible || item.status != _filter)) {
+                        continue;
+                      }
                       if (item.updatedAt != original.updatedAt) changed = true;
                       results.add(item);
                     }
@@ -314,6 +408,23 @@ class _AniListLibraryState extends State<AniListLibrary> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 if (compact) controls,
+                                if (groups.isNotEmpty || group.isNotEmpty)
+                                  AniListTabs<String>(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: inset,
+                                      vertical: 4,
+                                    ),
+                                    values: {
+                                      '': context.tr('全部分组', 'All groups'),
+                                      for (final name in groups) name: name,
+                                      if (group.isNotEmpty) group: group,
+                                    },
+                                    value: group,
+                                    onChanged: (v) => setState(() {
+                                      _selection = (session.epoch, v);
+                                      _opening = null;
+                                    }),
+                                  ),
                                 AniListTabs<AniListMediaStatus?>(
                                   padding: EdgeInsets.symmetric(
                                     horizontal: inset,
@@ -327,7 +438,13 @@ class _AniListLibraryState extends State<AniListLibrary> {
                                       st: '${st.labelFor(_kind, chinese: context.isChinese)} · ${counts[st] ?? 0}',
                                   },
                                   value: _filter,
-                                  onChanged: (v) => setState(() => _filter = v),
+                                  onChanged: (v) {
+                                    setState(() {
+                                      _filter = v;
+                                      _opening = null;
+                                    });
+                                    widget.onStatusChanged?.call(v);
+                                  },
                                 ),
                                 if (results.isEmpty)
                                   Padding(
@@ -380,13 +497,20 @@ class _AniListLibraryState extends State<AniListLibrary> {
     final total = item.totalEpisodes;
     final progress =
         '${item.progress}${total != null ? ' / $total' : ''} $unit';
+    final volumes = item.totalVolumes;
+    final scale = AniListScoreScale.resolve(
+      _mine && item.viewerScore != null
+          ? controller.anilistUser?.scoreFormat
+          : null,
+    );
+    final score = scale == AniListScoreScale.normalized
+        ? item.score
+        : item.viewerScore!;
     final style = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
-    final busy = _writing.contains((
-      controller,
-      controller.aniListSession.epoch,
-      item.mediaId,
-    ));
+    final key = (controller, controller.aniListSession.epoch, item.mediaId);
+    final opening = _opening == key;
+    final busy = opening || _writing.contains(key);
     return AniListPanel(
       // A second tap on the disabled +1 would otherwise open the detail page.
       onTap: busy ? null : () => openAniListRef(context, controller, ref),
@@ -409,7 +533,16 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   [
                     item.status.labelFor(item.kind, chinese: context.isChinese),
                     progress,
-                    if (item.score > 0) '★ ${item.score.toStringAsFixed(1)}',
+                    if (item.kind == AniListKind.manga &&
+                        (item.progressVolumes > 0 || volumes != null))
+                      '${item.progressVolumes}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',
+                    if (score > 0) '★ ${scale.label(context, score)}',
+                    if (item.priority > 0 &&
+                        (_sort == 'priority' ||
+                            item.status == AniListMediaStatus.planning))
+                      '${context.tr('优先级', 'Priority')} ${item.priority}',
+                    if (item.hiddenFromStatusLists)
+                      context.tr('已从常规列表隐藏', 'Hidden from status lists'),
                     if (item.isPrivate) context.tr('私密', 'Private'),
                   ].join(' · '),
                   style: style.labelSmall?.copyWith(
@@ -427,14 +560,31 @@ class _AniListLibraryState extends State<AniListLibrary> {
               ],
             ),
           ),
-          if (_mine &&
-              item.status != AniListMediaStatus.completed &&
-              (total == null || item.progress < total)) ...[
+          if (_mine) ...[
             const SizedBox(width: 6),
-            IconButton.filledTonal(
-              tooltip: context.tr('进度 +1', 'Progress +1'),
-              onPressed: busy ? null : () => _increment(item),
-              icon: const Icon(Icons.add_rounded, size: 19),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: context.tr('编辑记录', 'Edit entry'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: busy ? null : () => _edit(item),
+                  icon: opening
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.edit_note_rounded, size: 21),
+                ),
+                if (item.status != AniListMediaStatus.completed &&
+                    (total == null || item.progress < total))
+                  IconButton.filledTonal(
+                    tooltip: context.tr('进度 +1', 'Progress +1'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: busy ? null : () => _increment(item),
+                    icon: const Icon(Icons.add_rounded, size: 19),
+                  ),
+              ],
             ),
           ],
         ],

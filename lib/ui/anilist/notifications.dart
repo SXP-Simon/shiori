@@ -10,6 +10,8 @@ import 'cast.dart';
 import 'common.dart';
 import 'follow_requests.dart';
 import 'navigation.dart';
+import 'notification_types.dart';
+import 'profile_editor.dart';
 
 class AniListNotificationsScreen extends StatefulWidget {
   const AniListNotificationsScreen({super.key, required this.controller});
@@ -22,36 +24,6 @@ class AniListNotificationsScreen extends StatefulWidget {
 
 class _AniListNotificationsScreenState
     extends State<AniListNotificationsScreen> {
-  static const _types = <String, List<String>>{
-    'social': [
-      'ACTIVITY_REPLY',
-      'ACTIVITY_MESSAGE',
-      'ACTIVITY_MENTION',
-      'ACTIVITY_REPLY_SUBSCRIBED',
-      'THREAD_COMMENT_MENTION',
-      'THREAD_SUBSCRIBED',
-      'THREAD_COMMENT_REPLY',
-    ],
-    'likes': [
-      'ACTIVITY_LIKE',
-      'ACTIVITY_REPLY_LIKE',
-      'THREAD_LIKE',
-      'THREAD_COMMENT_LIKE',
-    ],
-    'following': ['FOLLOWING', 'FOLLOW_REQUEST', 'FOLLOW_REQUEST_ACCEPTED'],
-    'airing': ['AIRING'],
-    'moderation': [
-      'MEDIA_SUBMISSION_UPDATE',
-      'STAFF_SUBMISSION_UPDATE',
-      'CHARACTER_SUBMISSION_UPDATE',
-    ],
-    'titles': [
-      'RELATED_MEDIA_ADDITION',
-      'MEDIA_DATA_CHANGE',
-      'MEDIA_MERGE',
-      'MEDIA_DELETION',
-    ],
-  };
   static const _requests = 'requests';
   String _filter = 'all';
   Object? _markingFor;
@@ -87,6 +59,16 @@ class _AniListNotificationsScreenState
       return AniListPageScaffold(
         title: context.tr('通知', 'Notifications'),
         actions: [
+          if (signedIn)
+            IconButton(
+              tooltip: context.tr('通知偏好', 'Notification settings'),
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: () => openAniListEditor(
+                context,
+                controller,
+                initial: AniListEditTab.notifications,
+              ),
+            ),
           if (signedIn)
             IconButton(
               tooltip: context.tr('全部标为已读', 'Mark all as read'),
@@ -144,7 +126,7 @@ class _AniListNotificationsScreenState
                     load: (page) => controller.anilist.fetchNotifications(
                       token: controller.anilistToken,
                       page: page,
-                      types: _types[filter],
+                      types: aniListNotificationGroups[filter],
                     ),
                     itemBuilder: (context, item) {
                       final target = item.destination;

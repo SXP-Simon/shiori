@@ -6,6 +6,9 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/state/anilist_session.dart';
+
+import 'private_content.dart';
 
 /// A post can specify a pixel width or a percentage. Cap the decoded size as
 /// well as the layout size so a grid of large GIFs does not fill the cache.
@@ -17,6 +20,7 @@ class AniListInlineImage extends StatelessWidget {
     this.alt = '',
     this.centered = false,
     this.preview = false,
+    this.privateSession,
     required this.gallery,
     required this.index,
   });
@@ -25,6 +29,7 @@ class AniListInlineImage extends StatelessWidget {
   final String alt;
   final bool centered;
   final bool preview;
+  final AniListSession? privateSession;
   final List<String> gallery;
   final int index;
 
@@ -67,11 +72,13 @@ class AniListInlineImage extends StatelessWidget {
                 alt,
                 images: gallery,
                 index: index,
+                privateSession: privateSession,
               ),
               child: _Picture(
                 key: ValueKey(url),
                 provider: provider,
                 url: url,
+                privateMessage: privateSession != null,
                 width: w,
                 height: h,
                 fit: BoxFit.contain,
@@ -91,6 +98,7 @@ class _Picture extends StatefulWidget {
     required this.url,
     this.width,
     this.height,
+    this.privateMessage = false,
     required this.fit,
   });
   final ImageProvider provider;
@@ -98,6 +106,7 @@ class _Picture extends StatefulWidget {
   final double? width;
   final double? height;
   final BoxFit fit;
+  final bool privateMessage;
   @override
   State<_Picture> createState() => _PictureState();
 }
@@ -193,12 +202,13 @@ class _PictureState extends State<_Picture> {
                       onPressed: _retry,
                       child: Text(context.tr('重试', 'Retry')),
                     ),
-                    TextButton(
-                      style: buttonStyle,
-                      onPressed: () =>
-                          ShioriShare.openWithFeedback(context, widget.url),
-                      child: Text(context.tr('打开原图', 'Open original')),
-                    ),
+                    if (!widget.privateMessage)
+                      TextButton(
+                        style: buttonStyle,
+                        onPressed: () =>
+                            ShioriShare.openWithFeedback(context, widget.url),
+                        child: Text(context.tr('打开原图', 'Open original')),
+                      ),
                   ],
                 ),
               ],
@@ -216,18 +226,24 @@ Future<void> showAniListImage(
   String name, {
   List<String>? images,
   int index = 0,
+  AniListSession? privateSession,
 }) {
   final gallery = images != null && images.isNotEmpty
       ? List<String>.of(images)
       : [url];
+  final content = _Gallery(
+    images: gallery,
+    initial: index.clamp(0, gallery.length - 1),
+    name: name,
+    privateMessage: privateSession != null,
+  );
+  final epoch = privateSession?.epoch;
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black87,
-    builder: (_) => _Gallery(
-      images: gallery,
-      initial: index.clamp(0, gallery.length - 1),
-      name: name,
-    ),
+    builder: (_) => privateSession == null
+        ? content
+        : aniListPrivateOverlay(privateSession, epoch!, content),
   );
 }
 
@@ -236,10 +252,12 @@ class _Gallery extends StatefulWidget {
     required this.images,
     required this.initial,
     required this.name,
+    required this.privateMessage,
   });
   final List<String> images;
   final int initial;
   final String name;
+  final bool privateMessage;
   @override
   State<_Gallery> createState() => _GalleryState();
 }
@@ -309,8 +327,10 @@ class _GalleryState extends State<_Gallery> {
                       _copied = null;
                     }),
                     itemCount: widget.images.length,
-                    itemBuilder: (_, index) =>
-                        _ZoomPicture(url: widget.images[index]),
+                    itemBuilder: (_, index) => _ZoomPicture(
+                      url: widget.images[index],
+                      privateMessage: widget.privateMessage,
+                    ),
                   ),
                 ),
                 if (multiple && _index > 0)
@@ -331,21 +351,22 @@ class _GalleryState extends State<_Gallery> {
                       icon: const Icon(Icons.chevron_right_rounded),
                     ),
                   ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: IconButton.filledTonal(
-                    tooltip: _copied == _index
-                        ? context.tr('已复制图片链接', 'Image link copied')
-                        : context.tr('复制图片链接', 'Copy image link'),
-                    onPressed: _copy,
-                    icon: Icon(
-                      _copied == _index
-                          ? Icons.done_rounded
-                          : Icons.link_rounded,
+                if (!widget.privateMessage)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: IconButton.filledTonal(
+                      tooltip: _copied == _index
+                          ? context.tr('已复制图片链接', 'Image link copied')
+                          : context.tr('复制图片链接', 'Copy image link'),
+                      onPressed: _copy,
+                      icon: Icon(
+                        _copied == _index
+                            ? Icons.done_rounded
+                            : Icons.link_rounded,
+                      ),
                     ),
                   ),
-                ),
                 Positioned(
                   top: 8,
                   right: 8,
@@ -383,8 +404,9 @@ class _GalleryState extends State<_Gallery> {
 }
 
 class _ZoomPicture extends StatefulWidget {
-  const _ZoomPicture({required this.url});
+  const _ZoomPicture({required this.url, required this.privateMessage});
   final String url;
+  final bool privateMessage;
   @override
   State<_ZoomPicture> createState() => _ZoomPictureState();
 }
@@ -424,6 +446,7 @@ class _ZoomPictureState extends State<_ZoomPicture> {
           policy: ResizeImagePolicy.fit,
         ),
         url: widget.url,
+        privateMessage: widget.privateMessage,
         fit: BoxFit.contain,
       ),
     ),

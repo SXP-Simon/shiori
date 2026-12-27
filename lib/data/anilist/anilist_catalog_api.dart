@@ -286,10 +286,10 @@ mixin _CatalogQueries on _AniListTransport {
     ''';
     final fields = switch (kind) {
       AniListKind.character =>
-        '$basics name { full native alternative alternativeSpoiler }',
+        '$basics name { userPreferred full native alternative alternativeSpoiler }',
       AniListKind.staff =>
         '''
-        $basics name { full native alternative } languageV2 primaryOccupations
+        $basics name { userPreferred full native alternative } languageV2 primaryOccupations
         yearsActive homeTown dateOfDeath { year month day }
         characterMedia(page:1,perPage:1) { edges { id } }
         staffMedia(page:1,perPage:1) { edges { id } }

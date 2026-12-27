@@ -20,6 +20,7 @@ import 'rich_text.dart';
 
 part 'compose.dart';
 part 'discussion.dart';
+part 'messages.dart';
 part 'own_content.dart';
 part 'reviews.dart';
 part 'threads.dart';
@@ -30,12 +31,16 @@ class AniListFeed extends StatefulWidget {
     required this.controller,
     this.mediaId,
     this.userId,
+    this.day,
     this.bottom = 32,
     this.refresh = 0,
   });
   final AppController controller;
   final int? mediaId;
   final int? userId;
+
+  /// UTC day selected in a user's activity calendar.
+  final DateTime? day;
   final double bottom;
   final int refresh;
   @override
@@ -49,15 +54,21 @@ class _AniListFeedState extends State<AniListFeed> {
       : widget.mediaId == null && controller.anilistUser != null
       ? 'personal'
       : 'global';
+  Object? _mailbox;
 
   Future<void> _compose() async {
-    if (!await requireAniListAccount(context, controller) || !mounted) return;
+    final epoch = controller.aniListSession.epoch;
+    if (!await requireAniListAccount(context, controller) ||
+        !mounted ||
+        epoch != controller.aniListSession.epoch) {
+      return;
+    }
     final posted = await showAniListPostActivitySheet(
       context,
       controller,
       defaultText: '',
     );
-    if (posted == true && mounted) {
+    if (posted == true && mounted && epoch == controller.aniListSession.epoch) {
       setState(() => _filter = 'personal');
       aniListToast(
         context,
@@ -76,10 +87,26 @@ class _AniListFeedState extends State<AniListFeed> {
           final inset = aniListInset(box.maxWidth);
           final individual = widget.userId != null;
           final media = widget.mediaId != null;
+          final signedIn = controller.isAniListAuthenticated;
+          final viewer = signedIn ? controller.anilistUser?.id : null;
+          final own =
+              viewer != null && (!individual || widget.userId == viewer);
+          final mailbox = (controller, session.epoch, widget.userId);
+          final mailTabs = {
+            if (widget.day == null && (individual || own)) ...{
+              'messages': own
+                  ? context.tr('收到的留言', 'Inbox')
+                  : context.tr('公开留言', 'Public messages'),
+              if (own) 'sent': context.tr('已发送', 'Sent'),
+            },
+          };
           final options = <String, String>{
             if (individual) ...{
               'user': context.tr('全部动态', 'All activity'),
               'text': context.tr('文字动态', 'Text posts'),
+              ...mailTabs,
+              'anime': context.tr('动画动态', 'Anime updates'),
+              'manga': context.tr('漫画动态', 'Manga updates'),
             } else if (media) ...{
               'global': context.tr('作品动态', 'List updates'),
               'threads': context.tr('讨论串', 'Threads'),
@@ -88,6 +115,7 @@ class _AniListFeedState extends State<AniListFeed> {
                 'personal': context.tr('个人动态', 'Activity'),
               if (controller.isAniListAuthenticated)
                 'following': context.tr('关注', 'Following'),
+              ...mailTabs,
               'global': context.tr('全站广场', 'Global'),
               'text': context.tr('文字动态', 'Text posts'),
               'threads': context.tr('讨论串', 'Threads'),
@@ -95,10 +123,15 @@ class _AniListFeedState extends State<AniListFeed> {
               'recommendations': context.tr('推荐', 'Recommendations'),
             },
           };
-          final filter = options.containsKey(_filter) ? _filter : 'global';
+          final mail = _filter == 'messages' || _filter == 'sent';
+          final filter =
+              options.containsKey(_filter) && (!mail || mailbox == _mailbox)
+              ? _filter
+              : options.keys.first;
+          final messages = filter == 'messages' || filter == 'sent';
           final userId = individual
               ? widget.userId
-              : filter == 'personal'
+              : filter == 'personal' || messages
               ? controller.anilistUser?.id
               : null;
           final token = controller.anilistToken;
@@ -110,11 +143,15 @@ class _AniListFeedState extends State<AniListFeed> {
                   child: AniListTabs<String>(
                     values: options,
                     value: filter,
-                    onChanged: (v) => setState(() => _filter = v),
+                    onChanged: (v) => setState(() {
+                      _filter = v;
+                      _mailbox = mailbox;
+                    }),
                   ),
                 ),
                 if (!individual &&
                     !media &&
+                    !messages &&
                     filter != 'reviews' &&
                     filter != 'recommendations' &&
                     filter != 'threads')
@@ -152,30 +189,48 @@ class _AniListFeedState extends State<AniListFeed> {
                     : AniListPagedView<AniListActivityItem>(
                         skeleton: const AniListSkeleton.post(),
                         requestKey: (
+                          controller,
                           session.epoch,
                           userId,
                           widget.mediaId,
+                          widget.day,
                           filter,
                           session.feedRevision,
                           widget.refresh,
                         ),
                         bottom: widget.bottom,
-                        emptyLabel: context.tr(
-                          '暂无公开动态',
-                          'No public activity yet',
-                        ),
+                        emptyLabel: messages
+                            ? context.tr('暂无留言', 'No messages yet')
+                            : context.tr('暂无公开动态', 'No public activity yet'),
                         load: (page) => controller.aniListSession.refreshFrom(
-                          controller.anilist.fetchActivities(
-                            mediaId: widget.mediaId,
-                            userId: userId,
-                            textOnly: filter == 'text',
-                            following: filter == 'following',
-                            page: page,
-                            token: token,
-                          ),
+                          messages
+                              ? controller.anilist.fetchMessages(
+                                  userId: userId!,
+                                  viewerId: viewer,
+                                  sent: filter == 'sent',
+                                  page: page,
+                                  token: token,
+                                )
+                              : controller.anilist.fetchActivities(
+                                  mediaId: widget.mediaId,
+                                  userId: userId,
+                                  textOnly: filter == 'text',
+                                  listKind: switch (filter) {
+                                    'anime' => AniListKind.anime,
+                                    'manga' => AniListKind.manga,
+                                    _ => null,
+                                  },
+                                  day: widget.day,
+                                  following: filter == 'following',
+                                  page: page,
+                                  token: token,
+                                ),
                         ),
-                        itemBuilder: (context, post) =>
-                            _PostCard(controller: controller, post: post),
+                        itemBuilder: (context, post) => _PostCard(
+                          controller: controller,
+                          post: post,
+                          showPin: widget.day == null,
+                        ),
                       ),
               ),
             ],
@@ -307,6 +362,7 @@ class _PostCard extends StatelessWidget {
     required this.controller,
     required this.post,
     this.expanded = false,
+    this.showPin = true,
     this.reply,
     this.quote,
     this.parent,
@@ -319,6 +375,7 @@ class _PostCard extends StatelessWidget {
   final AppController controller;
   final AniListActivityItem post;
   final bool expanded;
+  final bool showPin;
   final VoidCallback? reply;
   final VoidCallback? quote;
   final AniListRef? parent;
@@ -328,6 +385,58 @@ class _PostCard extends StatelessWidget {
   final String? editedBody;
   final ValueChanged<String?>? onContentChanged;
 
+  Future<void> _share(BuildContext context) async {
+    if (post.isPrivate) return;
+    if (post.kind == 'message') {
+      // A cached public message may have been made private or removed.
+      final epoch = controller.aniListSession.epoch;
+      try {
+        final latest = await controller.anilist.fetchActivity(
+          post.id,
+          token: controller.anilistToken,
+        );
+        if (!context.mounted ||
+            epoch != controller.aniListSession.epoch ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        if (latest.kind != 'message' ||
+            latest.isPrivate ||
+            latest.author?.id != post.author?.id ||
+            latest.recipient?.id != post.recipient?.id) {
+          aniListToast(
+            context,
+            context.tr(
+              '这条留言已变更，无法分享',
+              'This message changed and cannot be shared.',
+            ),
+          );
+          return;
+        }
+      } catch (e) {
+        if (context.mounted && epoch == controller.aniListSession.epoch) {
+          aniListToast(context, aniListError(context, e));
+        }
+        return;
+      }
+    }
+    await shareAniList(
+      context,
+      controller,
+      title: post.subject.isNotEmpty
+          ? post.subject
+          : (context.isChinese
+                ? '${post.author?.name ?? 'AniList'} 的动态'
+                : 'Post by ${post.author?.name ?? 'AniList'}'),
+      url: post.kind == 'message'
+          ? 'https://anilist.co/activity/${post.id}'
+          : post.siteUrl,
+      subject: post.isThread
+          ? context.tr('讨论', 'Discussion')
+          : context.tr('动态', 'Activity'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -335,6 +444,7 @@ class _PostCard extends StatelessWidget {
     final root = post.kind != 'reply' && post.kind != 'comment';
     final body = editedBody ?? post.summaryFor(chinese: context.isChinese);
     final canManage =
+        (root || reply != null) &&
         controller.isAniListAuthenticated &&
         controller.anilist.canManageOwnContent(
           userId: controller.anilistUser?.id,
@@ -375,6 +485,31 @@ class _PostCard extends StatelessWidget {
                   )
                 : null,
           ),
+          if (post.kind == 'message') ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                NouveauFactPill(
+                  label: post.isPrivate
+                      ? context.tr('私密留言', 'Private message')
+                      : context.tr('公开留言', 'Public message'),
+                ),
+                if (post.recipient case final recipient?)
+                  PrismPress(
+                    onTap: () => openAniListRef(context, controller, recipient),
+                    child: Text(
+                      context.isChinese
+                          ? '给 @${recipient.name}'
+                          : 'To @${recipient.name}',
+                      style: text.labelMedium?.copyWith(color: scheme.primary),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           if (parent case final author?) ...[
             const SizedBox(height: 6),
             PrismPress(
@@ -459,6 +594,7 @@ class _PostCard extends StatelessWidget {
               controller: controller,
               source: body,
               preview: !expanded,
+              privateMessage: post.isPrivate || discussion?.isPrivate == true,
             ),
           ],
           const SizedBox(height: 4),
@@ -510,25 +646,21 @@ class _PostCard extends StatelessWidget {
               if (post.isLocked)
                 NouveauFactPill(label: context.tr('已锁定', 'Locked')),
               ?subscription,
-              if (post.isPrivate)
-                NouveauFactPill(label: context.tr('私密留言', 'Private message')),
+              if (showPin &&
+                  post.canPin(controller.anilistUser?.id) &&
+                  controller.isAniListAuthenticated)
+                _PinActivityButton(
+                  key: ValueKey((controller.aniListSession.epoch, post.id)),
+                  controller: controller,
+                  post: post,
+                )
+              else if (showPin && post.isPinned)
+                NouveauFactPill(label: context.tr('已置顶', 'Pinned')),
               if (root && !post.isPrivate)
                 IconButton(
                   tooltip: context.tr('分享', 'Share'),
                   icon: const Icon(Icons.share_outlined, size: 18),
-                  onPressed: () => shareAniList(
-                    context,
-                    controller,
-                    title: post.subject.isNotEmpty
-                        ? post.subject
-                        : (context.isChinese
-                              ? '${post.author?.name ?? 'AniList'} 的动态'
-                              : 'Post by ${post.author?.name ?? 'AniList'}'),
-                    url: post.siteUrl,
-                    subject: post.isThread
-                        ? context.tr('讨论', 'Discussion')
-                        : context.tr('动态', 'Activity'),
-                  ),
+                  onPressed: () => _share(context),
                 ),
             ],
           ),
@@ -544,35 +676,57 @@ class _Reaction extends StatelessWidget {
   final AniListActivityItem post;
 
   Future<void> _toggle(BuildContext context) async {
-    if (!await requireAniListAccount(context, controller) || !context.mounted) {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
+    if (!await requireAniListAccount(context, controller) ||
+        !context.mounted ||
+        epoch != session.epoch) {
       return;
     }
     try {
-      await controller.aniListSession.toggleLike(controller.anilistToken, post);
+      await session.toggleLike(controller.anilistToken, post);
     } catch (e) {
-      if (context.mounted) aniListToast(context, aniListError(context, e));
+      if (context.mounted && epoch == session.epoch) {
+        aniListToast(context, aniListError(context, e));
+      }
     }
   }
 
-  void _likes(BuildContext context) => pushAniListPage(
-    context,
-    AniListPageScaffold(
-      title: context.tr('点赞用户', 'Likes'),
-      child: AniListPagedView<AniListRef>(
-        requestKey: (post.likeType, post.id),
-        columns: true,
-        emptyLabel: context.tr('暂时没有点赞', 'No likes yet'),
-        load: (page) => controller.anilist.fetchLikes(
-          id: post.id,
-          type: post.likeType,
-          page: page,
-          token: controller.anilistToken,
+  void _likes(BuildContext context) {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
+    final token = controller.anilistToken;
+    pushAniListPage(
+      context,
+      AniListPageScaffold(
+        title: context.tr('点赞用户', 'Likes'),
+        child: ListenableBuilder(
+          listenable: session,
+          builder: (context, list) => epoch == session.epoch
+              ? list!
+              : NouveauCrestEmptyState(
+                  title: context.tr(
+                    '账号已变更，请重新打开',
+                    'Your account changed. Reopen this page.',
+                  ),
+                ),
+          child: AniListPagedView<AniListRef>(
+            requestKey: (post.likeType, post.id),
+            columns: true,
+            emptyLabel: context.tr('暂时没有点赞', 'No likes yet'),
+            load: (page) => controller.anilist.fetchLikes(
+              id: post.id,
+              type: post.likeType,
+              page: page,
+              token: token,
+            ),
+            itemBuilder: (context, user) =>
+                AniListCreditCard(controller: controller, primary: user),
+          ),
         ),
-        itemBuilder: (context, user) =>
-            AniListCreditCard(controller: controller, primary: user),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

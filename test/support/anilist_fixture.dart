@@ -31,14 +31,12 @@ class AniListFixture {
               Response<dynamic>(
                 requestOptions: request,
                 statusCode: status,
-                headers: Headers.fromMap({
-                  'retry-after': ['31'],
-                }),
+                headers: Headers.fromMap(headers),
                 data: {
                   'data': data,
                   if (error != null)
                     'errors': [
-                      {'message': error},
+                      {'message': error, 'status': ?errorStatus},
                     ],
                 },
               ),
@@ -51,6 +49,10 @@ class AniListFixture {
   }
   late final AniListClient client;
   int status = 200;
+  int? errorStatus;
+  Map<String, List<String>> headers = {
+    'retry-after': ['31'],
+  };
   String? error;
   final calls = <RequestOptions>[];
   String get query => calls.last.data['query'] as String;

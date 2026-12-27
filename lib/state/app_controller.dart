@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -138,7 +139,8 @@ class AppController extends ChangeNotifier {
 
     final pIdx = store.loadPaletteIndex();
     // A persisted zero is an explicit choice of Celadon.
-    _palette = pIdx != null && pIdx >= 0 && pIdx < BotanicalPalette.values.length
+    _palette =
+        pIdx != null && pIdx >= 0 && pIdx < BotanicalPalette.values.length
         ? BotanicalPalette.values[pIdx]
         : BotanicalPalette.defaultPalette;
     final tIdx = store.loadThemeModeIndex();
@@ -434,11 +436,25 @@ class AppController extends ChangeNotifier {
     bool? isPrivate,
     int? repeat,
     bool automatic = false,
+    AniListListItem? incrementFrom,
   }) async {
     if (!isAniListAuthenticated || mediaId <= 0) return null;
     return aniListSession.editEntry(mediaId, () async {
       final epoch = aniListSession.epoch;
       final token = _anilistToken;
+      if (incrementFrom != null) {
+        // A tap can wait behind a playback update or an edit. Never apply
+        // +1 to a title a second time or rewind the new progress.
+        final latest = aniListSession.listItem(incrementFrom);
+        if (latest == null ||
+            latest.mediaId != mediaId ||
+            latest.entryId != incrementFrom.entryId ||
+            latest.progress != incrementFrom.progress ||
+            latest.status != incrementFrom.status) {
+          return null;
+        }
+        isPrivate = latest.isPrivate || !_anilistPublicUpdates;
+      }
       if (automatic) {
         if (!_anilistAutoSync || episodeNumber <= 0) return null;
         final media = await anilist.fetchMedia(id: mediaId, token: token);
@@ -500,6 +516,108 @@ class AppController extends ChangeNotifier {
       return saved;
     });
   }
+
+  /// Editor saves share the per-title queue with playback tracking. An edit
+  /// of the notes or dates must not rewind a concurrent progress update.
+  Future<AniListMediaListEntry?> saveAniListDraft({
+    required AniListMediaInfo media,
+    required AniListMediaListEntry? original,
+    required AniListMediaListEntry draft,
+  }) => aniListSession.editEntry(media.id, () async {
+    final epoch = aniListSession.epoch;
+    if (!isAniListAuthenticated) return null;
+    final latest = aniListSession.entry(media);
+    if (media.id != draft.mediaId ||
+        media.id <= 0 ||
+        draft.id != (original?.id ?? 0) ||
+        original?.id != latest?.id ||
+        latest != null &&
+            draft.progress != original?.progress &&
+            latest.progress != original?.progress &&
+            draft.progress < latest.progress) {
+      throw LocalizedStateError(
+        '记录已变更，请重新打开',
+        'This entry changed. Reopen the editor.',
+      );
+    }
+    AniListDate? changedDate(AniListDate? old, AniListDate value) {
+      old ??= const AniListDate();
+      return (old.year, old.month, old.day) ==
+              (value.year, value.month, value.day)
+          ? null
+          : value;
+    }
+
+    final groupsChanged = !setEquals(
+      original?.customLists ?? const <String>{},
+      draft.customLists,
+    );
+    final ratingsChanged = !mapEquals(
+      original?.advancedScores ?? const <String, double>{},
+      draft.advancedScores,
+    );
+    final hiddenChanged =
+        draft.hiddenFromStatusLists !=
+        (original?.hiddenFromStatusLists ?? false);
+    if (groupsChanged || hiddenChanged || ratingsChanged) {
+      final format = anilistUser?.scoreFormat;
+      final confirmed = await anilist.fetchEntryOptions(
+        token: _anilistToken,
+        userId: anilistUser?.id ?? 0,
+        kind: media.kind,
+        verify: original,
+        scoreFormat: ratingsChanged ? format : null,
+      );
+      if (epoch != aniListSession.epoch) return null;
+      if (!draft.customLists.every(confirmed.lists.contains) ||
+          ratingsChanged &&
+              (format == null ||
+                  !listEquals(
+                    confirmed.dimensions,
+                    draft.advancedScores.keys.toList(),
+                  ))) {
+        throw LocalizedStateError(
+          '分组或评分项已变更，请刷新作品后重试',
+          'Lists or scoring categories changed. Refresh this title and try again.',
+        );
+      }
+    }
+    final saved = await anilist.saveMediaListEntry(
+      token: _anilistToken,
+      mediaId: media.id,
+      original: original,
+      status: draft.status == original?.status ? null : draft.status,
+      progress: draft.progress == original?.progress ? null : draft.progress,
+      progressVolumes:
+          !media.isManga ||
+              draft.progressVolumes == (original?.progressVolumes ?? 0)
+          ? null
+          : draft.progressVolumes,
+      score: draft.score == (original?.score ?? 0) ? null : draft.score,
+      viewerScore: draft.viewerScore == original?.viewerScore
+          ? null
+          : draft.viewerScore,
+      isPrivate: draft.isPrivate == original?.isPrivate
+          ? null
+          : draft.isPrivate,
+      notes: draft.notes == (original?.notes ?? '') ? null : draft.notes,
+      repeat: draft.repeat == (original?.repeat ?? 0) ? null : draft.repeat,
+      priority: draft.priority == (original?.priority ?? 0)
+          ? null
+          : draft.priority,
+      startedAt: changedDate(original?.startedAt, draft.startedAt),
+      completedAt: changedDate(original?.completedAt, draft.completedAt),
+      hiddenFromStatusLists: hiddenChanged ? draft.hiddenFromStatusLists : null,
+      customLists: groupsChanged ? draft.customLists.toList() : null,
+      advancedScores: ratingsChanged
+          ? draft.advancedScores.values.toList()
+          : null,
+    );
+    if (epoch != aniListSession.epoch) return null;
+    if (identical(saved, original)) return aniListSession.entry(media);
+    aniListSession.recordEntry(media.id, saved, epoch);
+    return saved;
+  });
 
   Future<void> deleteAniListEntry(AniListMediaListEntry entry) async {
     if (!isAniListAuthenticated || entry.id <= 0) {

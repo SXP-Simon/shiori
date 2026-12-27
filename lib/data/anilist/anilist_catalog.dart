@@ -37,6 +37,7 @@ String _imageUrl(Object? image) {
 String _mediaTitle(Object? title) {
   final titles = _object(title);
   return [
+    titles['userPreferred'],
     titles['english'],
     titles['romaji'],
     titles['native'],
@@ -181,7 +182,11 @@ class AniListRef {
     final name = kind.isMedia
         ? _mediaTitle(title)
         : kind.isPerson
-        ? _string(names['full'] ?? names['native'])
+        ? [
+            names['userPreferred'],
+            names['full'],
+            names['native'],
+          ].map(_string).firstWhere((v) => v.isNotEmpty, orElse: () => '')
         : _string(node['name']);
     final image = kind.isMedia
         ? node['coverImage']

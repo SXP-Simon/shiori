@@ -32,6 +32,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
   final _changes = <AniListLikeKey, String?>{};
   int _revision = 0;
   int? _refreshRepliesAt;
+  (int?, int?, bool)? _messageAudience;
   late int _epoch = controller.aniListSession.epoch;
   AppController get controller => widget.controller;
 
@@ -47,7 +48,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       _revision++;
       _changes[(item.likeType, item.id)] = body;
     });
-    if (item.kind == 'text' &&
+    if ((item.kind == 'text' || item.kind == 'message') &&
         body == null &&
         ModalRoute.of(context)?.isCurrent == true &&
         Navigator.canPop(context)) {
@@ -64,12 +65,14 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       !_deleted(item) || _target == item.id || _children(item).any(_visible);
 
   Future<void> _subscribe(bool current) async {
+    final epoch = controller.aniListSession.epoch;
     if (_subscribing ||
         !await requireAniListAccount(context, controller) ||
-        !mounted) {
+        !mounted ||
+        epoch != controller.aniListSession.epoch ||
+        epoch != _epoch) {
       return;
     }
-    final epoch = controller.aniListSession.epoch;
     setState(() => _subscribing = true);
     try {
       final result = await controller.anilist.subscribe(
@@ -83,7 +86,9 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         if (widget.thread) controller.aniListSession.threadsChanged(epoch);
       }
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(context, e));
+      if (mounted && epoch == controller.aniListSession.epoch) {
+        aniListToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _subscribing = false);
     }
@@ -94,8 +99,15 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
     AniListActivityItem? parent,
     bool quote = false,
   }) async {
-    if (!await requireAniListAccount(context, controller) || !mounted) return;
     final epoch = controller.aniListSession.epoch;
+    if (!await requireAniListAccount(context, controller) ||
+        !mounted ||
+        epoch != controller.aniListSession.epoch ||
+        epoch != _epoch) {
+      return;
+    }
+    final token = controller.anilistToken;
+    final id = widget.id;
     final source = parent ?? post;
     final name = parent?.author?.name ?? '';
     final author = source.author?.name ?? '';
@@ -116,9 +128,44 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       replyTo: name,
       privateMessage: post.isPrivate,
       send: (message) async {
+        if (!mounted ||
+            epoch != controller.aniListSession.epoch ||
+            widget.id != id) {
+          throw LocalizedStateError(
+            '账号已变更，请重新打开',
+            'Your account changed. Reopen this page.',
+          );
+        }
+        if (post.kind == 'message') {
+          // A message may have become public while the user was typing.
+          // Never quote a private conversation into a changed audience.
+          final latest = await controller.anilist.fetchActivity(
+            id,
+            token: token,
+          );
+          if (latest.kind != 'message' ||
+              latest.isLocked ||
+              latest.isPrivate != post.isPrivate ||
+              latest.author?.id != post.author?.id ||
+              latest.recipient?.id != post.recipient?.id) {
+            throw LocalizedStateError(
+              '留言或可见范围已变更，请重新打开',
+              'The message or its visibility changed. Reopen it before replying.',
+            );
+          }
+        }
+        if (!mounted ||
+            epoch != controller.aniListSession.epoch ||
+            widget.id != id ||
+            token != controller.anilistToken) {
+          throw LocalizedStateError(
+            '账号已变更，请重新打开',
+            'Your account changed. Reopen this page.',
+          );
+        }
         saved = await controller.anilist.postReply(
-          token: controller.anilistToken,
-          id: widget.id,
+          token: token,
+          id: id,
           text: message,
           thread: widget.thread,
           parentId: widget.thread ? parent?.id : null,
@@ -153,10 +200,14 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
 
   Future<AniListActivityItem> _loadPost() async {
     final epoch = controller.aniListSession.epoch;
+    final viewer = controller.isAniListAuthenticated
+        ? controller.anilistUser?.id
+        : null;
     final revision = _revision;
     if (epoch != _epoch) {
       _epoch = epoch;
       _clearPosted();
+      _messageAudience = null;
       _refreshRepliesAt = null;
       _limits.clear();
       _collapsed.clear();
@@ -167,7 +218,26 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       thread: widget.thread,
       token: controller.anilistToken,
     );
+    if (post.isPrivate &&
+        (viewer == null ||
+            (post.recipient != null &&
+                viewer != post.author?.id &&
+                viewer != post.recipient!.id))) {
+      throw LocalizedStateError(
+        '这条留言仅收发双方可见',
+        'This message is only available to the sender and recipient.',
+      );
+    }
     if (mounted && epoch == controller.aniListSession.epoch) {
+      // Never place locally saved private replies under a newly public
+      // message, even if reloading the replies fails.
+      final audience = post.kind == 'message'
+          ? (post.author?.id, post.recipient?.id, post.isPrivate)
+          : null;
+      if (_messageAudience != audience) {
+        _messageAudience = audience;
+        _clearPosted();
+      }
       _subscribed = null;
       if (revision == _revision) {
         _changes.remove((post.likeType, post.id));
@@ -253,7 +323,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
           _PostCard(
             controller: controller,
             post: item,
-            discussion: canReply ? root : null,
+            discussion: root,
             editedBody: _edited(item),
             onContentChanged: (body) => _changed(item, body),
             expanded: true,
@@ -354,7 +424,13 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
           final subscribed = _subscribed ?? post.isSubscribed;
           return AniListPagedView<AniListActivityItem>(
             skeleton: const AniListSkeleton.post(),
-            requestKey: (_target, _newest, controller.aniListSession.epoch),
+            requestKey: (
+              widget.id,
+              _target,
+              _newest,
+              controller.aniListSession.epoch,
+              _messageAudience,
+            ),
             onRefresh: refresh,
             keepHeaderPosition: true,
             emptyLabel: _posted[null]?.any(_visible) == true

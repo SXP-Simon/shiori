@@ -1,6 +1,61 @@
 part of 'community.dart';
 
-/// Long reviews and forum posts need a full, keyboard-resizable page. Short
+Future<bool> _confirmActivityChange({
+  required BuildContext context,
+  required AppController controller,
+  required int epoch,
+  required String title,
+  required String prompt,
+  required String action,
+  required IconData icon,
+  bool destructive = false,
+}) async {
+  bool closed = false;
+  final session = controller.aniListSession;
+  final answer = await showNouveauGlassBottomSheet<bool>(
+    context: context,
+    title: title,
+    titleIcon: icon,
+    titleIconColor: destructive ? context.nouveau.scheme.error : null,
+    child: ListenableBuilder(
+      listenable: session,
+      builder: (sheet, _) {
+        void close(bool value) {
+          if (closed || ModalRoute.of(sheet)?.isCurrent != true) return;
+          closed = true;
+          Navigator.pop(sheet, value);
+        }
+
+        final current = session.epoch == epoch;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (current) ...[
+              Text(prompt),
+              const SizedBox(height: 16),
+              NouveauVineButton(
+                label: action,
+                icon: icon,
+                onPressed: () => close(true),
+              ),
+            ],
+            TextButton(
+              onPressed: () => close(false),
+              child: Text(
+                current
+                    ? sheet.tr('取消', 'Cancel')
+                    : sheet.tr('账号已变更，关闭', 'Account changed. Close'),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  return answer == true && epoch == session.epoch;
+}
+
+/// Reviews, forum posts and messages use a keyboard-resizable page. Short
 /// replies continue to use the lightweight composer in anilist_sheets.dart.
 class _CommunityEditor extends StatefulWidget {
   const _CommunityEditor({
@@ -9,12 +64,14 @@ class _CommunityEditor extends StatefulWidget {
     this.previous,
     this.threadMediaId,
     this.category = '',
+    this.message,
   });
   final AppController controller;
   final AniListRef? reviewMedia;
   final AniListReview? previous;
   final int? threadMediaId;
   final String category;
+  final _MessageTarget? message;
 
   @override
   State<_CommunityEditor> createState() => _CommunityEditorState();
@@ -36,7 +93,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
   @override
   void initState() {
     super.initState();
-    _epoch = controller.aniListSession.epoch;
+    _epoch = widget.message?.epoch ?? controller.aniListSession.epoch;
     controller.aniListSession.addListener(_onSession);
     final old = widget.previous;
     _heading.text = old?.summary ?? '';
@@ -99,7 +156,20 @@ class _CommunityEditorState extends State<_CommunityEditor> {
 
   Future<void> _save() async {
     if (_saving) return;
-    if (_heading.text.trim().isEmpty || _body.text.trim().isEmpty) {
+    final message = widget.message;
+    if (message != null &&
+        (_body.text.trim().runes.length < 2 ||
+            _body.text.runes.length > 10000)) {
+      setState(
+        () => _error = context.tr(
+          '留言长度为 2 至 10000 个字符',
+          'Use 2 to 10,000 characters.',
+        ),
+      );
+      return;
+    }
+    if (message == null &&
+        (_heading.text.trim().isEmpty || _body.text.trim().isEmpty)) {
       setState(
         () => _error = _review
             ? context.tr('请填写摘要和正文', 'Add a summary and a review')
@@ -107,7 +177,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
       );
       return;
     }
-    if (!_review && _category.isEmpty) {
+    if (message == null && !_review && _category.isEmpty) {
       setState(
         () => _error = context.tr('请选择讨论分类', 'Select a thread category'),
       );
@@ -129,7 +199,44 @@ class _CommunityEditorState extends State<_CommunityEditor> {
     });
     try {
       final int id;
-      if (_review) {
+      if (message != null) {
+        _focus.unfocus();
+        final name = message.recipient.name;
+        final confirmed = await _confirmActivityChange(
+          context: context,
+          controller: controller,
+          epoch: _epoch,
+          title: _private
+              ? context.tr('发送私密留言？', 'Send privately?')
+              : context.tr('公开发布留言？', 'Post publicly?'),
+          prompt: context.isChinese
+              ? '给 @$name\n${_visibility(context, _private)}'
+              : 'To @$name\n${_visibility(context, _private)}',
+          action: _private
+              ? context.tr('确认发送', 'Send')
+              : context.tr('确认公开发布', 'Post publicly'),
+          icon: _private ? Icons.lock_outline_rounded : Icons.public_rounded,
+        );
+        bool active() =>
+            mounted &&
+            controller.aniListSession.epoch == _epoch &&
+            controller.anilistUser?.id == message.viewerId &&
+            ModalRoute.of(context)?.isCurrent == true;
+        if (!confirmed || !active()) {
+          if (mounted) setState(() => _saving = false);
+          return;
+        }
+        id = await controller.anilist.sendMessage(
+          token: controller.anilistToken,
+          viewerId: message.viewerId,
+          recipient: message.recipient,
+          isPrivate: _private,
+          text: _body.text,
+          isCurrent: active,
+        );
+        controller.aniListSession.activitiesChanged(_epoch);
+      } else if (_review) {
+        _requireExistingReview(controller, widget.previous);
         final result = await controller.anilist.saveReview(
           token: controller.anilistToken,
           mediaId: widget.reviewMedia!.id,
@@ -158,7 +265,14 @@ class _CommunityEditorState extends State<_CommunityEditor> {
           'Your account changed. Reopen this page.',
         );
       }
-      Navigator.pop(context, id);
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) {
+        // A deep link may have opened while the server accepted this draft.
+        // Close the editor without popping the newly opened page.
+        Navigator.of(context).removeRoute(route, id);
+      } else {
+        Navigator.pop(context, id);
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -186,7 +300,10 @@ class _CommunityEditorState extends State<_CommunityEditor> {
     }
     final theme = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
-    final title = _review
+    final message = widget.message;
+    final title = message != null
+        ? context.tr('写留言', 'New message')
+        : _review
         ? widget.previous == null
               ? context.tr('写长评', 'Write a review')
               : context.tr('编辑长评', 'Edit review')
@@ -207,7 +324,15 @@ class _CommunityEditorState extends State<_CommunityEditor> {
               padding: EdgeInsets.fromLTRB(inset, 10, inset, 36),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                if (_review) ...[
+                if (message != null)
+                  _MessageHeader(
+                    recipient: message.recipient,
+                    private: _private,
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() => _private = value),
+                  )
+                else if (_review) ...[
                   Text(widget.reviewMedia!.name, style: theme.titleMedium),
                   const SizedBox(height: 14),
                 ] else ...[
@@ -237,27 +362,29 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     ),
                   const SizedBox(height: 14),
                 ],
-                NouveauPillFieldSurface(
-                  child: TextField(
-                    key: const ValueKey('anilist-heading'),
-                    controller: _heading,
-                    enabled: !_saving,
-                    onChanged: (_) => setState(() {}),
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      hintText: _review
-                          ? context.tr(
-                              '一句话概括这篇长评',
-                              'Summarize your review in a sentence',
-                            )
-                          : context.tr('讨论标题', 'Thread title'),
-                      border: InputBorder.none,
-                      isDense: true,
-                      filled: false,
+                if (message == null) ...[
+                  NouveauPillFieldSurface(
+                    child: TextField(
+                      key: const ValueKey('anilist-heading'),
+                      controller: _heading,
+                      enabled: !_saving,
+                      onChanged: (_) => setState(() {}),
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        hintText: _review
+                            ? context.tr(
+                                '一句话概括这篇长评',
+                                'Summarize your review in a sentence',
+                              )
+                            : context.tr('讨论标题', 'Thread title'),
+                        border: InputBorder.none,
+                        isDense: true,
+                        filled: false,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
+                  const SizedBox(height: 14),
+                ],
                 NouveauEditorSurface(
                   height: (box.maxHeight * .42).clamp(176.0, 420.0),
                   child: TextField(
@@ -265,6 +392,9 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     controller: _body,
                     focusNode: _focus,
                     enabled: !_saving,
+                    enableIMEPersonalizedLearning: message == null,
+                    enableSuggestions: message == null,
+                    autocorrect: message == null,
                     maxLines: null,
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
@@ -287,12 +417,15 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                   editor: _body,
                   focus: _focus,
                   enabled: !_saving,
+                  privateMessage: message != null && _private,
                   onChanged: () => setState(() {}),
                 ),
                 Text(
-                  (context.isChinese
-                      ? '${_body.text.characters.length} 字符'
-                      : '${_body.text.characters.length} characters'),
+                  message != null
+                      ? '${_body.text.runes.length} / 10000'
+                      : (context.isChinese
+                            ? '${_body.text.characters.length} 字符'
+                            : '${_body.text.characters.length} characters'),
                   style: theme.labelSmall,
                   textAlign: TextAlign.end,
                 ),
@@ -340,11 +473,15 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                 const SizedBox(height: 14),
                 NouveauVineButton(
                   onPressed: _saving ? null : _save,
-                  icon: _review && _private
+                  icon: (_review || message != null) && _private
                       ? Icons.lock_outline_rounded
                       : Icons.send_outlined,
                   label: _saving
                       ? context.tr('保存中…', 'Saving…')
+                      : message != null
+                      ? _private
+                            ? context.tr('发送私密留言', 'Send privately')
+                            : context.tr('公开发布留言', 'Post publicly')
                       : _review
                       ? _private
                             ? context.tr('保存私密长评', 'Save private review')
@@ -356,6 +493,18 @@ class _CommunityEditorState extends State<_CommunityEditor> {
           },
         ),
       ),
+    );
+  }
+}
+
+void _requireExistingReview(AppController controller, AniListReview? review) {
+  if (review == null) return;
+  final session = controller.aniListSession;
+  if (session.isReviewDeleted(review.id) ||
+      session.isDeletingReview(review.id)) {
+    throw LocalizedStateError(
+      '长评已删除或正在删除，请刷新列表',
+      'This review was deleted or is being deleted. Refresh the list.',
     );
   }
 }
@@ -381,6 +530,7 @@ Future<int?> _editReview(
     if (!context.mounted || controller.aniListSession.epoch != epoch) {
       return null;
     }
+    _requireExistingReview(controller, previous);
     if (reviewId != null && previous?.id != reviewId) {
       throw LocalizedStateError(
         '找不到原长评，请刷新后重试',

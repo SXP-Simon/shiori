@@ -7,8 +7,16 @@ const _activityShared =
 const _activityFields =
     '''
   __typename
-  ... on ListActivity { $_activityShared status progress media { $_cardFields } }
-  ... on TextActivity { $_activityShared text(asHtml:true,htmlVersion:2) }
+  ... on ListActivity { $_activityShared isPinned status progress media { $_cardFields } }
+  ... on TextActivity { $_activityShared isPinned text(asHtml:true,htmlVersion:2) }
+''';
+const _messageFields =
+    '''
+  ... on MessageActivity {
+    id replyCount likeCount isLiked isSubscribed isLocked isPrivate siteUrl createdAt
+    recipientId messengerId recipient { $_userFields } messenger { $_userFields }
+    message(asHtml:true,htmlVersion:2)
+  }
 ''';
 const _topicFields =
     '$_activityShared title viewCount categories { id name } mediaCategories { $_cardFields }';
@@ -18,7 +26,7 @@ const _replyFields =
 ''';
 const _reviewFields =
     '''
-  id summary score rating ratingAmount userRating createdAt private
+  id summary score rating ratingAmount userRating createdAt updatedAt private
   user { $_userFields } media { $_cardFields isReviewBlocked }
 ''';
 
@@ -112,10 +120,11 @@ mixin _CommunityQueries on _AniListTransport {
       query (\$id:Int,\$name:String) {
         User(id:\$id, name:\$name) {
           $_userFields bannerImage siteUrl about(asHtml:true,htmlVersion:2)
-          isFollowing isFollower isFollowRequested isLocked
+          isFollowing isFollower isFollowRequested isLocked isBlocked
+          createdAt donatorTier donatorBadge options { profileColor }
           statistics {
             anime { count episodesWatched minutesWatched meanScore genres(limit:8,sort:COUNT_DESC) { genre count } }
-            manga { count chaptersRead meanScore genres(limit:8,sort:COUNT_DESC) { genre count } }
+            manga { count chaptersRead volumesRead meanScore genres(limit:8,sort:COUNT_DESC) { genre count } }
           }
         }
       }
@@ -125,9 +134,11 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': ?id, 'name': ?name?.trim()},
     );
-    return AniListUserProfile.fromGraphQl(
-      _node(data['User'], ('未找到该用户', 'User not found')),
-    );
+    final user = _node(data['User'], ('未找到该用户', 'User not found'));
+    if (id != null && user['id'] != id) {
+      throw LocalizedStateError('无法核对用户资料', 'Could not verify this profile.');
+    }
+    return AniListUserProfile.fromGraphQl(user);
   }
 
   Future<({bool following, bool requested})> toggleFollow({
@@ -181,15 +192,29 @@ mixin _CommunityQueries on _AniListTransport {
     int? mediaId,
     bool following = false,
     bool textOnly = false,
+    AniListKind? listKind,
+    DateTime? day,
     int page = 1,
     String? token,
   }) async {
-    const query =
+    if (listKind != null && (textOnly || !listKind.isMedia)) {
+      throw LocalizedArgumentError('请选择动画或漫画', 'Select anime or manga');
+    }
+    final utc = day?.toUtc();
+    final start = utc == null
+        ? null
+        : DateTime.utc(utc.year, utc.month, utc.day).millisecondsSinceEpoch ~/
+              1000;
+    final sort = userId != null && day == null
+        ? '[PINNED, ID_DESC]'
+        : 'ID_DESC';
+    final query =
         '''
-      query (\$user:Int,\$media:Int,\$following:Boolean,\$page:Int!,\$types:[ActivityType]) {
+      query (\$user:Int,\$media:Int,\$following:Boolean,\$page:Int!,\$types:[ActivityType],\$after:Int,\$before:Int) {
         Page(page:\$page,perPage:20) {
           pageInfo {hasNextPage}
-          activities(userId:\$user,mediaId:\$media,isFollowing:\$following,type_in:\$types,sort:ID_DESC) {
+          activities(userId:\$user,mediaId:\$media,isFollowing:\$following,type_in:\$types,
+            createdAt_greater:\$after,createdAt_lesser:\$before,sort:$sort) {
             $_activityFields
           }
         }
@@ -203,8 +228,14 @@ mixin _CommunityQueries on _AniListTransport {
         'media': ?mediaId,
         'page': page,
         if (following) 'following': true,
+        if (start != null) ...{
+          'after': start - 1,
+          'before': start + Duration.secondsPerDay,
+        },
         'types': textOnly
             ? ['TEXT']
+            : listKind != null
+            ? ['${listKind.type}_LIST']
             : ['ANIME_LIST', 'MANGA_LIST', if (mediaId == null) 'TEXT'],
       },
     );
@@ -214,8 +245,247 @@ mixin _CommunityQueries on _AniListTransport {
       AniListActivityItem.fromGraphQl,
       where: (a) =>
           a['id'] != null &&
+          (a['__typename'] == 'TextActivity' ||
+              a['__typename'] == 'ListActivity') &&
           (a['media'] is! Map || _publicMedia(_node(a['media']))),
     );
+  }
+
+  /// An owner's inbox/outbox is requested explicitly and checked against
+  /// Viewer. Another user's profile never includes the reader's private mail.
+  Future<AniListPage<AniListActivityItem>> fetchMessages({
+    required int userId,
+    int? viewerId,
+    bool sent = false,
+    int page = 1,
+    String? token,
+  }) async {
+    final own =
+        userId == viewerId && userId > 0 && token?.trim().isNotEmpty == true;
+    if (userId <= 0 || (sent && !own)) {
+      throw LocalizedStateError(
+        '仅能查看自己的发件箱',
+        'Only your own sent messages are available.',
+      );
+    }
+    final field = sent ? 'messengerId' : 'userId';
+    final query =
+        '''
+      query (\$id:Int!,\$page:Int!) {
+        ${own ? 'Viewer { id }' : ''}
+        Page(page:\$page,perPage:20) {
+          pageInfo { hasNextPage }
+          activities($field:\$id,type:MESSAGE,sort:ID_DESC) {
+            __typename
+            $_messageFields
+          }
+        }
+      }
+    ''';
+    final data = await _query(
+      query,
+      variables: {'id': userId, 'page': page},
+      token: token,
+    );
+    if (own && _node(data['Viewer'])['id'] != viewerId) {
+      throw LocalizedStateError(
+        '账号已变更，请重新打开',
+        'Your account changed. Reopen this page.',
+      );
+    }
+    return AniListPage.parse(
+      _node(data['Page']),
+      'activities',
+      AniListActivityItem.fromGraphQl,
+      where: (row) {
+        final from = row['messenger'];
+        final to = row['recipient'];
+        return row['__typename'] == 'MessageActivity' &&
+            row['id'] is int &&
+            (row['id'] as int) > 0 &&
+            (row['isPrivate'] == false || (own && row['isPrivate'] == true)) &&
+            row[sent ? 'messengerId' : 'recipientId'] == userId &&
+            row['messengerId'] is int &&
+            (row['messengerId'] as int) > 0 &&
+            from is Map &&
+            from['id'] == row['messengerId'] &&
+            row['recipientId'] is int &&
+            (row['recipientId'] as int) > 0 &&
+            to is Map &&
+            to['id'] == row['recipientId'];
+      },
+    );
+  }
+
+  /// Recheck names as well as IDs. A profile may have been renamed while a
+  /// draft was open, and only the recipient can set who may message them.
+  Future<void> checkMessageRecipient({
+    required String token,
+    required int viewerId,
+    required AniListRef recipient,
+  }) async {
+    if (token.trim().isEmpty ||
+        viewerId <= 0 ||
+        recipient.kind != AniListKind.user ||
+        recipient.id <= 0 ||
+        recipient.id == viewerId ||
+        recipient.name.trim().isEmpty) {
+      throw LocalizedStateError(
+        '请登录并选择其他用户',
+        'Sign in and choose another user.',
+      );
+    }
+    const query = r'''
+      query ($id:Int!) {
+        Viewer { id }
+        User(id:$id) { id name isBlocked isFollower options { restrictMessagesToFollowing } }
+      }
+    ''';
+    final data = await _query(
+      query,
+      token: token,
+      variables: {'id': recipient.id},
+    );
+    final user = _node(data['User']);
+    if (_node(data['Viewer'])['id'] != viewerId ||
+        user['id'] != recipient.id ||
+        user['name'] != recipient.name) {
+      throw LocalizedStateError(
+        '账号或收件人已变更，请重新打开主页',
+        'Your account or the recipient changed. Reopen the profile.',
+      );
+    }
+    if (user['isBlocked'] == true) {
+      throw LocalizedStateError(
+        '无法给已屏蔽的用户留言',
+        'You cannot message a blocked user.',
+      );
+    }
+    final options = user['options'];
+    if (options is Map &&
+        options['restrictMessagesToFollowing'] == true &&
+        user['isFollower'] != true) {
+      throw LocalizedStateError(
+        '对方仅接收自己关注的用户的留言',
+        'They only accept messages from people they follow.',
+      );
+    }
+  }
+
+  Future<int> sendMessage({
+    required String token,
+    required int viewerId,
+    required AniListRef recipient,
+    required String text,
+    required bool isPrivate,
+    required bool Function() isCurrent,
+  }) async {
+    if (text.trim().runes.length < 2 || text.runes.length > 10000) {
+      throw LocalizedArgumentError(
+        '留言长度为 2 至 10000 个字符',
+        'Use 2 to 10,000 characters.',
+      );
+    }
+    await checkMessageRecipient(
+      token: token,
+      viewerId: viewerId,
+      recipient: recipient,
+    );
+    if (!isCurrent()) {
+      throw LocalizedStateError(
+        '账号已变更，请重新打开',
+        'Your account changed. Reopen this page.',
+      );
+    }
+    const query = r'''
+      mutation ($id:Int!, $message:String!, $private:Boolean!) {
+        SaveMessageActivity(recipientId:$id,message:$message,private:$private) {
+          id recipientId messengerId isPrivate
+        }
+      }
+    ''';
+    LocalizedStateError uncertain() => LocalizedStateError(
+      '未能确认发送结果。请先检查“已发送”，避免重复留言。',
+      'Delivery could not be confirmed. Check Sent before trying again.',
+    );
+    final AniListJson data;
+    try {
+      data = await _query(
+        query,
+        token: token,
+        variables: {'id': recipient.id, 'message': text, 'private': isPrivate},
+      );
+    } on AniListAuthorizationError {
+      rethrow;
+    } on LocalizedStateError {
+      // Never reflect submitted private text in a server-supplied error.
+      throw uncertain();
+    }
+    final saved = data['SaveMessageActivity'];
+    if (saved is! Map ||
+        saved['id'] is! int ||
+        (saved['id'] as int) <= 0 ||
+        saved['messengerId'] != viewerId ||
+        saved['recipientId'] != recipient.id ||
+        saved['isPrivate'] != isPrivate) {
+      throw uncertain();
+    }
+    return saved['id'] as int;
+  }
+
+  Future<void> setActivityPinned({
+    required String token,
+    required int viewerId,
+    required AniListActivityItem post,
+    required bool pinned,
+    required bool Function() isCurrent,
+  }) async {
+    if (token.trim().isEmpty || !post.canPin(viewerId)) {
+      throw LocalizedStateError(
+        '仅可置顶自己的公开动态',
+        'Only your own public posts can be pinned.',
+      );
+    }
+    const fields = '''
+      __typename
+      ... on TextActivity { id isPinned isLocked user { id } }
+      ... on ListActivity { id isPinned isLocked user { id } }
+    ''';
+    bool matches(Object? value) =>
+        value is Map &&
+        value['id'] == post.id &&
+        value['__typename'] ==
+            (post.kind == 'list' ? 'ListActivity' : 'TextActivity') &&
+        value['user'] is Map &&
+        value['user']['id'] == viewerId &&
+        value['isLocked'] != true;
+    final before = await _query(
+      'query (\$id:Int!) { Viewer { id } Activity(id:\$id) { $fields } }',
+      token: token,
+      variables: {'id': post.id},
+    );
+    final original = before['Activity'];
+    if (!isCurrent() ||
+        _node(before['Viewer'])['id'] != viewerId ||
+        !matches(original)) {
+      throw LocalizedStateError(
+        '账号或动态已变更，请刷新重试',
+        'Your account or the post changed. Refresh and try again.',
+      );
+    }
+    if (original['isPinned'] == pinned) return;
+    final data = await _query(
+      'mutation (\$id:Int!,\$pinned:Boolean!) { ToggleActivityPin(id:\$id,pinned:\$pinned) { $fields } }',
+      token: token,
+      variables: {'id': post.id, 'pinned': pinned},
+    );
+    final result = data['ToggleActivityPin'];
+    if (!matches(result) || result['isPinned'] != pinned) {
+      throw LocalizedStateError(
+        '未能确认置顶状态，请刷新后检查',
+        'Could not confirm the pin. Refresh to check.',
+      );
+    }
   }
 
   Future<AniListPage<AniListActivityItem>> fetchThreads({
@@ -267,8 +537,7 @@ mixin _CommunityQueries on _AniListTransport {
         query (\$id:Int!) {
           Activity(id:\$id) {
             $_activityFields
-            ... on MessageActivity { id replyCount likeCount isLiked isSubscribed isLocked isPrivate
-              siteUrl createdAt message(asHtml:true,htmlVersion:2) messenger { $_userFields } }
+            $_messageFields
           }
         }
         ''';
@@ -278,8 +547,27 @@ mixin _CommunityQueries on _AniListTransport {
       variables: {'id': id},
     );
     final result = _node(data[thread ? 'Thread' : 'Activity']);
-    if (result['id'] == null) {
+    if (result['id'] != id) {
       throw LocalizedStateError('暂不支持该动态类型', 'Unsupported activity type');
+    }
+    if (result['__typename'] == 'MessageActivity') {
+      if (result['isPrivate'] is! bool ||
+          (result['isPrivate'] == true && (token?.trim().isEmpty ?? true))) {
+        throw LocalizedStateError(
+          '无法确认这条留言的可见范围',
+          'Could not confirm access to this message.',
+        );
+      }
+      for (final field in ['recipient', 'messenger']) {
+        final id = result['${field}Id'];
+        if (result.containsKey('${field}Id') &&
+            (id is! int || id <= 0 || _node(result[field])['id'] != id)) {
+          throw LocalizedStateError(
+            '无法确认留言的收发双方',
+            'Could not confirm the message participants.',
+          );
+        }
+      }
     }
     return AniListActivityItem.fromGraphQl(
       result,
@@ -429,12 +717,17 @@ mixin _CommunityQueries on _AniListTransport {
         post.author?.id != userId ||
         post.id <= 0 ||
         post.isLocked ||
-        post.isPrivate ||
+        (post.isPrivate && post.kind != 'message') ||
         (root != null && (root.id <= 0 || root.isLocked))) {
       return false;
     }
     return switch (post.kind) {
       'text' => root == null,
+      'message' =>
+        root == null &&
+            post.recipient != null &&
+            post.recipient!.id > 0 &&
+            post.recipient!.id != userId,
       'reply' => const {'text', 'list', 'message'}.contains(root?.kind),
       'comment' => root?.isThread == true,
       _ => false,
@@ -464,13 +757,23 @@ mixin _CommunityQueries on _AniListTransport {
         }
       }
     ''';
+    const message = r'''
+      query ($id:Int!) {
+        Viewer { id }
+        Activity(id:$id,type:MESSAGE) {
+          ... on MessageActivity {
+            id user:messenger { id } recipientId isPrivate isLocked text:message(asHtml:false)
+          }
+        }
+      }
+    ''';
     const reply = r'''
       query ($id:Int!, $root:Int!) {
         Viewer { id }
         Activity(id:$root) {
           ... on TextActivity { id isLocked }
           ... on ListActivity { id isLocked }
-          ... on MessageActivity { id isLocked isPrivate }
+          ... on MessageActivity { id isLocked isPrivate messengerId recipientId }
         }
         ActivityReply(id:$id,activityId:$root) {
           id user { id } activityId text(asHtml:false)
@@ -489,6 +792,7 @@ mixin _CommunityQueries on _AniListTransport {
     final data = await _query(
       switch (post.kind) {
         'text' => text,
+        'message' => message,
         'reply' => reply,
         'comment' => comment,
         _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
@@ -506,7 +810,11 @@ mixin _CommunityQueries on _AniListTransport {
       final parent = _node(data[root.isThread ? 'Thread' : 'Activity']);
       if (parent['id'] != root.id ||
           parent['isLocked'] == true ||
-          (root.kind == 'message' && parent['isPrivate'] != root.isPrivate)) {
+          (root.kind == 'message' &&
+              (parent['isPrivate'] != root.isPrivate ||
+                  (root.recipient != null &&
+                      (parent['recipientId'] != root.recipient?.id ||
+                          parent['messengerId'] != root.author?.id))))) {
         throw LocalizedStateError(
           '原帖已锁定或可见范围已更改，请刷新后重试',
           'The original post is locked or its visibility changed. Refresh and try again.',
@@ -536,6 +844,9 @@ mixin _CommunityQueries on _AniListTransport {
     if (item['id'] != post.id ||
         _node(item['user'])['id'] != userId ||
         item['isLocked'] == true ||
+        (post.kind == 'message' &&
+            (item['recipientId'] != post.recipient?.id ||
+                item['isPrivate'] != post.isPrivate)) ||
         (post.kind == 'reply' && item['activityId'] != root?.id) ||
         source is! String) {
       throw LocalizedStateError(
@@ -571,6 +882,13 @@ mixin _CommunityQueries on _AniListTransport {
         }
       }
     ''';
+    const message = r'''
+      mutation ($id:Int!, $recipient:Int!, $private:Boolean!, $text:String!) {
+        result: SaveMessageActivity(id:$id,recipientId:$recipient,private:$private,message:$text) {
+          id user:messenger { id } recipientId isPrivate text:message(asHtml:true,htmlVersion:2)
+        }
+      }
+    ''';
     const reply = r'''
       mutation ($id:Int!, $root:Int!, $text:String!) {
         result: SaveActivityReply(id:$id,activityId:$root,text:$text) {
@@ -585,15 +903,31 @@ mixin _CommunityQueries on _AniListTransport {
         }
       }
     ''';
+    if (post.kind == 'message' &&
+        (text.trim().runes.length < 2 || text.runes.length > 10000)) {
+      throw LocalizedArgumentError(
+        '留言长度为 2 至 10000 个字符',
+        'Use 2 to 10,000 characters.',
+      );
+    }
     final data = await _query(
       switch (post.kind) {
         'text' => activity,
+        'message' => message,
         'reply' => reply,
         'comment' => comment,
         _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
       },
       token: token,
-      variables: {'id': post.id, 'root': ?root?.id, 'text': text},
+      variables: {
+        'id': post.id,
+        'root': ?root?.id,
+        'text': text,
+        if (post.kind == 'message') ...{
+          'recipient': post.recipient!.id,
+          'private': post.isPrivate,
+        },
+      },
     );
     final result = _node(data['result'], (
       '未能确认修改结果，请刷新后检查',
@@ -602,6 +936,9 @@ mixin _CommunityQueries on _AniListTransport {
     final body = result[post.kind == 'comment' ? 'comment' : 'text'];
     if (result['id'] != post.id ||
         _node(result['user'])['id'] != userId ||
+        (post.kind == 'message' &&
+            (result['recipientId'] != post.recipient?.id ||
+                result['isPrivate'] != post.isPrivate)) ||
         (post.kind == 'reply' && result['activityId'] != root?.id) ||
         (post.kind == 'comment' && result['threadId'] != root?.id) ||
         body is! String ||
@@ -627,7 +964,7 @@ mixin _CommunityQueries on _AniListTransport {
       );
     }
     final mutation = switch (post.kind) {
-      'text' => 'DeleteActivity',
+      'text' || 'message' => 'DeleteActivity',
       'reply' => 'DeleteActivityReply',
       'comment' => 'DeleteThreadComment',
       _ => throw LocalizedStateError('暂不支持该内容类型', 'Unsupported content type'),
@@ -775,7 +1112,66 @@ mixin _CommunityQueries on _AniListTransport {
     const query =
         'query (\$id:Int!) { Review(id:\$id) { $_reviewFields body(asHtml:true,htmlVersion:2) } }';
     final data = await _query(query, token: token, variables: {'id': id});
-    return AniListReview.fromGraphQl(_node(data['Review']));
+    final review = AniListReview.fromGraphQl(_node(data['Review']));
+    if (review.id != id || id <= 0) {
+      throw LocalizedStateError('找不到这篇长评', 'Review not found.');
+    }
+    return review;
+  }
+
+  /// AniList accepts only the review ID for deletion. Verify the signed-in
+  /// author, title and exact revision the reader confirmed immediately before
+  /// sending that irreversible mutation.
+  Future<void> deleteReview({
+    required String token,
+    required int viewerId,
+    required AniListReview review,
+    required bool Function() isCurrent,
+  }) async {
+    if (token.trim().isEmpty || !review.canDelete(viewerId) || !isCurrent()) {
+      throw LocalizedStateError(
+        '只能删除自己的长评',
+        'You can only delete your own reviews.',
+      );
+    }
+    const check = r'''
+      query ($id:Int!) {
+        Viewer { id }
+        Review(id:$id) {
+          id userId mediaId updatedAt private summary score body(asHtml:true,htmlVersion:2)
+        }
+      }
+    ''';
+    final variables = {'id': review.id};
+    final data = await _query(check, token: token, variables: variables);
+    final latest = _node(data['Review']);
+    if (_node(data['Viewer'])['id'] != viewerId ||
+        latest['userId'] != viewerId ||
+        latest['id'] != review.id ||
+        latest['mediaId'] != review.media!.id ||
+        latest['updatedAt'] != review.updatedAt ||
+        latest['private'] != review.isPrivate ||
+        latest['score'] != review.score ||
+        latest['summary'] is! String ||
+        (latest['summary'] as String).trim() != review.summary ||
+        latest['body'] is! String ||
+        (latest['body'] as String).trim() != review.body ||
+        !isCurrent()) {
+      throw LocalizedStateError(
+        '账号或长评已变更，请刷新后重新确认',
+        'Your account or review changed. Refresh before confirming again.',
+      );
+    }
+    const mutation =
+        r'mutation ($id:Int!) { DeleteReview(id:$id) { deleted } }';
+    final result = await _query(mutation, token: token, variables: variables);
+    final deleted = result['DeleteReview'];
+    if (deleted is! Map || deleted['deleted'] != true) {
+      throw LocalizedStateError(
+        '未能确认删除结果，请先刷新长评列表',
+        'Deletion could not be confirmed. Refresh the review list first.',
+      );
+    }
   }
 
   Future<AniListReview?> findMyReview({

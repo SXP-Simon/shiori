@@ -26,6 +26,10 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
 
   String get _label => switch (widget.post.kind) {
     'comment' => context.tr('论坛评论', 'forum comment'),
+    'message' =>
+      widget.post.isPrivate
+          ? context.tr('私密留言', 'private message')
+          : context.tr('公开留言', 'public message'),
     'reply' =>
       widget.root?.isPrivate == true
           ? context.tr('私密回复', 'private reply')
@@ -162,7 +166,7 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
           controller,
           defaultText: markdown,
           editTitle: (context.isChinese ? '编辑$label' : 'Edit $label'),
-          privateMessage: root?.isPrivate == true,
+          privateMessage: post.isPrivate || root?.isPrivate == true,
           send: (text) async {
             if (!mounted || !current()) {
               throw LocalizedStateError(
@@ -233,5 +237,108 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
             child: CircularProgressIndicator(strokeWidth: 2),
           )
         : const Icon(Icons.more_horiz_rounded, size: 20),
+  );
+}
+
+class _PinActivityButton extends StatefulWidget {
+  const _PinActivityButton({
+    required super.key,
+    required this.controller,
+    required this.post,
+  });
+
+  final AppController controller;
+  final AniListActivityItem post;
+  @override
+  State<_PinActivityButton> createState() => _PinActivityButtonState();
+}
+
+class _PinActivityButtonState extends State<_PinActivityButton> {
+  bool _busy = false;
+  bool _loading = false;
+  bool? _confirmed;
+  bool get pinned => _confirmed ?? widget.post.isPinned;
+
+  @override
+  void didUpdateWidget(covariant _PinActivityButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.post != widget.post) _confirmed = null;
+  }
+
+  Future<void> _change() async {
+    final controller = widget.controller;
+    final post = widget.post;
+    final viewer = controller.anilistUser?.id;
+    if (_busy || viewer == null || !post.canPin(viewer)) return;
+    final epoch = controller.aniListSession.epoch;
+    final desired = !pinned;
+    bool current() =>
+        mounted &&
+        controller == widget.controller &&
+        controller.aniListSession.epoch == epoch &&
+        post.id == widget.post.id &&
+        controller.anilistUser?.id == viewer &&
+        ModalRoute.of(context)?.isCurrent == true;
+    setState(() => _busy = true);
+    try {
+      final confirmed = await _confirmActivityChange(
+        context: context,
+        controller: controller,
+        epoch: epoch,
+        title: desired
+            ? context.tr('置顶动态？', 'Pin this post?')
+            : context.tr('取消置顶？', 'Unpin this post?'),
+        prompt: desired
+            ? context.tr(
+                '这条动态会出现在你的主页动态顶部，并替换之前的置顶。',
+                'This will replace the pinned post at the top of your profile activity.',
+              )
+            : context.tr(
+                '这条动态会按原来的发布时间排列。',
+                'This post will return to its original position by date.',
+              ),
+        action: desired
+            ? context.tr('确认置顶', 'Pin')
+            : context.tr('取消置顶', 'Unpin'),
+        icon: Icons.push_pin_outlined,
+      );
+      if (!confirmed || !current()) return;
+      setState(() => _loading = true);
+      await controller.anilist.setActivityPinned(
+        token: controller.anilistToken,
+        viewerId: viewer,
+        post: post,
+        pinned: desired,
+        isCurrent: current,
+      );
+      if (current()) setState(() => _confirmed = desired);
+      controller.aniListSession.activitiesChanged(epoch);
+    } catch (e) {
+      if (current() && mounted) aniListToast(context, aniListError(context, e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: pinned
+        ? context.tr('取消置顶', 'Unpin')
+        : context.tr('置顶动态', 'Pin post'),
+    onPressed: _busy ? null : _change,
+    icon: _loading
+        ? const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(
+            pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            size: 18,
+          ),
   );
 }

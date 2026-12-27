@@ -35,6 +35,7 @@ class AniListSession extends ChangeNotifier {
   final _pendingEdits = <int, Future<void>>{};
   final _replyCounts = <AniListLikeKey, int>{};
   final _reviews = <int, AniListReview>{};
+  final _deletedReviews = <int>{};
   final _recommendations = <(int, int), AniListRelatedItem>{};
   final _submitted = <(int, int)>{};
   final _busy = <Object>{};
@@ -50,6 +51,7 @@ class AniListSession extends ChangeNotifier {
     _likes.clear();
     _replyCounts.clear();
     _reviews.clear();
+    _deletedReviews.clear();
     _recommendations.clear();
     _submitted.clear();
     _busy.clear();
@@ -160,9 +162,15 @@ class AniListSession extends ChangeNotifier {
       coverUrl: row.coverUrl,
       siteUrl: row.siteUrl,
       totalEpisodes: row.totalEpisodes,
+      totalVolumes: row.totalVolumes,
       progress: saved.progress,
+      progressVolumes: saved.progressVolumes,
+      hiddenFromStatusLists: saved.hiddenFromStatusLists,
+      priority: saved.priority,
+      customLists: saved.customLists,
       status: saved.status,
       score: saved.score,
+      viewerScore: saved.viewerScore,
       isPrivate: saved.isPrivate,
       updatedAt: saved.updatedAt,
     );
@@ -171,6 +179,8 @@ class AniListSession extends ChangeNotifier {
   int replyCount(AniListActivityItem post) =>
       _replyCounts[(post.likeType, post.id)] ?? post.replyCount;
   AniListReview review(AniListReview value) => _reviews[value.id] ?? value;
+  bool isReviewDeleted(int id) => _deletedReviews.contains(id);
+  bool isDeletingReview(int id) => _busy.contains(('review', id));
   AniListRelatedItem recommendation(int mediaId, AniListRelatedItem item) =>
       _recommendations[(mediaId, item.id)] ?? item;
 
@@ -191,11 +201,31 @@ class AniListSession extends ChangeNotifier {
   }
 
   void recordReview(AniListReview value, int epoch, {bool edited = false}) {
-    if (epoch != _epoch) return;
+    if (epoch != _epoch || isReviewDeleted(value.id)) return;
     _reviews[value.id] = value;
     if (edited) _reviewRevision++;
     notifyListeners();
   }
+
+  // A stale page or a delayed vote must not restore a confirmed deletion.
+  Future<void> deleteReview({
+    required String token,
+    required int viewerId,
+    required AniListReview review,
+    required bool Function() isCurrent,
+  }) => _once(('review', review.id), (epoch) async {
+    if (isReviewDeleted(review.id)) return;
+    await _client.deleteReview(
+      token: token,
+      viewerId: viewerId,
+      review: review,
+      isCurrent: () => epoch == _epoch && isCurrent(),
+    );
+    if (_epoch != epoch) return;
+    _reviews.remove(review.id);
+    _deletedReviews.add(review.id);
+    _reviewRevision++;
+  });
 
   /// An addition can take a while to appear in AniList's ranked connection.
   /// Overlay only successful submissions, never ordinary upvotes or matches.
@@ -269,6 +299,12 @@ class AniListSession extends ChangeNotifier {
         );
         _favouritesRevision++;
       });
+
+  void favouritesReordered(int epoch) {
+    if (epoch != _epoch) return;
+    _favouritesRevision++;
+    notifyListeners();
+  }
 
   Future<void> toggleLike(String token, AniListActivityItem post) =>
       _once((post.likeType, post.id), (current) async {

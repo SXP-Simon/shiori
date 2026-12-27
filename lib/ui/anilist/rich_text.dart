@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_markup.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
 import 'images.dart';
 import 'navigation.dart';
+import 'private_content.dart';
 
 /// A native renderer for AniList posts, bios, reviews and nested replies.
 /// Build text and media separately so text scaling, selection and collapsing
@@ -20,11 +22,13 @@ class AniListRichText extends StatefulWidget {
     required this.source,
     this.preview = false,
     this.expandable = false,
+    this.privateMessage = false,
   });
   final AppController controller;
   final String source;
   final bool preview;
   final bool expandable;
+  final bool privateMessage;
   @override
   State<AniListRichText> createState() => _AniListRichTextState();
 }
@@ -33,6 +37,7 @@ class _AniListRichTextState extends State<AniListRichText> {
   late dom.DocumentFragment _document;
   final _gestures = <dom.Node, TapGestureRecognizer>{};
   final _shown = <dom.Node>{};
+  Set<String>? _approvedImages;
   bool _expanded = false;
 
   @override
@@ -45,12 +50,15 @@ class _AniListRichTextState extends State<AniListRichText> {
     _document = parseAniListMarkup(widget.source);
     _expanded = false;
     _shown.clear();
+    _approvedImages = null;
   }
 
   @override
   void didUpdateWidget(covariant AniListRichText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.source != widget.source) {
+    if (oldWidget.source != widget.source ||
+        oldWidget.privateMessage != widget.privateMessage ||
+        oldWidget.controller != widget.controller) {
       _clearGestures();
       _parse();
     }
@@ -68,6 +76,84 @@ class _AniListRichTextState extends State<AniListRichText> {
     _clearGestures();
     super.dispose();
   }
+
+  Future<void> _openLink(String url) async {
+    final controller = widget.controller;
+    if (widget.privateMessage &&
+        AniListLink.parse(url, relative: true) == null) {
+      final session = controller.aniListSession;
+      final epoch = session.epoch;
+      final destination = Uri.parse(url).origin;
+      void close(BuildContext sheet, bool open) {
+        if (ModalRoute.of(sheet)?.isCurrent == true) Navigator.pop(sheet, open);
+      }
+
+      final approved = await showNouveauGlassBottomSheet<bool>(
+        context: context,
+        title: context.tr('前往外部网站？', 'Open external website?'),
+        titleIcon: Icons.open_in_new_rounded,
+        child: aniListPrivateOverlay(
+          session,
+          epoch,
+          Builder(
+            builder: (sheet) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Present the actual origin, never the sender's link label
+                // or a truncated hostname. Do not display sensitive queries.
+                Text(destination, textDirection: TextDirection.ltr),
+                const SizedBox(height: 16),
+                NouveauVineButton(
+                  label: sheet.tr('打开链接', 'Open link'),
+                  onPressed: () => close(sheet, true),
+                ),
+                TextButton(
+                  onPressed: () => close(sheet, false),
+                  child: Text(sheet.tr('取消', 'Cancel')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted ||
+          approved != true ||
+          epoch != session.epoch ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+    }
+    await openAniListUrl(context, controller, url);
+  }
+
+  Widget _imagePrompt(String url) => OutlinedButton(
+    onPressed: () => setState(() => (_approvedImages ??= {}).add(url)),
+    style: OutlinedButton.styleFrom(
+      alignment: Alignment.centerLeft,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.image_outlined, size: 18),
+            const SizedBox(width: 8),
+            Expanded(child: Text(context.tr('加载外部图片', 'Load external image'))),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          Uri.parse(url).origin,
+          textDirection: TextDirection.ltr,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: context.nouveau.scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    ),
+  );
 
   List<_Block> _blocks(BuildContext context) {
     final scheme = context.nouveau.scheme;
@@ -141,7 +227,7 @@ class _AniListRichTextState extends State<AniListRichText> {
         caption,
         style.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
         target: node,
-        tap: () => openAniListUrl(context, widget.controller, url),
+        tap: () => _openLink(url),
       );
     }
 
@@ -407,18 +493,28 @@ class _AniListRichTextState extends State<AniListRichText> {
               exceeds = true;
               if (!_expanded) continue;
             }
-            final number = gallery.length;
-            gallery.add(pic.url);
-            child = AniListInlineImage(
-              key: ValueKey((index, pic.url)),
-              url: pic.url,
-              alt: pic.alt,
-              width: pic.width,
-              gallery: gallery,
-              index: number,
-              preview: widget.preview && !_expanded,
-              centered: block.centered,
-            );
+            if (widget.privateMessage &&
+                _approvedImages?.contains(pic.url) != true) {
+              child = _imagePrompt(pic.url);
+            } else {
+              // Only approved images enter the gallery. PageView can preload
+              // neighbours, so guarding the inline widget alone is not enough.
+              final number = gallery.length;
+              gallery.add(pic.url);
+              child = AniListInlineImage(
+                key: ValueKey((index, pic.url)),
+                url: pic.url,
+                alt: pic.alt,
+                width: pic.width,
+                gallery: gallery,
+                index: number,
+                preview: widget.preview && !_expanded,
+                centered: block.centered,
+                privateSession: widget.privateMessage
+                    ? widget.controller.aniListSession
+                    : null,
+              );
+            }
           } else if (block.divider) {
             if (collapsible && !_expanded && remaining <= 0) continue;
             child = Divider(height: 10, color: context.nouveau.hairline);

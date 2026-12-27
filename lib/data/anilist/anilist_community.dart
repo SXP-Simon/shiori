@@ -24,6 +24,8 @@ class AniListActivityItem {
     this.subject = '',
     this.media,
     this.author,
+    this.recipient,
+    this.isPinned = false,
     this.likeCount = 0,
     this.replyCount = 0,
     this.isLiked = false,
@@ -47,6 +49,8 @@ class AniListActivityItem {
   final String subject;
   final AniListRef? media;
   final AniListRef? author;
+  final AniListRef? recipient;
+  final bool isPinned;
   final int likeCount;
   final int replyCount;
   final bool isLiked;
@@ -61,6 +65,15 @@ class AniListActivityItem {
   final int viewCount;
 
   bool get isThread => kind == 'thread';
+  bool canPin(int? viewerId) =>
+      viewerId != null &&
+      viewerId > 0 &&
+      id > 0 &&
+      author?.id == viewerId &&
+      (kind == 'list' || kind == 'text') &&
+      !isPrivate &&
+      !isLocked;
+
   AniListLikeType get likeType => switch (kind) {
     'thread' => AniListLikeType.thread,
     'comment' => AniListLikeType.comment,
@@ -84,7 +97,8 @@ class AniListActivityItem {
           _ => 'text',
         };
     final media = _object(data['media']);
-    final user = _object(data['user'] ?? data['messenger']);
+    final user = _object(type == 'message' ? data['messenger'] : data['user']);
+    final recipient = _object(data['recipient']);
     final id = _asInt(data['id']);
     final status = _string(data['status']);
     final progress = _string(data['progress']);
@@ -111,17 +125,18 @@ class AniListActivityItem {
       englishSummary: type == 'list' && original.isNotEmpty
           ? original[0].toUpperCase() + original.substring(1)
           : null,
-      summary: type == 'list'
-          ? listSummary
-          : _string(
-              data['text'] ??
-                  data['body'] ??
-                  data['comment'] ??
-                  data['message'],
-            ),
+      summary: switch (type) {
+        'list' => listSummary,
+        'message' => _string(data['message']),
+        _ => _string(data['text'] ?? data['body'] ?? data['comment']),
+      },
       author: _asInt(user['id']) > 0
           ? AniListRef.fromGraphQl(AniListKind.user, user)
           : null,
+      recipient: type == 'message' && _asInt(recipient['id']) > 0
+          ? AniListRef.fromGraphQl(AniListKind.user, recipient)
+          : null,
+      isPinned: data['isPinned'] == true,
       media: _asInt(media['id']) > 0 && media['isAdult'] != true
           ? AniListRef.fromGraphQl(AniListKind.media(media['type']), media)
           : null,
@@ -304,6 +319,7 @@ class AniListReview {
     required this.ratingAmount,
     required this.userRating,
     required this.createdAt,
+    this.updatedAt = 0,
     this.isPrivate = false,
     this.rawBody = '',
     this.reviewBlocked = false,
@@ -319,11 +335,23 @@ class AniListReview {
   final int ratingAmount;
   final String userRating;
   final int createdAt;
+  final int updatedAt;
   final bool isPrivate;
   final String rawBody;
   final bool reviewBlocked;
   final AniListRef? media;
   final AniListRef? author;
+
+  bool canDelete(int? viewerId) =>
+      viewerId != null &&
+      viewerId > 0 &&
+      author?.id == viewerId &&
+      id > 0 &&
+      updatedAt > 0 &&
+      media != null &&
+      media!.kind.isMedia &&
+      media!.id > 0 &&
+      body.isNotEmpty;
 
   factory AniListReview.fromGraphQl(AniListJson data) {
     final media = _object(data['media']);
@@ -339,6 +367,7 @@ class AniListReview {
       ratingAmount: _asInt(data['ratingAmount']),
       userRating: _string(data['userRating'] ?? 'NO_VOTE'),
       createdAt: _asInt(data['createdAt']),
+      updatedAt: _asInt(data['updatedAt']),
       media: media.isNotEmpty && media['isAdult'] != true
           ? AniListRef.fromGraphQl(AniListKind.media(media['type']), media)
           : null,
@@ -357,8 +386,13 @@ class AniListUserProfile {
     required this.isFollower,
     required this.requested,
     required this.isLocked,
+    this.isBlocked = false,
+    this.createdAt = 0,
+    this.profileColor = '',
+    this.badge = '',
     required this.mangaCount,
     required this.chapters,
+    this.volumes = 0,
     required this.mangaScore,
     required this.animeGenres,
     required this.mangaGenres,
@@ -370,8 +404,13 @@ class AniListUserProfile {
   final bool isFollower;
   final bool requested;
   final bool isLocked;
+  final bool isBlocked;
+  final int createdAt;
+  final String profileColor;
+  final String badge;
   final int mangaCount;
   final int chapters;
+  final int volumes;
   final double mangaScore;
   final Map<String, int> animeGenres;
   final Map<String, int> mangaGenres;
@@ -390,8 +429,15 @@ class AniListUserProfile {
       isFollower: data['isFollower'] == true,
       requested: data['isFollowRequested'] == true,
       isLocked: data['isLocked'] == true,
+      isBlocked: data['isBlocked'] == true,
+      createdAt: _asInt(data['createdAt']),
+      profileColor: _string(_object(data['options'])['profileColor']),
+      badge: _asInt(data['donatorTier']) > 0
+          ? _string(data['donatorBadge'])
+          : '',
       mangaCount: _asInt(manga['count']),
       chapters: _asInt(manga['chaptersRead']),
+      volumes: _asInt(manga['volumesRead']),
       mangaScore: _asDouble(manga['meanScore']),
       animeGenres: genres('anime'),
       mangaGenres: genres('manga'),

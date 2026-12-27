@@ -15,6 +15,7 @@ enum AniListFollowAction {
   approve('接受申请', 'Accept request', Icons.person_add_alt_rounded),
   decline('拒绝申请', 'Decline request', Icons.person_off_outlined),
   cancel('撤回申请', 'Withdraw request', Icons.undo_rounded),
+  remove('移除关注者', 'Remove follower', Icons.person_off_outlined),
   unfollow('取消关注', 'Unfollow', Icons.person_remove_outlined);
 
   const AniListFollowAction(this._zh, this._en, this.icon);
@@ -51,6 +52,10 @@ Future<void> showAniListFollowAction({
       (context.isChinese
           ? '撤回你发给 $name 的关注申请？'
           : 'Withdraw your request to follow $name?'),
+    AniListFollowAction.remove =>
+      context.isChinese
+          ? '将 $name 从你的关注者中移除？你对对方的关注不会改变。'
+          : 'Remove $name from your followers? This keeps your own follows unchanged.',
     AniListFollowAction.unfollow =>
       (context.isChinese ? '不再关注 $name？' : 'Unfollow $name?'),
   };

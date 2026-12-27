@@ -11,11 +11,12 @@ import 'catalog.dart';
 import 'common.dart';
 import 'community.dart';
 import 'detail_widgets.dart';
-import 'discover.dart';
 import 'follow_requests.dart';
 import 'library.dart';
-import 'navigation.dart';
+import 'profile_editor.dart';
+import 'profile_identity.dart';
 import 'rich_text.dart';
+import 'user_stats.dart';
 
 enum _Connections { following, followers, mutual, received, sent }
 
@@ -25,10 +26,12 @@ class AniListUserScreen extends StatefulWidget {
     required this.controller,
     required this.initial,
     this.section = '',
+    this.initialStats,
   });
   final AppController controller;
   final AniListRef initial;
   final String section;
+  final AniListStatsSelection? initialStats;
   @override
   State<AniListUserScreen> createState() => _AniListUserScreenState();
 }
@@ -54,7 +57,11 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
   };
   late String _section = _initialSection;
   late bool _manga = widget.section == 'mangalist';
+  late AniListStatsSelection? _stats = widget.initialStats;
   _Connections _connections = _Connections.following;
+  int _followersRevision = 0;
+  String? _loadedName;
+  String get _name => _loadedName ?? widget.initial.name;
   Object? _followingFor;
   Object? _verifyToggleFor;
   ({bool following, bool requested})? _followState;
@@ -68,10 +75,17 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != controller ||
         oldWidget.initial.id != widget.initial.id ||
+        oldWidget.initial.name != widget.initial.name) {
+      _loadedName = null;
+    }
+    if (oldWidget.controller != controller ||
+        oldWidget.initial.id != widget.initial.id ||
         oldWidget.initial.name != widget.initial.name ||
-        oldWidget.section != widget.section) {
+        oldWidget.section != widget.section ||
+        oldWidget.initialStats != widget.initialStats) {
       _section = _initialSection;
       _manga = widget.section == 'mangalist';
+      _stats = widget.initialStats;
       _connections = _Connections.following;
       _verifyToggleFor = null;
       _followState = null;
@@ -84,11 +98,11 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
   }
 
   String get _shareUrl {
-    final url = widget.initial.siteUrl;
+    final url = 'https://anilist.co/user/${Uri.encodeComponent(_name)}';
     return switch (_section) {
       'animelist' => _manga ? '$url/mangalist' : '$url/animelist',
+      'stats' => '$url/${_stats?.sitePath ?? 'stats'}',
       'favorites' ||
-      'stats' ||
       'social' ||
       'reviews' ||
       'recommendations' => '$url/$_section',
@@ -185,21 +199,22 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
   Widget _tabs(BuildContext context, double inset) => AniListTabs<String>(
     values: _sections(context.appLanguage),
     value: _section,
-    segmented: true,
+    // Equal-width English segments would be as wide as “Recommendations”.
+    segmented: context.isChinese,
     padding: EdgeInsets.fromLTRB(inset, 4, inset, 12),
     onChanged: _select,
   );
 
   @override
   Widget build(BuildContext context) => AniListPageScaffold(
-    title: widget.initial.name,
+    title: _name,
     actions: [
       IconButton(
         tooltip: context.tr('分享主页', 'Share profile'),
         onPressed: () => shareAniList(
           context,
           controller,
-          title: widget.initial.name,
+          title: _name,
           url: _shareUrl,
           subject: context.tr('主页', 'Profile'),
         ),
@@ -306,8 +321,12 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           name: initial.id > 0 ? null : initial.name,
           token: controller.anilistToken,
         );
-        if (mounted && target == _target && before == _followState) {
-          _followState = null;
+        if (mounted && target == _target) {
+          if (before == _followState) _followState = null;
+          // A link can have an obsolete name or be a case-insensitive lookup.
+          if (data.user.name.isNotEmpty && data.user.name != _name) {
+            setState(() => _loadedName = data.user.name);
+          }
         }
         return data;
       },
@@ -340,6 +359,12 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
                   'reviews' => AniListReviews(
                     controller: controller,
                     userId: id,
+                  ),
+                  'stats' => AniListUserStats(
+                    controller: controller,
+                    profile: profile,
+                    initial: _stats,
+                    onChanged: (selection) => _stats = selection,
                   ),
                   'social' => _social(id, inset),
                   _ => _overview(context, profile, refresh, inset),
@@ -384,7 +409,13 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       );
     }
     return AniListPagedView<AniListRef>(
-      requestKey: (id, controller.aniListSession.epoch, selected),
+      requestKey: (
+        controller,
+        id,
+        controller.aniListSession.epoch,
+        selected,
+        _followersRevision,
+      ),
       columns: true,
       header: tabs,
       load: (page) => selected == _Connections.mutual
@@ -399,15 +430,58 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
               page: page,
               token: controller.anilistToken,
             ),
-      itemBuilder: (context, ref) =>
-          AniListCreditCard(controller: controller, primary: ref),
+      itemBuilder: (context, ref) {
+        final card = AniListCreditCard(controller: controller, primary: ref);
+        if (!self ||
+            selected != _Connections.followers ||
+            ref.id <= 0 ||
+            ref.id == id) {
+          return card;
+        }
+        final target = _target;
+        return Row(
+          children: [
+            Expanded(child: card),
+            IconButton(
+              tooltip: context.isChinese
+                  ? '移除关注者 ${ref.name}'
+                  : 'Remove follower ${ref.name}',
+              icon: const Icon(Icons.person_off_outlined),
+              onPressed: () => showAniListFollowAction(
+                context: context,
+                controller: controller,
+                user: ref,
+                action: AniListFollowAction.remove,
+                submit: (_) async {
+                  if (!mounted ||
+                      target != _target ||
+                      id != controller.anilistUser?.id ||
+                      !controller.isAniListAuthenticated) {
+                    throw LocalizedStateError(
+                      '账号已变更，请重新打开',
+                      'Your account changed. Reopen this page.',
+                    );
+                  }
+                  await controller.anilist.removeFollower(
+                    token: controller.anilistToken,
+                    viewerId: id,
+                    userId: ref.id,
+                  );
+                  if (mounted && target == _target) {
+                    setState(() => _followersRevision++);
+                  }
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
   Widget _relationship(AniListRef user, AniListUserProfile profile) {
-    if (controller.isAniListAuthenticated &&
-        user.id == controller.anilistUser?.id) {
-      return NouveauFactPill(label: context.tr('我的主页', 'My profile'));
+    if (profile.isBlocked) {
+      return NouveauFactPill(label: context.tr('已屏蔽', 'Blocked'));
     }
     final target = _target;
     final following = _followState?.following ?? profile.isFollowing;
@@ -455,6 +529,8 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
               AniListFollowAction.send,
             ),
         ],
+        if (controller.isAniListAuthenticated)
+          AniListMessageButton(controller: controller, recipient: user),
         if (profile.isFollower)
           NouveauFactPill(label: context.tr('关注了你', 'Follows you')),
       ],
@@ -468,24 +544,11 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     double inset,
   ) {
     final user = profile.user;
-    final text = Theme.of(context).textTheme;
     final avatar = AniListRef(
       kind: AniListKind.user,
       id: user.id,
       name: user.name,
       imageUrl: user.avatarUrl,
-    );
-    final stats = _section == 'stats';
-    void browse(AniListKind kind, String genre) => pushAniListPage(
-      context,
-      AniListPageScaffold(
-        title: genre,
-        child: AniListDiscover(
-          controller: controller,
-          initialKind: kind,
-          initialQuery: {'genre': genre},
-        ),
-      ),
     );
     return RefreshIndicator(
       key: ValueKey(_section),
@@ -494,56 +557,31 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(inset, 4, inset, 34),
         children: [
-          if (!stats) ...[
-            NouveauVineCard(
-              padding: EdgeInsets.zero,
-              showVine: user.bannerUrl.isEmpty,
-              child: Column(
-                children: [
-                  if (user.bannerUrl.isNotEmpty)
-                    SizedBox(
-                      height: 126,
-                      width: double.infinity,
-                      child: NouveauNetworkImage(url: user.bannerUrl),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Row(
-                      children: [
-                        PrismPress(
-                          onTap: user.avatarUrl.isEmpty
-                              ? null
-                              : () => showAniListImage(
-                                  context,
-                                  user.avatarUrl,
-                                  user.name,
-                                ),
-                          child: AniListPortrait(
-                            avatar,
-                            width: 72,
-                            height: 72,
-                            radius: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(user.name, style: text.titleLarge),
-                              const SizedBox(height: 8),
-                              _relationship(avatar, profile),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-          ],
+          AniListIdentityCard(
+            user: user,
+            profileColor: profile.profileColor,
+            badge: profile.badge,
+            createdAt: profile.createdAt,
+            actions:
+                controller.isAniListAuthenticated &&
+                    user.id == controller.anilistUser?.id
+                ? NouveauTheaterRoutePill(
+                    icon: Icons.edit_outlined,
+                    label: context.tr('编辑资料', 'Edit profile'),
+                    onTap: () async {
+                      final target = _target;
+                      final saved = await openAniListEditor(
+                        context,
+                        controller,
+                      );
+                      if (saved && mounted && target == _target) {
+                        await refresh();
+                      }
+                    },
+                  )
+                : _relationship(avatar, profile),
+          ),
+          const SizedBox(height: 18),
           AniListPanel(
             child: AniListFacts({
               context.tr('动画', 'Anime'): (context.isChinese
@@ -563,11 +601,14 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
               context.tr('已读', 'Read'): (context.isChinese
                   ? '${profile.chapters} 话'
                   : '${profile.chapters} chapters'),
+              context.tr('已读卷数', 'Volumes read'): (context.isChinese
+                  ? '${profile.volumes} 卷'
+                  : '${profile.volumes} volumes'),
               context.tr('漫画均分', 'Mean manga score'): profile.mangaScore
                   .toStringAsFixed(1),
             }),
           ),
-          if (!stats && profile.about.isNotEmpty) ...[
+          if (profile.about.isNotEmpty) ...[
             const SizedBox(height: 22),
             PrismSectionHeader(
               title: context.tr('个人简介', 'About'),
@@ -580,62 +621,49 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
               expandable: true,
             ),
           ],
-          if (!stats) ...[
-            const SizedBox(height: 20),
-            PrismGroupedCard(
-              children: [
-                for (final (section, icon, label) in [
-                  (
-                    'animelist',
-                    Icons.bookmark_outline_rounded,
-                    context.tr('作品列表', 'Lists'),
-                  ),
-                  (
-                    'favorites',
-                    Icons.favorite_border_rounded,
-                    context.tr('喜欢的作品与人物', 'Favorites'),
-                  ),
-                  (
-                    'activity',
-                    Icons.forum_outlined,
-                    context.tr('最近动态', 'Recent activity'),
-                  ),
-                  (
-                    'reviews',
-                    Icons.rate_review_outlined,
-                    context.tr('发布的长评', 'Reviews'),
-                  ),
-                  (
-                    'recommendations',
-                    Icons.auto_awesome_outlined,
-                    context.tr('推荐的作品', 'Recommendations'),
-                  ),
-                ])
-                  PrismListRow(
-                    leading: PrismGlyphBadge(icon: icon),
-                    title: label,
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _select(section),
-                  ),
-              ],
-            ),
-          ],
-          if (stats && profile.animeGenres.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            AniListDistribution(
-              title: context.tr('动画题材', 'Anime genres'),
-              values: profile.animeGenres,
-              onTap: (s) => browse(AniListKind.anime, s),
-            ),
-          ],
-          if (stats && profile.mangaGenres.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            AniListDistribution(
-              title: context.tr('漫画题材', 'Manga genres'),
-              values: profile.mangaGenres,
-              onTap: (s) => browse(AniListKind.manga, s),
-            ),
-          ],
+          const SizedBox(height: 20),
+          PrismGroupedCard(
+            children: [
+              for (final (section, icon, label) in [
+                (
+                  'animelist',
+                  Icons.bookmark_outline_rounded,
+                  context.tr('作品列表', 'Lists'),
+                ),
+                (
+                  'stats',
+                  Icons.bar_chart_rounded,
+                  context.tr('观看与阅读统计', 'Anime & manga stats'),
+                ),
+                (
+                  'favorites',
+                  Icons.favorite_border_rounded,
+                  context.tr('喜欢的作品与人物', 'Favorites'),
+                ),
+                (
+                  'activity',
+                  Icons.forum_outlined,
+                  context.tr('最近动态', 'Recent activity'),
+                ),
+                (
+                  'reviews',
+                  Icons.rate_review_outlined,
+                  context.tr('发布的长评', 'Reviews'),
+                ),
+                (
+                  'recommendations',
+                  Icons.auto_awesome_outlined,
+                  context.tr('推荐的作品', 'Recommendations'),
+                ),
+              ])
+                PrismListRow(
+                  leading: PrismGlyphBadge(icon: icon),
+                  title: label,
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _select(section),
+                ),
+            ],
+          ),
         ],
       ),
     );

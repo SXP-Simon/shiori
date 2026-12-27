@@ -1,5 +1,9 @@
+part 'anilist_airing.dart';
 part 'anilist_catalog.dart';
 part 'anilist_community.dart';
+part 'anilist_favourite_order.dart';
+part 'anilist_preferences.dart';
+part 'anilist_user_stats.dart';
 
 final _bearerToken = RegExp(r'^[a-zA-Z0-9._~+/-]+=*$');
 
@@ -66,6 +70,7 @@ class AniListUser {
     this.minutesWatched = 0,
     this.meanScore = 0,
     this.unreadNotifications = 0,
+    this.scoreFormat,
   });
 
   final int id;
@@ -78,6 +83,7 @@ class AniListUser {
   final int minutesWatched;
   final double meanScore;
   final int unreadNotifications;
+  final String? scoreFormat;
 
   double get daysWatched => minutesWatched / 1440.0;
 
@@ -92,6 +98,7 @@ class AniListUser {
     'minutesWatched': minutesWatched,
     'meanScore': meanScore,
     'unreadNotifications': unreadNotifications,
+    'scoreFormat': ?scoreFormat,
   };
 
   factory AniListUser.fromJson(Map<String, dynamic> json) => AniListUser(
@@ -105,6 +112,7 @@ class AniListUser {
     minutesWatched: _asInt(json['minutesWatched']),
     meanScore: _asDouble(json['meanScore']),
     unreadNotifications: _asInt(json['unreadNotifications']),
+    scoreFormat: json['scoreFormat'] as String?,
   );
 
   factory AniListUser.fromGraphQl(Map<String, dynamic> map) {
@@ -129,6 +137,7 @@ class AniListUser {
       minutesWatched: _asInt(animeStats['minutesWatched']),
       meanScore: _asDouble(animeStats['meanScore']),
       unreadNotifications: _asInt(map['unreadNotificationCount']),
+      scoreFormat: _object(map['mediaListOptions'])['scoreFormat'] as String?,
     );
   }
 }
@@ -139,8 +148,16 @@ class AniListMediaListEntry {
     required this.mediaId,
     required this.status,
     required this.progress,
+    this.progressVolumes = 0,
     this.score = 0,
+    this.viewerScore,
     this.repeat = 0,
+    this.priority = 0,
+    this.startedAt = const AniListDate(),
+    this.completedAt = const AniListDate(),
+    this.hiddenFromStatusLists = false,
+    this.customLists = const {},
+    this.advancedScores = const {},
     this.isPrivate = false,
     this.notes = '',
     this.updatedAt = 0,
@@ -150,8 +167,18 @@ class AniListMediaListEntry {
   final int mediaId;
   final AniListMediaStatus status;
   final int progress;
+  final int progressVolumes;
+
+  /// Normalized to ten for sorting, even for users with stars or smileys.
   final double score;
+  final double? viewerScore;
   final int repeat;
+  final int priority;
+  final AniListDate startedAt;
+  final AniListDate completedAt;
+  final bool hiddenFromStatusLists;
+  final Set<String> customLists;
+  final Map<String, double> advancedScores;
   final bool isPrivate;
   final String notes;
   final int updatedAt;
@@ -164,8 +191,30 @@ class AniListMediaListEntry {
           AniListMediaStatus.fromApi(map['status']?.toString()) ??
           AniListMediaStatus.current,
       progress: _asInt(map['progress']),
+      progressVolumes: _asInt(map['progressVolumes']),
       score: _asDouble(map['score']),
+      viewerScore: (map['viewerScore'] as num?)?.toDouble(),
       repeat: _asInt(map['repeat']),
+      priority: _asInt(map['priority']),
+      startedAt: map['startedAt'] == null
+          ? const AniListDate()
+          : AniListDate.fromGraphQl(map['startedAt']),
+      completedAt: map['completedAt'] == null
+          ? const AniListDate()
+          : AniListDate.fromGraphQl(map['completedAt']),
+      hiddenFromStatusLists: map['hiddenFromStatusLists'] == true,
+      customLists: map['customLists'] == null
+          ? const {}
+          : {
+              for (final item in _object(map['customLists']).entries)
+                if (item.value == true) item.key,
+            },
+      advancedScores: map['advancedScores'] == null
+          ? const {}
+          : {
+              for (final item in _object(map['advancedScores']).entries)
+                if (item.value is num) item.key: (item.value as num).toDouble(),
+            },
       isPrivate: map['private'] == true,
       notes: (map['notes'] ?? '').toString(),
       updatedAt: _asInt(map['updatedAt']),
@@ -224,6 +273,7 @@ class AniListMediaInfo {
     this.isAdult = false,
     required this.siteUrl,
     this.romajiTitle = '',
+    this.preferredTitle = '',
     this.englishTitle = '',
     this.nativeTitle = '',
     this.description = '',
@@ -273,6 +323,7 @@ class AniListMediaInfo {
   );
   final String siteUrl;
   final String romajiTitle;
+  final String preferredTitle;
   final String englishTitle;
   final String nativeTitle;
   final String description;
@@ -302,7 +353,9 @@ class AniListMediaInfo {
   final List<AniListRelatedItem> relations;
   final List<AniListRelatedItem> recommendations;
 
-  String get bestTitle => englishTitle.isNotEmpty
+  String get bestTitle => preferredTitle.isNotEmpty
+      ? preferredTitle
+      : englishTitle.isNotEmpty
       ? englishTitle
       : (romajiTitle.isNotEmpty ? romajiTitle : nativeTitle);
 
@@ -329,6 +382,7 @@ class AniListMediaInfo {
     isAdult: isAdult,
     siteUrl: siteUrl,
     romajiTitle: romajiTitle,
+    preferredTitle: preferredTitle,
     englishTitle: englishTitle,
     nativeTitle: nativeTitle,
     description: description,
@@ -424,6 +478,7 @@ class AniListMediaInfo {
                   'https://anilist.co/${AniListKind.media(map['type']).name}/$id')
               .toString(),
       romajiTitle: (title['romaji'] ?? '').toString().trim(),
+      preferredTitle: _string(title['userPreferred']),
       englishTitle: (title['english'] ?? '').toString().trim(),
       nativeTitle: (title['native'] ?? '').toString().trim(),
       description: cleanDesc,
@@ -472,7 +527,13 @@ class AniListListItem {
     required this.mediaId,
     required this.status,
     required this.progress,
+    this.progressVolumes = 0,
+    this.totalVolumes,
+    this.priority = 0,
+    this.hiddenFromStatusLists = false,
+    this.customLists = const {},
     this.score = 0,
+    this.viewerScore,
     required this.title,
     this.coverUrl = '',
     this.totalEpisodes,
@@ -486,7 +547,13 @@ class AniListListItem {
   final int mediaId;
   final AniListMediaStatus status;
   final int progress;
+  final int progressVolumes;
+  final int? totalVolumes;
+  final int priority;
+  final bool hiddenFromStatusLists;
+  final Set<String> customLists;
   final double score;
+  final double? viewerScore;
   final String title;
   final String coverUrl;
   final int? totalEpisodes;

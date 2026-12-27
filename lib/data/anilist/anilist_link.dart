@@ -111,6 +111,7 @@ class AniListLink {
     this.commentId,
     this.name = '',
     this.section = '',
+    this.stats,
     this.query = const {},
   });
   final String page;
@@ -118,7 +119,28 @@ class AniListLink {
   final int? commentId;
   final String name;
   final String section;
+  final AniListStatsSelection? stats;
   final Map<String, String> query;
+
+  static AniListStatsSelection? _stats(List<String> parts) {
+    if (parts.length < 4) return null;
+    final kind = switch (parts[3].toLowerCase()) {
+      'anime' => AniListKind.anime,
+      'manga' => AniListKind.manga,
+      _ => null,
+    };
+    if (kind == null) return null;
+    final tab = parts.length > 4 ? parts[4].toLowerCase() : '';
+    final group = AniListStatGroup.values
+        .where(
+          (g) =>
+              g.hasSiteTab &&
+              (!g.animeOnly || kind == AniListKind.anime) &&
+              g.name.toLowerCase() == tab,
+        )
+        .firstOrNull;
+    return (kind: kind, group: group);
+  }
 
   static AniListLink? parse(String raw, {bool relative = false}) {
     var text = raw.trim();
@@ -154,7 +176,12 @@ class AniListLink {
       if (page == 'user') {
         if (!RegExp(r'^[\w-]{1,64}$').hasMatch(argument)) return null;
         final tab = parts.length > 2 ? parts[2].toLowerCase() : '';
-        return AniListLink(page, name: argument, section: tab);
+        return AniListLink(
+          page,
+          name: argument,
+          section: tab,
+          stats: tab == 'stats' ? _stats(parts) : null,
+        );
       }
       if (page == 'forum' && argument == 'thread' && parts.length >= 3) {
         final id = positive(parts[2]);

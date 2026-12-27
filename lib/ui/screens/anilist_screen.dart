@@ -4,6 +4,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/airing.dart';
 import 'package:shiori/ui/anilist/cast.dart';
 import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/community.dart';
@@ -11,6 +12,7 @@ import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/library.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/notifications.dart';
+import 'package:shiori/ui/anilist/profile_editor.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
@@ -111,6 +113,15 @@ class _AniListScreenState extends State<AniListScreen> {
       final user = controller.anilistUser;
       final scheme = context.nouveau.scheme;
       final actions = <Widget>[
+        if (_tab == _Pane.library || _tab == _Pane.discover)
+          IconButton(
+            tooltip: context.tr('追番日程', 'Airing calendar'),
+            icon: const Icon(Icons.calendar_month_outlined, size: 21),
+            onPressed: () => pushAniListPage(
+              context,
+              AniListAiringScreen(controller: controller),
+            ),
+          ),
         if (user != null && controller.isAniListAuthenticated)
           IconButton(
             tooltip: context.tr('通知', 'Notifications'),
@@ -412,6 +423,18 @@ class _AniListScreenState extends State<AniListScreen> {
             ),
             children: [
               if (auth) ...[
+                PrismListRow(
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.manage_accounts_outlined,
+                  ),
+                  title: context.tr('编辑资料', 'Edit profile'),
+                  subtitle: context.tr(
+                    '主页、显示语言、留言与通知',
+                    'Profile, languages, messages and alerts',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                  onTap: () => openAniListEditor(context, controller),
+                ),
                 PrismListRow(
                   leading: const PrismGlyphBadge(
                     icon: Icons.notifications_outlined,

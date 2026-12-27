@@ -541,7 +541,8 @@ class _AniListDiscoverState extends State<AniListDiscover> {
               ),
               itemBuilder: (context, media) => NouveauPosterCard(
                 title:
-                    controller.titleLanguage == TitleLanguage.jp &&
+                    media.preferredTitle.isEmpty &&
+                        controller.titleLanguage == TitleLanguage.jp &&
                         media.romajiTitle.isNotEmpty
                     ? media.romajiTitle
                     : media.bestTitle,

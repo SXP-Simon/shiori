@@ -22,6 +22,7 @@ Widget aniListRefPage(
   AppController controller,
   AniListRef ref, {
   String section = '',
+  AniListStatsSelection? stats,
 }) {
   if (ref.kind.isMedia) {
     final tab = AniListMediaTab.values
@@ -47,6 +48,7 @@ Widget aniListRefPage(
       controller: controller,
       initial: ref,
       section: section,
+      initialStats: stats,
     );
   }
   return AniListProfileScreen(controller: controller, initial: ref);
@@ -128,6 +130,7 @@ Widget aniListLinkPage(AppController controller, AniListLink link) {
           name: link.name,
         ),
         section: link.section,
+        stats: link.stats,
       );
   }
 }
