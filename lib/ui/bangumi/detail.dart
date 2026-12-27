@@ -71,12 +71,13 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
     if (subject == null) {
       final saved = app.bookmarks.where((v) => v.slug == slug).firstOrNull;
       final progress = app.progressFor(slug);
-      if (saved != null || progress != null) {
+      subject = bangumiBookmark(id, saved);
+      if (subject == null && progress != null) {
         subject = BangumiSubject(
           id: id,
-          name: saved?.jpTitle ?? progress!.jpTitle,
-          nameCn: saved?.enTitle ?? progress!.enTitle,
-          coverUrl: saved?.posterUrl ?? progress!.posterUrl,
+          name: progress.jpTitle,
+          nameCn: progress.enTitle,
+          coverUrl: progress.posterUrl,
         );
       }
     }
@@ -131,7 +132,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
         revision++;
       });
     }
-    unawaited(app.bangumi.refreshSubject(id));
+    final progress = app.bangumi.refreshSubject(id, manual: force);
     try {
       final data = await app.catalog.fetch(
         id,
@@ -165,6 +166,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           failed = true;
         });
       }
+    } finally {
+      // A pull-to-refresh should finish after both the catalogue and the
+      // chapter marks. Initial rendering never waits for a signed-in account.
+      if (force) await progress;
     }
   }
 
@@ -252,6 +257,20 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               schedule.add(const Duration(hours: 9)).weekday == plannedDay);
       final progress = app.progressFor(slug);
       final cached = app.downloads.cachedEpisodesFor(slug, AudioTrack.sub);
+      if (cached.isNotEmpty) {
+        final known = playbackEpisodes(id, episodes);
+        cached.removeWhere(
+          (n) =>
+              known[n] != null &&
+              app.downloads.taskFor(
+                    slug,
+                    n,
+                    AudioTrack.sub,
+                    watchUrl: bangumiWatchUrl(id, known[n]!.id, n),
+                  ) ==
+                  null,
+        );
+      }
       final localExtra = <int>{
         ...numbers,
         ...cached,
@@ -277,11 +296,18 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
         ),
       );
       final action = canPlay
-          ? (progress?.episodeNumber == item.number
+          ? (progress != null &&
+                    progress.episodeNumber == item.number &&
+                    compatibleEpisodeUrls(
+                      progress.episodeWatchUrl,
+                      item.watchUrl,
+                    )
                 ? context.tr('续看 ${item.number}', 'Resume ${item.number}')
                 : context.tr('播放 ${item.number}', 'Play ${item.number}'))
           : active == 0
-          ? context.tr('添加片源', 'Add sources')
+          ? app.sources.entries.isEmpty
+                ? context.tr('添加片源', 'Add sources')
+                : context.tr('启用片源', 'Enable sources')
           : context.tr('查找剧集', 'Find episodes');
       return Scaffold(
         body: RefreshIndicator(
@@ -405,7 +431,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   top: 10,
                 ),
                 if (detail != null) ...[
-                  if (active == 0)
+                  if (active == 0 && canPlay)
                     block(
                       SourceSetupCard(
                         library: app.sources,
@@ -413,7 +439,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                       ),
                       top: 14,
                     )
-                  else
+                  else if (active > 0)
                     block(
                       _SourceControls(
                         app: app,
@@ -708,12 +734,21 @@ class _EpisodeGrid extends StatelessWidget {
         for (final e in detail.episodes)
           NouveauEpisodeItem(number: e.number, title: e.title, data: e),
       ],
-      currentEpisodeNumber: progress?.episodeNumber,
+      currentEpisodeNumber:
+          progress != null &&
+              detail.episodes.any(
+                (item) =>
+                    item.number == progress.episodeNumber &&
+                    compatibleEpisodeUrls(
+                      progress.episodeWatchUrl,
+                      item.watchUrl,
+                    ),
+              )
+          ? progress.episodeNumber
+          : null,
       watchedEpisodes: {
-        // Local history includes episodes merely opened. Only a confirmed
-        // watch or a manual mark counts for an indexed Bangumi episode.
-        for (final number in progress?.watchedEpisodes ?? const <int>{})
-          if (!indexed.containsKey(number)) number,
+        // Local history includes episodes merely opened. A source-only slot
+        // can be resumed, but it is not a verified watched chapter.
         for (final v in indexed.entries)
           if (app.bangumi.episodeState(v.value.id) ==
               BangumiEpisodeState.watched)

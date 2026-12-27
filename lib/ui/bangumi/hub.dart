@@ -284,15 +284,9 @@ class _LibraryState extends State<_Library> {
     final app = widget.app;
     final items = session.entriesFor(type).where((v) {
       if (status > 0 && v.status.code != status) return false;
-      return filter.isEmpty ||
-          [
-            v.subject.name,
-            v.subject.nameCn,
-            bgmTitle(app, v.subject),
-            v.comment,
-            ...v.tags,
-            ...v.subject.aliases,
-          ].any((s) => s.toLowerCase().contains(filter));
+      return bgmMatchesTitle(app, v.subject, filter) ||
+          v.comment.toLowerCase().contains(filter) ||
+          v.tags.any((s) => s.toLowerCase().contains(filter));
     }).toList();
     if (highScore) {
       items.sort(

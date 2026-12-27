@@ -23,7 +23,12 @@ Future<void> playBgmEpisode(
 ) async {
   bool available() =>
       app.sources.enabledCount > 0 ||
-      app.downloads.isEpisodeCached(detail.slug, item.number, AudioTrack.sub);
+      app.downloads.isEpisodeCached(
+        detail.slug,
+        item.number,
+        AudioTrack.sub,
+        watchUrl: item.watchUrl,
+      );
   if (!available()) {
     await openSources(context, app);
     if (!context.mounted || !available()) return;
@@ -37,7 +42,12 @@ Future<void> playBgmEpisode(
       infoUrl: detail.infoUrl,
       animeDetail: detail,
       initialAudio: AudioTrack.sub,
-      initialProgress: progress?.episodeNumber == item.number ? progress : null,
+      initialProgress:
+          progress != null &&
+              progress.episodeNumber == item.number &&
+              compatibleEpisodeUrls(progress.episodeWatchUrl, item.watchUrl)
+          ? progress
+          : null,
     ),
   );
 }
@@ -47,7 +57,11 @@ EpisodeItem? nextBgmEpisode(AppController app, AnimeDetail detail) {
   if (episodes.isEmpty) return null;
   final resume = app.progressFor(detail.slug);
   if (resume != null) {
-    final i = episodes.indexWhere((v) => v.number == resume.episodeNumber);
+    final i = episodes.indexWhere(
+      (v) =>
+          v.number == resume.episodeNumber &&
+          compatibleEpisodeUrls(resume.episodeWatchUrl, v.watchUrl),
+    );
     if (i >= 0) {
       if (resume.progressRatio >= .95 && i < episodes.length - 1) {
         return episodes[i + 1];

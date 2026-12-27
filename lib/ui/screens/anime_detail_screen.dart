@@ -4,7 +4,6 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
-import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
@@ -339,18 +338,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   @override
   Widget build(BuildContext context) {
     if (_native case final int id) {
-      final seed = widget.initialItem;
       return BangumiDetailScreen(
         controller: widget.controller,
         id: id,
-        initial: seed == null
-            ? null
-            : BangumiSubject(
-                id: id,
-                nameCn: seed.enTitle,
-                name: seed.jpTitle,
-                coverUrl: seed.posterUrl,
-              ),
+        initial: bangumiBookmark(id, widget.initialItem),
       );
     }
     return ListenableBuilder(

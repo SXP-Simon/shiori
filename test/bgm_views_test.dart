@@ -306,6 +306,8 @@ class _Sources extends SourceLibrary {
 }
 
 class _Fixture {
+  _Fixture({this.englishLabel = ''});
+  final String englishLabel;
   final _Api api = _Api();
   final _English english = _English();
   final _Sources sources = _Sources();
@@ -316,7 +318,8 @@ class _Fixture {
     sources: sources,
     catalogCache: cache,
     titleIndex: TitleIndex(
-      load: () async => '15\t17\t11\t20250701\ttv\t\t\t\t${_sample.title}\n',
+      load: () async =>
+          '15\t17\t11\t20250701\ttv\t\t\t\t${_sample.title}\t\t$englishLabel\t\n',
     ),
   );
 
@@ -548,10 +551,14 @@ void main() {
     await _frames(t);
     expect(f.api.calls.length, count);
     expect(find.textContaining('redacted'), findsNothing);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '夏日');
     await t.enterText(find.byType(TextField), '#15');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await _frames(t);
     expect(find.byType(BangumiDetailScreen), findsOneWidget);
+    await t.pageBack();
+    await _frames(t);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '夏日');
     expect(f.english.log, isEmpty);
     expect(t.takeException(), isNull);
   });
@@ -582,6 +589,103 @@ void main() {
       hasLength(12),
     );
     expect(f.sources.scans, 1);
+  });
+
+  testWidgets('Offline bookmarks do not turn books into playable series', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final app = f.app;
+    const book = BangumiSubject(id: 301, name: 'Offline book', type: 1);
+    final item = AnimeCardItem.fromJson(book.toCard().toJson());
+    await app.toggleBookmark(item);
+    f.api.fail = true;
+    for (final page in [
+      AnimeDetailScreen(
+        controller: app,
+        infoUrl: book.siteUrl,
+        initialItem: item,
+      ),
+      BangumiDetailScreen(controller: app, id: book.id),
+    ]) {
+      await t.pumpWidget(f.host(page));
+      await _frames(t);
+      expect(find.text('Offline book'), findsWidgets);
+      expect(find.text('Books'), findsWidgets);
+      expect(find.text('Add sources'), findsNothing);
+      expect(find.byType(NouveauEpisodePillGrid), findsNothing);
+      expect(f.sources.scans, 0);
+    }
+  });
+
+  testWidgets(
+    'Newly aired chapters refresh once and a missing key never counts as a watch',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, mainland: false);
+      final app = f.app;
+      await app.linkBangumi('train', 15);
+      app.catalog.remember(_sample, [_episodes.first]);
+      const url = 'https://9anime.ms/watch/train/2';
+      final both = await Future.wait([
+        app.catalog.exactEpisode(15, 2, url),
+        app.catalog.exactEpisode(15, 2, url),
+      ]);
+      expect(both.map((e) => e?.id), [102, 102]);
+      expect(f.api.calls.where((v) => v == 'episodes/15'), hasLength(1));
+      expect(await app.markBangumiPlayed('train', 2, url), isTrue);
+      expect(await app.markBangumiPlayed('train', 13, '/missing'), isFalse);
+      expect(app.bangumi.episodeState(102), BangumiEpisodeState.watched);
+      expect(app.bangumi.episodeState(101), BangumiEpisodeState.none);
+      expect(f.api.calls.where((v) => v == 'episodes/15'), hasLength(1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Personal picks search the displayed title and each local alias',
+    (t) async {
+      final f = _Fixture(englishLabel: 'Sea-side Express');
+      await f.setup(t);
+      await f.app.catalog.prepareTitles();
+      await f.app.bangumi.markWatched(_sample, _episodes.first);
+      await t.pumpWidget(f.host(BgmPicksPage(app: f.app)));
+      await _frames(t);
+      for (final q in [
+        'unrelated keyword',
+        'sea-SIDE',
+        'train TO',
+        '夏の',
+        '图书馆',
+      ]) {
+        await t.enterText(find.byType(TextField), q);
+        await _frames(t);
+        expect(
+          find.text('No matching titles'),
+          q.startsWith('unrelated') ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(f.api.calls, isNot(contains('recommendations')));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Subscription downloads never offer an unavailable English dub', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    await f.app.setPreferredAudio(AudioTrack.dub);
+    f.sources.enabledCount = 1;
+    await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
+    await _frames(t);
+    await _tap(t, find.text('Download'));
+    expect(find.text('Download episodes'), findsOneWidget);
+    expect(find.text('DUB'), findsNothing);
+    expect(find.text('Select all available'), findsOneWidget);
+    expect(f.app.preferredAudio, AudioTrack.dub);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('Player discussions require the matching current episode', (
@@ -691,6 +795,7 @@ void main() {
       final f = _Fixture();
       await f.setup(t);
       final app = f.app;
+      f.api.noEpisodes = true;
       final url = bangumiWatchUrl(_sample.id, 0, 4);
       await app.saveProgress(
         WatchProgress(
@@ -704,6 +809,7 @@ void main() {
           positionSeconds: 5,
           durationSeconds: 1320,
           audio: AudioTrack.sub,
+          watchedEpisodes: const {1, 2, 3},
           updatedAtMs: 10,
         ),
       );
@@ -718,7 +824,8 @@ void main() {
         find.byType(NouveauEpisodePillGrid),
       );
       expect(grid.currentEpisodeNumber, 4);
-      expect(grid.watchedEpisodes, isNot(contains(4)));
+      expect(grid.watchedEpisodes, isEmpty);
+      expect(grid.episodes.map((v) => v.number), [4]);
       await app.markBangumiPlayed(_sample.slug, 4, url);
       expect(app.bangumi.entries, isEmpty);
     },

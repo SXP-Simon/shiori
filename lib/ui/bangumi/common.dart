@@ -31,6 +31,15 @@ String bgmTitle(AppController controller, BangumiSubject s) {
   return s.title;
 }
 
+bool bgmMatchesTitle(AppController app, BangumiSubject s, String query) {
+  if (query.isEmpty) return true;
+  bool matches(String value) => value.toLowerCase().contains(query);
+  return matches(s.name) ||
+      matches(s.nameCn) ||
+      s.aliases.any(matches) ||
+      s.type == 2 && matches(app.catalog.index.englishTitle(s.id) ?? '');
+}
+
 String bgmType(BuildContext context, int type) => switch (type) {
   1 => context.tr('书籍', 'Books'),
   3 => context.tr('音乐', 'Music'),
@@ -104,7 +113,7 @@ class BgmScaffold extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      titleSpacing: 0,
+      titleSpacing: Navigator.canPop(context) ? 0 : 16,
       actions: [
         ...actions,
         if (url != null)
@@ -601,16 +610,39 @@ class BgmFace extends StatelessWidget {
     required this.url,
     this.size = 48,
     this.poster = false,
+    this.character = false,
+    this.name = '',
   });
   final String url;
   final double size;
   final bool poster;
+  final bool character;
+  final String name;
   @override
   Widget build(BuildContext context) => SizedBox(
     width: size,
     height: poster ? size * 1.42 : size,
     child: NouveauNetworkImage(
       url: url,
+      // Character portraits are often tall, full-length illustrations.
+      alignment: character ? Alignment.topCenter : Alignment.center,
+      placeholder: name.trim().isEmpty
+          ? null
+          : ExcludeSemantics(
+              child: ColoredBox(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                child: Center(
+                  child: Text(
+                    name.trim().characters.first,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                      fontSize: size * .4,
+                    ),
+                    textScaler: TextScaler.noScaling,
+                  ),
+                ),
+              ),
+            ),
       decodeToDisplaySize: true,
       borderRadius: BorderRadius.circular(poster ? 11 : size / 2),
     ),

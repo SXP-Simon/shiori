@@ -121,8 +121,17 @@ class _BgmBrowseState extends State<BgmBrowse> {
     super.dispose();
   }
 
+  // A link opens a separate route. Keep the visible input tied to the
+  // results still on this page, including on a failed or sensitive paste.
+  void _restoreQuery() {
+    text.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+  }
+
   void _invalid() {
-    text.clear();
+    _restoreQuery();
     bgmNotice(
       context,
       context.tr('请粘贴公开条目链接，或输入名称', 'Paste a public link or enter a name.'),
@@ -134,13 +143,13 @@ class _BgmBrowseState extends State<BgmBrowse> {
     focus.unfocus();
     if (BangumiLink.sensitive(raw)) return _invalid();
     if (BangumiLink.fromText(raw) case final BangumiLink bgm) {
-      text.clear();
+      _restoreQuery();
       pushBgm<void>(context, bangumiPage(app, bgm));
       return;
     }
     final search = AniListSearchInput.parse(raw);
     if (search.link case final AniListLink al) {
-      text.clear();
+      _restoreQuery();
       pushAniListPage(context, aniListLinkPage(app, al));
       return;
     }
@@ -153,6 +162,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
       return _invalid();
     }
     if (RegExp(r'^#[1-9]\d{0,8}$').hasMatch(raw)) {
+      _restoreQuery();
       pushBgm<void>(
         context,
         bangumiPage(app, BangumiLink('subject', raw.substring(1))),
@@ -162,6 +172,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
     if ((raw.startsWith('@') || type == _user) && raw.isNotEmpty) {
       final user = raw.replaceFirst(RegExp(r'^@'), '');
       if (!RegExp(r'^[a-zA-Z0-9_]{1,64}$').hasMatch(user)) return _invalid();
+      _restoreQuery();
       openBgmUser(context, app, user);
       return;
     }

@@ -89,7 +89,12 @@ class BgmPersonRow extends StatelessWidget {
     return Column(
       children: [
         ListTile(
-          leading: BgmFace(url: person.imageUrl, size: 46),
+          leading: BgmFace(
+            url: person.imageUrl,
+            character: person.isCharacter,
+            name: person.title,
+            size: 46,
+          ),
           title: Text(
             person.title.isEmpty ? '#${person.id}' : person.title,
             maxLines: 2,
@@ -109,7 +114,11 @@ class BgmPersonRow extends StatelessWidget {
               children: [
                 for (final actor in person.actors)
                   ActionChip(
-                    avatar: BgmFace(url: actor.imageUrl, size: 26),
+                    avatar: BgmFace(
+                      url: actor.imageUrl,
+                      name: actor.title,
+                      size: 26,
+                    ),
                     label: Text('CV  ${actor.title}'),
                     onPressed: () => openBgmPerson(context, controller, actor),
                   ),
@@ -154,7 +163,12 @@ class BgmPeopleRail extends StatelessWidget {
                     onTap: () => openBgmPerson(context, controller, person),
                     child: Column(
                       children: [
-                        BgmFace(url: person.imageUrl, size: 88),
+                        BgmFace(
+                          url: person.imageUrl,
+                          character: person.isCharacter,
+                          name: person.title,
+                          size: 88,
+                        ),
                         const SizedBox(height: 9),
                         Text(
                           person.title,
@@ -249,7 +263,12 @@ class BgmPersonRowFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      BgmFace(url: person.imageUrl, size: 112),
+      BgmFace(
+        url: person.imageUrl,
+        character: person.isCharacter,
+        name: person.title,
+        size: 112,
+      ),
       const SizedBox(height: 12),
       SelectableText(
         person.title,

@@ -77,11 +77,7 @@ class _PicksState extends State<_Picks> {
     final seeds = candidates;
     final chosen = seeds.where((e) => selected.contains(e.subjectId)).toList();
     final matches = seeds
-        .where(
-          (e) => '${e.subject.name} ${e.subject.nameCn}'.toLowerCase().contains(
-            query,
-          ),
-        )
+        .where((e) => bgmMatchesTitle(app, e.subject, query))
         .toList();
     final colors = Theme.of(context).colorScheme;
     final offset = bgmInset(context);

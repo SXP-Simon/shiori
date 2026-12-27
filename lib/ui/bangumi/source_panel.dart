@@ -96,10 +96,15 @@ class BangumiSourcePanel extends StatelessWidget {
             )
           else
             BgmRead<BangumiRecord>(
-              identity: id,
+              identity: (id, currentEpisode, watchUrl),
               load: () async {
                 unawaited(controller.bangumi.refreshSubject(id));
-                final value = await controller.catalog.playbackInfo(id);
+                final value = await controller.catalog.playbackInfo(
+                  id,
+                  number: bangumiWatch(watchUrl)?.episode == 0
+                      ? 0
+                      : currentEpisode,
+                );
                 final subject =
                     value?.subject ??
                     controller.bangumi.entry(id)?.subject ??
