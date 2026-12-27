@@ -98,6 +98,29 @@ class _Nine extends NineAnimeClient {
 }
 
 void main() {
+  test('A bookmark preserves its verified type across restarts', () {
+    for (final type in [1, 2, 3, 4, 6]) {
+      final item = BangumiSubject(id: 16, name: 'Title', type: type).toCard();
+      final restored = AnimeCardItem.fromJson(item.toJson());
+      expect(bangumiBookmark(16, restored)?.type, type);
+      expect(bangumiBookmark(17, restored), isNull);
+      final legacy = item.toJson()..remove('bangumiType');
+      expect(bangumiBookmark(16, AnimeCardItem.fromJson(legacy)), isNull);
+    }
+  });
+
+  test('A renumbered episode cannot inherit a different chapter or file', () {
+    final url = bangumiWatchUrl(12, 123, 2);
+    expect(compatibleEpisodeUrls(url, bangumiWatchUrl(12, 134, 2)), isFalse);
+    expect(compatibleEpisodeUrls(url, bangumiWatchUrl(12, 123, 3)), isFalse);
+    expect(compatibleEpisodeUrls(url, bangumiWatchUrl(13, 0, 2)), isFalse);
+    expect(compatibleEpisodeUrls(url, bangumiWatchUrl(12, 0, 2)), isTrue);
+    expect(compatibleEpisodeUrls(url, url), isTrue);
+    expect(compatibleEpisodeUrls(url, null), isTrue);
+    expect(compatibleEpisodeUrls(url, 'https://example.com/watch/2'), isFalse);
+    expect(compatibleEpisodeUrls('/legacy/1', '/redirect/1'), isTrue);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test(

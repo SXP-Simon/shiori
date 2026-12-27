@@ -9,6 +9,21 @@ enum TrackingService { aniList, bangumi }
 
 String bangumiSlug(int id) => 'bgm:$id';
 
+/// Old cards have no reliable content type. Let the library, the index or a
+/// confirmed playback record supply it rather than offering video on a book.
+BangumiSubject? bangumiBookmark(int id, AnimeCardItem? card) {
+  if (card == null || card.slug != bangumiSlug(id)) return null;
+  final type = card.bangumiType;
+  if (type == null || !const {1, 2, 3, 4, 6}.contains(type)) return null;
+  return BangumiSubject(
+    id: id,
+    type: type,
+    name: card.jpTitle,
+    nameCn: card.enTitle,
+    coverUrl: card.posterUrl,
+  );
+}
+
 int? _positive(String value) =>
     RegExp(r'^[1-9]\d{0,8}$').hasMatch(value) ? int.tryParse(value) : null;
 
@@ -137,6 +152,25 @@ String bangumiWatchUrl(int id, int episodeId, int number) =>
   );
 }
 
+/// A local source-only slot (episode ID zero) can later acquire metadata.
+/// Two different known chapter IDs at the same position are not the same file.
+bool compatibleEpisodeUrls(String? savedUrl, String? currentUrl) {
+  if (savedUrl == null ||
+      currentUrl == null ||
+      currentUrl.isEmpty ||
+      savedUrl == currentUrl) {
+    return true;
+  }
+  final saved = bangumiWatch(savedUrl);
+  final current = bangumiWatch(currentUrl);
+  if (saved == null || current == null) return saved == null && current == null;
+  return saved.subject == current.subject &&
+      saved.number == current.number &&
+      (saved.episode == 0 ||
+          current.episode == 0 ||
+          saved.episode == current.episode);
+}
+
 int? bangumiIdFromUrl(String url) {
   final watch = bangumiWatch(url);
   if (watch != null) return watch.subject;
@@ -238,6 +272,7 @@ extension BangumiShow on BangumiSubject {
 
   AnimeCardItem toCard() => AnimeCardItem(
     slug: slug,
+    bangumiType: type,
     infoUrl: siteUrl,
     enTitle: title,
     jpTitle: name,

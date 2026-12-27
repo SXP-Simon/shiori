@@ -19,6 +19,7 @@ class AnimeCardItem {
     this.rank,
     this.directWatchUrl = '',
     this.ref = '',
+    this.bangumiType,
   });
 
   final String slug;
@@ -34,6 +35,7 @@ class AnimeCardItem {
   final int? rank;
   final String directWatchUrl;
   final String ref;
+  final int? bangumiType;
 
   String titleFor(TitleLanguage lang) =>
       lang == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
@@ -54,6 +56,7 @@ class AnimeCardItem {
     'rank': rank,
     'directWatchUrl': directWatchUrl,
     'ref': ref,
+    if (bangumiType != null) 'bangumiType': bangumiType,
   };
 
   factory AnimeCardItem.fromJson(Map<String, dynamic> json) => AnimeCardItem(
@@ -74,6 +77,7 @@ class AnimeCardItem {
     rank: json['rank'] is int ? json['rank'] as int : null,
     directWatchUrl: (json['directWatchUrl'] ?? '').toString(),
     ref: (json['ref'] ?? '').toString(),
+    bangumiType: json['bangumiType'] is int ? json['bangumiType'] as int : null,
   );
 }
 
