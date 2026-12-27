@@ -59,7 +59,8 @@ class UpdateRepository {
             }.contains(next.host)) {
           throw const UpdateException(UpdateProblem.invalidResponse);
         }
-        return _getText(next, redirects: redirects + 1, githubApi: false);
+        // Redirect targets only need the plain download headers.
+        return _getText(next, redirects: redirects + 1);
       }
 
       if (response.statusCode != 200) {

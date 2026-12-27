@@ -64,8 +64,9 @@ class _Servers {
   }
 
   Future<String> _subtitle(Uri uri) async {
-    if (!captionStarted.isCompleted)
+    if (!captionStarted.isCompleted) {
       captionStarted.complete(network.routed(uri));
+    }
     return captions?.future ?? Future.value(_cues);
   }
 
