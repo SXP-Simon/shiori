@@ -42,6 +42,76 @@ const _reply = {
   'createdAt': 1001,
 };
 
+const _group = {
+  'id': 31,
+  'name': 'dev',
+  'nsfw': false,
+  'accessible': true,
+  'title': 'Public devs',
+  'members': 9,
+  'topics': 4,
+  'icon': 'https://invalid.example/icon.png',
+};
+final BangumiJson _thread = {
+  ..._topic,
+  'parentID': 31,
+  'title': 'Open discussion',
+  'display': 1,
+  'state': 0,
+};
+const _status = {
+  'id': 40,
+  'uid': 9,
+  'cat': 5,
+  'type': 1,
+  'createdAt': 777,
+  'replies': 2,
+  'memo': {
+    'status': {
+      'tsukkomi':
+          'Public activity [mask]Spoiler text[/mask] [img]https://invalid.example/a[/img]',
+    },
+  },
+};
+const _visible = {..._subject, 'nsfw': false, 'locked': false};
+const _interest = {
+  'id': 51,
+  'type': 3,
+  'comment': 'Currently shared',
+  'rate': 8,
+};
+final BangumiJson _activity = {
+  ..._status,
+  'id': 39,
+  'cat': 3,
+  'type': 10,
+  'memo': {
+    'subject': [
+      {
+        'subject': _visible,
+        'collectID': 51,
+        'comment': 'Old deleted comment',
+        'rate': 7,
+      },
+    ],
+  },
+};
+final BangumiJson _progress = {
+  ..._status,
+  'id': 38,
+  'cat': 4,
+  'type': 2,
+  'memo': {
+    'progress': {
+      'single': {
+        'subject': _visible,
+        'episode': {'subjectID': 15, 'type': 0, 'sort': 4},
+      },
+    },
+  },
+};
+const _publicReply = {..._reply, 'state': 0, 'mainID': 40, 'creatorID': 9};
+
 BangumiJson _page(List<Object?> data) => {'data': data, 'total': data.length};
 
 class _Social {
@@ -57,7 +127,9 @@ class _Social {
           requests.add(request);
           final path = request.uri.path;
           if (path == fail) {
-            handler.resolve(Response(requestOptions: request, statusCode: 502));
+            handler.resolve(
+              Response(requestOptions: request, statusCode: failCode),
+            );
             return;
           }
           if (path.endsWith('/comments') && path.contains('/subjects/')) {
@@ -79,8 +151,85 @@ class _Social {
   final requests = <RequestOptions>[];
   Completer<void>? delayed;
   String? fail;
+  int failCode = 502;
+  BangumiJson parent = _group;
+  BangumiJson thread = _thread;
+  List<BangumiJson> timeline = [_status, _activity, _progress];
 
   Object reply(String path, BangumiJson query) => switch (path) {
+    '/p1/users/reader/timeline' => timeline,
+    '/p1/users/reader/collections/subjects' => _page([
+      {..._visible, 'interest': _interest},
+      {..._visible, 'id': 16, 'nsfw': true, 'interest': _interest},
+      {
+        ..._visible,
+        'id': 17,
+        'interest': {..._interest, 'private': true},
+      },
+    ]),
+    '/p1/timeline/40/replies' => [
+      {
+        ..._publicReply,
+        'replies': [
+          {..._publicReply, 'id': 10, 'content': 'Nested public reply'},
+          {..._publicReply, 'id': 11, 'state': 8, 'content': 'Collapsed post'},
+          {
+            ..._publicReply,
+            'id': 12,
+            'mainID': 41,
+            'content': 'Unrelated post',
+          },
+        ],
+      },
+      {..._publicReply, 'id': 13, 'state': 6, 'content': 'Deleted'},
+      {..._publicReply, 'id': 14, 'mainID': 42, 'content': 'Wrong thread'},
+      {..._publicReply, 'id': 15, 'content': 'Second reply'},
+    ],
+    '/p1/groups' || '/p1/users/reader/groups' => _page([
+      parent,
+      {..._group, 'id': 32, 'nsfw': true, 'title': 'Adult group'},
+      {..._group, 'id': 33, 'accessible': false, 'title': 'Closed group'},
+      {..._group, 'id': 34, 'nsfw': null, 'title': 'Unrated group'},
+    ]),
+    '/p1/groups/dev' => {
+      ...parent,
+      'description': 'For everyone [img]https://invalid.example[/img]',
+    },
+    '/p1/groups/dev/topics' => _page([
+      thread,
+      {..._thread, 'id': 11, 'display': 2, 'title': 'Pending review'},
+      {..._thread, 'id': 14, 'state': 7, 'title': 'Removed thread'},
+      {..._thread, 'id': 15, 'parentID': 32, 'title': 'Foreign thread'},
+      {..._thread, 'id': 16, 'nsfw': true, 'title': 'Explicit thread'},
+    ]),
+    '/p1/groups/-/topics/12' => {
+      ...thread,
+      'group': parent,
+      'replies': [
+        {..._publicReply, 'createdAt': 1000, 'content': 'Discussion opener'},
+        {
+          ..._publicReply,
+          'id': 3,
+          'content': 'First response',
+          'replies': [
+            {..._publicReply, 'id': 4, 'content': 'Middle reply'},
+            {
+              ..._publicReply,
+              'id': 5,
+              'private': true,
+              'content': 'Removed reply',
+            },
+          ],
+        },
+        {..._publicReply, 'id': 6, 'state': 8, 'content': 'Folded response'},
+        {
+          ..._publicReply,
+          'id': 7,
+          'state': null,
+          'content': 'Uncertain response',
+        },
+      ],
+    },
     '/p1/subjects/15/comments' => {
       'total': 2,
       'limit': 1,
@@ -233,6 +382,8 @@ class _Social {
     for (final request in requests) {
       expect(request.method, 'GET');
       expect(request.headers['Authorization'], isNull);
+      expect(request.headers['Cookie'], isNull);
+      expect(request.followRedirects, isFalse);
       expect(
         request.uri.host,
         request.uri.path.startsWith('/p1/') ? 'next.bgm.tv' : 'api.bgm.tv',
@@ -257,6 +408,356 @@ void main() {
       buildNumber: '1',
       buildSignature: '',
     ),
+  );
+
+  const reader = BangumiUser(id: 9, username: 'reader');
+
+  test(
+    'Timeline uses exclusive cursors, verifies privacy in one read and omits old notes',
+    () async {
+      final api = _Social();
+      final client = api.app.bangumi.client;
+      final page = await client.userTimeline(reader, limit: 3);
+      expect(page.until, 38);
+      expect(page.items.map((v) => v.post.id), [40, 39, 38]);
+      expect(page.items[1].post.content, isEmpty);
+      expect(page.items[1].post.rate, 0);
+      expect(page.items[2].progress, 4);
+      expect(api.requests, hasLength(2));
+      api.timeline = [
+        {..._status, 'id': 37},
+      ];
+      final next = await client.userTimeline(
+        reader,
+        category: 5,
+        until: page.until,
+      );
+      expect(next.until, isNull);
+      expect(api.requests.last.queryParameters, {
+        'cat': 5,
+        'type': 1,
+        'limit': 20,
+        'until': 38,
+      });
+      await expectLater(
+        client.userTimeline(reader, until: 37),
+        throwsA(isA<BangumiError>()),
+      );
+      api.anonymous();
+    },
+  );
+
+  test(
+    'Missing public collections, changed visibility and foreign timeline records never leak',
+    () async {
+      final api = _Social();
+      final client = api.app.bangumi.client;
+      api.fail = '/p1/users/reader/collections/subjects';
+      expect((await client.userTimeline(reader)).items.single.post.id, 40);
+      api.fail = null;
+      api.timeline = [
+        {..._status, 'uid': 11},
+        {..._status, 'id': 39, 'private': true},
+        {..._status, 'id': 38, 'nsfw': true},
+        {
+          ..._status,
+          'id': 37,
+          'cat': 6,
+          'memo': {
+            'blog': {'id': 3, 'uid': 9, 'title': 'Old blog', 'public': false},
+          },
+        },
+        {
+          ..._status,
+          'id': 36,
+          'cat': 7,
+          'memo': {
+            'index': {..._index, 'uid': 9, 'private': true},
+          },
+        },
+        {
+          ..._status,
+          'id': 35,
+          'cat': 1,
+          'type': 3,
+          'memo': {
+            'daily': {
+              'groups': [
+                {..._group, 'accessible': false},
+              ],
+            },
+          },
+        },
+        for (final (i, subject) in [
+          _subject,
+          {..._visible, 'id': 16},
+          {..._visible, 'id': 17},
+          {..._visible, 'nsfw': true},
+          {..._visible, 'locked': true},
+        ].indexed)
+          {
+            ..._activity,
+            'id': 34 - i,
+            'memo': {
+              'subject': [
+                {'subject': subject, 'collectID': 51},
+              ],
+            },
+          },
+      ];
+      expect((await client.userTimeline(reader)).items, isEmpty);
+      api.anonymous();
+    },
+  );
+
+  test(
+    'Public wiki, blog, index, group and character activity keep verified destinations',
+    () async {
+      final api = _Social();
+      api.timeline = [
+        {
+          ..._status,
+          'id': 28,
+          'cat': 2,
+          'memo': {
+            'wiki': {'subject': _visible},
+          },
+        },
+        {
+          ..._status,
+          'id': 27,
+          'cat': 6,
+          'memo': {
+            'blog': {'id': 3, 'uid': 9, 'title': 'My blog', 'public': true},
+          },
+        },
+        {
+          ..._status,
+          'id': 26,
+          'cat': 7,
+          'memo': {
+            'index': {..._index, 'uid': 9, 'private': false},
+          },
+        },
+        {
+          ..._status,
+          'id': 25,
+          'cat': 1,
+          'type': 3,
+          'memo': {
+            'daily': {
+              'groups': [_group],
+            },
+          },
+        },
+        {
+          ..._status,
+          'id': 24,
+          'cat': 8,
+          'memo': {
+            'mono': {
+              'characters': [
+                {'id': 4, 'nsfw': false, 'lock': false, 'name': 'Character'},
+                {'id': 5, 'name': 'Unknown'},
+              ],
+            },
+          },
+        },
+      ];
+      final rows = (await api.app.bangumi.client.userTimeline(reader)).items;
+      expect(rows[0].subjects.single.id, 15);
+      expect(rows[1].blog?.id, 3);
+      expect(rows[2].index?.id, 7);
+      expect(rows[3].groups.single.name, 'dev');
+      expect(rows[4].people.single.id, 4);
+      api.anonymous();
+    },
+  );
+
+  test(
+    'Public group access, parent identity and topic moderation are checked on every route',
+    () async {
+      final api = _Social();
+      final client = api.app.bangumi.client;
+      await expectLater(
+        client.group('../private'),
+        throwsA(isA<BangumiError>()),
+      );
+      expect(api.requests, isEmpty);
+      final groups = await client.groups(user: reader);
+      expect(groups.items.single.iconUrl, isEmpty);
+      expect(
+        (await client.groupTopics(groups.items.single)).items.single.id,
+        12,
+      );
+      final post = await client.groupTopic(12);
+      expect(post.content, 'Discussion opener');
+      expect(post.children.single.content, 'First response');
+      expect(post.children.single.children.single.content, 'Middle reply');
+      for (final hidden in [
+        {'nsfw': true},
+        {'accessible': false},
+        {'nsfw': null},
+        {'accessible': null},
+        {'private': true},
+      ]) {
+        api.parent = {..._group, ...hidden};
+        await expectLater(client.group('dev'), throwsA(isA<BangumiError>()));
+        await expectLater(client.groupTopic(12), throwsA(isA<BangumiError>()));
+      }
+      api.parent = _group;
+      for (final data in [
+        {'display': 2},
+        {'state': 8},
+        {'parentID': 71},
+        {'id': 99},
+      ]) {
+        api.thread = {..._thread, ...data};
+        await expectLater(client.groupTopic(12), throwsA(isA<BangumiError>()));
+      }
+      api.anonymous();
+    },
+  );
+
+  testWidgets(
+    'Timeline reply threads hide spoilers and preserve a signed-out request path',
+    (t) async {
+      final api = _Social();
+      await api.open(
+        t,
+        BgmUserPage(controller: api.app, username: 'reader'),
+        scale: 1.4,
+      );
+      await _tap(t, find.text('Timeline'));
+      await _tap(t, find.text('Posts'));
+      expect(find.textContaining('Public activity'), findsOneWidget);
+      expect(find.textContaining('Spoiler text'), findsNothing);
+      expect(find.textContaining('https://'), findsNothing);
+      await _tap(t, find.text('Replies · 2'));
+      expect(find.text('First reply'), findsOneWidget);
+      expect(find.text('Wrong thread'), findsNothing);
+      expect(find.textContaining('Collapsed post'), findsNothing);
+      await _tap(t, find.text('Show spoilers'));
+      expect(find.textContaining('Spoiler text'), findsOneWidget);
+      await _tap(t, find.text('View replies (1)'));
+      expect(find.text('Nested public reply'), findsOneWidget);
+      expect(find.text('Unrelated post'), findsNothing);
+      api.anonymous();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'User groups open public topics with nested replies on a narrow Chinese profile',
+    (t) async {
+      final api = _Social();
+      await api.open(
+        t,
+        BgmUserPage(controller: api.app, username: 'reader'),
+        chinese: true,
+        dark: true,
+        scale: 1.45,
+      );
+      await _tap(t, find.text('小组'));
+      expect(find.text('Closed group'), findsNothing);
+      expect(find.text('Adult group'), findsNothing);
+      await _tap(t, find.text('Public devs'));
+      expect(find.text('Foreign thread'), findsNothing);
+      expect(find.text('Explicit thread'), findsNothing);
+      expect(find.textContaining('https://'), findsNothing);
+      await _tap(t, find.text('Open discussion'));
+      expect(find.text('Discussion opener'), findsOneWidget);
+      expect(find.text('First response'), findsOneWidget);
+      expect(find.text('Folded response'), findsNothing);
+      await _tap(t, find.text('查看 1 条回复'));
+      expect(find.text('Middle reply'), findsOneWidget);
+      expect(find.text('Removed reply'), findsNothing);
+      api.anonymous();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Denied or inaccessible parents lead to Bangumi without requesting topics',
+    (t) async {
+      final api = _Social()..parent = {..._group, 'accessible': false};
+      await api.open(t, BgmGroupPage(controller: api.app, name: 'dev'));
+      expect(find.text('View on Bangumi'), findsOneWidget);
+      expect(api.requests.single.uri.path, '/p1/groups/dev');
+      api.parent = _group;
+      api.fail = '/p1/groups/dev';
+      api.failCode = 403;
+      await _tap(t, find.byTooltip('Retry'));
+      expect(api.requests.every((v) => v.uri.path == '/p1/groups/dev'), isTrue);
+      expect(find.text('View on Bangumi'), findsOneWidget);
+      api.fail = null;
+      await _tap(t, find.byTooltip('Retry'));
+      expect(find.text('Open discussion'), findsOneWidget);
+      api.anonymous();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'A stale embedded group cannot reveal a deep-linked topic after access changes',
+    (t) async {
+      final api = _Social()
+        ..fail = '/p1/groups/dev'
+        ..failCode = 403;
+      await api.open(t, BgmGroupTopicPage(controller: api.app, id: 12));
+      expect(find.text('View on Bangumi'), findsOneWidget);
+      expect(find.text('Discussion opener'), findsNothing);
+      expect(find.text('Public devs'), findsNothing);
+      api.fail = null;
+      api.thread = {..._thread, 'title': '[mask]Hidden headline[/mask]'};
+      await _tap(t, find.byTooltip('Retry'));
+      expect(find.textContaining('Hidden headline'), findsNothing);
+      expect(find.text('Discussion opener'), findsOneWidget);
+      await _tap(t, find.text('Show spoilers'));
+      expect(find.textContaining('Hidden headline'), findsOneWidget);
+      api.anonymous();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'An unavailable public shelf keeps activity private and offers the website',
+    (t) async {
+      final api = _Social()
+        ..timeline = [_activity, _progress]
+        ..fail = '/p1/users/reader/collections/subjects';
+      await api.open(
+        t,
+        BgmUserPage(controller: api.app, username: 'reader'),
+        chinese: true,
+      );
+      await _tap(t, find.text('时间胶囊'));
+      expect(find.text('前往 Bangumi 查看'), findsOneWidget);
+      expect(find.text('A title'), findsNothing);
+      api.fail = null;
+      await _tap(t, find.byTooltip('重试'));
+      expect(find.text('A title'), findsWidgets);
+      expect(find.text('Old deleted comment'), findsNothing);
+      await _tap(t, find.text('进度'));
+      expect(find.text('看过 · 第 4 集'), findsOneWidget);
+      api.anonymous();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Discover groups exposes only anonymous safe records and preserves sorting',
+    (t) async {
+      final api = _Social();
+      await api.open(t, BgmGroupsPage(controller: api.app), scale: 1.45);
+      expect(api.requests.last.queryParameters['sort'], 'updated');
+      await _tap(t, find.text('Most members'));
+      expect(api.requests.last.queryParameters['sort'], 'members');
+      expect(find.text('Public devs'), findsOneWidget);
+      expect(find.text('Unrated group'), findsNothing);
+      api.anonymous();
+      expect(t.takeException(), isNull);
+    },
   );
 
   testWidgets(
@@ -363,6 +864,7 @@ void main() {
       await api.open(t, BgmUserPage(controller: api.app, username: 'reader'));
       expect(find.text('Anime 7'), findsOneWidget);
       expect(find.text('My public note'), findsOneWidget);
+      expect(find.textContaining('Episode progress · 2'), findsOneWidget);
       expect(find.text('Do not expose this'), findsNothing);
       await _tap(t, find.text('Completed 4'));
       expect(api.requests.last.queryParameters['type'], 2);

@@ -463,12 +463,14 @@ class BangumiPost {
     this.replies = 0,
     this.hasRelated = false,
     this.subject,
+    this.group,
     this.rate = 0,
     this.children = const [],
   });
   final int id, createdAt, replies, rate;
   final bool hasRelated;
   final BangumiSubject? subject;
+  final BangumiGroup? group;
   final BangumiUser user;
   final String title, content, siteUrl;
   final List<BangumiPost> children;
@@ -477,15 +479,20 @@ class BangumiPost {
     BangumiJson json, {
     required String siteUrl,
     bool topic = false,
+    BangumiGroup? group,
+    bool Function(BangumiJson)? allowReply,
   }) {
     final entry = _map(json['entry']);
     final source = entry.isNotEmpty ? entry : json;
     final children = [
       for (final reply in _list(json['replies']).whereType<BangumiJson>())
-        if (_i(reply['id']) > 0 && _i(reply['state']) == 0)
+        if (_i(reply['id']) > 0 &&
+            _i(reply['state']) == 0 &&
+            (allowReply == null || allowReply(reply)))
           BangumiPost.fromJson(
             reply,
             siteUrl: '${siteUrl.split('#').first}#post_${reply['id']}',
+            allowReply: allowReply,
           ),
     ];
     final first =
@@ -509,13 +516,260 @@ class BangumiPost {
             (source['replies'] is num ? source['replies'] : children.length),
       ),
       siteUrl: siteUrl,
+      group: group,
       hasRelated: _i(source['related']) > 0,
-      subject: topic && json['subject'] is BangumiJson
+      subject: topic && group == null && json['subject'] is BangumiJson
           ? BangumiSubject.fromJson(_map(json['subject']))
           : null,
       children: first == null
           ? children
           : [...first.children, ...children.skip(1)],
+    );
+  }
+}
+
+// A category's mandatory visibility flags are also checked separately.
+bool bgmPublicRecord(BangumiJson data) =>
+    !data.containsKey('privacy') &&
+    (!data.containsKey('public') || data['public'] == true) &&
+    (!data.containsKey('display') || data['display'] == 1) &&
+    (!data.containsKey('state') || data['state'] == 0) &&
+    !const [
+      'private',
+      'hidden',
+      'nsfw',
+      'locked',
+      'lock',
+      'ban',
+      'deleted',
+    ].any((key) => data.containsKey(key) && data[key] != false);
+
+/// Only accessible groups with explicit safe-for-work metadata can be opened.
+class BangumiGroup {
+  const BangumiGroup._(
+    this.id,
+    this.name,
+    this.title,
+    this.iconUrl,
+    this.description,
+    this.members,
+    this.topics,
+  );
+  final int id, members, topics;
+  final String name, title, iconUrl, description;
+  String get siteUrl => 'https://bgm.tv/group/$name';
+  static bool validName(String name) =>
+      RegExp(r'^[a-zA-Z0-9_][-a-zA-Z0-9_]{0,63}$').hasMatch(name);
+  static BangumiGroup? parse(BangumiJson json) {
+    final name = _s(json['name']);
+    final title = _s(json['title']);
+    final id = _i(json['id']);
+    if (id <= 0 ||
+        title.isEmpty ||
+        !validName(name) ||
+        json['nsfw'] != false ||
+        json['accessible'] != true ||
+        !bgmPublicRecord(json)) {
+      return null;
+    }
+    return BangumiGroup._(
+      id,
+      name,
+      title,
+      _image(json['icon']),
+      _s(json['description']),
+      _i(json['members']),
+      _i(json['topics']),
+    );
+  }
+}
+
+/// A public entry, with only the linked objects that we could verify.
+/// The timeline payload is deliberately not persisted or reused as a profile.
+class BangumiActivity {
+  const BangumiActivity._(
+    this.post,
+    this.category,
+    this.type,
+    this.subjects,
+    this.groups,
+    this.people,
+    this.index,
+    this.blog,
+    this.progress,
+  );
+
+  final BangumiPost post;
+  final int category, type;
+  final num? progress;
+  final List<BangumiSubject> subjects;
+  final List<BangumiGroup> groups;
+  final List<BangumiPerson> people;
+  final BangumiIndex? index;
+  final BangumiPost? blog;
+
+  static BangumiActivity? parse(
+    BangumiJson data,
+    BangumiUser owner,
+    Map<int, BangumiJson> interests,
+  ) {
+    final id = _i(data['id']);
+    final category = _i(data['cat']);
+    final type = _i(data['type']);
+    if (id <= 0 ||
+        owner.id <= 0 ||
+        data['uid'] != owner.id ||
+        data['type'] is! int ||
+        !bgmPublicRecord(data)) {
+      return null;
+    }
+    final memo = _map(data['memo']);
+    if (!bgmPublicRecord(memo)) return null;
+    final subjects = <BangumiSubject>[];
+    final groups = <BangumiGroup>[];
+    final people = <BangumiPerson>[];
+    BangumiIndex? index;
+    BangumiPost? blog;
+    String body = '';
+    int rate = 0;
+    num? progress;
+
+    BangumiSubject? subject(Object? value) {
+      final raw = _map(value);
+      if (raw['nsfw'] != false ||
+          raw['locked'] != false ||
+          !bgmPublicRecord(raw)) {
+        return null;
+      }
+      final parsed = BangumiSubject.fromJson(raw);
+      if (parsed.id <= 0 || parsed.title.isEmpty) return null;
+      return parsed;
+    }
+
+    switch (category) {
+      case 1 when type == 3 || type == 4:
+        final daily = _map(memo['daily']);
+        if (!bgmPublicRecord(daily)) return null;
+        groups.addAll(
+          _list(
+            daily['groups'],
+          ).whereType<BangumiJson>().map(BangumiGroup.parse).nonNulls,
+        );
+        if (groups.isEmpty) return null;
+      case 2:
+        final wiki = _map(memo['wiki']);
+        final item = subject(wiki['subject']);
+        if (!bgmPublicRecord(wiki) || item == null) return null;
+        subjects.add(item);
+      case 3 when type >= 1 && type <= 14:
+        final rows = _list(memo['subject']);
+        for (final raw in rows.whereType<BangumiJson>()) {
+          final item = subject(raw['subject']);
+          final current = interests[item?.id];
+          if (item == null ||
+              !bgmPublicRecord(raw) ||
+              current == null ||
+              current['id'] != raw['collectID']) {
+            continue;
+          }
+          subjects.add(item);
+          // Never expose a historical note that the author has since edited.
+          if (rows.length == 1) {
+            if (raw['comment'] == current['comment']) body = _s(raw['comment']);
+            if (raw['rate'] == current['rate']) rate = _i(raw['rate']);
+          }
+        }
+        if (subjects.isEmpty || rows.length != subjects.length) return null;
+      case 4 when type >= 0 && type <= 3:
+        final update = _map(memo['progress']);
+        final raw = _map(update[type == 0 ? 'batch' : 'single']);
+        final item = subject(raw['subject']);
+        if (!bgmPublicRecord(update) ||
+            !bgmPublicRecord(raw) ||
+            item == null ||
+            !interests.containsKey(item.id)) {
+          return null;
+        }
+        if (type == 0) {
+          progress = _i(raw['epsUpdate']);
+        } else {
+          final episode = _map(raw['episode']);
+          if (!bgmPublicRecord(episode) || episode['subjectID'] != item.id) {
+            return null;
+          }
+          if (episode['type'] == 0) progress = _d(episode['sort']);
+        }
+        subjects.add(item);
+      case 5 when type == 1:
+        final status = _map(memo['status']);
+        body = _s(status['tsukkomi']);
+        if (!bgmPublicRecord(status) || body.isEmpty) return null;
+      case 6:
+        final raw = _map(memo['blog']);
+        if (raw['public'] != true ||
+            raw['uid'] != owner.id ||
+            !bgmPublicRecord(raw) ||
+            _i(raw['id']) <= 0 ||
+            _s(raw['title']).isEmpty) {
+          return null;
+        }
+        blog = BangumiPost.fromJson(
+          raw,
+          siteUrl: 'https://bgm.tv/blog/${raw['id']}',
+        );
+      case 7:
+        final raw = _map(memo['index']);
+        if (raw['private'] != false ||
+            raw['uid'] != owner.id ||
+            !bgmPublicRecord(raw) ||
+            _i(raw['id']) <= 0 ||
+            _s(raw['title']).isEmpty) {
+          return null;
+        }
+        index = BangumiIndex.fromJson(raw, author: owner);
+      case 8 when type == 0 || type == 1:
+        final raw = _map(memo['mono']);
+        if (!bgmPublicRecord(raw)) return null;
+        for (final key in ['characters', 'persons']) {
+          for (final v in _list(raw[key]).whereType<BangumiJson>()) {
+            if (!bgmPublicRecord(v) ||
+                v['nsfw'] != false ||
+                v['lock'] != false ||
+                _i(v['id']) <= 0 ||
+                _s(v['name']).isEmpty) {
+              continue;
+            }
+            people.add(
+              BangumiPerson.fromJson({
+                ...v,
+                'name_cn': v['nameCN'],
+              }, isCharacter: key == 'characters'),
+            );
+          }
+        }
+        if (people.isEmpty) return null;
+      default:
+        return null;
+    }
+    final post = BangumiPost(
+      id: id,
+      user: owner,
+      siteUrl: '${owner.siteUrl}/timeline/status/$id',
+      content: body,
+      createdAt: _timestamp(data['createdAt']),
+      replies: _i(data['replies']),
+      rate: rate,
+    );
+    return BangumiActivity._(
+      post,
+      category,
+      type,
+      subjects,
+      groups,
+      people,
+      index,
+      blog,
+      progress,
     );
   }
 }

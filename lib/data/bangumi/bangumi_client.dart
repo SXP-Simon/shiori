@@ -884,6 +884,160 @@ class BangumiClient {
     accept: (v) => v.id > 0 && v.username.isNotEmpty,
   );
 
+  /// p1 uses an exclusive decreasing ID, not a row offset. The cursor also
+  /// advances past entries omitted for privacy or unsupported activity types.
+  Future<({List<BangumiActivity> items, int? until})> userTimeline(
+    BangumiUser user, {
+    int? category,
+    int? until,
+    int limit = 20,
+  }) async {
+    final path = '/p1/users/${_name(user.username)}';
+    final size = limit.clamp(1, 20);
+    final rows = _array(
+      await _read(
+        '$path/timeline',
+        query: {
+          'limit': size,
+          'until': ?until,
+          'cat': ?category,
+          if (category == 5) 'type': 1,
+        },
+      ),
+    );
+    int? cursor = until;
+    for (final row in rows) {
+      final id = row['id'];
+      if (id is! int || id <= 0 || cursor != null && id >= cursor) {
+        throw _invalid();
+      }
+      cursor = id;
+    }
+    final interests = <int, BangumiJson>{};
+    BangumiError? shelfError;
+    // A timeline is a historical snapshot. Verify current visibility against
+    // the anonymous public shelf with one bounded read, never one per event.
+    if (rows.any(
+      (v) => v['uid'] == user.id && (v['cat'] == 3 || v['cat'] == 4),
+    )) {
+      try {
+        final shelf = _object(
+          await _read(
+            '$path/collections/subjects',
+            query: {'limit': 60, 'offset': 0},
+          ),
+        );
+        for (final v in _array(shelf['data'])) {
+          final item = v['interest'];
+          if (v['id'] is int &&
+              v['nsfw'] == false &&
+              v['locked'] == false &&
+              bgmPublicRecord(v) &&
+              item is BangumiJson &&
+              bgmPublicRecord(item) &&
+              item['id'] is int &&
+              (item['id'] as int) > 0 &&
+              BangumiStatus.parse(item['type']) != null) {
+            interests[v['id'] as int] = item;
+          }
+        }
+      } on BangumiError catch (e) {
+        shelfError = e;
+      }
+    }
+    final items = [
+      for (final row in rows)
+        if (category == null || row['cat'] == category)
+          ?BangumiActivity.parse(row, user, interests),
+    ];
+    // Keep readable posts when only the optional shelf is down. If no
+    // other entries remain, explain the outage and offer the official page.
+    if (items.isEmpty && shelfError != null) throw shelfError;
+    return (items: items, until: rows.length == size ? cursor : null);
+  }
+
+  bool _visibleReply(BangumiJson v) =>
+      v['state'] == 0 &&
+      !v.containsKey('entry') &&
+      v['id'] is int &&
+      (v['id'] as int) > 0 &&
+      bgmPublicRecord(v);
+
+  Future<List<BangumiPost>> timelineReplies(BangumiActivity activity) async {
+    final post = activity.post;
+    bool visible(BangumiJson row) =>
+        row['mainID'] == post.id && _visibleReply(row);
+    final rows = _array(await _read('/p1/timeline/${_id(post.id)}/replies'));
+    return [
+      for (final row in rows)
+        if (visible(row))
+          BangumiPost.fromJson(row, siteUrl: post.siteUrl, allowReply: visible),
+    ];
+  }
+
+  Future<BangumiPage<BangumiGroup>> groups({
+    BangumiUser? user,
+    String sort = 'updated',
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    user == null ? '/p1/groups' : '/p1/users/${_name(user.username)}/groups',
+    (v) => BangumiGroup.parse(v)!,
+    include: (v) => BangumiGroup.parse(v) != null,
+    query: {if (user == null) 'sort': sort},
+    offset: offset,
+    limit: limit,
+  );
+
+  Future<BangumiGroup> group(String name) async {
+    if (!BangumiGroup.validName(name)) throw _invalid();
+    final parsed = BangumiGroup.parse(_object(await _read('/p1/groups/$name')));
+    if (parsed == null || parsed.name != name) throw _invalid();
+    return parsed;
+  }
+
+  bool _groupTopicVisible(BangumiJson row, BangumiGroup parent) =>
+      row['parentID'] == parent.id &&
+      row['display'] == 1 &&
+      _visibleReply(row) &&
+      row['title'] is String &&
+      (row['title'] as String).trim().isNotEmpty;
+
+  Future<BangumiPage<BangumiPost>> groupTopics(
+    BangumiGroup parent, {
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    '/p1/groups/${parent.name}/topics',
+    (v) => BangumiPost.fromJson(
+      v,
+      siteUrl: 'https://bgm.tv/group/topic/${v['id']}',
+      group: parent,
+    ),
+    include: (v) => _groupTopicVisible(v, parent),
+    offset: offset,
+    limit: limit,
+  );
+
+  Future<BangumiPost> groupTopic(int id) async {
+    final raw = _object(await _read('/p1/groups/-/topics/${_id(id)}'));
+    final parent = BangumiGroup.parse(_object(raw['group']));
+    if (parent == null || raw['id'] != id || !_groupTopicVisible(raw, parent)) {
+      throw _invalid();
+    }
+    // The group embedded in a topic is cached by the website. Recheck the
+    // full group before displaying content from a direct topic link.
+    final current = await group(parent.name);
+    if (current.id != parent.id) throw _invalid();
+    return BangumiPost.fromJson(
+      raw,
+      group: current,
+      topic: true,
+      siteUrl: 'https://bgm.tv/group/topic/$id',
+      allowReply: _visibleReply,
+    );
+  }
+
   Future<BangumiPage<BangumiPost>> blogs(
     BangumiUser user, {
     int offset = 0,

@@ -91,6 +91,35 @@ void main() {
     ),
   );
   if (Platform.environment['SHIORI_BANGUMI_PUBLIC_READS'] == '1') {
+    test(
+      'Anonymous timeline, public groups and replies use official read endpoints',
+      () async {
+        final service = BangumiClient();
+        addTearDown(service.dispose);
+        final user = (await service.profile('sai')).user;
+        final timeline = await service.userTimeline(user, limit: 5);
+        expect(timeline.items, isNotEmpty);
+        expect(timeline.until, isNotNull);
+        final older = await service.userTimeline(
+          user,
+          limit: 4,
+          until: timeline.until,
+        );
+        expect(older.items.every((v) => v.post.id < timeline.until!), isTrue);
+        final posts = await service.userTimeline(user, category: 5, limit: 5);
+        final status = posts.items.firstWhere((e) => e.post.replies > 0);
+        expect(await service.timelineReplies(status), isNotEmpty);
+        expect((await service.groups(user: user, limit: 8)).items, isNotEmpty);
+        expect((await service.groups(limit: 8)).items, isNotEmpty);
+        final group = await service.group('dev');
+        final list = await service.groupTopics(group, limit: 10);
+        final item = list.items.firstWhere((e) => e.replies > 0);
+        final topic = await service.groupTopic(item.id);
+        expect(topic.group?.id, group.id);
+        expect(topic.children, isNotEmpty);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
     // Opt-in live API contract. Never read saved credentials or send writes.
     test(
       'Public v0 search, catalog, relations, cast and collection endpoints',

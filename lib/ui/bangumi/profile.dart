@@ -19,7 +19,7 @@ String _count(String label, int? value) =>
     value == null ? label : '$label $value';
 const _types = [2, 1, 3, 4, 6];
 
-enum _Page { collection, favorites, indexes, blogs, friends }
+enum _Page { collection, timeline, favorites, indexes, blogs, friends, groups }
 
 class BgmUserPage extends StatefulWidget {
   const BgmUserPage({
@@ -43,7 +43,12 @@ class _UserPageState extends State<BgmUserPage> {
   @override
   Widget build(BuildContext context) {
     final username = widget.username;
-    final url = 'https://bgm.tv/user/${Uri.encodeComponent(username)}';
+    final profile = 'https://bgm.tv/user/${Uri.encodeComponent(username)}';
+    final url = switch (_page) {
+      _Page.timeline => '$profile/timeline',
+      _Page.groups => '$profile/groups',
+      _ => profile,
+    };
     return BgmScaffold(
       title: '@$username',
       url: url,
@@ -73,10 +78,12 @@ class _UserPageState extends State<BgmUserPage> {
         selected: _page,
         options: {
           _Page.collection: context.tr('收藏', 'Collection'),
+          _Page.timeline: context.tr('时间胶囊', 'Timeline'),
           _Page.favorites: context.tr('人物与角色', 'Favorites'),
           _Page.indexes: context.tr('目录', 'Indexes'),
           _Page.blogs: _count(context.tr('日志', 'Blog'), profile.blogCount),
           _Page.friends: context.tr('好友', 'Friends'),
+          _Page.groups: context.tr('小组', 'Groups'),
         },
         onSelect: (v) => setState(() => _page = v),
       ),
@@ -140,7 +147,9 @@ class _UserPageState extends State<BgmUserPage> {
           },
           onSelect: (v) => setState(() => _followers = v),
         ),
-        _Page.blogs => const SizedBox(height: 4),
+        _Page.blogs ||
+        _Page.groups ||
+        _Page.timeline => const SizedBox(height: 4),
       },
       if (_page == _Page.indexes && !_saved)
         _CreateIndex(
@@ -154,6 +163,13 @@ class _UserPageState extends State<BgmUserPage> {
         ),
     ];
     return switch (_page) {
+      _Page.timeline => BgmUserTimeline(
+        key: ValueKey(user.id),
+        controller: app,
+        user: user,
+        before: header,
+      ),
+      _Page.groups => BgmGroupList(controller: app, user: user, before: header),
       _Page.collection => BgmPaged<BangumiEntry>(
         before: header,
         identity: (user.id, _type, _status),
@@ -429,8 +445,8 @@ class _SubjectCard extends StatelessWidget {
         bangumiStatusLabel(context, item.status, type: subject.type),
       if (item != null && subject.type == 2 && item.progress > 0)
         context.tr(
-          '已看 ${item.progress} 集',
-          '${item.progress} episodes watched',
+          '标记进度 ${item.progress} 集',
+          'Episode progress · ${item.progress}',
         ),
       if (item != null && item.rate > 0) '★ ${item.rate}',
     ];

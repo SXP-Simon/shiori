@@ -9,6 +9,15 @@ import 'package:shiori/ui/bangumi/profile.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+part 'group.dart';
+part 'timeline.dart';
+
+final _protectedTags = RegExp(
+  r'\[(?:mask|spoiler|img|photo)\b',
+  caseSensitive: false,
+);
+bool _protectedTitle(String title) => _protectedTags.hasMatch(title);
+
 class BgmWebAction extends StatelessWidget {
   const BgmWebAction(this.url, {super.key, this.label});
   final String url;
@@ -189,7 +198,11 @@ class _Discussion extends StatefulWidget {
     required this.url,
     required this.title,
     required this.load,
+    this.related,
+    this.publicOnly = false,
   });
+  final Widget? related;
+  final bool publicOnly;
   final AppController controller;
   final String url, title;
   final Future<_Thread> Function() load;
@@ -218,7 +231,10 @@ class _DiscussionState extends State<_Discussion> {
       final data = await widget.load();
       if (mounted) _data = data;
     } catch (e) {
-      if (mounted) _error = e;
+      if (mounted) {
+        if (widget.publicOnly) _data = null;
+        _error = e;
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -238,7 +254,7 @@ class _DiscussionState extends State<_Discussion> {
         : comments;
     final count = post?.replies ?? comments.length;
     return BgmScaffold(
-      title: title.isEmpty ? widget.title : title,
+      title: title.isEmpty || _protectedTitle(title) ? widget.title : title,
       url: url,
       actions: [
         BgmWebAction(
@@ -253,10 +269,15 @@ class _DiscussionState extends State<_Discussion> {
           slivers: [
             if (_error != null)
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: bgmPadding(context, bottom: 0),
-                  child: BgmMessage(bgmError(context, _error), retry: _load),
-                ),
+                child: widget.publicOnly
+                    ? _webFallback(context, url, _error!, _load)
+                    : Padding(
+                        padding: bgmPadding(context, bottom: 0),
+                        child: BgmMessage(
+                          bgmError(context, _error),
+                          retry: _load,
+                        ),
+                      ),
               ),
             if (data == null && _busy)
               const SliverToBoxAdapter(child: BgmDiscussionSkeleton())
@@ -269,7 +290,11 @@ class _DiscussionState extends State<_Discussion> {
                     children: [
                       if (post != null) ...[
                         const SizedBox(height: 14),
-                        if (title.isNotEmpty)
+                        if (post.group case final parent?)
+                          _GroupRow(app, parent),
+                        if (_protectedTitle(title))
+                          BgmBody(title, full: true)
+                        else if (title.isNotEmpty)
                           Text(
                             title,
                             style: Theme.of(context).textTheme.headlineSmall,
@@ -280,7 +305,9 @@ class _DiscussionState extends State<_Discussion> {
                           const SizedBox(height: 16),
                           BgmBody(post.content, full: true),
                         ],
-                        if (post.hasRelated)
+                        if (widget.related case final related?)
+                          related
+                        else if (post.hasRelated)
                           BgmRead<List<BangumiSubject>>(
                             identity: post.id,
                             load: () =>
@@ -530,7 +557,13 @@ class _PostRow extends StatelessWidget {
         ? null
         : () => pushBgm<void>(
             context,
-            BgmPostPage(controller: controller, id: post.id, isReview: kind),
+            post.group == null
+                ? BgmPostPage(
+                    controller: controller,
+                    id: post.id,
+                    isReview: kind,
+                  )
+                : BgmGroupTopicPage(controller: controller, id: post.id),
           );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -546,7 +579,10 @@ class _PostRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(post.title, style: theme.textTheme.titleMedium),
+                  if (_protectedTitle(post.title))
+                    BgmBody(post.title, preview: true)
+                  else
+                    Text(post.title, style: theme.textTheme.titleMedium),
                   if (post.content.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     BgmBody(post.content, preview: true),
