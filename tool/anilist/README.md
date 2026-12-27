@@ -4,6 +4,8 @@ Shiori uses the [AniList GraphQL API](https://docs.anilist.co/) directly. It kee
 
 ## Reproduce the compatibility check
 
+Branch pushes that change API code, fixtures, AniList tests or verification tooling run the check. It can also be dispatched manually once the workflow is on the default branch.
+
 Use the Flutter version in the [compatibility workflow](../../.github/workflows/anilist.yml) and the locked UI commit. Run these commands from the application root in Bash with Python 3.10 or later.
 
 ```bash
@@ -28,6 +30,12 @@ To recheck without network access, use a recent downloaded schema and a fresh fi
 ```
 
 Run `dart run tool/anilist/public.dart` to exercise the production read path. It checks a title and credits, the public schedule, the title’s reviews, a public author profile and aggregate statistics. The command caps traffic at five spaced requests and does not accept credentials. Public availability can change. Check the status, account visibility and [rate limits](https://docs.anilist.co/guide/rate-limiting) before diagnosing a schema failure.
+
+## Write safety
+
+Ordinary reads can share an in-flight request with the same document, variables and credentials. A preflight read starts a separate request. Overlapping editors cannot update the same settings, post, review or favorite order concurrently in one client. Per-title saves also share the playback progress queue. Private edits explicitly retain their visibility. The editor only sends a public override if the user requests that change.
+
+If a server response is ambiguous, review the online state before submitting again. Another client can still change a field between checking and saving because AniList has no conditional version argument.
 
 ## What still needs an authorized test account
 

@@ -7,6 +7,9 @@ on:
       - '**'
     paths:
       - .github/workflows/anilist.yml
+      - lib/data/anilist/**
+      - test/support/anilist_fixture.dart
+      - test/anilist*_test.dart
       - tool/anilist/**
 permissions:
   contents: read
