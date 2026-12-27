@@ -16,6 +16,14 @@ if (![IO.Directory]::Exists($root) -or [IO.Path]::GetExtension($target) -ine '.z
 # package this directory, and the hashes below must reflect the filtered assets.
 $link = Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1
 if ($link) { throw "Linked path: $($link.FullName)" }
+# The native build must retain the original Mozilla bundle byte for byte.
+$echPath = Join-Path $root 'ech_http.dll'
+$roots = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../.dart_tool/shiori/ech_http-0.2.4/src/cacert.pem'))
+$dll = [IO.File]::ReadAllBytes($echPath)
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+if (!$latin1.GetString($dll).Contains($latin1.GetString($roots), [StringComparison]::Ordinal)) {
+    throw 'The packaged ech_http.dll is missing the original CA bundle.'
+}
 $assets = Join-Path $root 'data/flutter_assets'
 if (Test-Path -LiteralPath $assets -PathType Container) {
     & dart (Join-Path $PSScriptRoot 'android/filter_assets.dart') $assets

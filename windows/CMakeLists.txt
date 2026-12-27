@@ -49,6 +49,16 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# Prepare the MSVC-compatible CA header before Flutter runs native build hooks.
+get_directory_property(SHIORI_FLUTTER_ROOT DIRECTORY "${FLUTTER_MANAGED_DIR}" DEFINITION FLUTTER_ROOT)
+add_custom_target(shiori_ech
+  COMMAND "${SHIORI_FLUTTER_ROOT}/bin/cache/dart-sdk/bin/dart.exe"
+          --disable-dart-dev tool/windows/prepare_ech.dart
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+  VERBATIM
+)
+add_dependencies(flutter_assemble shiori_ech)
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
