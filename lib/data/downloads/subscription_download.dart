@@ -158,17 +158,19 @@ class SubscriptionDownload {
         onRequest: (o, h) async {
           try {
             final uri = publicSourceUri(o.uri.toString());
-            o.headers.removeWhere(
-              (k, v) =>
-                  !sourceHeaderNames.contains(k.toLowerCase()) ||
-                  v is! String ||
-                  !validSourceHeader(v),
-            );
-            for (final e in o.headers.entries) {
-              if (['origin', 'referer'].contains(e.key.toLowerCase())) {
-                publicSourceUri(e.value as String);
+            final headers = <String, String>{};
+            for (final MapEntry(:key, :value) in o.headers.entries) {
+              final name = key.toLowerCase();
+              if (!sourceHeaderNames.contains(name) ||
+                  value is! String ||
+                  !validSourceHeader(value)) {
+                continue;
               }
+              if (name == 'origin' || name == 'referer') publicSourceUri(value);
+              headers[key] = value;
             }
+            // Don't remove keys in place from Dio's custom map on Dart 3.13.
+            if (headers.length != o.headers.length) o.headers = headers;
             o.followRedirects = false;
             o.maxRedirects = 0;
             if (checked.length >= 32 && !checked.containsKey(uri.host)) {

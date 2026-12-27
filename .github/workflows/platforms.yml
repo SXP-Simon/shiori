@@ -74,6 +74,8 @@ jobs:
             xvfb xauth x11-utils xdotool dbus libgl1-mesa-dri
           desktop-file-validate linux/resources/*.desktop
           tool/linux/pub_get.sh
+          # Run request isolation and download regressions on the Linux-only Dart SDK.
+          flutter test --no-pub --reporter expanded test/bangumi_client_test.dart test/subscription_download_test.dart
           flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
           tool/linux/package_deb.sh "$TAG" build/linux/x64/release/bundle dist
           deb="./dist/Shiori-$TAG-linux-x64.deb"

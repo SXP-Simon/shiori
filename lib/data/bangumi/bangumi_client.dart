@@ -218,11 +218,7 @@ class BangumiClient {
     }
     final epoch = _epoch;
     final bound = mine && verifying == null;
-    final headers = <String, String>{
-      'User-Agent': _userAgent ??= await _buildAgent(),
-      'Accept': 'application/json',
-      if (data != null) 'Content-Type': 'application/json',
-    };
+    final agent = _userAgent ??= await _buildAgent();
     if (_disposed || bound && epoch != _epoch) throw _unauthorized();
     final cancel = CancelToken();
     // Absolute URLs, no redirects (including 307/308), no inherited bearer,
@@ -230,7 +226,6 @@ class BangumiClient {
     final options =
         Options(
           method: method,
-          headers: headers,
           followRedirects: false,
           maxRedirects: 0,
           responseType: ResponseType.plain,
@@ -251,10 +246,14 @@ class BangumiClient {
       options.receiveTimeout = shorter(options.receiveTimeout);
     }
     options.queryParameters = {...?query};
-    options.headers.removeWhere(
-      (k, v) => const {'authorization', 'cookie'}.contains(k.toLowerCase()),
-    );
-    if (token.isNotEmpty) options.headers['Authorization'] = 'Bearer $token';
+    // Replace Dio's case-insensitive map. Removing a key and reading it
+    // again can throw in Dart 3.13, and the caller may have other secrets.
+    options.headers = {
+      'User-Agent': agent,
+      'Accept': 'application/json',
+      if (data != null) 'Content-Type': 'application/json',
+      if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
     _active[cancel] = bound;
     try {
       final response = await _dio.fetch<dynamic>(options);

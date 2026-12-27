@@ -225,6 +225,36 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test(
+    'Media headers stay readable after dropping unrelated credentials',
+    () async {
+      final lab = _Lab();
+      await lab.open(reply: (_, _) => ResponseBody.fromString('ok', 200));
+      final client = lab.subscriptions.mediaClient(CancelToken());
+      addTearDown(() => client.close(force: true));
+      await client.get<String>(
+        'https://edge.example/hls/segment.ts',
+        options: Options(
+          headers: {
+            'Authorization': 'other credential',
+            'Cookie': 'other cookie',
+            'User-Agent': 'Shiori fixture',
+            'Referer': 'https://a.example/',
+            'Accept-Language': 'invalid\nvalue',
+            'Accept': ['invalid type'],
+          },
+        ),
+      );
+      final headers = lab.subscriptions.requests.single.headers;
+      expect(headers['authorization'], isNull);
+      expect(headers['cookie'], isNull);
+      expect(headers['accept-language'], isNull);
+      expect(headers['accept'], isNull);
+      expect(headers['user-agent'], 'Shiori fixture');
+      expect(headers['referer'], 'https://a.example/');
+    },
+  );
+
   // Opt-in decoder integration. All fixtures are generated locally and
   // network protocols are disabled during verification.
   if (const bool.fromEnvironment('SHIORI_HLS_FFMPEG')) {

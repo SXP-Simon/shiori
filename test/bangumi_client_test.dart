@@ -14,6 +14,7 @@ class _Probe {
         headers: {
           'Authorization': 'unrelated credential',
           'Cookie': 'other cookie',
+          'X-Api-Key': 'unrelated API',
         },
         queryParameters: {'token': 'unrelated'},
       ),
@@ -741,6 +742,8 @@ void main() {
         expect(request.headers['Cookie'], isNull);
         expect(request.followRedirects, isFalse);
         expect(request.maxRedirects, 0);
+        expect(request.headers['x-api-key'], isNull);
+        expect(request.headers['accept'], 'application/json');
         expect(request.uri.queryParameters.containsKey('token'), isFalse);
         expect(
           request.headers['User-Agent'],
