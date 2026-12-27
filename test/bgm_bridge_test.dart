@@ -304,10 +304,11 @@ void main() {
     () async {
       final bgm = _Bgm(), english = _Nine();
       final folder = await Directory.systemTemp.createTemp('ShioriModes');
+      final cache = PublicCatalogCache(root: () async => folder);
       addTearDown(() async {
+        await cache.pendingWrites;
         await folder.delete(recursive: true);
       });
-      final cache = PublicCatalogCache(root: () async => folder);
       AppController create() => AppController(
         client: english,
         bangumi: BangumiSession(client: bgm),
@@ -348,6 +349,7 @@ void main() {
       await a.setPreferredSource('test', 'custom');
       await a.clearPreferredSource('test');
       a.dispose();
+      await cache.pendingWrites;
       final b = create();
       addTearDown(b.dispose);
       await b.bootstrap();

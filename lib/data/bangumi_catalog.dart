@@ -22,6 +22,11 @@ class PublicCatalogCache {
     : _root = root ?? getApplicationCacheDirectory;
   final Future<Directory> Function() _root;
   late Future<void> _writing = Future.value();
+
+  /// Let cold-start tests close a cache directory only after the last rename.
+  @visibleForTesting
+  Future<void> get pendingWrites => _writing;
+
   static const _limit = 768 * 1024;
   Future<Directory> get _dir async =>
       Directory('${(await _root()).path}/shiori_bgm_v1');
