@@ -6,6 +6,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/data/sources/source_media.dart';
+import 'package:shiori/services/player/playback_session.dart';
+
+import 'fixtures.dart';
 
 class _FixtureAdapter implements HttpClientAdapter {
   _FixtureAdapter(this.reply);
@@ -291,6 +295,69 @@ void main() {
       );
     },
   );
+  for (final code in [404, 410]) {
+    test(
+      'episode page HTTP $code leaves the line eligible for the next episode',
+      () async {
+        final adapter = _FixtureAdapter(
+          (request) => request.uri.path == '/ep/1'
+              ? ResponseBody.fromString('', code)
+              : ResponseBody.fromString(
+                  '<video src="/second.m3u8"></video>',
+                  200,
+                ),
+        );
+        final reader = _readerFor(adapter);
+        final entry = SourceEntry.parse(xpathRule());
+        final road = SourceRoad(
+          id: 'main',
+          sourceId: entry.id,
+          sourceName: entry.name,
+          title: testName,
+          detailUrl: 'https://a.example/detail/1',
+          name: 'Main',
+          priority: 0,
+          episodes: const {
+            1: 'https://a.example/ep/1',
+            2: 'https://a.example/ep/2',
+          },
+        );
+        final session = PlaybackSession()..beginEpisode();
+        final first = session.start(
+          const PlaybackRoute(resource: 'ep1', line: 'main'),
+        )!;
+        try {
+          await resolveSourceMedia(
+            reader,
+            entry,
+            road,
+            Uri.parse(road.episodes[1]!),
+            CancelToken(),
+            hlsOnly: false,
+          );
+          fail('Missing episode was accepted');
+        } on SourceFailure catch (error) {
+          expect(error.issue, SourceIssue.missing);
+          session.fail(first, error.issue);
+        }
+        session.beginEpisode();
+        expect(
+          session.start(const PlaybackRoute(resource: 'ep2', line: 'main')),
+          isNotNull,
+        );
+        final media = await resolveSourceMedia(
+          reader,
+          entry,
+          road,
+          Uri.parse(road.episodes[2]!),
+          CancelToken(),
+          hlsOnly: false,
+        );
+        expect(media.m3u8Url, 'https://a.example/second.m3u8');
+      },
+    );
+  }
+
   test('stop large bodies and never buffer a video as metadata', () async {
     final oversizedRule = _FixtureAdapter(
       (_) => ResponseBody.fromBytes(Uint8List(32769), 200),

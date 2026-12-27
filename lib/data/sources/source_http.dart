@@ -90,11 +90,13 @@ class SourceRequest {
     this.uri, {
     this.headers = const {},
     this.postData,
+    this.episodePage = false,
     this.byteLimit = PublicSourceReader.maxBytes,
   });
   final Uri uri;
   final Map<String, String> headers;
   final String? postData;
+  final bool episodePage;
   final int byteLimit;
 }
 
@@ -311,6 +313,11 @@ class PublicSourceReader implements SourceReader {
           throw const SourceFailure(SourceIssue.verification);
         }
         if (code == 451) throw _unsafe;
+        // A removed episode is not evidence that the site's other releases
+        // are broken. Keep catalogue and rule failures distinct.
+        if (request.episodePage && (code == 404 || code == 410)) {
+          throw const SourceFailure(SourceIssue.missing);
+        }
         if (code < 200 || code > 299) {
           throw const SourceFailure(SourceIssue.unavailable);
         }

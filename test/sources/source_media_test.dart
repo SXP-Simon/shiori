@@ -90,6 +90,42 @@ void main() {
   );
 
   test(
+    'selected video excludes preview, chapter and metadata tracks',
+    () async {
+      final (library, road, reader) = await session();
+      reader.reply = (_, _) => '''
+      <video src="/preview.mp4"><track srclang="zh" src="/preview.vtt"></video>
+      <video>
+        <source src="/show.m3u8">
+        <track kind="metadata" srclang="zh" src="/thumbnails.vtt">
+        <track kind="chapters" srclang="zh" src="/chapters.vtt">
+        <track kind="Captions" srclang="en" src="/show.en.vtt">
+        <track kind="subtitles" srclang="zh" src="/show.zh.vtt">
+      </video>''';
+      for (final offline in [true, false]) {
+        final media = await library.resolve(road, 1, hlsOnly: offline);
+        expect(media.m3u8Url, 'https://a.example/show.m3u8');
+        expect(media.subtitles.map((s) => s.url), [
+          'https://a.example/show.en.vtt',
+          'https://a.example/show.zh.vtt',
+        ]);
+      }
+    },
+  );
+
+  test(
+    'a single player can declare the stream separately from its tracks',
+    () async {
+      final (library, road, reader) = await session();
+      reader.reply = (_, _) => '''
+      <video><track srclang="zh" src="/show.vtt"></video>
+      <script>var player_info={"url":"/show.m3u8"};</script>''';
+      final media = await library.resolve(road, 1);
+      expect(media.subtitles.single.url, 'https://a.example/show.vtt');
+    },
+  );
+
+  test(
     'skips XML DASH before selecting a playable file on the same page',
     () async {
       final (library, road, reader) = await session();

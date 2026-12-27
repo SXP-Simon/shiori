@@ -10,8 +10,8 @@ import 'source_models.dart';
 import 'source_search.dart';
 import 'source_spec.dart';
 
-typedef _Media = ({Uri uri, bool hls});
-typedef _Page = ({List<_Media> videos, List<SubtitleItem> tracks, Uri? frame});
+typedef _Media = ({Uri uri, bool hls, List<SubtitleItem> tracks});
+typedef _Page = ({List<_Media> videos, Uri? frame});
 
 bool _hls(Uri uri) => uri.path.toLowerCase().endsWith('.m3u8');
 
@@ -34,9 +34,14 @@ Uri? _publicLink(String? raw, Uri base) {
 /// remote script, install cookies, decrypt a URL or interact with a challenge.
 _Page _parsePage(SourceDocument page) {
   final videos = <_Media>[];
-  final tracks = <SubtitleItem>[];
+  List<SubtitleItem> standaloneTracks = const [];
   Uri? frame;
-  void add(String? value, {bool requireFormat = false, Object? mime}) {
+  void add(
+    String? value, {
+    bool requireFormat = false,
+    Object? mime,
+    List<SubtitleItem>? tracks,
+  }) {
     final contentType = mime is String ? mime : null;
     final url = _publicLink(value, page.uri);
     if (url == null ||
@@ -48,6 +53,7 @@ _Page _parsePage(SourceDocument page) {
     videos.add((
       uri: url,
       hls: _hls(url) || contentType?.toLowerCase().contains('mpegurl') == true,
+      tracks: tracks ?? standaloneTracks,
     ));
   }
 
@@ -99,15 +105,14 @@ _Page _parsePage(SourceDocument page) {
   } else {
     if ('<'.allMatches(page.text).take(40001).length > 40000) throw badRule;
     final doc = html.parse(page.text);
-    for (final video in doc.querySelectorAll('video').take(3)) {
-      add(
-        video.attributes['src'] ?? video.attributes['data-src'],
-        mime: video.attributes['type'],
-      );
-      for (final source in video.querySelectorAll('source').take(12)) {
-        add(source.attributes['src'], mime: source.attributes['type']);
-      }
+    final players = doc.querySelectorAll('video');
+    for (final video in players.take(3)) {
+      // A page can include trailers or previews in addition to the episode.
+      // Bind each sidecar to the video that declares it before ranking URLs.
+      final tracks = <SubtitleItem>[];
       for (final track in video.querySelectorAll('track').take(8)) {
+        final kind = (track.attributes['kind'] ?? '').trim().toLowerCase();
+        if (!const {'', 'subtitles', 'captions'}.contains(kind)) continue;
         final src = _publicLink(track.attributes['src'], page.uri);
         if (src == null ||
             src.origin != page.uri.origin ||
@@ -123,6 +128,20 @@ _Page _parsePage(SourceDocument page) {
           ),
         );
       }
+      add(
+        video.attributes['src'] ?? video.attributes['data-src'],
+        mime: video.attributes['type'],
+        tracks: tracks,
+      );
+      for (final source in video.querySelectorAll('source').take(12)) {
+        add(
+          source.attributes['src'],
+          mime: source.attributes['type'],
+          tracks: tracks,
+        );
+      }
+      // A single player can declare its URL in metadata or inline JSON.
+      if (players.length == 1 && videos.isEmpty) standaloneTracks = tracks;
     }
     for (final meta
         in doc
@@ -174,7 +193,7 @@ _Page _parsePage(SourceDocument page) {
           );
     frame = _publicLink(player?.attributes['src'], page.uri);
   }
-  return (videos: videos, tracks: tracks, frame: frame);
+  return (videos: videos, frame: frame);
 }
 
 Future<HlsStreamSource> resolveSourceMedia(
@@ -188,14 +207,13 @@ Future<HlsStreamSource> resolveSourceMedia(
   if (entry.data['useNativePlayer'] == false) throw unsupportedRule;
   var url = initial;
   _Media? selected;
-  List<SubtitleItem> captions = const [];
   var referer = entry.referer.isEmpty ? '${entry.base.origin}/' : entry.referer;
   final seen = <Uri>{};
   for (int depth = 0; depth < 3 && seen.add(url); depth++) {
     if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
     if (_dash(url, null)) throw unsupportedRule;
     if (isMediaUri(url)) {
-      selected = (uri: url, hls: _hls(url));
+      selected = (uri: url, hls: _hls(url), tracks: const <SubtitleItem>[]);
       break;
     }
     if (!entry.domains.contains(url.host) && entry.isWebPage) {
@@ -204,6 +222,7 @@ Future<HlsStreamSource> resolveSourceMedia(
     final page = await reader.read(
       SourceRequest(
         url,
+        episodePage: true,
         headers: {'User-Agent': entry.agent, 'Referer': referer},
       ),
       token,
@@ -214,14 +233,17 @@ Future<HlsStreamSource> resolveSourceMedia(
         page.mime.contains('mpegurl') ||
         page.text.trimLeft().startsWith('#EXTM3U');
     if (isPlaylist || page.mime.startsWith('video/')) {
-      selected = (uri: page.uri, hls: isPlaylist);
+      selected = (
+        uri: page.uri,
+        hls: isPlaylist,
+        tracks: const <SubtitleItem>[],
+      );
       break;
     }
     if (entry.referer.isEmpty) referer = '${page.uri.origin}/';
     final result = page.text.length > 8000
         ? await compute(_parsePage, page)
         : _parsePage(page);
-    if (result.tracks.isNotEmpty) captions = result.tracks;
     selected =
         result.videos.where((item) => item.hls).firstOrNull ??
         (hlsOnly ? null : result.videos.firstOrNull);
@@ -240,6 +262,6 @@ Future<HlsStreamSource> resolveSourceMedia(
     name: '${entry.name} · ${road.name}',
     m3u8Url: selected.uri.toString(),
     headers: {'User-Agent': entry.agent, 'Referer': referer},
-    subtitles: captions,
+    subtitles: selected.tracks,
   );
 }
