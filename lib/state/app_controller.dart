@@ -67,7 +67,7 @@ class AppController extends ChangeNotifier {
     this.downloads =
         downloads ??
         HlsDownloadManager(
-          resolver: this.resolver,
+          resolver: resolver ?? this.resolver.forDownloads(),
           store: this.store,
           subscriptions: SubscriptionDownload(this.sources, this.network),
         );

@@ -14,12 +14,16 @@ WatchNetwork _network() =>
 const _watch = 'https://9anime.ms/one';
 const _caption = 'https://captions.example.org/en.vtt';
 const _cues = 'WEBVTT\n\n00:00.000 --> 00:01.000\nTest\n';
+const _watchBody =
+    '''<article data-ix-watch='{"ep":1,"al":7,"token":"xyz","wf":{"p":"/r/","s":{"main":"m","backup":"b","second":"s"},"l":{"dub":"d"}},"mr":{"k":"s","i":"1"}}'></article>''';
+const _spare = 'https://megaplay.buzz/spare';
 
 class _Servers {
   final network = _network();
   final requests = <Uri>[];
+  final responses = <String, Future<String>>{};
+  final tokens = <String, CancelToken?>{};
   final dio = Dio();
-  Completer<String>? backup;
   Completer<String>? captions;
   int? rejectCaptions;
   final captionStarted = Completer<bool>();
@@ -30,6 +34,7 @@ class _Servers {
       InterceptorsWrapper(
         onRequest: (request, handler) async {
           requests.add(request.uri);
+          tokens[request.uri.path] = request.cancelToken;
           if (request.uri.path == '/en.vtt' && rejectCaptions != null) {
             handler.reject(
               DioException.badResponse(
@@ -43,28 +48,30 @@ class _Servers {
             );
             return;
           }
-          final result = switch (request.uri.path) {
-            '/one' =>
-              '''<article data-ix-watch='{"ep":1,"token":"xyz","wf":{"p":"/r/","s":{"main":"m","backup":"b"},"l":{"dub":"d"}},"mr":{"k":"s","i":"1"}}'></article>''',
-            '/r/mds1.1' => 'f.src = "https://anisrc.com/episode";',
-            '/r/bdxyz' =>
-              await (backup?.future ??
-                  Future.value('f.src = "https://megaplay.buzz/spare";')),
-            '/episode' =>
-              '''<article data-cfg='${jsonEncode({
-                'sources': [
-                  for (final id in ['first', 'second']) {
-                      'id': id,
-                      'url': 'https://edge.example.org/$id.m3u8',
-                      'subtitles': [
-                        {'url': _caption, 'lang': 'en', 'label': 'English'},
-                      ],
-                    },
-                ],
-              })}'></article>''',
-            '/en.vtt' => await _subtitle(request.uri),
-            _ => throw StateError('Unexpected test request to ${request.uri}'),
-          };
+          final result =
+              await responses[request.uri.path] ??
+              switch (request.uri.path) {
+                '/one' => _watchBody,
+                '/r/mds1.1' => 'f.src = "https://anisrc.com/episode";',
+                '/r/bdxyz' => 'f.src = "$_spare";',
+                '/r/sd7.1' => '',
+                '/episode' =>
+                  '''<article data-cfg='${jsonEncode({
+                    'sources': [
+                      for (final id in ['first', 'second']) {
+                          'id': id,
+                          'url': 'https://edge.example.org/$id.m3u8',
+                          'subtitles': [
+                            {'url': _caption, 'lang': 'en', 'label': 'English'},
+                          ],
+                        },
+                    ],
+                  })}'></article>''',
+                '/en.vtt' => await _subtitle(request.uri),
+                _ => throw StateError(
+                  'Unexpected test request to ${request.uri}',
+                ),
+              };
           handler.resolve(
             Response<String>(
               requestOptions: request,
@@ -219,22 +226,193 @@ void main() {
   });
 
   test('a slow backup cannot block ready native video', () async {
-    final servers = _Servers()..backup = Completer<String>();
+    final backup = Completer<String>();
+    final servers = _Servers()..responses['/r/bdxyz'] = backup.future;
     final result = servers.open();
     try {
       final session = await result.timeout(const Duration(seconds: 1));
       expect(session.nativeSources, hasLength(2));
     } finally {
-      servers.backup!.complete('f.src = "https://megaplay.buzz/spare";');
+      backup.complete('f.src = "$_spare";');
       final initial = await result;
       final lateEmbeds = await initial.pendingEmbeds;
       expect(initial.embedUrls, {'main': 'https://anisrc.com/episode'});
-      expect(lateEmbeds, {
-        ...initial.embedUrls,
-        'backup': 'https://megaplay.buzz/spare',
-      });
+      expect(lateEmbeds, {...initial.embedUrls, 'backup': _spare});
     }
   });
+
+  for (final download in [false, true]) {
+    testWidgets('slow native sources retain all tracks (download: $download)', (
+      tester,
+    ) async {
+      final main = Completer<String>();
+      final servers = _Servers()..responses['/r/mds1.1'] = main.future;
+      final resolver = download
+          ? servers.resolver.forDownloads()
+          : servers.resolver;
+      final result = resolver.resolveWatch(_watch, lang: AudioTrack.dub);
+      await tester.pump(const Duration(seconds: 23));
+      if (download) await tester.pump(const Duration(seconds: 12));
+      main.complete('f.src = "https://anisrc.com/episode";');
+      await tester.pump(const Duration(milliseconds: 50));
+      final session = await result;
+      expect(session.nativeSources, hasLength(2));
+      for (final source in session.nativeSources) {
+        expect(
+          await source.subtitles.single.loadVtt(resolver.fetchSubtitleVtt),
+          _cues,
+        );
+      }
+      expect(await servers.captionStarted.future, isTrue);
+      expect(servers.tokens.containsKey('/r/bdxyz'), !download);
+      expect(servers.tokens.containsKey('/r/sd7.1'), !download);
+    });
+  }
+
+  testWidgets(
+    'a stalled watch page expires as a timeout, not a user cancellation',
+    (tester) async {
+      final watch = Completer<String>();
+      final servers = _Servers()..responses['/one'] = watch.future;
+      final outcome = expectLater(
+        servers.open(),
+        throwsA(isA<TimeoutException>()),
+      );
+      await tester.pump(const Duration(seconds: 25));
+      expect(servers.tokens['/one']?.isCancelled, isTrue);
+      watch.complete('');
+      await tester.pump();
+      await outcome;
+    },
+  );
+
+  for (final blocked in ['/r/mds1.1', '/episode']) {
+    testWidgets('a stalled $blocked keeps the ready Dub mirror in budget', (
+      tester,
+    ) async {
+      final slow = Completer<String>();
+      final servers = _Servers()
+        ..responses['/one'] = Future.delayed(
+          const Duration(seconds: 7),
+          () => _watchBody,
+        )
+        ..responses[blocked] = slow.future;
+      WatchSession? session;
+      final result = servers.open().then((value) => session = value);
+      await tester.pump(const Duration(seconds: 22));
+      expect(
+        session,
+        isNull,
+        reason: 'Give native video its normal head start',
+      );
+      await tester.pump(const Duration(seconds: 3));
+      final ready = session;
+      slow.complete('');
+      await tester.pump();
+      await result;
+      expect(ready?.embedUrls['backup'], _spare);
+      expect(ready?.lang, AudioTrack.dub);
+      expect(servers.tokens[blocked]?.isCancelled, isTrue);
+    });
+  }
+
+  testWidgets('a ready backup opens while a second mirror is still pending', (
+    tester,
+  ) async {
+    final second = Completer<String>();
+    final servers = _Servers()
+      ..responses['/r/mds1.1'] = Future.value('')
+      ..responses['/r/sd7.1'] = second.future;
+    WatchSession? session;
+    final result = servers.open().then((value) => session = value);
+    await tester.pump(const Duration(seconds: 1));
+    final ready = session;
+    // The first backup is visible, so the remaining one can take its time.
+    await tester.pump(const Duration(seconds: 8));
+    second.complete('f.src = "https://tryembed.site/video";');
+    await tester.pump();
+    await result;
+    expect(ready?.embedUrls, {'backup': _spare});
+    expect(await ready?.pendingEmbeds, {
+      'backup': _spare,
+      'second': 'https://tryembed.site/video',
+    });
+  });
+
+  testWidgets('a late mirror reaches the picker even if its peer stalls', (
+    tester,
+  ) async {
+    final second = Completer<String>();
+    final servers = _Servers()
+      ..responses['/r/bdxyz'] = Future.delayed(
+        const Duration(seconds: 2),
+        () => 'f.src = "$_spare";',
+      )
+      ..responses['/r/sd7.1'] = second.future;
+    WatchSession? initial;
+    Map<String, String>? mirrors;
+    final result = servers.open().then((session) async {
+      initial = session;
+      mirrors = await session.pendingEmbeds;
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 8));
+    final ready = mirrors;
+    second.complete('');
+    await tester.pump();
+    await result;
+    expect(initial?.nativeSources, hasLength(2));
+    expect(ready?['backup'], _spare);
+    expect(servers.tokens['/r/sd7.1']?.isCancelled, isTrue);
+  });
+
+  test(
+    'origin retries exclude the active host and preserve signed paths',
+    () async {
+      final servers = _Servers();
+      final config = {
+        'alt': [
+          'https://edge.example.org/',
+          'https://BACKUP.example.org:443/path',
+          'https://backup.example.org/other?x=1',
+          'https://spare.example.org',
+        ],
+        'sources': [
+          {
+            'proxyUrl': 'https://edge.example.org/x.m3u8?k=a%2Bb&k=c%2Fd',
+            'url': 'https://backup.example.org/other.m3u8',
+          },
+          {
+            'proxyUrl': 'http://invalid.example.org/y',
+            'url': 'https://backup.example.org/y.m3u8',
+          },
+          {
+            'paths': [
+              {},
+              {'url': '', 'proxyUrl': 'https://spare.example.org/z.m3u8'},
+            ],
+          },
+        ],
+      };
+      servers.responses['/episode'] = Future.value(
+        '''<article data-cfg='${jsonEncode(config)}'></article>''',
+      );
+      final sources = (await servers.open()).nativeSources;
+      expect(
+        sources.first.alternateUrl(0),
+        'https://backup.example.org/x.m3u8?k=a%2Bb&k=c%2Fd',
+      );
+      expect(
+        sources.first.alternateUrl(1),
+        'https://spare.example.org/x.m3u8?k=a%2Bb&k=c%2Fd',
+      );
+      expect(sources.first.alternateUrl(2), isNull);
+      expect(sources[1].m3u8Url, 'https://backup.example.org/y.m3u8');
+      expect(sources[1].alternateUrl(0), 'https://edge.example.org/y.m3u8');
+      expect(sources[1].alternateUrl(1), 'https://spare.example.org/y.m3u8');
+      expect(sources[2].m3u8Url, 'https://spare.example.org/z.m3u8');
+    },
+  );
 
   test('a slow caption cannot block the first frame', () async {
     final servers = _Servers()..captions = Completer<String>();
