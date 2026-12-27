@@ -30,6 +30,11 @@ class PlaybackMotion {
   bool get started => _elapsed > Duration.zero;
   bool get confirmed => _elapsed >= const Duration(seconds: 5);
 
+  void restart() {
+    _elapsed = Duration.zero;
+    interrupt();
+  }
+
   void interrupt() {
     _clock = null;
     _position = null;

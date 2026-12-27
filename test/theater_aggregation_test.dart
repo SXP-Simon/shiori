@@ -282,6 +282,7 @@ class _Library extends SourceLibrary {
 }
 
 class _Resolver extends StreamResolver {
+  List<String> origins = const [];
   final requests = <AudioTrack>[];
   final captions = <String>[];
   @override
@@ -307,7 +308,8 @@ class _Resolver extends StreamResolver {
       lang: lang,
       nativeSources: [
         if (lang == AudioTrack.dub)
-          const HlsStreamSource(
+          HlsStreamSource(
+            altOrigins: origins,
             id: 'native1',
             name: 'Native',
             m3u8Url: 'https://media.example.org/dub.m3u8',
@@ -492,6 +494,83 @@ class _Theater {
 }
 
 void main() {
+  testWidgets('a warning before pausing cannot resume via fallback', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend._events.error('tcp: temporary error');
+    await tester.pump(const Duration(milliseconds: 100));
+    await app.backend.pause();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.library.attempts, ['A1']);
+  });
+
+  testWidgets(
+    'a gateway rejection during paused startup cannot start a replacement',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.backend.pause();
+      await tester.pump();
+      app.transports['A1']!.$2(SourceIssue.blocked, startup: true);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      expect(app.library.attempts, ['A1']);
+      await app.backend.play();
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(app.backend.state.playing, isTrue);
+    },
+  );
+
+  testWidgets(
+    'a backward seek with continued playback cancels a stale warning',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      app.backend.tick(const Duration(seconds: 48));
+      await tester.pump();
+      app.backend._events.error('tcp: temporary error');
+      await tester.pump();
+      await app.backend.seek(const Duration(seconds: 18));
+      await tester.pump();
+      app.backend.tick(const Duration(milliseconds: 18300));
+      await tester.pump(const Duration(milliseconds: 300));
+      app.backend.tick(const Duration(milliseconds: 18600));
+      await tester.pump(const Duration(milliseconds: 300));
+      await app.drain();
+      expect(app.library.attempts, ['A1']);
+    },
+  );
+
+  testWidgets('a stalled alternate origin gets a fresh startup deadline', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.resolver.origins = [
+      'https://alt-1.example.org',
+      'https://alt-2.example.org',
+    ];
+    await app.show(english: true);
+    await app.confirm();
+    app.backend._events.error('failed to load video');
+    await app.drain();
+    expect(app.backend.opened.last, contains('alt-1.example.org'));
+    await tester.pump(const Duration(seconds: 10));
+    await app.drain();
+    expect(app.backend.opened.last, contains('alt-2.example.org'));
+    expect(app.backend.seeks, const [
+      Duration(seconds: 5),
+      Duration(seconds: 5),
+    ]);
+  });
+
   testWidgets('one live badge from discovery through failover and buffering', (
     tester,
   ) async {

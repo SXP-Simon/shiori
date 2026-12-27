@@ -394,7 +394,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   SourceIssue? _legacyIssue;
   CancelToken? _resolvingRoad;
   Future<void>? _stoppingGateway;
-  SourceIssue? _gatewayIssue;
+  ({SourceIssue issue, bool startup})? _gatewayIssue;
   Timer? _priorityTimer;
   Timer? _errorTimer;
   Timer? _webClock;
@@ -817,8 +817,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
         if (!playing) {
           _selection.active?.motion.interrupt();
           _cancelProbeTimer();
-        } else {
-          if (_player.state.playing) _resumeAfterSleep();
+          _errorTimer?.cancel();
+          _errorTimer = null;
+        } else if (_player.state.playing) {
+          _resumeAfterSleep();
+          _checkGatewayStartup(_mediaGeneration);
           _watchNativeStart();
         }
       }),
@@ -859,7 +862,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _errorTimer = null;
           if (!_isCurrentMedia(generation) ||
               !_liveNative ||
-              _position > at ||
+              !_nativePlaying ||
+              !_player.state.playing ||
+              _position != at ||
               _editingSources ||
               _capturing) {
             return;
@@ -1797,15 +1802,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
             required startup,
           }) {
             if (!_isCurrentMedia(generation) || token.isCancelled) return;
-            _gatewayIssue = issue;
-            // mpv can remain in buffering on a rejected initial request.
-            // A failed optional rendition must never interrupt working video.
-            if (startup &&
-                !attempt.motion.started &&
-                !_editingSources &&
-                !_capturing) {
-              _fail(generation, issue);
-            }
+            _gatewayIssue = (issue: issue, startup: startup);
+            _checkGatewayStartup(generation);
           });
           if (!_isCurrentMedia(generation) ||
               !_isEnabled(option) ||
@@ -2203,11 +2201,40 @@ class _TheaterScreenState extends State<TheaterScreen> {
     await _player.setRate(rate);
   }
 
+  // mpv can stay in buffering after a rejected initial request. Defer a
+  // replacement while paused. Progress clears the pending error on recovery.
+  void _checkGatewayStartup(int generation) {
+    final failure = _gatewayIssue;
+    if (failure == null ||
+        !failure.startup ||
+        _selection.active?.motion.started != false ||
+        _editingSources ||
+        _capturing ||
+        (_liveNative && !_player.state.playing)) {
+      return;
+    }
+    _fail(generation, failure.issue);
+  }
+
+  // Each new origin must prove it can play. Keep the last position as a seek
+  // target, separate from the clock and startup deadline of the new stream.
+  int _replaceStream() {
+    _persistProgressNow();
+    _pendingSeekSeconds = _resumePosition();
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _selection.active?.motion.restart();
+    _resolving = true;
+    final generation = _beginMediaChange();
+    _sourceChanged();
+    return generation;
+  }
+
   Future<void> _handleNativeFailover(int generation, SourceIssue reason) async {
     if (_pausedBySleep || !_isCurrentMedia(generation)) return;
     final option = _selected;
     if (option == null) return;
-    if (option.road != null) reason = _gatewayIssue ?? reason;
+    if (option.road != null) reason = _gatewayIssue?.issue ?? reason;
     final src = option.source;
     if (src != null &&
         reason != SourceIssue.offline &&
@@ -2218,10 +2245,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (altUrl != null) {
         _altOriginIndex++;
         _switchingLine = true;
-        _pendingSeekSeconds = _resumePosition();
-        final next = _beginMediaChange();
-        _resolving = true;
-        _sourceChanged();
+        final next = _replaceStream();
         try {
           await _openNativeSource(
             src,
@@ -2491,9 +2515,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       },
     );
     _resumeAfterSleep();
-    _resolving = true;
-    final generation = _beginMediaChange();
-    _sourceChanged();
+    final generation = _replaceStream();
     try {
       await _openNativeSource(
         sniffedSource,
