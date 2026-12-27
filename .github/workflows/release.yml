@@ -566,6 +566,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare bilingual highlights and platform installation instructions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 tool/release/notes.py "$TAG" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/download-artifact@v4
         with:
           pattern: Shiori-*
@@ -577,20 +588,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           cd release-assets
-          for suffix in arm64-v8a.apk armeabi-v7a.apk x86_64.apk universal.apk windows-x64.zip \
+          for suffix in arm64-v8a.apk armeabi-v7a.apk x86_64.apk universal.apk \
+              arm64-v8a.apk.gz armeabi-v7a.apk.gz x86_64.apk.gz windows-x64.zip \
               linux-x64.deb macos-arm64.zip macos-x64.zip ios-unsigned.ipa \
               android-player-sources.zip apple-player-sources.zip; do
             test -s "Shiori-$TAG-$suffix"
           done
           sha256sum Shiori-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          player="Shiori for Android, macOS and iOS includes libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later)."
-          sources="See Shiori-$TAG-android-player-sources.zip and Shiori-$TAG-apple-player-sources.zip for corresponding sources, notices and relinking instructions. Use the app source from this tag."
-          FLAGS=(--title "Shiori ${TAG}" --generate-notes --notes "$player $sources")
+          flags=(--title "Shiori $TAG" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag)
           if [[ "$TAG" == *-* ]]; then
-            FLAGS+=(--prerelease)
+            flags+=(--prerelease)
+          else
+            flags+=(--latest)
           fi
-          gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
-            && gh release upload "$TAG" Shiori-* SHA256SUMS.txt --clobber --repo "${GITHUB_REPOSITORY}" \
-            || gh release create "$TAG" Shiori-* SHA256SUMS.txt "${FLAGS[@]}" --repo "${GITHUB_REPOSITORY}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A rebuild should preserve any edits made on the release page.
+            gh release upload "$TAG" Shiori-* SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" Shiori-* SHA256SUMS.txt "${flags[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
