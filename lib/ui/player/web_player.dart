@@ -1,3 +1,32 @@
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/watch_network.dart';
+
+/// A mirror must not be tried under two names when the primary fails.
+/// The generic watch page defaults to SUB, even in a DUB session.
+Map<String, String> webPlaybackPages(
+  WatchSession session, {
+  Map<String, String>? embeds,
+}) {
+  final urls = embeds ?? session.embedUrls;
+  final pages = <String, String>{};
+  for (final key in const ['main', 'backup', 'second']) {
+    final url = urls[key];
+    if (url != null &&
+        !pages.containsValue(url) &&
+        WatchNetwork.allowsPlayerPage(url)) {
+      pages[key] = url;
+    }
+  }
+  if (pages.isEmpty &&
+      session.lang == AudioTrack.sub &&
+      session.pendingUpdate == null &&
+      (embeds != null || session.pendingEmbeds == null) &&
+      WatchNetwork.allowsPlayerPage(session.watchUrl)) {
+    pages['main'] = session.watchUrl;
+  }
+  return pages;
+}
+
 /// Android WebView can enter the app's landscape layout without entering DOM
 /// fullscreen. Let the existing AniSrc control operate that layout directly.
 /// Keep the document's own fullscreen API intact for other players.

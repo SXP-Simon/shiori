@@ -28,7 +28,9 @@ class _Servers {
   int? rejectCaptions;
   final captionStarted = Completer<bool>();
 
-  _Servers() {
+  final bool? webPlayback;
+
+  _Servers({this.webPlayback}) {
     addTearDown(() => dio.close(force: true));
     dio.interceptors.add(
       InterceptorsWrapper(
@@ -91,10 +93,13 @@ class _Servers {
     return captions?.future ?? Future.value(_cues);
   }
 
-  late final resolver = StreamResolver(
-    dio: dio,
-    onStreamHosts: network.registerNineAnimeHosts,
-  );
+  late final resolver = webPlayback == null
+      ? StreamResolver(dio: dio, onStreamHosts: network.registerNineAnimeHosts)
+      : StreamResolver.forPlayback(
+          dio: dio,
+          onStreamHosts: network.registerNineAnimeHosts,
+          webPlayback: webPlayback,
+        );
   Future<WatchSession> open() =>
       resolver.resolveWatch(_watch, lang: AudioTrack.dub);
 }
@@ -275,7 +280,8 @@ void main() {
       tester,
     ) async {
       final main = Completer<String>();
-      final servers = _Servers()..responses['/r/mds1.1'] = main.future;
+      final servers = _Servers(webPlayback: download)
+        ..responses['/r/mds1.1'] = main.future;
       final resolver = download
           ? servers.resolver.forDownloads()
           : servers.resolver;
@@ -344,6 +350,204 @@ void main() {
       expect(servers.tokens[blocked]?.isCancelled, isTrue);
     });
   }
+
+  for (final blocked in ['/r/mds1.1', '/episode']) {
+    testWidgets(
+      'web playback publishes Dub before stalled $blocked and keeps late video',
+      (tester) async {
+        final delayed = Completer<String>();
+        final servers = _Servers(webPlayback: true)
+          ..responses[blocked] = delayed.future;
+        WatchSession? initial;
+        final opening = servers.open().then((value) => initial = value);
+        await tester.pump(const Duration(seconds: 1));
+        final first = initial;
+        expect(first?.embedUrls, {'backup': _spare});
+        expect(first?.pendingUpdate, isNotNull);
+        expect(first?.pendingEmbeds, isNull);
+        expect(first?.nativeSources, isEmpty);
+        await tester.pump(const Duration(seconds: 22));
+        expect(servers.tokens[blocked]?.isCancelled, isFalse);
+        delayed.complete(
+          blocked == '/episode'
+              ? """<article data-cfg='{"sources":[{"id":"late","url":"/video.m3u8","subtitles":[{"url":"$_caption","lang":"en"}]}]}'></article>"""
+              : 'f.src = "https://anisrc.com/episode";',
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        await opening;
+        final finalSession = await first!.pendingUpdate;
+        expect(first.embedUrls, {'backup': _spare});
+        expect(finalSession!.pendingUpdate, isNull);
+        expect(finalSession.lang, AudioTrack.dub);
+        expect(finalSession.episodeNumber, 1);
+        expect(finalSession.anilistId, 7);
+        expect(finalSession.embedUrls, {
+          'main': 'https://anisrc.com/episode',
+          'backup': _spare,
+        });
+        expect(finalSession.nativeSources, isNotEmpty);
+        expect(
+          await finalSession.nativeSources.first.subtitles.single.loadVtt(
+            servers.resolver.fetchSubtitleVtt,
+          ),
+          _cues,
+        );
+        expect(
+          servers.requests.where((uri) => uri.path == blocked),
+          hasLength(1),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'Sub receives both distinct mirrors in order before native completion',
+    (tester) async {
+      final main = Completer<String>();
+      final backup = Completer<String>();
+      final servers = _Servers(webPlayback: true)
+        ..responses['/one'] = Future.value(
+          _watchBody.replaceFirst('"dub":"d"', '"dub":"d","sub":"j"'),
+        )
+        ..responses['/r/mjs1.1'] = main.future
+        ..responses['/r/bjxyz'] = backup.future
+        ..responses['/r/sj7.1'] = Future.value('f.src = "$_spare?q=first";');
+      final opening = servers.resolver.resolveWatch(
+        _watch,
+        animeSlug: 'fixture',
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      final first = await opening;
+      expect(first.embedUrls, {'second': '$_spare?q=first'});
+      backup.complete('f.src = "$_spare?q=second";');
+      await tester.pump(const Duration(milliseconds: 50));
+      final second = (await first.pendingUpdate)!;
+      expect(second.embedUrls, {
+        ...first.embedUrls,
+        'backup': '$_spare?q=second',
+      });
+      expect(second.pendingUpdate, isNotNull);
+      main.complete('f.src = "https://anisrc.com/episode";');
+      await tester.pump(const Duration(milliseconds: 50));
+      final complete = (await second.pendingUpdate)!;
+      expect(complete.pendingUpdate, isNull);
+      expect(complete.nativeSources, hasLength(2));
+      for (final session in [first, second, complete]) {
+        expect(session.lang, AudioTrack.sub);
+        expect(session.animeSlug, 'fixture');
+        expect(session.watchUrl, _watch);
+        expect(session.episodeNumber, 1);
+      }
+      expect(servers.tokens.keys, isNot(contains('/r/mds1.1')));
+    },
+  );
+
+  testWidgets('a delayed duplicate does not steal the first mirror identity', (
+    tester,
+  ) async {
+    final main = Completer<String>();
+    final backup = Completer<String>();
+    final servers = _Servers(webPlayback: true)
+      ..responses['/r/mds1.1'] = main.future
+      ..responses['/r/bdxyz'] = backup.future
+      ..responses['/r/sd7.1'] = Future.value('f.src = "$_spare";');
+    final opening = servers.open();
+    await tester.pump(const Duration(milliseconds: 50));
+    final first = await opening;
+    expect(first.embedUrls, {'second': _spare});
+    backup.complete('f.src = "$_spare#fragment";');
+    await tester.pump(const Duration(milliseconds: 50));
+    main.complete('f.src = "https://anisrc.com/episode";');
+    await tester.pump(const Duration(milliseconds: 50));
+    final complete = (await first.pendingUpdate)!;
+    expect(complete.nativeSources, hasLength(2));
+    expect(complete.embedUrls, {
+      'second': _spare,
+      'main': 'https://anisrc.com/episode',
+    });
+  });
+
+  testWidgets('a late second mirror still arrives after the native update', (
+    tester,
+  ) async {
+    final main = Completer<String>();
+    final second = Completer<String>();
+    final servers = _Servers(webPlayback: true)
+      ..responses['/r/mds1.1'] = main.future
+      ..responses['/r/sd7.1'] = second.future;
+    final opening = servers.open();
+    await tester.pump(const Duration(milliseconds: 50));
+    final first = await opening;
+    await tester.pump(const Duration(seconds: 6));
+    main.complete('f.src = "https://anisrc.com/episode";');
+    await tester.pump(const Duration(milliseconds: 50));
+    final complete = (await first.pendingUpdate)!;
+    expect(complete.nativeSources, hasLength(2));
+    expect(complete.pendingUpdate, isNull);
+    expect(complete.pendingEmbeds, isNotNull);
+    second.complete('f.src = "https://tryembed.site/video";');
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(await complete.pendingEmbeds, {
+      ...complete.embedUrls,
+      'second': 'https://tryembed.site/video',
+    });
+  });
+
+  testWidgets('only approved destinations can trigger early playback', (
+    tester,
+  ) async {
+    final main = Completer<String>();
+    final servers = _Servers(webPlayback: true)
+      ..responses['/r/mds1.1'] = main.future
+      ..responses['/r/bdxyz'] = Future.value(
+        'f.src = "https://cdn.example.org/unknown";',
+      )
+      ..responses['/r/sd7.1'] = Future.value(
+        'f.src = "http://megaplay.buzz/invalid";',
+      );
+    WatchSession? initial;
+    final result = servers.open().then((value) => initial = value);
+    await tester.pump(const Duration(seconds: 8));
+    final early = initial;
+    main.complete('f.src = "https://anisrc.com/episode";');
+    await tester.pump(const Duration(milliseconds: 50));
+    await result;
+    expect(early, isNull);
+    expect(initial?.nativeSources, hasLength(2));
+    expect(initial?.embedUrls, {'main': 'https://anisrc.com/episode'});
+  });
+
+  testWidgets(
+    'duplicate reel requests share one lookup and the original deadline',
+    (tester) async {
+      final main = Completer<String>();
+      final servers = _Servers(webPlayback: true)
+        ..responses['/one'] = Future.delayed(
+          const Duration(seconds: 7),
+          () => _watchBody
+              .replaceAll('xyz', '7.1')
+              .replaceFirst('"second":"s"', '"second":"b"'),
+        )
+        ..responses['/r/mds1.1'] = main.future
+        ..responses['/r/bd7.1'] = Future.value('f.src = "$_spare";');
+      WatchSession? initial;
+      final result = servers.open().then((value) => initial = value);
+      await tester.pump(const Duration(seconds: 8));
+      expect(initial?.embedUrls.values, [_spare]);
+      expect(
+        servers.requests.where((uri) => uri.path == '/r/bd7.1'),
+        hasLength(1),
+      );
+      await tester.pump(const Duration(seconds: 17));
+      expect(servers.tokens['/r/mds1.1']?.isCancelled, isTrue);
+      main.complete('');
+      await tester.pump(const Duration(milliseconds: 50));
+      await result;
+      final last = await initial!.pendingUpdate;
+      expect(last?.pendingUpdate, isNull);
+      expect(last?.embedUrls, initial!.embedUrls);
+    },
+  );
 
   testWidgets('a ready backup opens while a second mirror is still pending', (
     tester,

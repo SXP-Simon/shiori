@@ -446,6 +446,7 @@ class WatchSession {
     this.nativeSources = const [],
     this.embedUrls = const {},
     this.pendingEmbeds,
+    this.pendingUpdate,
   });
 
   final String animeSlug;
@@ -461,7 +462,11 @@ class WatchSession {
   final List<HlsStreamSource> nativeSources;
   final Map<String, String> embedUrls;
 
-  /// Late web mirrors supplement a session that already has native video.
+  /// A trusted web mirror is ready while the main player is still resolving.
+  /// Replace the whole snapshot on each update to retain late native tracks.
+  final Future<WatchSession>? pendingUpdate;
+
+  /// Late web mirrors after native discovery has settled.
   final Future<Map<String, String>>? pendingEmbeds;
 
   String titleFor(TitleLanguage language) =>

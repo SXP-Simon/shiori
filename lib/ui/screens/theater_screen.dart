@@ -1565,42 +1565,64 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _resolveLegacy(int token) async {
     final expected = _currentEpisodeNumber;
+    final audio = _currentAudio;
+    final watchUrl = _currentWatchUrl;
+    final clock = _selection;
+    final end = clock.elapsed + const Duration(seconds: 26);
+    bool current() =>
+        mounted &&
+        token == _resolveToken &&
+        _currentAudio == audio &&
+        _currentWatchUrl == watchUrl;
     try {
-      final session = await widget.controller.resolver
-          .resolveWatch(
-            _currentWatchUrl,
-            lang: _currentAudio,
-            animeSlug: _effectiveSlug,
-          )
-          .timeout(const Duration(seconds: 26));
-      if (!mounted || token != _resolveToken) return;
-      if ((expected > 0 && session.episodeNumber != expected) ||
-          (_currentEpisodeNumber > 0 &&
-              session.episodeNumber != _currentEpisodeNumber)) {
-        _legacyIssue = SourceIssue.missing;
-      } else {
+      var pending = widget.controller.resolver.resolveWatch(
+        watchUrl,
+        lang: audio,
+        animeSlug: _effectiveSlug,
+      );
+      var first = true;
+      while (current()) {
+        final session = await pending.timeout(end - clock.elapsed);
+        if (!current()) return;
+        if (session.lang != audio ||
+            (expected > 0 && session.episodeNumber != expected) ||
+            (_currentEpisodeNumber > 0 &&
+                session.episodeNumber != _currentEpisodeNumber)) {
+          _legacyIssue = SourceIssue.missing;
+          break;
+        }
+        // A ready backup can precede the primary page. Replace the catalog,
+        // never an active attempt, and keep the original episode deadline.
         _session = session;
         _legacyOptions = _buildServerOptions(session);
-        if (_legacyOptions.isEmpty) _legacyIssue = SourceIssue.unavailable;
         _syncControlNotifiers();
-        if (!_subscriptionOnly && _detail == null && !_awaitingDetail) {
-          unawaited(_loadDetailIfMissing());
+        if (first) {
+          first = false;
+          if (!_subscriptionOnly && _detail == null && !_awaitingDetail) {
+            unawaited(_loadDetailIfMissing());
+          }
+          unawaited(_loadAniListRecommendations());
         }
-        unawaited(_loadAniListRecommendations());
+        if (session.pendingUpdate case final update?) {
+          _refreshSubscriptions();
+          pending = update;
+          continue;
+        }
         final mirrors = session.pendingEmbeds;
         if (_supportsWebPlayer && !_webUnavailable && mirrors != null) {
-          // Start native video now. A later web mirror can still be selected
-          // manually or after a failure, never over a new episode or track.
           _refreshSubscriptions();
-          final embeds = await mirrors.timeout(const Duration(seconds: 24));
-          if (!mounted || token != _resolveToken) return;
+          final embeds = await mirrors.timeout(end - clock.elapsed);
+          if (!current()) return;
           _legacyOptions = _buildServerOptions(session, embeds: embeds);
         }
+        if (_legacyOptions.isEmpty) _legacyIssue = SourceIssue.unavailable;
+        break;
       }
     } catch (error) {
-      if (!mounted || token != _resolveToken) return;
+      if (!current()) return;
       _legacyIssue = sourceFailure(error).issue;
     }
+    if (!current()) return;
     _legacyPending = false;
     _refreshSubscriptions();
   }
@@ -1685,6 +1707,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   bool get _waiting => _legacyPending || _waitingSubscriptions;
 
+  bool get _awaitingPrimary =>
+      _legacyPending &&
+      (_legacyOptions.isEmpty || _session?.pendingUpdate != null);
+
   bool _isEnabled(_ServerOption option) {
     if (option.embedUrl != null && _webUnavailable) return false;
     final road = option.road;
@@ -1745,15 +1771,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
       stillSearching: (line) {
         final id = subscriptionId(line);
         if (id == null) {
-          return _legacyPending &&
-              (_legacyOptions.isEmpty || line == 'ion' || line == 'torch');
+          return _awaitingPrimary ||
+              _legacyPending && (line == 'ion' || line == 'torch');
         }
         return _waitingSubscriptions &&
             widget.controller.sources.isEnabled(id) &&
             (_awaitingDetail || _series.waitingFor(id));
       },
       awaitDefault:
-          (_legacyPending && _legacyOptions.isEmpty) ||
+          _awaitingPrimary ||
           (_waitingSubscriptions &&
               _options.every((option) => option.embedUrl != null)),
     );
@@ -1823,7 +1849,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     WatchSession session, {
     Map<String, String>? embeds,
   }) {
-    final urls = embeds ?? session.embedUrls;
     final out = <_ServerOption>[];
 
     for (var i = 0; i < session.nativeSources.length; i++) {
@@ -1842,14 +1867,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
 
     if (_supportsWebPlayer) {
-      // Prioritize Web fallback ahead of WebView sniffers (Ion / Torch)
-      final webUrl =
-          urls['main'] ??
-          urls['backup'] ??
-          urls['second'] ??
-          // The generic watch page defaults to SUB, even in a DUB session.
-          (session.lang == AudioTrack.sub ? session.watchUrl : '');
-      if (webUrl.isNotEmpty) {
+      final urls = webPlaybackPages(session, embeds: embeds);
+      if (urls['main'] case final webUrl?) {
         out.add(
           _ServerOption(
             resource: 'web',

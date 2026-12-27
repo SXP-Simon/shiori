@@ -55,7 +55,9 @@ class AppController extends ChangeNotifier {
        anilist = anilist ?? AniListClient() {
     this.resolver =
         resolver ??
-        StreamResolver(onStreamHosts: this.network.registerNineAnimeHosts);
+        StreamResolver.forPlayback(
+          onStreamHosts: this.network.registerNineAnimeHosts,
+        );
     catalog = BangumiCatalog(
       this.bangumi.client,
       index: titleIndex,

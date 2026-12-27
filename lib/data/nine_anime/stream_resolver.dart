@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
@@ -10,6 +11,7 @@ import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
 import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/media_tracks.dart' show primaryCaption;
+import 'package:shiori/services/watch_network.dart' show WatchNetwork;
 
 /// 3-tier video stream resolver for 9anime.ms:
 /// 1. Parses `data-ix-watch` on the watch page & builds `/embed/reel/...` URLs
@@ -18,11 +20,25 @@ import 'package:shiori/services/player/media_tracks.dart' show primaryCaption;
 /// 3. For `main` (`anisrc.com`), extracts `data-cfg` JSON to obtain direct HLS
 ///    `.m3u8` sources, fallback `alt` proxy origins, required headers, and VTT subtitles.
 class StreamResolver {
-  StreamResolver({Dio? dio, this.onStreamHosts})
+  /// Single-result clients always wait for direct video.
+  StreamResolver({Dio? dio, void Function(Iterable<String>)? onStreamHosts})
+    : this.forPlayback(
+        dio: dio,
+        onStreamHosts: onStreamHosts,
+        webPlayback: false,
+      );
+
+  /// Only the theater consumes early WebView mirrors and late native updates.
+  StreamResolver.forPlayback({Dio? dio, this.onStreamHosts, bool? webPlayback})
     : _dio = dio ?? _createDefaultDio(),
+      _webPlayback =
+          webPlayback ??
+          (Platform.isAndroid || Platform.isIOS || Platform.isMacOS),
       _download = false;
 
-  StreamResolver._downloads(this._dio, this.onStreamHosts) : _download = true;
+  StreamResolver._downloads(this._dio, this.onStreamHosts)
+    : _webPlayback = false,
+      _download = true;
 
   /// Downloads can wait through retries and cannot use a WebView. Keep their
   /// network pool, routing and caption handling identical to playback.
@@ -42,6 +58,7 @@ class StreamResolver {
   final Dio _dio;
   final void Function(Iterable<String> hosts)? onStreamHosts;
   final bool _download;
+  final bool _webPlayback;
 
   static Dio _createDefaultDio() {
     return Dio(
@@ -157,22 +174,14 @@ class StreamResolver {
     final deadline = token == null
         ? null
         : Timer(const Duration(seconds: 24), token.cancel);
-    WatchSession? session;
     try {
-      session = await _resolveWatch(watchUrl, lang, animeSlug, token);
-      return session;
-    } on DioException {
-      if (token?.isCancelled == true) {
+      return await _resolveWatch(watchUrl, lang, animeSlug, token, deadline);
+    } catch (error) {
+      deadline?.cancel();
+      if (error is DioException && token?.isCancelled == true) {
         throw TimeoutException('Watch resolution timed out');
       }
       rethrow;
-    } finally {
-      final pending = session?.pendingEmbeds;
-      if (deadline != null && pending != null) {
-        unawaited(pending.whenComplete(deadline.cancel));
-      } else {
-        deadline?.cancel();
-      }
     }
   }
 
@@ -181,6 +190,7 @@ class StreamResolver {
     AudioTrack lang,
     String animeSlug,
     CancelToken? cancelToken,
+    Timer? deadline,
   ) async {
     final resolvedWatchUrl = NineAnimeParser.resolveUrl(watchUrl);
     final watchResponse = await _getWithRetry(
@@ -265,20 +275,39 @@ class StreamResolver {
     final langKey = lang == AudioTrack.dub ? 'dub' : 'sub';
     final reelUrls = _buildReelUrls(watchOpts, langKey: langKey, ep: epNum);
 
-    // Resolve every mirror concurrently. An optional web mirror may take two
-    // network timeouts, longer than the entire player's startup deadline.
+    // Keep a single request per reel and one stable key per embed, even
+    // when the second server answers before an identical backup.
+    final reels = <String, Future<String?>>{};
     final embedUrls = <String, String>{};
     final firstBackup = Completer<void>();
+    List<HlsStreamSource> nativeSources = const [];
+    String? mainEmbed;
     Future<void> loadMirror(String key) async {
       final reel = reelUrls[key];
       if (reel == null) return;
       try {
-        final embed = await _resolveReelToEmbed(
+        final embed = await reels.putIfAbsent(
           reel,
-          referer: resolvedWatchUrl,
-          cancelToken: cancelToken,
+          () => _resolveReelToEmbed(
+            reel,
+            referer: resolvedWatchUrl,
+            cancelToken: cancelToken,
+          ),
         );
         if (embed == null) return;
+        if (key == 'main') {
+          // Do not offer a stalled primary page ahead of a working backup.
+          mainEmbed = embed;
+          try {
+            nativeSources = await _extractAnisrcSources(embed, cancelToken);
+          } catch (_) {
+            // Keep the embed available for web playback.
+          }
+        } else if (embed == mainEmbed) {
+          return;
+        }
+        if (_webPlayback && !WatchNetwork.allowsPlayerPage(embed)) return;
+        if (embedUrls.containsValue(embed)) return;
         embedUrls[key] = embed;
         if (key != 'main' && !firstBackup.isCompleted) firstBackup.complete();
       } catch (_) {
@@ -286,7 +315,8 @@ class StreamResolver {
       }
     }
 
-    final main = loadMirror('main');
+    var mainReady = false;
+    final main = loadMirror('main').then<void>((_) => mainReady = true);
     var backupsReady = false;
     final backups =
         Future.wait([
@@ -297,20 +327,10 @@ class StreamResolver {
           backupsReady = true;
           if (!firstBackup.isCompleted) firstBackup.complete();
         });
-
-    await main;
-    List<HlsStreamSource> nativeSources = const [];
-    final mainEmbed = embedUrls['main'];
-    if (mainEmbed != null) {
-      try {
-        nativeSources = await _extractAnisrcSources(mainEmbed, cancelToken);
-      } catch (_) {
-        // Keep the embed available for web playback.
-      }
-    }
-    if (mainEmbed == null) await firstBackup.future;
-    if (embedUrls.isEmpty && cancelToken?.isCancelled == true) {
-      throw TimeoutException('Watch resolution timed out');
+    if (deadline != null) {
+      // The timer belongs to the requests, independent of when a caller
+      // consumes a snapshot or leaves the player.
+      unawaited(Future.wait([main, backups]).whenComplete(deadline.cancel));
     }
 
     Future<Map<String, String>> remainingMirrors() async {
@@ -330,21 +350,41 @@ class StreamResolver {
       return Map.unmodifiable(embedUrls);
     }
 
-    return WatchSession(
-      animeSlug: effectiveSlug,
-      watchUrl: resolvedWatchUrl,
-      enTitle: enTitle,
-      jpTitle: jpTitle,
-      episodeNumber: epNum,
-      episodeTitle: episodeTitle.isNotEmpty ? episodeTitle : 'Episode $epNum',
-      lang: lang,
-      anilistId: anilistId != null && anilistId > 0 ? anilistId : null,
-      prevWatchUrl: prevWatchUrl,
-      nextWatchUrl: nextWatchUrl,
-      nativeSources: nativeSources,
-      embedUrls: Map.unmodifiable(embedUrls),
-      pendingEmbeds: backupsReady ? null : remainingMirrors(),
-    );
+    Future<WatchSession> snapshot([int published = 0]) async {
+      // There are only two optional mirrors. Publish the first usable one,
+      // then its peer if ready, without ever restarting the native request.
+      if (_webPlayback && !mainReady && !backupsReady) {
+        await Future.any([main, published == 0 ? firstBackup.future : backups]);
+      }
+      if (!mainReady && (!_webPlayback || embedUrls.length <= published)) {
+        await main;
+      }
+      if (embedUrls.isEmpty && nativeSources.isEmpty) {
+        await firstBackup.future;
+        if (embedUrls.isEmpty && cancelToken?.isCancelled == true) {
+          throw TimeoutException('Watch resolution timed out');
+        }
+      }
+
+      return WatchSession(
+        animeSlug: effectiveSlug,
+        watchUrl: resolvedWatchUrl,
+        enTitle: enTitle,
+        jpTitle: jpTitle,
+        episodeNumber: epNum,
+        episodeTitle: episodeTitle.isNotEmpty ? episodeTitle : 'Episode $epNum',
+        lang: lang,
+        anilistId: anilistId != null && anilistId > 0 ? anilistId : null,
+        prevWatchUrl: prevWatchUrl,
+        nextWatchUrl: nextWatchUrl,
+        nativeSources: nativeSources,
+        embedUrls: Map.unmodifiable(embedUrls),
+        pendingUpdate: mainReady ? null : snapshot(embedUrls.length),
+        pendingEmbeds: mainReady && !backupsReady ? remainingMirrors() : null,
+      );
+    }
+
+    return snapshot();
   }
 
   /// Some single-variant AniSrc masters cause FFmpeg to eagerly open every

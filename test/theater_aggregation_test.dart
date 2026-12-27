@@ -301,6 +301,7 @@ class _Library extends SourceLibrary {
 class _Resolver extends StreamResolver {
   List<String> origins = const [];
   bool subSources = false;
+  Completer<WatchSession>? primary;
   final requests = <AudioTrack>[];
   final captions = <String>[];
   @override
@@ -316,6 +317,20 @@ class _Resolver extends StreamResolver {
     String animeSlug = '',
   }) async {
     requests.add(lang);
+    if (primary case final pending?) {
+      primary = null;
+      return WatchSession(
+        animeSlug: animeSlug,
+        watchUrl: watchUrl,
+        lang: lang,
+        enTitle: 'Test series',
+        jpTitle: 'テスト',
+        episodeNumber: 1,
+        episodeTitle: 'Test',
+        embedUrls: const {'backup': 'https://megaplay.buzz/video'},
+        pendingUpdate: pending.future,
+      );
+    }
     return WatchSession(
       animeSlug: animeSlug,
       watchUrl: watchUrl,
@@ -543,6 +558,75 @@ class _Theater {
 }
 
 void main() {
+  WatchSession latePrimary({AudioTrack audio = AudioTrack.sub}) => WatchSession(
+    animeSlug: 'test-en',
+    watchUrl: 'https://9anime.ms/watch/test-en/1',
+    lang: audio,
+    enTitle: 'Test series',
+    jpTitle: 'テスト',
+    episodeNumber: 1,
+    episodeTitle: 'Test',
+    nativeSources: const [
+      HlsStreamSource(
+        id: 's15',
+        name: 'Server 15',
+        m3u8Url: 'https://media.example.org/late.m3u8',
+      ),
+    ],
+  );
+
+  testWidgets(
+    'a late direct URL supplements a playing subscription and is available after failure',
+    (tester) async {
+      final app = _Theater(tester);
+      final update = app.resolver.primary = Completer<WatchSession>();
+      await app.show(english: true, audio: AudioTrack.sub);
+      expect(app.backend.opened, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      await app.drain();
+      await app.confirm();
+      expect(app.backend.opened.single, endsWith('A1.m3u8'));
+      update.complete(latePrimary());
+      await app.drain();
+      expect(app.backend.opened.single, endsWith('A1.m3u8'));
+      expect(app.library.queries, 1);
+      app.backend._events.error('source failed');
+      await app.drain();
+      expect(app.backend.opened.last, endsWith('late.m3u8'));
+      expect(app.backend.starts.last, const Duration(milliseconds: 5500));
+    },
+  );
+
+  testWidgets(
+    'an earlier direct update beats the default subscription grace period',
+    (tester) async {
+      final app = _Theater(tester);
+      final update = app.resolver.primary = Completer<WatchSession>();
+      await app.show(english: true, audio: AudioTrack.sub);
+      update.complete(latePrimary());
+      await app.drain();
+      expect(app.backend.opened.single, endsWith('late.m3u8'));
+      expect(app.library.attempts, isEmpty);
+    },
+  );
+
+  testWidgets('a delayed SUB snapshot never crosses a switch to DUB', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    final update = app.resolver.primary = Completer<WatchSession>();
+    await app.show(english: true, audio: AudioTrack.sub);
+    await app.tap('Dub');
+    update.complete(latePrimary());
+    await app.drain();
+    expect(app.backend.opened.single, endsWith('dub.m3u8'));
+    final picker = await app.sources();
+    expect(
+      picker.items.map((item) => item.label),
+      isNot(contains('Server 15')),
+    );
+  });
+
   testWidgets(
     'opening details cancels unresolved media until explicit resume',
     (tester) async {

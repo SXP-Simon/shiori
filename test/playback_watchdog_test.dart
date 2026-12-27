@@ -1,8 +1,47 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/playback_session.dart';
 import 'package:shiori/ui/player/web_player.dart';
 
 void main() {
+  test('Web has no aliases and the generic page can only serve SUB', () {
+    WatchSession session(AudioTrack audio) => WatchSession(
+      animeSlug: 'test',
+      watchUrl: 'https://9anime.ms/watch/test/1',
+      enTitle: 'test',
+      jpTitle: '',
+      episodeNumber: 1,
+      episodeTitle: '',
+      lang: audio,
+    );
+    const mirror = 'https://tryembed.site/1';
+    final sub = session(AudioTrack.sub);
+    expect(webPlaybackPages(sub), {'main': sub.watchUrl});
+    expect(webPlaybackPages(session(AudioTrack.dub)), isEmpty);
+    expect(
+      webPlaybackPages(
+        sub,
+        embeds: const {
+          'main': 'https://untrusted.example/1',
+          'backup': mirror,
+          'second': mirror,
+        },
+      ),
+      {'backup': mirror},
+    );
+    expect(
+      webPlaybackPages(
+        sub,
+        embeds: const {
+          'main': mirror,
+          'backup': mirror,
+          'second': 'https://megaplay.buzz/2',
+        },
+      ),
+      {'main': mirror, 'second': 'https://megaplay.buzz/2'},
+    );
+  });
+
   Duration seconds(int n) => Duration(seconds: n);
   late PlaybackWatchdog probe;
   setUp(() {
