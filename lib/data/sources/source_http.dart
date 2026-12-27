@@ -86,10 +86,16 @@ bool isPublicSourceAddress(InternetAddress address) {
 }
 
 class SourceRequest {
-  const SourceRequest(this.uri, {this.headers = const {}, this.postData});
+  const SourceRequest(
+    this.uri, {
+    this.headers = const {},
+    this.postData,
+    this.byteLimit = PublicSourceReader.maxBytes,
+  });
   final Uri uri;
   final Map<String, String> headers;
   final String? postData;
+  final int byteLimit;
 }
 
 class SourceDocument {
@@ -253,6 +259,7 @@ class PublicSourceReader implements SourceReader {
   @override
   Future<SourceDocument> read(SourceRequest request, CancelToken cancel) async {
     var uri = publicSourceUri(request.uri.toString());
+    final limit = request.byteLimit.clamp(1, maxBytes);
     final headers = {
       'user-agent': XPathRuleEngine.defaultUserAgent,
       'accept': 'text/html,application/json,*/*;q=0.5',
@@ -320,14 +327,14 @@ class PublicSourceReader implements SourceReader {
         }
         if ((int.tryParse(response.headers.value('content-length') ?? '') ??
                 0) >
-            maxBytes) {
+            limit) {
           throw _badData;
         }
         final bytes = BytesBuilder(copy: false);
         readStarted = true;
         await for (final chunk in body.stream) {
           if (cancel.isCancelled) throw _cancelled;
-          if (bytes.length + chunk.length > maxBytes) throw _badData;
+          if (bytes.length + chunk.length > limit) throw _badData;
           bytes.add(chunk);
         }
         final text = utf8.decode(bytes.takeBytes(), allowMalformed: true);

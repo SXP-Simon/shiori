@@ -26,17 +26,30 @@ class SourcePreview {
 /// An index can only name files under its own directory, never arbitrary URLs.
 Uri sourceDirectoryUri(String raw) {
   final uri = publicSourceUri(raw.trim());
-  if (uri.hasQuery || raw.contains('#')) throw badRule;
+  final github = uri.host == 'github.com';
+  if (raw.contains('#') ||
+      uri.hasQuery &&
+          !(github && const {'raw=true', 'raw=1'}.contains(uri.query))) {
+    throw badRule;
+  }
   final path = uri.pathSegments.where((part) => part.isNotEmpty).toList();
-  if (uri.host == 'github.com') {
+  if (github) {
     if (path.length < 2 ||
+        path.any(
+          (part) => part.contains('/') || part.contains('\\') || part == '..',
+        ) ||
         path.length > 2 &&
-            (path.length < 4 || !const ['tree', 'blob'].contains(path[2]))) {
+            (path.length < 4 ||
+                !const ['tree', 'blob', 'raw'].contains(path[2]))) {
       throw badRule;
     }
+    final repo = path[1].replaceFirst(RegExp(r'\.git$'), '');
+    if (repo.isEmpty || repo == '.' || repo == '..') throw badRule;
+    final headRef = path.length >= 6 && path[3] == 'refs' && path[4] == 'heads';
     final parts = [
-      ...path.take(2),
-      if (path.length == 2) 'main' else ...path.skip(3),
+      path.first,
+      repo,
+      if (path.length == 2) 'main' else ...path.skip(headRef ? 5 : 3),
     ];
     return Uri.https('raw.githubusercontent.com', '').replace(
       pathSegments: [
@@ -72,7 +85,10 @@ Future<SourcePreview> loadSourceCatalog(
   if (raw.isEmpty || raw.length > 1024 * 1024) throw badRule;
   if (!raw.startsWith('[') && !raw.startsWith('{')) {
     origin = sourceDirectoryUri(raw);
-    raw = (await reader.read(SourceRequest(origin), cancel)).text;
+    raw = (await reader.read(
+      SourceRequest(origin, byteLimit: 1024 * 1024),
+      cancel,
+    )).text;
   }
   if (cancel.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
   if (raw.length > 1024 * 1024) throw badRule;
@@ -116,7 +132,10 @@ Future<SourcePreview> loadSourceCatalog(
             throw badRule;
           }
           final link = origin.resolve('${Uri.encodeComponent(label)}.json');
-          final file = await reader.read(SourceRequest(link), cancel);
+          final file = await reader.read(
+            SourceRequest(link, byteLimit: 32768),
+            cancel,
+          );
           if (file.text.length > 32768) throw badRule;
           final rule = asMap(jsonDecode(file.text));
           if (rule['name'] != label ||

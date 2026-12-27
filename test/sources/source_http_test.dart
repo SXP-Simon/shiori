@@ -292,6 +292,15 @@ void main() {
     },
   );
   test('stop large bodies and never buffer a video as metadata', () async {
+    final oversizedRule = _FixtureAdapter(
+      (_) => ResponseBody.fromBytes(Uint8List(32769), 200),
+    );
+    await expectLater(
+      _readerFor(
+        oversizedRule,
+      ).read(SourceRequest(site, byteLimit: 32768), CancelToken()),
+      rejects(SourceIssue.invalid),
+    );
     final large = Uint8List(PublicSourceReader.maxBytes + 1);
     for (final isDeclared in [false, true]) {
       final adapter = _FixtureAdapter(

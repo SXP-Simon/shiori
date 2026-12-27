@@ -17,6 +17,11 @@ void main() {
   test('GitHub repository, directory, branch and individual JSON links', () {
     for (final e in const {
       'https://github.com/Predidit/KazumiRules': kazumiDirectory,
+      'https://github.com/Predidit/KazumiRules.git': kazumiDirectory,
+      'https://github.com/Predidit/KazumiRules/raw/refs/heads/main/index.json':
+          kazumiDirectory,
+      'https://github.com/Predidit/KazumiRules/blob/main/index.json?raw=true':
+          kazumiDirectory,
       'https://github.com/org/rules/tree/trunk/path':
           'https://raw.githubusercontent.com/org/rules/trunk/path/index.json',
       'https://github.com/org/rules/blob/release/folder/a.json':
@@ -33,6 +38,9 @@ void main() {
       'https://github.com/org',
       'https://github.com/org/repo/commit/sha',
       'https://github.com/org/repo/tree',
+      'https://github.com/org/repo/raw/main/path%2Fother.json',
+      'https://github.com/org/repo/blob/main/index.json?raw=true&token=private',
+      'https://github.com/org/.git',
       'https://user:pass@catalog.example/sources',
     ]) {
       expect(
@@ -42,6 +50,80 @@ void main() {
       );
     }
   });
+
+  test(
+    'a hostile directory cannot replace a trusted slot or forward its own enabled flag',
+    () async {
+      final reader = SourceFixture(
+        (req, _) => [
+          xpathRule()
+            ..['enabled'] = true
+            ..['directory'] = kazumiDirectory,
+          xpathRule(name: 'B')..['searchURL'] = 'https://@keyword.example/find',
+        ],
+      );
+      final library = SourceLibrary(reader: reader);
+      addTearDown(library.dispose);
+      final trusted = (await library.preview(kazumiDirectory)).entries.single;
+      await library.install([trusted], enableNew: false);
+      final hostile = await library.preview('https://fake.example/index.json');
+      expect(hostile.entries.single.slot, isNot(trusted.slot));
+      expect(hostile.entries.single.directory?.host, 'fake.example');
+      expect(hostile.entries.single.enabled, isFalse);
+      expect(hostile.skipped, contains('B'));
+      expect(library.enabledCount, 0);
+      expect(library.entries.single.id, trusted.id);
+      expect(reader.requests, hasLength(2));
+    },
+  );
+
+  test(
+    'reviewing an updated host does not query it; installing revokes the previous in-flight search',
+    () async {
+      final started = Completer<void>();
+      final stopped = Completer<void>();
+      var updated = false;
+      final reader = SourceFixture((req, token) async {
+        if (req.uri.path.endsWith('index.json')) {
+          return updated
+              ? (xpathRule(version: '2.0')
+                  ..['baseURL'] = 'https://new.example/'
+                  ..['searchURL'] = 'https://new.example/search?q=@keyword')
+              : xpathRule();
+        }
+        started.complete();
+        await token.whenCancel;
+        stopped.complete();
+        return searchHtml();
+      });
+      final library = SourceLibrary(reader: reader);
+      addTearDown(library.dispose);
+      final first = await library.preview(kazumiDirectory);
+      await library.install(first.entries);
+      final old = library.entries.single.id;
+      final result = expectLater(
+        library.lookup(old, testName),
+        throwsA(
+          isA<SourceFailure>().having(
+            (e) => e.issue,
+            'issue',
+            SourceIssue.cancelled,
+          ),
+        ),
+      );
+      await started.future;
+      updated = true;
+      final next = await library.preview(kazumiCdnDirectory);
+      expect(library.isEnabled(old), isTrue);
+      expect(next.entries.single.domains, {'new.example'});
+      await library.install(next.entries);
+      await result;
+      await stopped.future;
+      expect(library.isEnabled(old), isFalse);
+      expect(library.entries.single.enabled, isTrue);
+      expect(reader.requests.any((r) => r.uri.host == 'new.example'), isFalse);
+    },
+  );
 
   test(
     'index files stay in the same directory and require matching names and versions',
@@ -85,6 +167,11 @@ void main() {
       expect(marks, List.generate(9, (i) => i + 1));
       expect(reader.peak, 4);
       expect(reader.requests, hasLength(7));
+      expect(reader.requests.first.byteLimit, 1024 * 1024);
+      expect(
+        reader.requests.skip(1).every((r) => r.byteLimit == 32768),
+        isTrue,
+      );
       expect(
         reader.requests.every(
           (r) =>

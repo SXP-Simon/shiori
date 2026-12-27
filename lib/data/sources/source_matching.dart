@@ -65,10 +65,7 @@ String _title(String input) {
   final title = _narrow(input).toLowerCase().trim();
   return title
       // Multi-mark suffixes can distinguish sequels (e.g. "K-ON!!").
-      .replaceAllMapped(
-        RegExp(r'[!?]{2,}'),
-        (m) => m[0]!.replaceAll('!', '‼').replaceAll('?', '⁇'),
-      )
+      .replaceAllMapped(RegExp(r'[!?]+'), (m) => m[0]!.length == 1 ? '' : m[0]!)
       .replaceAllMapped(_season, (match) {
         final digits =
             match.group(1) ??
@@ -77,10 +74,7 @@ String _title(String input) {
             match.group(4)!;
         return 's${_number(digits) ?? digits}';
       })
-      .replaceAll(
-        RegExp(r'''[\s·・：:，,、!！？?。."'“”‘’/「」『』【】\[\]()~\-—‐_]+'''),
-        '',
-      );
+      .replaceAll(RegExp(r'''[\s·・：:，,、。."'“”‘’/「」『』【】\[\]()~\-—‐_]+'''), '');
 }
 
 int? _seasonOf(String title) {

@@ -139,12 +139,6 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
     }
   }
 
-  String _itemHint(SourceHit hit) {
-    final uri = Uri.tryParse(hit.reference);
-    if (uri == null || !uri.hasAuthority) return '#${hit.reference}';
-    return '${uri.host}${uri.path}';
-  }
-
   Widget _line(SourceRoad road) {
     final numbers = road.episodes.keys.toList()..sort();
     final label =
@@ -335,7 +329,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                           children: [
                             PrismListRow(
                               title: hit.title,
-                              subtitle: _itemHint(hit),
+                              subtitle: hit.hint,
                               trailing: Icon(
                                 hit == _hit
                                     ? Icons.expand_less_rounded

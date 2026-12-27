@@ -121,9 +121,12 @@ class _SourceReviewState extends State<_SourceReview> {
             )
             .toList() ??
         const <SourceEntry>[];
-    bool installed(SourceEntry e) => stored[e.slot]?.id == e.id;
+    bool installed(SourceEntry e) =>
+        stored[e.slot]?.id == e.id && stored[e.slot]?.directory == e.directory;
+    bool newHost(SourceEntry e) =>
+        stored[e.slot]?.domains.containsAll(e.domains) == false;
     final eligible = rows
-        .where((e) => !installed(e))
+        .where((e) => !installed(e) && !newHost(e))
         .map((e) => e.slot)
         .toSet();
     final all = _selected.containsAll(eligible);
@@ -171,8 +174,8 @@ class _SourceReviewState extends State<_SourceReview> {
                   ),
                 _Guide(
                   context.tr(
-                    '只勾选你信任且有权使用的站点。启用后，站点可见番名和选集请求，无法读取 Bangumi 或 AniList 令牌。',
-                    'Choose only trusted sites you may use. They receive searches and episode requests. Account tokens stay private.',
+                    '只勾选你信任且有权使用的站点。两个模式共用订阅。原声播放或缓存时，站点可见番名和选集请求，不会收到账号令牌。',
+                    'Choose only trusted sites you may use. Both modes share these sites for subtitled episodes and downloads. Sites receive searches and episode requests, never account tokens.',
                   ),
                 ),
                 if (result.entries.length > 6)
@@ -200,7 +203,9 @@ class _SourceReviewState extends State<_SourceReview> {
                                   ? null
                                   : () => setState(() {
                                       if (all) {
-                                        _selected.removeAll(eligible);
+                                        _selected.removeAll(
+                                          rows.map((e) => e.slot),
+                                        );
                                       } else {
                                         _selected.addAll(eligible);
                                       }
@@ -236,6 +241,13 @@ class _SourceReviewState extends State<_SourceReview> {
                                 _kind(e),
                                 if (installed(e))
                                   context.tr('已添加', 'Installed')
+                                else if (newHost(e))
+                                  context.tr(
+                                    '域名已变更，请单独确认',
+                                    'New host. Review separately.',
+                                  )
+                                else if (stored[e.slot]?.id == e.id)
+                                  context.tr('切换订阅地址', 'Switch mirror')
                                 else if (stored.containsKey(e.slot))
                                   context.tr('更新', 'Update'),
                               ].join('  ·  '),

@@ -25,6 +25,7 @@ class TinyXPath {
     try {
       final parsed = _parseXPath(value, strict: true);
       return value == '.' ||
+          RegExp(r'^\./(?:text\(\)|@[\w:-]+)$').hasMatch(value) ||
           parsed.steps.isNotEmpty &&
               parsed.steps.length <= 20 &&
               parsed.steps

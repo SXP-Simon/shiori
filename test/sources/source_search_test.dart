@@ -87,6 +87,8 @@ void main() {
     for (final s in [
       "//a[starts-with(@href,'/ep/')]",
       '.',
+      './@title',
+      './text()',
       '//html/body//li[1]/a/@title',
     ]) {
       expect(TinyXPath.supports(s), isTrue, reason: s);
@@ -395,6 +397,7 @@ void main() {
       addTearDown(library.dispose);
       final row = library.entries.single;
       expect(row.format, SourceFormat.animeko);
+      expect(SourceEntry.restore(row.toStorage()).id, row.id);
       final roads = (await library.search([testName]).single).roads;
       expect(roads.map((r) => r.name), orderedEquals(['Pink', 'Green']));
       expect(roads.last.episodes.keys, [2]);

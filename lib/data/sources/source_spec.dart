@@ -102,12 +102,12 @@ class SourceEntry {
                 'matchVideo': {
                   'addHeadersToVideo': {'referer': referer},
                 },
-                data['subjectKey']: {
+                field(data['subjectKey']): {
                   'linkTemplate': data['linkTemplate'],
                   for (final k in ['selectNames', 'selectLinks', 'selectLists'])
                     if (data.containsKey(k)) k: data[k],
                 },
-                data['channelKey']: {
+                field(data['channelKey']): {
                   for (final k in data.keys)
                     if (k.startsWith('selectEpisode') ||
                         k == 'selectChannelNames')

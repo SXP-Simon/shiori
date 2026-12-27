@@ -132,6 +132,26 @@ class SourceHit {
   final String title;
   final String reference;
 
+  static final _itemKey = RegExp(
+    r'^(?:id|vod_id|subject_id|vid|slug|aid)$',
+    caseSensitive: false,
+  );
+
+  /// Distinguish same-name results using public numeric IDs. Other query
+  /// values, in particular temporary signatures, are not exposed in the UI.
+  String get hint {
+    final uri = Uri.tryParse(reference);
+    if (uri == null || !uri.hasAuthority) return '#$reference';
+    final key = uri.queryParameters.entries
+        .where(
+          (e) =>
+              _itemKey.hasMatch(e.key) &&
+              RegExp(r'^\d{1,18}$').hasMatch(e.value),
+        )
+        .firstOrNull;
+    return '${uri.host}${uri.path}${key == null ? '' : ' · #${key.value}'}';
+  }
+
   /// Query signatures are not stable identifiers. Only item-like parameters
   /// may distinguish two pages which otherwise share a path.
   String get identity {
@@ -141,12 +161,7 @@ class SourceHit {
     }
     final ids =
         uri.queryParameters.entries
-            .where(
-              (entry) => RegExp(
-                r'^(?:id|vod_id|subject_id|vid|slug|aid)$',
-                caseSensitive: false,
-              ).hasMatch(entry.key),
-            )
+            .where((entry) => _itemKey.hasMatch(entry.key))
             .map((e) => [e.key, e.value])
             .toList()
           ..sort((a, b) => a.first.compareTo(b.first));
