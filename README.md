@@ -4,9 +4,20 @@
 
 Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
+![Shiori on desktop in the default Coral Rose theme with featured anime, recent episodes and the navigation rail](docs/preview/desktop-rose-en.png)
+
+| Home | AniList discovery | Settings |
+| :---: | :---: | :---: |
+| ![Featured anime and the latest episodes in Coral Rose](docs/preview/home-rose-en.png) | ![Browse trending anime, manga, characters, staff and studios in Coral Rose](docs/preview/anilist-discovery-rose-en.png) | ![Coral Rose default theme, language and appearance controls](docs/preview/settings-rose-en.png) |
+
+<details>
+<summary>Loading placeholder, profile editor and personal statistics</summary>
+
 | Loading the home feed | Profile editor | Personal statistics |
 | :---: | :---: | :---: |
 | ![First home frame in Coral Rose](docs/preview/rose-home.png) | ![Write a bio and choose an AniList accent](docs/preview/rose-edit-en.png) | ![Viewing time and genre preferences](docs/preview/rose-stats-en.png) |
+
+</details>
 
 ## Get started
 

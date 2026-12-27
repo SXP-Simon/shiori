@@ -4,9 +4,20 @@
 
 Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客户端。打开放送表看看今天播什么，从上次停下的位置继续看，也可以顺着喜欢的声优找到下一部作品。
 
+![珊瑚玫瑰默认主题下的桌面端首页、精选推荐、最新更新与侧边栏](docs/preview/desktop-rose-en.png)
+
+| 首页 | AniList 发现 | 偏好设置 |
+| :---: | :---: | :---: |
+| ![珊瑚玫瑰主题下的精选推荐与最近更新剧集](docs/preview/home-rose-en.png) | ![珊瑚玫瑰主题下浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-rose-en.png) | ![珊瑚玫瑰默认主题、界面语言和明暗模式](docs/preview/settings-rose-en.png) |
+
+<details>
+<summary>查看首页加载骨架、编辑个人资料与观看统计</summary>
+
 | 首页加载 | 编辑个人资料 | 观看与阅读统计 |
 | :---: | :---: | :---: |
 | ![珊瑚玫瑰主题下的首页加载骨架](docs/preview/rose-home.png) | ![编写个人简介和设置 AniList 主页颜色](docs/preview/rose-edit-zh.png) | ![动画观看状态和题材分布](docs/preview/rose-stats-zh.png) |
+
+</details>
 
 ## 开始使用
 
