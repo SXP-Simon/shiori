@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart' hide AudioTrack;
 import 'package:media_kit/media_kit.dart' as native show AudioTrack;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi/bangumi_models.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
@@ -17,6 +18,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -364,6 +366,7 @@ class _Theater {
     bool english = false,
     AppLanguage language = AppLanguage.en,
     String? watchUrl,
+    AnimeDetail? metadata,
   }) async {
     SharedPreferences.setMockInitialValues({'shiori_autoplay_next_v1': true});
     await controller.store.init();
@@ -378,7 +381,7 @@ class _Theater {
     addTearDown(video.notifier.dispose);
     await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final detail = AnimeDetail(
+    final fixture = AnimeDetail(
       slug: english ? 'test-en' : bangumiSlug(42),
       infoUrl: english
           ? 'https://9anime.ms/info/test-en'
@@ -398,6 +401,7 @@ class _Theater {
           ),
       ],
     );
+    final detail = metadata ?? fixture;
     final start = tester.binding.clock.now();
     await tester.pumpWidget(
       MaterialApp(
@@ -454,6 +458,101 @@ class _Theater {
 }
 
 void main() {
+  const show = BangumiSubject(id: 42, name: 'Test series');
+  const first = BangumiEpisode(id: 4201, subjectId: 42, ep: 1);
+  const second = BangumiEpisode(id: 4202, subjectId: 42, ep: 2);
+  const special = BangumiEpisode(id: 4210, subjectId: 42, type: 1, sort: 1.5);
+
+  testWidgets(
+    'Bangumi gaps never auto-skip or start a new source search offline',
+    (tester) async {
+      final app = _Theater(tester);
+      app.downloads.cached = 1;
+      final detail = show.playback(const [], sourceNumbers: [1, 3]);
+      await app.show(metadata: detail);
+      await app.confirm();
+      app.backend.tick(const Duration(seconds: 96));
+      await app.drain();
+      await tester.pump(const Duration(seconds: 5));
+      expect(app.controller.progressFor(detail.slug)?.progressRatio, .96);
+      expect(nextBgmEpisode(app.controller, detail)?.number, 1);
+      app.backend.finish();
+      await app.drain();
+      expect(app.library.queries, 0);
+      expect(find.text('Next episode'), findsNothing);
+      final grid = tester.widget<NouveauEpisodePillGrid>(
+        find.byType(NouveauEpisodePillGrid),
+      );
+      grid.onSelectEpisode(grid.episodes.last);
+      await app.drain();
+      expect(app.library.attempts, ['A3']);
+    },
+  );
+
+  testWidgets(
+    'Bangumi specials between consecutive main episodes do not block autoplay',
+    (tester) async {
+      final app = _Theater(tester);
+      final detail = show.playback(const [first, special, second]);
+      await app.show(metadata: detail);
+      await app.confirm();
+      app.backend.finish();
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'A2']);
+      expect(nextBgmEpisode(app.controller, detail)?.number, 2);
+    },
+  );
+
+  testWidgets(
+    'A changed Bangumi chapter ID cannot advance an older local copy',
+    (tester) async {
+      final app = _Theater(tester);
+      app.downloads.cached = 1;
+      await app.show(
+        metadata: show.playback(const [first, second]),
+        watchUrl: bangumiWatchUrl(42, 9999, 1),
+      );
+      await app.confirm();
+      app.backend.finish();
+      await app.drain();
+      expect(app.library.attempts, isEmpty);
+      expect(find.text('Next episode'), findsNothing);
+    },
+  );
+
+  testWidgets('The English catalog keeps its own order across sparse numbers', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show(
+      english: true,
+      metadata: const AnimeDetail(
+        slug: 'test-en',
+        infoUrl: 'https://9anime.ms/info/test-en',
+        enTitle: 'Test series',
+        jpTitle: 'テスト',
+        posterUrl: '',
+        episodes: [
+          EpisodeItem(
+            number: 1,
+            title: 'First',
+            watchUrl: 'https://9anime.ms/watch/test-en/1',
+            hasDub: true,
+          ),
+          EpisodeItem(
+            number: 3,
+            title: 'Third',
+            watchUrl: 'https://9anime.ms/watch/test-en/3',
+            hasDub: true,
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Next episode'), findsOneWidget);
+    expect(app.resolver.requests, [AudioTrack.dub]);
+    expect(app.library.queries, 0);
+  });
+
   testWidgets(
     'confirmed source survives manual and automatic episode changes',
     (tester) async {

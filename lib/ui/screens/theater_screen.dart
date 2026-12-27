@@ -1093,6 +1093,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
       final cur = _currentEpisodeNumber;
       final idx = episodes.indexWhere((e) => e.number == cur);
       if (idx >= 0 && idx + 1 < episodes.length) {
+        // An offline Bangumi list may contain only a few downloads. Never
+        // skip a missing episode or follow a reassigned chapter number.
+        if (_subscriptionOnly &&
+            (episodes[idx + 1].number != cur + 1 ||
+                !compatibleEpisodeUrls(
+                  _currentWatchUrl,
+                  episodes[idx].watchUrl,
+                ))) {
+          return '';
+        }
         return episodes[idx + 1].watchUrl;
       }
     }

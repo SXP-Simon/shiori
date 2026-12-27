@@ -63,7 +63,9 @@ EpisodeItem? nextBgmEpisode(AppController app, AnimeDetail detail) {
           compatibleEpisodeUrls(resume.episodeWatchUrl, v.watchUrl),
     );
     if (i >= 0) {
-      if (resume.progressRatio >= .95 && i < episodes.length - 1) {
+      if (resume.progressRatio >= .95 &&
+          i + 1 < episodes.length &&
+          episodes[i + 1].number == resume.episodeNumber + 1) {
         return episodes[i + 1];
       }
       return episodes[i];
