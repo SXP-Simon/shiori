@@ -5,9 +5,8 @@
 ## v0.0.6
 
 - Tap Shiori to switch catalogs. Both can sync with Bangumi.
-- Shiori tries ECH on slow Bangumi connections. Test the API and covers in Settings.
+- Improved Bangumi connections and cover loading. Fixed catalog errors on some VPNs.
 - Choose KazumiRules or Animeko sources. Stalled streams can switch and resume.
-- Fixed catalogs failing to open on some VPNs after a successful connection check.
 - Fine-tune playback with a swipe. See the seconds skipped and slide up to cancel.
 - Search by screenshot. Confirm before sending it to trace.moe to find the episode and time.
 - Download multiple episodes and manage each show’s downloads in Library.
