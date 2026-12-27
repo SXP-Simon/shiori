@@ -14,7 +14,7 @@ Open the [latest stable release](https://github.com/SXP-Simon/shiori/releases/la
 
 - **Android 7.0 or later** — Choose `arm64-v8a.apk` for most phones, `armeabi-v7a.apk` for 32-bit ARM devices or `x86_64.apk` for 64-bit x86 devices and emulators. Choose `universal.apk` if unsure. Open the APK and allow installs from your browser or file manager if prompted. You can install over an earlier release. The app uses `.apk.gz` files for in-app updates.
 - **Windows x64** — Quit Shiori, extract all of `windows-x64.zip` to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it.
-- **Linux x64** — On a compatible Ubuntu or Debian desktop, download `linux-x64.deb`. In your download directory, run `sudo apt install ./Shiori-v0.0.5-linux-x64.deb` with the file name you downloaded. The package is built on Ubuntu 24.04. APT installs dependencies such as GTK 3, `libgles2` and `libmpv2`. Saving your AniList sign-in requires an unlocked system keyring such as GNOME Keyring.
+- **Linux x64** — On a compatible Ubuntu or Debian desktop, download `linux-x64.deb`. In your download directory, run `sudo apt install ./Shiori-v0.0.5-linux-x64.deb` with the file name you downloaded. The package is built on Ubuntu 24.04. APT installs dependencies such as GTK 3, `libgles2` and `libmpv2`. Saving your AniList or Bangumi sign-in requires an unlocked system keyring such as GNOME Keyring.
 - **macOS** — Choose `macos-arm64.zip` for Apple silicon (macOS 11+) or `macos-x64.zip` for Intel (10.15+). Quit Shiori, unzip the archive and move `Shiori.app` to Applications. These builds use ad hoc signatures and have no Apple notarization. If macOS blocks the first launch, verify the source and checksum before choosing **System Settings → Privacy & Security → Open Anyway**, if available. After an upgrade, macOS may ask for access to existing app data.
 - **iOS and iPadOS 13 or later** — Download `ios-unsigned.ipa` and follow the [iOS installation guide](docs/ios.md) to sign and install it with your Apple Account. Free signing usually needs renewal every seven days. The guide covers AltStore Classic, Xcode and xtool.
 
@@ -34,6 +34,19 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 | ![Featured anime and the latest episodes](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
 
 </details>
+
+## Choose a viewing mode
+
+Tap **Shiori ▾** on Home, or open **Settings → Watching & sources → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. These features are available on the development branch first.
+
+| Mode | Find and play | Track |
+| --- | --- | --- |
+| English catalog | Browse 9anime and choose original or dubbed audio | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
+| Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
+
+For Mainland playback, choose **Add playback sources → Browse KazumiRules** or paste a compatible Animeko subscription. Review the domains and enable only sources you trust and have permission to use. When you change episodes, Shiori tries a working route from this session first and moves on if it fails.
+
+[Learn about sources, sync, recommendations and network settings](docs/bangumi.md)
 
 ## Watching in Shiori
 

@@ -14,7 +14,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 - **Android 7.0 及以上**　大多数手机选 `arm64-v8a.apk`，32 位 ARM 设备选 `armeabi-v7a.apk`，64 位 x86 设备和模拟器选 `x86_64.apk`。不确定时选 `universal.apk`。打开 APK，按系统提示允许浏览器或文件管理器安装应用。升级可直接覆盖旧版。`.apk.gz` 供应用内更新使用。
 - **Windows x64**　退出旧版，将 `windows-x64.zip` 完整解压到新文件夹，运行其中的 `shiori.exe`。请保留同目录的 DLL 和 `data` 文件夹。
-- **Linux x64**　使用兼容的 Ubuntu 或 Debian 桌面系统，下载 `linux-x64.deb`。在下载目录运行 `sudo apt install ./Shiori-v0.0.5-linux-x64.deb`，文件名以实际下载为准。安装包在 Ubuntu 24.04 构建，APT 会安装 GTK 3、`libgles2` 和 `libmpv2` 等依赖。保存 AniList 登录信息需要解锁系统密钥环，例如 GNOME Keyring。
+- **Linux x64**　使用兼容的 Ubuntu 或 Debian 桌面系统，下载 `linux-x64.deb`。在下载目录运行 `sudo apt install ./Shiori-v0.0.5-linux-x64.deb`，文件名以实际下载为准。安装包在 Ubuntu 24.04 构建，APT 会安装 GTK 3、`libgles2` 和 `libmpv2` 等依赖。保存 AniList 或 Bangumi 登录信息需要解锁系统密钥环，例如 GNOME Keyring。
 - **macOS**　Apple 芯片（macOS 11 及以上）选 `macos-arm64.zip`，Intel（10.15 及以上）选 `macos-x64.zip`。退出旧版，解压后将 `Shiori.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」选择「仍要打开」（若有此选项）。升级后，系统可能要求重新授权访问应用数据。
 - **iOS 与 iPadOS 13 及以上**　下载 `ios-unsigned.ipa`，按照 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签一次。指南包含 AltStore Classic、Xcode 和 xtool 的操作步骤。
 
@@ -34,6 +34,19 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 | ![精选推荐与最近更新的剧集](docs/preview/home-azure-en.png) | ![浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-azure-en.png) | ![天青蓝主题、界面语言和明暗模式](docs/preview/settings-azure-en.png) |
 
 </details>
+
+## 选择追番模式
+
+点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与片源 → 追番模式**。切换后保留已有书签、播放历史和缓存。以下功能先在开发分支提供。
+
+| 模式 | 发现与播放 | 进度 |
+| --- | --- | --- |
+| 英配动漫 | 沿用 9anime 目录，选择原声或英语配音 | 默认 AniList，也可改用 Bangumi。切换到 Bangumi 后，在番剧页确认对应季度 |
+| 大陆追番 | 从 Bangumi 放送表、探索或离线番库选番，聚合已启用的片源 | 直接保存在本机，需要跨设备同步时再连接 Bangumi |
+
+初次播放可点 **添加聚合片源 → 浏览 KazumiRules**，或粘贴兼容的 Animeko 订阅。核对网站域名后，选择你有权使用的来源。切集会优先尝试本次观看中真正播通的线路，失败时继续找其他线路。
+
+[查看片源、收藏同步、推荐与网络设置指南](docs/bangumi.zh-CN.md)
 
 ## 在 Shiori 看番
 

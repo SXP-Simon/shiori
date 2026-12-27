@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/SXP-Simon/shiori/releases)
 
+## 未发布
+
+- 点首页 Shiori 切换英配动漫和大陆追番。英配模式也能选 Bangumi。
+- 在本机追番、记进度和写短评，也可以连接 Bangumi 同步收藏。
+- 按放送表找新番，查看分集讨论，或从喜欢的几部作品找推荐。
+- 自选可信片源。换集先试刚才播通的线路，失败再换。
+- 断网时可以查片名、看已下载的剧集。
+
 ## v0.0.5
 
 - 新增 Linux 和 macOS 版。iPhone 和 iPad 可自签安装。
