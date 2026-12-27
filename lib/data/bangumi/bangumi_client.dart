@@ -83,7 +83,7 @@ Future<String> _buildAgent() async {
   return 'SXP-Simon/shiori/$version (${Platform.operatingSystem}) (https://github.com/SXP-Simon/shiori)';
 }
 
-final _userAgent = _buildAgent();
+String? _userAgent;
 
 /// Only the v0 account routes use a credential. Metadata is public, so
 /// cached covers, searches and shared links never depend on account state.
@@ -186,7 +186,7 @@ class BangumiClient {
     final epoch = _epoch;
     final cancel = mine || verifying != null ? _pending : _public;
     final headers = <String, String>{
-      'User-Agent': await _userAgent,
+      'User-Agent': _userAgent ??= await _buildAgent(),
       'Accept': 'application/json',
       if (data != null) 'Content-Type': 'application/json',
     };
@@ -293,6 +293,7 @@ class BangumiClient {
     int maximum = 100,
     int? maximumOffset,
     bool Function(T)? accept,
+    bool Function(BangumiJson)? include,
   }) async {
     final n = limit.clamp(1, maximum);
     if (offset < 0 || maximumOffset != null && offset > maximumOffset) {
@@ -322,7 +323,7 @@ class BangumiClient {
     }
     final rows = node['data'] == null ? <BangumiJson>[] : _array(node['data']);
     try {
-      final values = rows.map(decode);
+      final values = (include == null ? rows : rows.where(include)).map(decode);
       return BangumiPage<T>(
         items: (accept == null ? values : values.where(accept)).toList(),
         offset: offset,
@@ -721,6 +722,9 @@ class BangumiClient {
     offset: offset,
     limit: limit,
     maximum: group == 'reviews' ? 20 : 100,
+    include: (v) =>
+        (v['state'] == null || v['state'] == 0) &&
+        (group != 'reviews' || _object(v['entry'])['public'] != false),
     accept: (post) => post.id > 0,
   );
 
@@ -758,16 +762,23 @@ class BangumiClient {
     'https://bgm.tv/${isCharacter ? 'character' : 'person'}/$id',
   );
 
-  Future<BangumiPost> topic(int topicId) async => BangumiPost.fromJson(
-    _object(await _read('/p1/subjects/-/topics/${_id(topicId)}')),
-    siteUrl: 'https://bgm.tv/subject/topic/$topicId',
-    topic: true,
-  );
+  Future<BangumiPost> topic(int topicId) async {
+    final data = _object(await _read('/p1/subjects/-/topics/${_id(topicId)}'));
+    if (data['id'] != topicId || data['state'] != null && data['state'] != 0) {
+      throw _invalid();
+    }
+    return BangumiPost.fromJson(
+      data,
+      siteUrl: 'https://bgm.tv/subject/topic/$topicId',
+      topic: true,
+    );
+  }
 
   Future<BangumiPost> review(int blogId) async {
     final path = '/p1/blogs/${_id(blogId)}';
     final url = 'https://bgm.tv/blog/$blogId';
     final json = _object(await _read(path));
+    if (json['id'] != blogId || json['public'] == false) throw _invalid();
     if (json['replies'] is int && (json['replies'] as int) > 0) {
       try {
         final rows = _array(await _read('$path/comments'));
@@ -782,4 +793,114 @@ class BangumiClient {
     }
     return BangumiPost.fromJson(json, siteUrl: url);
   }
+
+  /// An anonymous web profile adds public counts. The stable account route
+  /// still allows opening the user's lists when the web service is offline.
+  Future<BangumiProfile> profile(String username) async {
+    try {
+      final data = _object(await _read('/p1/users/${_name(username)}'));
+      final result = BangumiProfile.fromJson(data);
+      if (result.user.id <= 0 || result.user.username.isEmpty) throw _invalid();
+      return result;
+    } on BangumiError {
+      return BangumiProfile(user: await user(username));
+    }
+  }
+
+  /// Public profile, even when the current user views their own shared link.
+  Future<BangumiPage<BangumiEntry>> publicCollections(
+    String username, {
+    BangumiStatus? status,
+    int type = 2,
+    int offset = 0,
+    int limit = 24,
+  }) => _page(
+    '/v0/users/${_name(username)}/collections',
+    BangumiEntry.fromJson,
+    offset: offset,
+    limit: limit,
+    query: {'subject_type': type, if (status != null) 'type': status.code},
+    accept: (v) =>
+        !v.isPrivate && _visible(v.subject) && v.subject.type == type,
+  );
+
+  Future<BangumiPage<BangumiUser>> friends(
+    String username, {
+    bool followers = false,
+    int offset = 0,
+    int limit = 24,
+  }) => _page(
+    '/p1/users/${_name(username)}/${followers ? 'followers' : 'friends'}',
+    BangumiUser.fromJson,
+    offset: offset,
+    limit: limit,
+    accept: (v) => v.id > 0 && v.username.isNotEmpty,
+  );
+
+  Future<BangumiPage<BangumiPost>> blogs(
+    BangumiUser user, {
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    '/p1/users/${_name(user.username)}/blogs',
+    (v) => BangumiPost.fromJson({
+      ...v,
+      'user': user.toJson(),
+    }, siteUrl: 'https://bgm.tv/blog/${v['id']}'),
+    offset: offset,
+    limit: limit,
+    include: (v) => v['public'] != false,
+    accept: (v) => v.id > 0 && v.title.isNotEmpty,
+  );
+
+  Future<List<BangumiSubject>> blogSubjects(int id) async => _array(
+    await _read('/p1/blogs/${_id(id)}/subjects'),
+  ).map(BangumiSubject.fromJson).where(_visible).toList();
+
+  Future<BangumiPage<BangumiIndex>> indexes(
+    BangumiUser user, {
+    bool saved = false,
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    '/p1/users/${_name(user.username)}/${saved ? 'collections/' : ''}indexes',
+    (v) => BangumiIndex.fromJson(v, author: saved ? null : user),
+    offset: offset,
+    limit: limit,
+    accept: (v) => v.id > 0 && v.visible,
+  );
+
+  Future<BangumiPage<BangumiIndex>> subjectIndexes(
+    int subjectId, {
+    int offset = 0,
+    int limit = 20,
+  }) => _page(
+    '/p1/subjects/${_id(subjectId)}/indexes',
+    BangumiIndex.fromJson,
+    offset: offset,
+    limit: limit,
+    accept: (v) => v.id > 0 && v.visible,
+  );
+
+  Future<BangumiIndex> index(int id) async {
+    final data = BangumiIndex.fromJson(
+      _object(await _read('/v0/indices/${_id(id)}')),
+    );
+    if (data.id != id || !data.visible) throw _invalid();
+    return data;
+  }
+
+  Future<BangumiPage<BangumiIndexItem>> indexSubjects(
+    int id, {
+    int? type,
+    int offset = 0,
+    int limit = 24,
+  }) => _page(
+    '/v0/indices/${_id(id)}/subjects',
+    BangumiIndexItem.fromJson,
+    offset: offset,
+    limit: limit,
+    query: {'type': ?type},
+    accept: (v) => _visible(v.subject),
+  );
 }

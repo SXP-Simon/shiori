@@ -461,10 +461,14 @@ class BangumiPost {
     this.content = '',
     this.createdAt = 0,
     this.replies = 0,
+    this.hasRelated = false,
+    this.subject,
     this.rate = 0,
     this.children = const [],
   });
   final int id, createdAt, replies, rate;
+  final bool hasRelated;
+  final BangumiSubject? subject;
   final BangumiUser user;
   final String title, content, siteUrl;
   final List<BangumiPost> children;
@@ -505,9 +509,113 @@ class BangumiPost {
             (source['replies'] is num ? source['replies'] : children.length),
       ),
       siteUrl: siteUrl,
+      hasRelated: _i(source['related']) > 0,
+      subject: topic && json['subject'] is BangumiJson
+          ? BangumiSubject.fromJson(_map(json['subject']))
+          : null,
       children: first == null
           ? children
           : [...first.children, ...children.skip(1)],
     );
   }
+}
+
+/// Profile counts are the public totals returned by Bangumi. Do not infer
+/// them by counting a single page of collections.
+class BangumiProfile {
+  const BangumiProfile({
+    required this.user,
+    this.joinedAt = 0,
+    this.location = '',
+    this.bio = '',
+    this.counts = const {},
+    this.characterCount,
+    this.personCount,
+    this.friendCount,
+    this.blogCount,
+    this.indexCount,
+    this.savedCount,
+  });
+  final BangumiUser user;
+  final int joinedAt;
+  final String location, bio;
+  final Map<int, Map<BangumiStatus, int>> counts;
+  final int? characterCount,
+      personCount,
+      friendCount,
+      blogCount,
+      indexCount,
+      savedCount;
+
+  int? total(int type) => counts[type]?.values.fold<int>(0, (a, b) => a + b);
+
+  factory BangumiProfile.fromJson(BangumiJson json) {
+    final stats = _map(json['stats']);
+    final counts = _map(stats['subject']);
+    final mono = _map(stats['mono']);
+    final index = _map(stats['index']);
+    int? count(Object? v) => v is num && v >= 0 ? _i(v) : null;
+    return BangumiProfile(
+      user: BangumiUser.fromJson(json),
+      joinedAt: _timestamp(json['joinedAt']),
+      location: _s(json['location']),
+      bio: _s(json['bio']),
+      counts: {
+        for (final type in [2, 1, 3, 4, 6])
+          if (counts['$type'] is BangumiJson)
+            type: {
+              for (final state in BangumiStatus.values)
+                state: _i(_map(counts['$type'])['${state.code}']),
+            },
+      },
+      characterCount: count(mono['character']),
+      personCount: count(mono['person']),
+      friendCount: count(stats['friend']),
+      blogCount: count(stats['blog']),
+      indexCount: count(index['create']),
+      savedCount: count(index['collect']),
+    );
+  }
+}
+
+class BangumiIndex {
+  const BangumiIndex({
+    required this.id,
+    required this.title,
+    required this.creator,
+    this.description = '',
+    this.total = 0,
+    this.updatedAt = 0,
+    this.collects = 0,
+    this.visible = true,
+  });
+  final int id, total, updatedAt, collects;
+  final String title, description;
+  final BangumiUser creator;
+  final bool visible;
+  String get siteUrl => 'https://bgm.tv/index/$id';
+
+  factory BangumiIndex.fromJson(
+    BangumiJson json, {
+    BangumiUser? author,
+  }) => BangumiIndex(
+    id: _i(json['id']),
+    title: _s(json['title']),
+    description: _s(json['desc']),
+    creator:
+        author ?? BangumiUser.fromJson(_map(json['creator'] ?? json['user'])),
+    total: _i(json['total']),
+    updatedAt: _timestamp(json['updated_at'] ?? json['updatedAt']),
+    collects: _i(_map(json['stat'])['collects'] ?? json['collects']),
+    visible:
+        json['private'] != true && json['nsfw'] != true && json['ban'] != true,
+  );
+}
+
+class BangumiIndexItem {
+  const BangumiIndexItem(this.subject, this.comment);
+  final BangumiSubject subject;
+  final String comment;
+  factory BangumiIndexItem.fromJson(BangumiJson json) =>
+      BangumiIndexItem(BangumiSubject.fromJson(json), _s(json['comment']));
 }

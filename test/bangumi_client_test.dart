@@ -178,6 +178,45 @@ void main() {
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );
+    test(
+      'Public profile counts, collections, blogs and curated indexes',
+      () async {
+        final client = BangumiClient();
+        addTearDown(client.dispose);
+        final profile = await client.profile('sai');
+        expect(profile.user.id, 1);
+        expect(profile.total(2), greaterThan(10));
+        expect(
+          (await client.publicCollections('sai', limit: 3)).items,
+          isNotEmpty,
+        );
+        expect((await client.friends('sai', limit: 3)).items, isNotEmpty);
+        expect(
+          (await client.friends('sai', followers: true, limit: 3)).items,
+          isNotEmpty,
+        );
+        expect(
+          (await client.blogs(profile.user, limit: 3)).items.first.user.id,
+          1,
+        );
+        expect(
+          (await client.indexes(profile.user, limit: 3)).items,
+          isNotEmpty,
+        );
+        expect(
+          (await client.indexes(profile.user, saved: true, limit: 3)).items,
+          isNotEmpty,
+        );
+        expect(
+          (await client.subjectIndexes(364450, limit: 3)).items,
+          isNotEmpty,
+        );
+        expect((await client.index(36858)).title, isNotEmpty);
+        expect((await client.indexSubjects(36858, limit: 3)).items, isNotEmpty);
+        expect(await client.blogSubjects(369787), isNotEmpty);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   }
 
   test(
