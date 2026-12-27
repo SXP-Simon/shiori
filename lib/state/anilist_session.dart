@@ -134,6 +134,37 @@ class AniListSession extends ChangeNotifier {
   bool wasRemoved(int entryId) => _deletedEntries.containsKey(entryId);
   bool removedTitle(int mediaId) => _deletedEntries.containsValue(mediaId);
 
+  /// Only a fresh, full editor read can break an updatedAt tie. AniList
+  /// timestamps have second precision and a score-format switch can change
+  /// the native score without ever changing the entry timestamp.
+  Future<AniListMediaInfo?> fetchEntryForEdit({
+    required String token,
+    required AniListListItem item,
+    required bool Function() isCurrent,
+  }) async {
+    final epoch = _epoch;
+    final revision = _listRevision;
+    final id = item.mediaId;
+    final cached = _pendingEdits.containsKey(id) ? null : _entries[id];
+    final media = await _client.fetchEntryMedia(token: token, item: item);
+    if (epoch != _epoch || !isCurrent()) return null;
+    final fresh = media.mediaListEntry;
+    if (cached != null &&
+        fresh != null &&
+        fresh.id == cached.id &&
+        fresh.updatedAt > 0 &&
+        fresh.updatedAt >= cached.updatedAt &&
+        revision == _listRevision &&
+        !_pendingEdits.containsKey(id) &&
+        identical(_entries[id], cached)) {
+      // Preserve the overlay for older pages, without triggering a new
+      // collection request or reintroducing entries removed during the read.
+      _entries[id] = fresh;
+      notifyListeners();
+    }
+    return media;
+  }
+
   AniListMediaListEntry? entry(AniListMediaInfo media) {
     final saved = _entries[media.id];
     final current = media.mediaListEntry;

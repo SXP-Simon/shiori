@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/state/anilist_session.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/library.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -44,6 +45,15 @@ AniListJson _collection(List<Object?> entries, {bool more = false}) => {
       {'entries': entries},
     ],
   },
+};
+
+AniListJson _editorMedia(AniListJson entry) => {
+  'id': 5,
+  'type': 'ANIME',
+  'isAdult': false,
+  'episodes': 12,
+  'title': {'english': 'Sky'},
+  'mediaListEntry': entry,
 };
 
 Future<AppController> _boot(
@@ -438,6 +448,133 @@ void main() {
     await update;
     expect(find.text('New favourite'), findsOneWidget);
   });
+
+  testWidgets(
+    'A fresh editor read resolves same-second changes and converted scores without another list reload',
+    (tester) async {
+      final api = AniListFixture();
+      final old = {
+        ..._entry(5, 'Sky', updated: 100),
+        'private': true,
+        'notes': 'old draft',
+        'score': 8.2,
+        'viewerScore': 8.2,
+      };
+      final fresh = {...old, 'notes': 'updated online', 'viewerScore': 82};
+      var collections = 0;
+      var edits = 0;
+      api.respond = (query, vars) {
+        if (query.contains('Viewer')) {
+          return {
+            'Viewer': {
+              ..._reader,
+              'mediaListOptions': {'scoreFormat': 'POINT_100'},
+            },
+            if (query.contains('CheckSavedEntry'))
+              'MediaList': {...fresh, 'userId': 42},
+          };
+        }
+        if (query.contains('MediaListCollection')) {
+          collections++;
+          return _collection([fresh]);
+        }
+        if (query.contains('SaveMediaListEntry')) {
+          edits++;
+          return {
+            'SaveMediaListEntry': {...fresh, ...vars, 'updatedAt': 101},
+          };
+        }
+        return {'Media': _editorMedia(fresh)};
+      };
+      final app = await _boot(tester, api, login: true);
+      final session = app.aniListSession;
+      session.recordEntry(
+        5,
+        AniListMediaListEntry.fromGraphQl(old),
+        session.epoch,
+      );
+      final revision = session.listRevision;
+      final stalePage = AniListMediaInfo.fromGraphQl(_editorMedia(old));
+      await tester.pumpWidget(
+        _app(Scaffold(body: AniListLibrary(controller: app, userId: 42))),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('编辑记录'));
+      expect(find.text('updated online'), findsOneWidget);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 82);
+      expect(session.entry(stalePage)?.viewerScore, 82);
+      expect(session.listRevision, revision);
+      expect(collections, 1);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'updated online'),
+        'new edit',
+      );
+      await _tap(tester, find.text('保存并同步'));
+      expect(edits, 1);
+      expect(session.entry(stalePage)?.notes, 'new edit');
+    },
+  );
+
+  test(
+    'Late editor reads cannot undo a write, deletion, or account change',
+    () async {
+      final api = AniListFixture();
+      final session = AniListSession(api.client);
+      addTearDown(session.dispose);
+      final row = {
+        ..._entry(5, 'Sky', updated: 100),
+        'notes': 'stale response',
+      };
+      final media = AniListMediaInfo.fromGraphQl(_editorMedia(row));
+      final saved = AniListMediaListEntry.fromGraphQl({
+        ...row,
+        'notes': 'newer write',
+      });
+      late Completer<AniListJson> response;
+      api.respond = (_, _) => response.future;
+      Future<AniListMediaInfo?> read() {
+        response = Completer<AniListJson>();
+        return session.fetchEntryForEdit(
+          token: 'fixture',
+          item: const AniListListItem(
+            entryId: 105,
+            mediaId: 5,
+            title: 'Sky',
+            status: AniListMediaStatus.current,
+            progress: 3,
+          ),
+          isCurrent: () => true,
+        );
+      }
+
+      session.recordEntry(5, media.mediaListEntry!, session.epoch);
+      final old = read();
+      session.recordEntry(5, saved, session.epoch);
+      response.complete({'Media': _editorMedia(row)});
+      await old;
+      expect(session.entry(media), same(saved));
+
+      final busy = read();
+      final gate = Completer<void>();
+      final editing = session.editEntry(5, () => gate.future);
+      response.complete({'Media': _editorMedia(row)});
+      await busy;
+      gate.complete();
+      await editing;
+      expect(session.entry(media), same(saved));
+
+      final removed = read();
+      session.recordDeletion(saved, session.epoch);
+      response.complete({'Media': _editorMedia(row)});
+      await removed;
+      expect(session.entry(media), isNull);
+
+      final switched = read();
+      session.reset();
+      response.complete({'Media': _editorMedia(row)});
+      expect(await switched, isNull);
+    },
+  );
 
   testWidgets(
     'A new login can update private rereads while the previous progress write is in flight',

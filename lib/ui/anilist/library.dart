@@ -200,11 +200,12 @@ class _AniListLibraryState extends State<AniListLibrary> {
         ModalRoute.isCurrentOf(context) == true;
     setState(() => _opening = key);
     try {
-      final media = await controller.anilist.fetchEntryMedia(
+      final media = await controller.aniListSession.fetchEntryForEdit(
         token: controller.anilistToken,
         item: item,
+        isCurrent: current,
       );
-      if (!mounted || !current()) return;
+      if (media == null || !mounted || !current()) return;
       if (controller.aniListSession.entry(media)?.id != item.entryId) {
         aniListToast(
           context,
