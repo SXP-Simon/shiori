@@ -75,8 +75,9 @@ These sample lineups illustrate the layout. Today's schedule and recommendations
 ## Watching in Shiori
 
 - **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
+- **Search by image.** Tap the image icon in the search bar and choose a screenshot or paste a public image link. Shiori sends the processed image to [trace.moe](https://trace.moe/) only when you tap **Find matches**. Tap a frame to compare it with your screenshot, or open a match in Bangumi or AniList.
 - **Keep your place.** Save shows to your library and resume from your watch history. Tap the pin beside an available source to prefer it for that series.
-- **Watch offline.** Select episodes and an audio track on the series page. Manage supported downloads under **Library → Offline**.
+- **Watch offline.** Choose **Download episodes** on a show’s page to queue several episodes. In the player, **Download** preselects the current episode and audio. Open **Library → Offline** to play saved episodes or pause, resume and retry downloads by show.
 - **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
 - **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.

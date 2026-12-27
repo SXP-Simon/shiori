@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## Unreleased
+
+- Search with a screenshot. Confirm before sending it, then compare episodes, timestamps and similarity.
+- Switching sources keeps your place when possible. Stalled streams now trigger a faster retry.
+- Use the original bottom-right fullscreen button in the 9anime web player on Android.
+- Queue episodes from the show or player and manage downloads by series in your library.
+- Fixed unreadable player options, text showing through dark dialogs and ornaments covering posters.
+
 ## v0.0.6-pre.2
 
 - Tap Shiori on Home to switch catalogs. The English catalog can also track with Bangumi.

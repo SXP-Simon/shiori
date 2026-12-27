@@ -77,7 +77,7 @@ class DownloadLibrary extends StatelessWidget {
       return NouveauCrestEmptyState(
         title: context.tr('暂无离线缓存', 'No downloads yet'),
         subtitle: context.tr(
-          '在番剧详情页或播放控制台点击「离线缓存」即可下载剧集',
+          '在详情页点「选集缓存」，或在播放器里点「缓存本集」。',
           'Download episodes from a show’s page or the player.',
         ),
         bottomPadding: slug == null ? 112 : 24,

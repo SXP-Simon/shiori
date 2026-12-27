@@ -26,6 +26,14 @@ When Bangumi is your tracker, open **Settings → Watching & ecosystem → Bangu
 - In **For you**, select up to three shows you are watching or have finished. Tap **Find recommendations** to look up public suggestions by title ID or tag. Shiori ranks matches locally and excludes titles already loaded in your collection. If there are no suggestions left, Shiori can look up the selected title’s public tags to find more. Ratings below 6 are excluded from the selection. Private account entries require a separate opt-in each visit. Personal ratings, comments and the full list are never sent with recommendation requests.
 - Official service links come from a local index. Availability depends on region and viewing rights. Choose **Find English sources** to look up the same season in the English catalog.
 
+### Search by image
+
+In either catalog, tap the image icon at the left of the anime search bar. On narrow screens, clear the text first if you see a clear button instead. Choose a JPG, PNG or still WebP screenshot up to 12 MB and about 16 megapixels. Keep the original aspect ratio and avoid large captions or watermarks. You can ask the service to trim black borders.
+
+- Selecting a file prepares a local preview. For an image link, **Load preview** contacts the image host. Use a direct, public HTTPS link that needs no login or redirect. If the host is unreachable, try a local file.
+- Check the preview for private details. Only **Find matches** sends the re-encoded image to [trace.moe](https://trace.moe/). Shiori omits the original link, file name, photo metadata and tracker accounts. The service limits requests, so retries are manual.
+- Matches can be wrong, especially below 90% similarity. Tap a thumbnail to compare frames before the preview expires. **Bangumi** checks the bundled index first and searches by title if the IDs are inconclusive. **AniList** opens the entry. The English catalog also offers **Find streams**. Searching never starts playback or changes your collection or watch history.
+
 ## Add trusted sources
 
 1. Open **Settings → Watching & ecosystem → Playback sources**. The list starts empty. Both modes share it. In the English catalog, subscriptions are available for original audio (SUB) only. Switch from DUB to SUB manually to use them.
@@ -50,14 +58,21 @@ The page may request third-party resources and use existing first-party cookies 
 - Open **Playback sources** and tap a row to switch or retry immediately. Tap the pin (**Prefer for this title**) to save a preference when available. **Clear preference** removes the pin. **Recheck sources** clears temporary failures and restarts selection at your current position, keeping the pin.
 - Shiori tries the local download first, then your pinned source, the last source that worked in this session for the same title and audio, then other available options. About five seconds of advancing playback confirms a source. Pauses, buffering and seek jumps do not count. If A and B fail and C plays, Shiori can try C first next time without changing your subscription order. See [Animeko #3645](https://github.com/open-ani/animeko/issues/3645).
 - Choosing the next episode and **Autoplay next episode** share this memory. Mainland mode stops at a gap in the episode list. Pick a later episode manually. A stable network interface change can let failed sources retry on the next episode or audio switch. If a Wi-Fi or proxy change goes unnoticed, use **Recheck sources**.
-- Both modes check for video and playback progress. Shiori waits longer while the buffer fills. If video never appears or playback stalls, it tries another address or source. A timeout skips that resource for the current episode only. The timer stops while paused or in the background.
-- In the 9anime web player on Android, tap the fullscreen button at the bottom right of the video to enter or leave fullscreen. You can also press Back to leave fullscreen. Choose **Use direct HLS** to return to Shiori’s player controls.
+- Both modes check for video and playback progress. Once the player opens, a native stream gets about 6 seconds without new data, an alternate address 5 seconds, and an observable web player 8 seconds. During playback, a stall with no new data gets about 8 seconds. A growing buffer can extend the wait to about 12 seconds without playback progress. Searching, resolving and connecting take additional time. A timeout skips that resource for this episode only. The timer stops while paused or in the background.
+- Shiori tries to resume the same episode at the same time when changing sources. Intro lengths can differ. A timestamp past or very close to the new ending can cause a restart. Other episodes keep their own progress.
+- In the 9anime AniSrc web player on Android, tap the original fullscreen button at the bottom right of the video to enter or leave fullscreen. You can also press Back to leave fullscreen. Choose **Use direct HLS** to return to Shiori’s player controls.
 
 ### Native player controls
 
 Tap the video to show the controls. On supported phones, drag horizontally to seek, swipe vertically on the left for brightness or on the right for volume, and hold to play at 2×. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
 
 Use **Take screenshot** to preview, save or share a PNG. When a subtitle is active, choose **Original** or **With subtitles**. Text already burned into the video remains in both.
+
+### Download episodes
+
+Choose **Download episodes** on the show's page. Pick episodes across ranges or **Select all available**. The English catalog saves SUB and DUB separately. Check your selection after changing audio. In the player, **Download** preselects the current episode. Where applicable, shortcuts select just that episode or all available episodes from there onward. Confirm to queue the selection. Saved, queued, active and paused episodes are skipped.
+
+Tap an existing task for progress and controls. **Library → Offline** groups downloads by show and lists episodes directly if there is only one show. Tap the play icon to watch, or open a group to manage several episodes. While Shiori is running, resuming can reuse complete segments from unencrypted on-demand HLS if the source and playlist still match. After restarting the app or changing the source or playlist, downloads may start over.
 
 ## Local records and optional sync
 
