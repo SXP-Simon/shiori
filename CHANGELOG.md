@@ -6,7 +6,8 @@
 
 - Tap Shiori on Home to switch catalogs. The English catalog can now track with Bangumi too.
 - Keep progress and notes on this device, or sync your collection with Bangumi.
-- Explore the airing calendar, read episode discussions and get suggestions based on shows you pick.
+- See which episodes you missed, check today’s schedule and get suggestions based on shows you pick.
+- Read episode discussions, public groups and profile timelines.
 - Choose trusted sources. The next episode tries the last working route first.
 - Search the local title index and play saved episodes offline.
 
