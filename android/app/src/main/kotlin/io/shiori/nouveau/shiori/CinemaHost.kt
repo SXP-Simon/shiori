@@ -19,7 +19,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Rational
-import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -31,6 +30,18 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.nextDown
+
+/** The system step mutes audio by itself. Keep mpv audible when a hardware key unmutes it. */
+internal fun musicVolumeStep(level: Double, maximum: Int): Pair<Int, Double> {
+    require(level.isFinite() && maximum > 0)
+    val target = level.coerceIn(0.0, 1.0)
+    if (target <= 0.005) return 0 to 100.0
+    // A normalized hardware step can round one ULP high (e.g. 7 / 25 * 25).
+    val step = ceil((target * maximum).nextDown()).toInt().coerceIn(1, maximum)
+    val gain = (target * maximum / step * 100.0).coerceIn(0.0, 100.0)
+    return step to gain
+}
 
 /** Host-only parts of the native player. No broad storage access is needed. */
 class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
@@ -46,6 +57,7 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
     private var registered = false
     private var chinese = false
     private var playing = false
+    private var originalBrightness: Float? = null
     private var ratio = Rational(16, 9)
     private val controls =
         object : BroadcastReceiver() {
@@ -118,40 +130,35 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
                 }
                 "setBrightness" -> {
                     val value = (call.arguments as Number).toFloat().coerceIn(0.01f, 1.0f)
-                    activity.runOnUiThread {
+                    require(value.isFinite())
+                    if (!inPip()) {
                         val lp = activity.window.attributes
+                        if (originalBrightness == null) originalBrightness = lp.screenBrightness
                         lp.screenBrightness = value
                         activity.window.attributes = lp
                     }
                     result.success(null)
                 }
                 "resetBrightness" -> {
-                    activity.runOnUiThread {
-                        val lp = activity.window.attributes
-                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                        activity.window.attributes = lp
-                    }
+                    restoreBrightness()
                     result.success(null)
                 }
-                "getVolume" -> {
+                "getVolume", "setVolume" -> {
                     val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    if (audio.isVolumeFixed || max <= 0) {
+                        result.success(null)
+                        return
+                    }
                     val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    result.success((cur.toDouble() / max).coerceIn(0.0, 1.0))
-                }
-                "setVolume" -> {
-                    val level = (call.arguments as Number).toDouble().coerceIn(0.0, 1.0)
-                    val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                    val step = if (level <= 0.005) 0 else ceil(level * max).toInt().coerceIn(1, max)
-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
-                    val gain =
-                        if (step == 0) {
-                            0.0
-                        } else {
-                            ((level / (step.toDouble() / max)) * 100.0).coerceIn(0.0, 100.0)
-                        }
-                    result.success(gain)
+                    if (call.method == "getVolume") {
+                        result.success((cur.toDouble() / max).coerceIn(0.0, 1.0))
+                    } else {
+                        val level = (call.arguments as Number).toDouble()
+                        val (step, gain) = musicVolumeStep(level, max)
+                        if (step != cur) audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+                        result.success(listOf(step.toDouble() / max, gain))
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -239,7 +246,16 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
             .build()
     }
 
+    private fun restoreBrightness() {
+        val level = originalBrightness ?: return
+        val lp = activity.window.attributes
+        lp.screenBrightness = level
+        activity.window.attributes = lp
+        originalBrightness = null
+    }
+
     fun modeChanged(active: Boolean) {
+        if (active) restoreBrightness()
         channel.invokeMethod("mode", active)
         if (!active) unregisterControls()
     }
@@ -329,6 +345,7 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     fun detach() {
+        restoreBrightness()
         unregisterControls()
         channel.setMethodCallHandler(null)
         pending?.second?.success(false)

@@ -474,7 +474,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _videoController = provided;
     }
     _bindPlayerStreams();
-    unawaited(_deviceControls.initialize(_player));
     _syncControlNotifiers();
 
     unawaited(_setWakelock(true));
@@ -2404,6 +2403,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _webViewGlobalKey = GlobalKey();
       _webCustomFullscreenView = null;
       _webCustomHideCallback = null;
+      _deviceControls.reset();
       _webViewActive = true;
       _resolving = false;
       _resolveError = null;

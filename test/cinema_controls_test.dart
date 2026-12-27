@@ -556,13 +556,13 @@ void main() {
     addTearDown(backend.dispose);
     addTearDown(controls.dispose);
 
-    expect(controls.brightness, 0.75);
+    expect(controls.brightness, 1.0);
     expect(controls.volume, 1.0);
     final initialDim = controls.visualDimOpacity;
-    expect(initialDim, closeTo((1.0 - 0.75) * 0.72, 1e-6));
+    expect(initialDim, 0.0);
 
     controls.applyBrightnessTarget(0.0);
-    expect(controls.brightness, closeTo(0.705, 1e-6));
+    expect(controls.brightness, closeTo(0.955, 1e-6));
     expect(controls.activeKind, CinemaGestureKind.brightness);
     expect(controls.visualDimOpacity, greaterThan(initialDim));
 
@@ -631,12 +631,12 @@ void main() {
       await tester.pump();
 
       await tester.timedDragFrom(
-        const Offset(120, 240),
-        const Offset(0, -140),
+        const Offset(120, 120),
+        const Offset(0, 140),
         const Duration(milliseconds: 240),
       );
       await tester.pump();
-      expect(deviceControls.brightness, greaterThan(0.75));
+      expect(deviceControls.brightness, lessThan(1.0));
       expect(find.byType(NouveauCinemaGestureHud), findsOneWidget);
       expect(find.text('Brightness'), findsOneWidget);
 
@@ -650,7 +650,7 @@ void main() {
       expect(find.byType(NouveauCinemaGestureHud), findsOneWidget);
       expect(find.text('Volume'), findsOneWidget);
 
-      // Let media_kit's 200ms indicator timer and deviceControls' 700ms HUD timer settle.
+      // Let the gesture HUD timer settle.
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(NouveauCinemaGestureHud), findsNothing);
       expect(tester.takeException(), isNull);

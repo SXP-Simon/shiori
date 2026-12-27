@@ -282,20 +282,8 @@ class _CinemaControlsState extends State<CinemaControls> {
         final sensitivity = math.max(300.0, height * 1.6);
         final mobileTheme = MaterialVideoControlsThemeData(
           visibleOnMount: _visibleBars.value > 0,
-          volumeGesture: device != null,
-          brightnessGesture: device != null,
-          onVolumeChanged: device == null
-              ? null
-              : (v) => device.applyVolumeTarget(v, widget.player),
-          initialVolume: device?.volume,
-          onBrightnessChanged: device == null
-              ? null
-              : (b) => device.applyBrightnessTarget(b),
-          initialBrightness: device?.brightness,
-          onBrightnessReset: device?.reset,
-          verticalGestureSensitivity: sensitivity,
-          volumeIndicatorBuilder: (_, _) => const SizedBox.shrink(),
-          brightnessIndicatorBuilder: (_, _) => const SizedBox.shrink(),
+          volumeGesture: false,
+          brightnessGesture: false,
           seekGesture: true,
           seekOnDoubleTap: true,
           speedUpOnLongPress: true,
@@ -388,6 +376,19 @@ class _CinemaControlsState extends State<CinemaControls> {
         Widget stage = Stack(
           fit: StackFit.expand,
           children: [
+            if (!pip && device != null)
+              ListenableBuilder(
+                listenable: device,
+                builder: (context, _) {
+                  final dim = device.visualDimOpacity;
+                  if (dim <= 0.001) return const SizedBox.shrink();
+                  return IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: dim),
+                    ),
+                  );
+                },
+              ),
             if (!pip)
               // media_kit_video 2.0.1 caches the first theme in its injector.
               // Replace only the controls at breakpoints or palette switches.
@@ -415,18 +416,28 @@ class _CinemaControlsState extends State<CinemaControls> {
                   child: AdaptiveVideoControls(widget.video),
                 ),
               ),
-            if (device != null)
-              ListenableBuilder(
-                listenable: device,
-                builder: (context, _) {
-                  final dim = device.visualDimOpacity;
-                  if (dim <= 0.001) return const SizedBox.shrink();
-                  return IgnorePointer(
-                    child: ColoredBox(
-                      color: Colors.black.withValues(alpha: dim),
-                    ),
-                  );
-                },
+            // Listen to vertical deltas only. A childless, translucent detector
+            // leaves taps, long presses and horizontal seeks to media_kit.
+            if (!pip && !desktop && device != null)
+              Positioned.fill(
+                left: safe.left + 16,
+                right: safe.right + 16,
+                top: safe.top + 16,
+                bottom: safe.bottom + barHeight + seekHeight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  excludeFromSemantics: true,
+                  onVerticalDragStart: (details) => device.beginGesture(
+                    details.localPosition.dx < (width - 32) / 2
+                        ? CinemaGestureKind.brightness
+                        : CinemaGestureKind.volume,
+                    widget.player,
+                  ),
+                  onVerticalDragUpdate: (details) => device.updateGesture(
+                    -details.delta.dy / sensitivity,
+                    widget.player,
+                  ),
+                ),
               ),
             _captions(pip, top: captionTop, bottom: captionBottom),
             if (!pip && widget.showInfo != null)

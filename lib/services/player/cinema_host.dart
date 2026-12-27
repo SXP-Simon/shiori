@@ -15,24 +15,31 @@ enum CinemaGestureKind { brightness, volume }
 
 /// Coordinates smooth, clamped vertical swipe brightness and volume controls.
 /// Uses native window brightness / Android media stream when available, with
-/// a visual dimmer scrim and player volume fallback on desktop platforms.
+/// a visual dimmer and player gain when the device can't change those levels.
 class CinemaDeviceControls extends ChangeNotifier {
   CinemaDeviceControls({this.usePlatformChannel = true});
 
   static const double maxGestureStep = 0.045;
+  // All player routes share one native screen. Only the last writer may
+  // restore it when its route closes or switches to web playback.
+  static CinemaDeviceControls? _brightnessOwner;
+
   final bool usePlatformChannel;
 
-  double _brightness = 0.75;
+  double _brightness = 1.0;
   double _volume = 1.0;
   bool _nativeBrightness = false;
   bool _nativeVolume = false;
   bool _disposed = false;
-  bool _initialized = false;
+  int _gesture = 0;
+  int _volumeRequest = 0;
+  double? _systemVolume;
+  CinemaGestureKind? _dragKind;
+  double? _waitingDelta;
   CinemaGestureKind? _activeKind;
   Timer? _hudTimer;
   Timer? _channelDebounce;
   double? _pendingBrightness;
-  double? _pendingVolume;
 
   double get brightness => _brightness;
   double get volume => _volume;
@@ -49,36 +56,78 @@ class CinemaDeviceControls extends ChangeNotifier {
   double get visualDimOpacity =>
       _nativeBrightness ? 0.0 : ((1.0 - _brightness) * 0.72).clamp(0.0, 0.72);
 
-  Future<void> initialize(Player player) async {
-    if (_initialized || _disposed) return;
-    _initialized = true;
-    _volume = (player.state.volume / 100.0).clamp(0.0, 1.0);
-    if (!usePlatformChannel || (!Platform.isAndroid && !Platform.isIOS)) return;
+  // media_kit keeps the first absolute levels for the lifetime of each HUD.
+  // Re-read the level at the start of a drag so another HUD, hardware keys,
+  // and the OS can change it without reversing the user's next gesture.
+  void beginGesture(CinemaGestureKind kind, Player player) {
+    if (_disposed) return;
+    _dragKind = kind;
+    final id = ++_gesture;
+    _waitingDelta = null;
+    final brightness = kind == CinemaGestureKind.brightness;
+    final native =
+        usePlatformChannel &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            (brightness && defaultTargetPlatform == TargetPlatform.iOS));
+    if (native) {
+      if (brightness) _flushPlatform();
+      _waitingDelta = 0;
+      unawaited(_readLevel(id, brightness, player));
+    } else if (!brightness) {
+      _volume = (player.state.volume / 100.0).clamp(0.0, 1.0);
+    }
+  }
+
+  Future<void> _readLevel(int id, bool brightness, Player player) async {
+    num? current;
     try {
-      final b = await _channel.invokeMethod<num>('getBrightness');
-      if (!_disposed && b != null && b.isFinite) {
-        _nativeBrightness = true;
-        _brightness = b.toDouble().clamp(0.01, 1.0);
-      }
+      current = await _channel.invokeMethod<num>(
+        brightness ? 'getBrightness' : 'getVolume',
+      );
     } on PlatformException {
-      // Fall back to visual dimmer scrim.
+      // Use the local player or visual dimmer when the device rejects access.
     } on MissingPluginException {
-      // Fall back to visual dimmer scrim.
+      // The activity may have detached.
     }
-    if (Platform.isAndroid) {
-      try {
-        final v = await _channel.invokeMethod<num>('getVolume');
-        if (!_disposed && v != null && v.isFinite) {
-          _nativeVolume = true;
-          _volume = v.toDouble().clamp(0.0, 1.0);
-        }
-      } on PlatformException {
-        // Fall back to mpv player volume.
-      } on MissingPluginException {
-        // Fall back to mpv player volume.
+    if (_disposed || id != _gesture) return;
+    final level = current != null && current.isFinite
+        ? current.toDouble().clamp(0.0, 1.0)
+        : null;
+    if (brightness) {
+      if (level != null) {
+        _brightness = level.clamp(0.01, 1.0);
+      } else if (_nativeBrightness) {
+        _brightness = 1.0;
       }
+      _nativeBrightness = level != null;
+    } else {
+      _nativeVolume = level != null;
+      if (level == null) {
+        _volume = (player.state.volume / 100.0).clamp(0.0, 1.0);
+      } else if (level != _systemVolume) {
+        // Preserve our finer software gain only while the hardware step matches.
+        _volume = level;
+      }
+      _systemVolume = level;
     }
-    if (!_disposed) notifyListeners();
+    final delta = _waitingDelta;
+    _waitingDelta = null;
+    if (delta != null && delta != 0) updateGesture(delta, player);
+  }
+
+  void updateGesture(double delta, Player player) {
+    if (_disposed || !delta.isFinite || _dragKind == null) return;
+    if (_waitingDelta != null) {
+      // A slow platform read must not replay a queue of stale swipes.
+      _waitingDelta = (_waitingDelta! + delta).clamp(
+        -maxGestureStep,
+        maxGestureStep,
+      );
+    } else if (_dragKind == CinemaGestureKind.brightness) {
+      applyBrightnessTarget(_brightness + delta);
+    } else {
+      applyVolumeTarget(_volume + delta, player);
+    }
   }
 
   void _showHud(CinemaGestureKind kind) {
@@ -100,9 +149,10 @@ class CinemaDeviceControls extends ChangeNotifier {
       maxGestureStep,
     );
     final next = (_brightness + step).clamp(0.01, 1.0);
+    final changed = next != _brightness;
     _brightness = next;
     _showHud(CinemaGestureKind.brightness);
-    if (!_nativeBrightness) return;
+    if (!changed || !_nativeBrightness) return;
     _pendingBrightness = next;
     _channelDebounce ??= Timer(const Duration(milliseconds: 16), () {
       _flushPlatform();
@@ -119,32 +169,45 @@ class CinemaDeviceControls extends ChangeNotifier {
     final next = (_volume + step).clamp(0.0, 1.0);
     _volume = next;
     _showHud(CinemaGestureKind.volume);
+    if (step == 0) return;
     if (!_nativeVolume) {
       unawaited(player.setVolume(next * 100.0).catchError((_) {}));
       return;
     }
-    _pendingVolume = next;
-    unawaited(_applyNativeVolume(next, player));
+    unawaited(_applyNativeVolume(next, step, player, ++_volumeRequest));
   }
 
-  Future<void> _applyNativeVolume(double level, Player player) async {
+  Future<void> _applyNativeVolume(
+    double level,
+    double step,
+    Player player,
+    int request,
+  ) async {
+    List<num>? result;
     try {
-      final gain = await _channel.invokeMethod<num>('setVolume', level);
-      if (_disposed || gain == null || !gain.isFinite) return;
-      // Only apply the latest target gain to avoid jitter from racing calls.
-      if (_pendingVolume == level) {
-        await player.setVolume(gain.toDouble().clamp(0.0, 100.0));
-      }
+      result = await _channel.invokeListMethod<num>('setVolume', level);
     } on PlatformException {
-      // Fall back to direct player volume if native audio call fails.
-      if (!_disposed) {
-        unawaited(player.setVolume(level * 100.0).catchError((_) {}));
-      }
+      // Fall back to direct player volume on fixed or restricted devices.
     } on MissingPluginException {
-      if (!_disposed) {
-        unawaited(player.setVolume(level * 100.0).catchError((_) {}));
-      }
+      // The activity may have detached.
     }
+    if (_disposed || request != _volumeRequest) return;
+    double gain;
+    if (result != null &&
+        result.length == 2 &&
+        result.every((n) => n.isFinite)) {
+      _systemVolume = result.first.toDouble();
+      gain = result.last.toDouble().clamp(0.0, 100.0);
+    } else {
+      _nativeVolume = false;
+      _systemVolume = null;
+      // The system and player gains are multiplicative. On a denied write,
+      // applying the absolute system target again would double-attenuate.
+      _volume = (player.state.volume / 100.0 + step).clamp(0.0, 1.0);
+      gain = _volume * 100.0;
+      notifyListeners();
+    }
+    await player.setVolume(gain).catchError((_) {});
   }
 
   void _flushPlatform() {
@@ -153,33 +216,38 @@ class CinemaDeviceControls extends ChangeNotifier {
     final b = _pendingBrightness;
     _pendingBrightness = null;
     if (b != null && _nativeBrightness) {
+      _brightnessOwner = this;
       unawaited(
         _channel.invokeMethod<void>('setBrightness', b).catchError((_) {}),
       );
     }
   }
 
-  void reset({Player? player}) {
-    if (_nativeBrightness) {
+  void reset() {
+    _gesture++;
+    _volumeRequest++;
+    _dragKind = null;
+    _waitingDelta = null;
+    _hudTimer?.cancel();
+    _channelDebounce?.cancel();
+    _channelDebounce = null;
+    _pendingBrightness = null;
+    _nativeBrightness = false;
+    _brightness = 1.0;
+    if (_brightnessOwner == this) {
+      _brightnessOwner = null;
       unawaited(
         _channel.invokeMethod<void>('resetBrightness').catchError((_) {}),
       );
     }
-    if (_nativeVolume && player != null) {
-      unawaited(player.setVolume(100.0).catchError((_) {}));
-    }
+    _activeKind = null;
+    if (!_disposed) notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _hudTimer?.cancel();
-    _channelDebounce?.cancel();
-    if (_nativeBrightness) {
-      unawaited(
-        _channel.invokeMethod<void>('resetBrightness').catchError((_) {}),
-      );
-    }
+    reset();
     super.dispose();
   }
 }

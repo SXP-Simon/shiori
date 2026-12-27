@@ -1,0 +1,367 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shiori/services/player/cinema_host.dart';
+import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+class _Player extends PlatformPlayer {
+  _Player() : super(configuration: const PlayerConfiguration()) {
+    state = state.copyWith(
+      duration: const Duration(minutes: 25),
+      position: const Duration(minutes: 4),
+    );
+  }
+
+  final gains = <double>[];
+  final seeks = <Duration>[];
+  final rates = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    gains.add(volume);
+    state = state.copyWith(volume: volume);
+  }
+
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+
+  @override
+  Future<void> setRate(double value) async => rates.add(value);
+}
+
+class _Video extends Fake implements VideoController {
+  _Video(this.player);
+
+  @override
+  final Player player;
+  @override
+  final notifier = ValueNotifier<PlatformVideoController?>(null);
+}
+
+const _channel = MethodChannel('io.shiori.nouveau.shiori/cinema');
+
+Future<({CinemaDeviceControls controls, _Player backend, Player player})>
+_mount(
+  WidgetTester tester, {
+  Future<dynamic> Function(MethodCall)? handler,
+  TargetPlatform platform = TargetPlatform.android,
+}) async {
+  final backend = _Player();
+  final controller = _Video(Player(platformPlayer: backend));
+  final controls = CinemaDeviceControls(usePlatformChannel: handler != null);
+  final mode = ValueNotifier(CinemaMode.inline);
+  final style = ValueNotifier(const NouveauCaptionStyle());
+  final title = ValueNotifier('Gesture checks');
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_channel, handler);
+  addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+  addTearDown(backend.dispose);
+  addTearDown(controller.notifier.dispose);
+  addTearDown(mode.dispose);
+  addTearDown(style.dispose);
+  addTearDown(title.dispose);
+  addTearDown(controls.dispose);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildNouveauTheme(
+        BotanicalPalette.celadon,
+        Brightness.dark,
+      ).copyWith(platform: platform),
+      home: Scaffold(
+        body: SizedBox(
+          width: 640,
+          height: 360,
+          child: Video(
+            controller: controller,
+            wakelock: false,
+            controls: (state) => CinemaControls(
+              video: state,
+              player: controller.player,
+              window: mode,
+              style: style,
+              title: title,
+              deviceControls: controls,
+              speed: const SizedBox.shrink(),
+              subtitles: const SizedBox.shrink(),
+              next: const SizedBox.shrink(),
+              seek: (delta) => backend.seeks.add(Duration(seconds: delta)),
+              capture: (_) {},
+              float: (_) {},
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  return (controls: controls, backend: backend, player: controller.player);
+}
+
+Future<void> _swipe(WidgetTester tester, double x, double dy) async {
+  await tester.timedDragFrom(
+    Offset(x, dy > 0 ? 82 : 233),
+    Offset(0, dy),
+    const Duration(milliseconds: 220),
+  );
+  await tester.pump(const Duration(milliseconds: 40));
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 4));
+}
+
+void main() {
+  testWidgets('desktop video stays unobscured before any gesture', (
+    tester,
+  ) async {
+    final rig = await _mount(tester, platform: TargetPlatform.linux);
+    final dimmer = find.descendant(
+      of: find.byType(CinemaControls),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is ColoredBox &&
+            widget.color ==
+                Colors.black.withValues(alpha: rig.controls.visualDimOpacity) &&
+            widget.color.a > 0,
+      ),
+    );
+    expect(dimmer, findsNothing);
+    expect(rig.controls.visualDimOpacity, 0);
+    await _settle(tester);
+  });
+
+  testWidgets('a down swipe still dims after the inline HUD was mounted', (
+    tester,
+  ) async {
+    final rig = await _mount(tester);
+    // Simulate the same player being dimmed in its separate fullscreen HUD.
+    for (var i = 0; i < 20; ++i) {
+      rig.controls.applyBrightnessTarget(0.35);
+    }
+    await _swipe(tester, 102, 106);
+    expect(rig.controls.brightness, lessThan(.35));
+    await _settle(tester);
+  });
+
+  testWidgets('external volume changes are honored when a swipe starts', (
+    tester,
+  ) async {
+    final rig = await _mount(tester);
+    await rig.backend.setVolume(35);
+    await _swipe(tester, 520, 106);
+    expect(rig.controls.volume, lessThan(.35));
+    expect(rig.backend.gains.skip(1), everyElement(lessThan(35)));
+    await _settle(tester);
+  });
+
+  testWidgets('seeks, button taps and long presses leave device levels alone', (
+    tester,
+  ) async {
+    final rig = await _mount(tester);
+    await tester.timedDragFrom(
+      const Offset(92, 118),
+      const Offset(79, 3),
+      const Duration(milliseconds: 220),
+    );
+    await tester.pumpAndSettle();
+    expect(rig.backend.seeks, hasLength(1));
+    expect(rig.backend.seeks.first, greaterThan(rig.backend.state.position));
+    if (find.byIcon(Icons.forward_10_rounded).evaluate().isEmpty) {
+      await tester.tapAt(const Offset(323, 111));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byIcon(Icons.forward_10_rounded));
+    await tester.pump();
+    expect(rig.backend.seeks.last, const Duration(seconds: 10));
+    final press = await tester.startGesture(const Offset(92, 118));
+    await tester.pump(const Duration(milliseconds: 750));
+    expect(rig.backend.rates, [2.0]);
+    await press.up();
+    await tester.pump();
+    expect(rig.backend.rates, [2.0, 1.0]);
+    expect(rig.backend.gains, isEmpty);
+    expect(rig.controls.activeKind, isNull);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'volume keys and fractional Android gain survive successive drags',
+    (tester) async {
+      var system = .4;
+      final levels = <double>[];
+      final rig = await _mount(
+        tester,
+        handler: (call) async {
+          if (call.method == 'getVolume') return system;
+          expect(call.method, 'setVolume');
+          final level = call.arguments as double;
+          levels.add(level);
+          system = (level * 10).ceil() / 10;
+          return [system, system == 0 ? 100.0 : level / system * 100.0];
+        },
+      );
+      expect(levels, isEmpty);
+      await _swipe(tester, 510, 76);
+      expect(rig.controls.nativeVolume, isTrue);
+      expect(levels.first, lessThan(.4));
+      final previous = levels.last;
+      expect(previous, lessThan(system));
+      expect(system * rig.backend.gains.last, closeTo(previous * 100, 1e-6));
+      levels.clear();
+      await _swipe(tester, 510, 76);
+      expect(levels.first, lessThan(previous));
+
+      // Android's physical volume buttons have now changed the hardware step.
+      system = .9;
+      levels.clear();
+      await _swipe(tester, 510, 76);
+      expect(levels.first, inInclusiveRange(.855, .9));
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('delayed hardware callbacks cannot replay a stale gesture', (
+    tester,
+  ) async {
+    final brightness = Completer<double>();
+    final firstVolume = Completer<List<double>>();
+    var writes = 0;
+    final rig = await _mount(
+      tester,
+      handler: (call) async {
+        switch (call.method) {
+          case 'getBrightness':
+            return brightness.future;
+          case 'getVolume':
+            return 0.5;
+          case 'setVolume':
+            writes++;
+            if (writes == 1) return firstVolume.future;
+            return <double>[0.5, 90.0];
+          default:
+            fail('Unexpected call ${call.method}');
+        }
+      },
+    );
+    rig.controls.beginGesture(CinemaGestureKind.brightness, rig.player);
+    rig.controls.updateGesture(-.3, rig.player);
+    rig.controls.beginGesture(CinemaGestureKind.volume, rig.player);
+    rig.controls.updateGesture(-.04, rig.player);
+    await tester.pump();
+    rig.controls.updateGesture(-.01, rig.player);
+    await tester.pump();
+    expect(writes, 2);
+    expect(rig.backend.gains, [90.0]);
+    brightness.complete(.7);
+    firstVolume.completeError(PlatformException(code: 'obsolete'));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(rig.controls.brightness, 1);
+    expect(rig.backend.gains, [90.0]);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'HUD removal preserves brightness but player reset cancels the final write',
+    (tester) async {
+      final calls = <MethodCall>[];
+      final rig = await _mount(
+        tester,
+        handler: (call) async {
+          calls.add(call);
+          return call.method == 'getBrightness' ? 0.42 : null;
+        },
+      );
+      expect(calls, isEmpty);
+      await _swipe(tester, 118, 66);
+      expect(rig.controls.nativeBrightness, isTrue);
+      expect(rig.controls.visualDimOpacity, 0);
+      expect(calls.first.method, 'getBrightness');
+      expect(calls.last.method, 'setBrightness');
+      expect(calls.last.arguments, lessThan(.42));
+      await _settle(tester);
+      expect(calls.last.method, 'setBrightness');
+      rig.controls.applyBrightnessTarget(.75);
+      rig.controls.reset();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(calls.last.method, 'resetBrightness');
+      expect(rig.controls.activeKind, isNull);
+      rig.controls.reset();
+      expect(
+        calls.where((call) => call.method == 'resetBrightness'),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets('devices without media controls use bounded local volume', (
+    tester,
+  ) async {
+    final rig = await _mount(
+      tester,
+      handler: (call) async {
+        expect(call.method, 'getVolume');
+        return null;
+      },
+    );
+    await rig.backend.setVolume(20);
+    await _swipe(tester, 499, -76);
+    expect(rig.controls.nativeVolume, isFalse);
+    expect(rig.backend.gains[1], inInclusiveRange(20, 24.5));
+    expect(rig.backend.gains.last, greaterThan(20));
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'a denied Android write changes only the local gain by the swipe delta',
+    (tester) async {
+      final rig = await _mount(
+        tester,
+        handler: (call) async {
+          if (call.method == 'getVolume') return .2;
+          throw PlatformException(code: 'cinema_unavailable');
+        },
+      );
+      rig.controls.beginGesture(CinemaGestureKind.volume, rig.player);
+      rig.controls.updateGesture(-.02, rig.player);
+      await tester.pump();
+      expect(rig.backend.gains.single, closeTo(98, 1e-6));
+      expect(rig.controls.volume, closeTo(.98, 1e-6));
+      expect(rig.controls.nativeVolume, isFalse);
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('an old theater cannot reset a newer brightness override', (
+    tester,
+  ) async {
+    var resets = 0;
+    final rig = await _mount(
+      tester,
+      handler: (call) async {
+        if (call.method == 'getBrightness') return .5;
+        if (call.method == 'resetBrightness') resets++;
+        return null;
+      },
+    );
+    final second = CinemaDeviceControls();
+    addTearDown(second.dispose);
+    for (final owner in [rig.controls, second]) {
+      owner.beginGesture(CinemaGestureKind.brightness, rig.player);
+      owner.updateGesture(.025, rig.player);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    rig.controls.reset();
+    expect(resets, 0);
+    second.reset();
+    expect(resets, 1);
+    await _settle(tester);
+  });
+}

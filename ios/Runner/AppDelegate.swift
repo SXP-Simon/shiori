@@ -7,11 +7,15 @@ import UIKit
 {
   private var exportResult: FlutterResult?
   private var originalBrightness: CGFloat?
+  private var appliedBrightness: CGFloat?
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
     AniListCredentials.register(with: messenger)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(playerWillDeactivate(_:)),
+      name: UIApplication.willResignActiveNotification, object: nil)
     FlutterMethodChannel(name: "io.shiori.nouveau.shiori/cinema", binaryMessenger: messenger)
       .setMethodCallHandler { [weak self] call, result in
         guard let self else {
@@ -24,25 +28,23 @@ import UIKit
         case "getBrightness":
           result(Double(UIScreen.main.brightness))
         case "setBrightness":
-          guard let value = (call.arguments as? NSNumber)?.doubleValue else {
+          guard let value = (call.arguments as? NSNumber)?.doubleValue, value.isFinite else {
             result(FlutterError(code: "invalid_arg", message: "Expected brightness number", details: nil))
             return
           }
-          let clamped = CGFloat(max(0.01, min(1.0, value)))
-          DispatchQueue.main.async {
-            if self.originalBrightness == nil {
-              self.originalBrightness = UIScreen.main.brightness
+          // The default Flutter method channel runs on the main thread.
+          // A queued write after deactivation would affect other apps.
+          if UIApplication.shared.applicationState == .active {
+            let screen = UIScreen.main
+            if self.appliedBrightness != screen.brightness {
+              self.originalBrightness = screen.brightness
             }
-            UIScreen.main.brightness = clamped
+            screen.brightness = CGFloat(max(0.01, min(1.0, value)))
+            self.appliedBrightness = screen.brightness
           }
           result(nil)
         case "resetBrightness":
-          DispatchQueue.main.async {
-            if let original = self.originalBrightness {
-              UIScreen.main.brightness = original
-              self.originalBrightness = nil
-            }
-          }
+          self.restoreBrightness()
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -60,6 +62,19 @@ import UIKit
         }
         self.exportFile(call.arguments, type: "ipa", result: result)
       }
+  }
+
+  @objc private func playerWillDeactivate(_ notification: Notification) {
+    restoreBrightness()
+  }
+
+  private func restoreBrightness() {
+    // Respect a later manual change in Control Center.
+    if let originalBrightness, appliedBrightness == UIScreen.main.brightness {
+      UIScreen.main.brightness = originalBrightness
+    }
+    originalBrightness = nil
+    appliedBrightness = nil
   }
 
   private func exportFile(_ arguments: Any?, type: String, result: @escaping FlutterResult) {
