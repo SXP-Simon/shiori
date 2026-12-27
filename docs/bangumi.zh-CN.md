@@ -95,7 +95,7 @@ Shiori 将订阅规则当作数据读取，先从公开 HTTPS 响应中查找链
 python3 tool/bangumi/build_index.py --verify
 ```
 
-更新快照时，可安装 Zopfli 后运行 `python3 tool/bangumi/build_index.py --zopfli` 生成仓库中的紧凑版本。不加参数时使用 Python 自带的 gzip。两种方式解压后的数据完全一致。构建应用和校验数据都无需 Zopfli。
+索引按列存放番剧，每一行是同一个字段，条目顺序保持不变。更新快照时，可安装 Zopfli 后运行 `python3 tool/bangumi/build_index.py --zopfli` 生成仓库中的紧凑版本。不加参数时使用 Python 自带的 gzip。两种方式解压后的数据完全一致。构建应用和校验数据都无需 Zopfli。
 
 脚本核对锁定的 npm 包摘要后只读数据文件。去掉 `--verify` 可重新生成，传入 `--archive 文件路径` 可在本地检查同一版本。
 

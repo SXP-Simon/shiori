@@ -3087,5 +3087,5 @@ Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Shiori selects unambiguous identifiers, localized titles, premiere date, format,
-recent broadcast dates and selected platform IDs. These fields are normalized
-and compressed. Shiori is independent of the original project.
+recent broadcast dates and selected platform IDs. These fields are normalized,
+grouped by column and compressed. Shiori is independent of the original project.

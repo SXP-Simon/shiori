@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io' show gzip;
+import 'dart:typed_data' show Uint32List;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -15,8 +16,8 @@ class TitleIndex {
   final Future<String> Function()? _load;
   _Rows? _ready;
   late final Future<_Rows> _rows =
-      (_load == null ? _read() : _load().then(_Rows.new))
-          .catchError((Object _) => _Rows(''))
+      (_load == null ? _read() : _load().then(_Rows.fromRows))
+          .catchError((Object _) => _Rows.empty())
           .then((data) => _ready = data);
 
   /// Never perform I/O from a tile build. Load the index in the background
@@ -27,7 +28,7 @@ class TitleIndex {
   }
 
   static _Rows _unpack(Uint8List bytes) =>
-      _Rows(utf8.decode(gzip.decode(bytes)));
+      _Rows(const LineSplitter().convert(utf8.decode(gzip.decode(bytes))));
   static Future<_Rows> _read() async {
     final data = await rootBundle.load('assets/catalog/bangumi.tsv.gz');
     return compute(
@@ -74,7 +75,7 @@ class TitleIndex {
     final rows = _ready ?? await _rows;
     final matches = <BangumiSubject>[], partial = <BangumiSubject>[];
     final whole = '\t$normalized\t';
-    for (var i = rows.lines.length - 1; i >= 0; i--) {
+    for (var i = rows.normalized.length - 1; i >= 0; i--) {
       final title = rows.normalized[i];
       if (normalized.isNotEmpty && !title.contains(normalized)) continue;
       final exact = normalized.isNotEmpty && title.contains(whole);
@@ -125,26 +126,79 @@ class TitleIndex {
       title.toLowerCase().replaceAll(_spacing, '');
 }
 
+// The bundled TSV has one line per field so gzip can match like values
+// across titles. Retain just the field and the start of each cell, not tens
+// of thousands of separate strings or a second row-oriented copy.
+class _Column {
+  _Column(this.text, int count) : starts = Uint32List(count + 1) {
+    for (var i = 1; i < count; i++) {
+      final tab = text.indexOf('\t', starts[i - 1]);
+      if (tab < 0) throw const FormatException();
+      starts[i] = tab + 1;
+    }
+    if (text.indexOf('\t', starts[count - 1]) != -1) {
+      throw const FormatException();
+    }
+    starts[count] = text.length + 1;
+  }
+
+  final String text;
+  final Uint32List starts;
+
+  bool has(int row) => starts[row] + 1 < starts[row + 1];
+  String operator [](int row) =>
+      text.substring(starts[row], starts[row + 1] - 1);
+}
+
 class _Rows {
-  _Rows(String text) : lines = const LineSplitter().convert(text) {
-    for (var i = 0; i < lines.length; i++) {
-      final cols = lines[i].split('\t');
-      normalized.add(
-        cols.length < 9
-            ? ''
-            : '\t${cols.skip(8).where((s) => s.isNotEmpty).map(TitleIndex._normalize).join('\t')}\t',
-      );
-      if (cols.length != 9 && cols.length != 12) continue;
-      if (int.tryParse(cols[0]) case final int id) {
-        byBangumi[id] = i;
-        if (cols.length == 12 && cols[10].isNotEmpty) english[id] = cols[10];
+  _Rows.empty();
+
+  // Custom loaders supply ordinary TSV with one title per line.
+  factory _Rows.fromRows(String text) {
+    final rows = const LineSplitter()
+        .convert(text)
+        .map((line) => line.split('\t'))
+        .where((row) => row.length == 9 || row.length == _width)
+        .toList();
+    if (rows.isEmpty) return _Rows.empty();
+    return _Rows([
+      for (var j = 0; j < _width; j++)
+        rows.map((row) => j < row.length ? row[j] : '').join('\t'),
+    ]);
+  }
+
+  _Rows(List<String> fields) {
+    if (fields.length != _width) throw const FormatException();
+    final count = '\t'.allMatches(fields.first).length + 1;
+    for (final field in fields) {
+      _columns.add(_Column(field, count));
+    }
+    final ids = [byBangumi, byAniList, byMal];
+    for (var j = 0; j < ids.length; j++) {
+      final column = _columns[j];
+      for (var i = 0; i < count; i++) {
+        if (!column.has(i)) continue;
+        if (int.tryParse(column[i]) case final int id) {
+          ids[j][id] = i;
+          if (j == 0 && _columns[10].has(i)) english[id] = _columns[10][i];
+        }
       }
-      if (int.tryParse(cols[1]) case final int id) byAniList[id] = i;
-      if (int.tryParse(cols[2]) case final int id) byMal[id] = i;
-      if (cols[5].isNotEmpty) weekly.add(i);
+    }
+    for (var i = 0; i < count; i++) {
+      if (_columns[5].has(i)) weekly.add(i);
+      normalized.add(
+        [
+          '',
+          for (var j = 8; j < _width; j++)
+            if (_columns[j].has(i)) TitleIndex._normalize(_columns[j][i]),
+          '',
+        ].join('\t'),
+      );
     }
   }
-  final List<String> lines;
+
+  static const _width = 12;
+  final _columns = <_Column>[];
   final normalized = <String>[];
   final english = <int, String>{};
   final byBangumi = <int, int>{},
@@ -153,11 +207,10 @@ class _Rows {
   final weekly = <int>[];
 
   TitleRow? at(int i) {
-    final cols = lines[i].split('\t');
-    if (cols.length != 9 && cols.length != 12) return null;
-    final id = int.tryParse(cols[0]);
-    if (id == null || id <= 0 || cols[8].isEmpty) return null;
-    return TitleRow._(id, cols);
+    final fields = [for (final column in _columns) column[i]];
+    final id = int.tryParse(fields[0]);
+    if (id == null || id <= 0 || fields[8].isEmpty) return null;
+    return TitleRow._(id, fields);
   }
 }
 
@@ -195,7 +248,7 @@ class TitleRow {
     return BangumiSubject(
       id: id,
       nameCn: _fields[8],
-      name: _fields.length > 9 ? _fields[9] : '',
+      name: _fields[9],
       aliases: _fields.skip(10).where((v) => v.isNotEmpty).toList(),
       platform: _fields[4].toUpperCase(),
       date: rawDate.length == 8

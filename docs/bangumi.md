@@ -95,7 +95,7 @@ The bundled offline index is derived from [bangumi-data](https://github.com/bang
 python3 tool/bangumi/build_index.py --verify
 ```
 
-When refreshing the snapshot, install Zopfli and run `python3 tool/bangumi/build_index.py --zopfli` to reproduce the compact file in this repository. Omitting the flag uses Python’s gzip encoder. Both produce identical uncompressed data. App builds and verification do not need Zopfli.
+The gzipped TSV stores one field per line. Each column represents one title, in the original order. When refreshing the snapshot, install Zopfli and run `python3 tool/bangumi/build_index.py --zopfli` to reproduce the compact file in this repository. Omitting the flag uses Python’s gzip encoder. Both produce identical uncompressed data. App builds and verification do not need Zopfli.
 
 The script verifies the pinned npm archive digest and reads only the data file. Omit `--verify` to regenerate the index, or use `--archive FILE` with a local copy of the pinned package.
 

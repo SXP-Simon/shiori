@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -159,13 +160,7 @@ void main() {
   test(
     'index resolves verified IDs, does not guess if the season conflicts',
     () async {
-      final index = TitleIndex(
-        load: () async => utf8.decode(
-          gzip.decode(
-            await File('assets/catalog/bangumi.tsv.gz').readAsBytes(),
-          ),
-        ),
-      );
+      final index = TitleIndex();
       final row = await index.find(aniList: 104459, mal: 38474);
       expect(row!.subject.title, show.title);
       expect(row.id, show.id);
@@ -180,6 +175,53 @@ void main() {
       expect(await index.find(bangumi: 99999999), isNull);
     },
   );
+
+  test('A malformed catalog cannot shift an ID onto another title', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = 'flutter/assets';
+    addTearDown(() => messenger.setMockMessageHandler(channel, null));
+    final columns = [
+      '7\t8',
+      '20\t21',
+      '\t3',
+      '20240501\t20250602',
+      'tv\tmovie',
+      '\t',
+      '\t',
+      '\t',
+      '甲\t乙',
+      '\t',
+      'A\tB',
+      '\t',
+    ];
+    Future<TitleIndex> unpack(List<String> fields) async {
+      final bytes = Uint8List.fromList(
+        gzip.encode(utf8.encode('${fields.join('\n')}\n')),
+      );
+      messenger.setMockMessageHandler(
+        channel,
+        (_) async => ByteData.sublistView(bytes),
+      );
+      final index = TitleIndex();
+      await index.prepare();
+      return index;
+    }
+
+    final index = await unpack(columns);
+    expect((await index.find(mal: 3))?.id, 8);
+    expect(index.englishTitle(7), 'A');
+    expect((await index.search('')).map((s) => s.id), [8, 7]);
+    for (final broken in [
+      columns.sublist(0, 11),
+      [...columns]..[1] = '21',
+      [...columns]..[1] = '20\t21\t22',
+    ]) {
+      final invalid = await unpack(broken);
+      expect(await invalid.find(aniList: 21), isNull);
+      expect(await invalid.search(''), isEmpty);
+    }
+  });
 
   test(
     'Bangumi content links cannot be confused with private watch routes, tokens or unrelated sites',

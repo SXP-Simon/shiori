@@ -115,7 +115,8 @@ def build(blob):
     writer = csv.writer(
         buf, delimiter="\t", quoting=csv.QUOTE_NONE, quotechar=None, lineterminator="\n"
     )
-    writer.writerows(records(source["items"]))
+    # Group like fields so gzip can reuse matches across many more titles.
+    writer.writerows(zip(*records(source["items"]), strict=True))
     return buf.getvalue().encode("utf-8")
 
 
@@ -152,7 +153,8 @@ def main():
         OUTPUT.parent.mkdir(exist_ok=True, parents=True)
         data = compact(raw) if args.zopfli else gzip.compress(raw, compresslevel=9, mtime=0)
         OUTPUT.write_bytes(data)
-    print(f"{len(raw.splitlines())} entries, {OUTPUT.stat().st_size} bytes")
+    count = raw.partition(b"\n")[0].count(b"\t") + 1
+    print(f"{count} entries, {OUTPUT.stat().st_size} bytes")
 
 
 if __name__ == "__main__":
