@@ -357,7 +357,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   final ValueNotifier<SleepTimerState> _sleepTimer =
       ValueNotifier<SleepTimerState>(const SleepTimerState());
   Timer? _sleepCountdownTimer;
-  DateTime? _sleepDeadline;
+  bool _pausedBySleep = false;
   late final _deviceControls = CinemaDeviceControls(
     usePlatformChannel: widget._providedVideo == null,
   );
@@ -807,7 +807,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _watchNativeStart() {
-    if (!_nativePlaying ||
+    if (_pausedBySleep ||
+        !_nativePlaying ||
         _player.state.buffering ||
         _selection.active?.motion.started != false ||
         _probeTimer?.isActive == true) {
@@ -840,6 +841,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _selection.active?.motion.interrupt();
           _cancelProbeTimer();
         } else {
+          if (_player.state.playing) _resumeAfterSleep();
           _watchNativeStart();
         }
       }),
@@ -934,7 +936,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _clearSleepTimer() {
     _sleepCountdownTimer?.cancel();
     _sleepCountdownTimer = null;
-    _sleepDeadline = null;
     _sleepTimer.value = const SleepTimerState();
     _syncMoreActive();
   }
@@ -942,7 +943,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _setSleepTimer(SleepTimerMode mode, {Duration? customDuration}) {
     _sleepCountdownTimer?.cancel();
     _sleepCountdownTimer = null;
-    _sleepDeadline = null;
     if (mode == SleepTimerMode.off) {
       _sleepTimer.value = const SleepTimerState();
       _syncMoreActive();
@@ -963,20 +963,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _clearSleepTimer();
       return;
     }
-    _sleepDeadline = DateTime.now().add(duration);
     _sleepTimer.value = SleepTimerState(mode: mode, remaining: duration);
     _syncMoreActive();
-    _sleepCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _sleepCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         _sleepCountdownTimer?.cancel();
         return;
       }
-      final deadline = _sleepDeadline;
-      if (deadline == null) {
-        _clearSleepTimer();
-        return;
-      }
-      final left = deadline.difference(DateTime.now());
+      // tick includes missed intervals when the event loop was suspended.
+      final left = duration - Duration(seconds: timer.tick);
       if (left <= Duration.zero) {
         _fireSleepTimer();
       } else {
@@ -990,52 +985,71 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _resumeAfterSleep() {
+    if (!_pausedBySleep) return;
+    _pausedBySleep = false;
+    unawaited(_setWakelock(true));
+  }
+
   void _fireSleepTimer() {
+    final afterEpisode = _sleepTimer.value.mode == SleepTimerMode.afterEpisode;
     _clearSleepTimer();
-    unawaited(_player.pause().catchError((_) {}));
-    if (_webViewActive) {
+    _pausedBySleep = true;
+    _cancelProbeTimer();
+    _errorTimer?.cancel();
+    _errorTimer = null;
+    _persistProgressNow();
+
+    if (_resolving || _openingGeneration != null) {
+      // A pending route, WebView or native open can start playing long after
+      // pause() has returned. Discard the attempt without penalizing the line.
+      _resolveToken++;
+      _online = false;
+      _legacyPending = false;
+      _series.clear();
+      _selection.cancel(allowRetry: true);
+      _beginMediaChange();
+      _resolving = false;
+      unawaited(_stopNativePlayback().catchError((_) {}));
+      _sourceChanged();
+    } else if (_webViewActive) {
       unawaited(
         _webController
             ?.runJavaScript(
+              "window.__shioriWasPlaying = false;"
               "document.querySelectorAll('video').forEach(v => v.pause());",
             )
             .catchError((_) {}),
       );
+    } else {
+      unawaited(_player.pause().catchError((_) {}));
     }
     unawaited(_setWakelock(false));
-    if (mounted) {
-      _notice(
-        context.tr('定时关闭已生效，已暂停播放', 'Sleep timer ended. Playback paused.'),
-      );
-    }
+    _notice(
+      afterEpisode
+          ? context.tr(
+              '本集播完，已按定时关闭暂停',
+              'Episode finished. Paused by sleep timer.',
+            )
+          : context.tr('定时关闭已生效，已暂停播放', 'Sleep timer ended. Playback paused.'),
+    );
   }
 
   void _onCompleted() {
-    if (_sleepTimer.value.mode == SleepTimerMode.afterEpisode) {
-      _clearSleepTimer();
-      unawaited(_player.pause().catchError((_) {}));
-      unawaited(_setWakelock(false));
-      if (mounted) {
-        _notice(
-          context.tr(
-            '本集播完，已按定时关闭暂停',
-            'Episode finished. Paused by sleep timer.',
-          ),
-        );
-      }
-      return;
-    }
-    final next = _nextEpisodeWatchUrl();
-    if (!_autoNext ||
-        next.isEmpty ||
-        _capturing ||
-        _editingSources ||
+    // Some backends report end-of-media more than once. Only act on the
+    // current episode, including when the previous stream has just closed.
+    if (_pausedBySleep ||
         _selection.active?.motion.started != true ||
         _duration <= Duration.zero ||
         _position + const Duration(seconds: 2) < _duration) {
       return;
     }
-    _switchEpisode(next);
+    if (_sleepTimer.value.mode == SleepTimerMode.afterEpisode) {
+      _fireSleepTimer();
+      return;
+    }
+    if (!_autoNext || _capturing || _editingSources) return;
+    _switchEpisode(_nextEpisodeWatchUrl());
   }
 
   void _maybeAutoSync() {
@@ -1301,6 +1315,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     bool recheck = false,
   }) async {
     if (_videoController == null) return;
+    _resumeAfterSleep();
     final token = ++_resolveToken;
     _beginMediaChange();
     if (recheck) {
@@ -1548,6 +1563,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _advance() {
     _priorityTimer?.cancel();
     if (!mounted ||
+        _pausedBySleep ||
         _selection.active != null ||
         _editingSources ||
         _resolveError != null) {
@@ -1745,6 +1761,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final resume = _resumePosition();
     final attempt = _selection.start(option, manual: manual);
     if (attempt == null) return;
+    if (manual) _resumeAfterSleep();
     final generation = _beginMediaChange();
     _pendingSeekSeconds = resume;
     _position = Duration.zero;
@@ -1961,7 +1978,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return false;
     }
     _openingGeneration = generation;
-    await _player.open(media, play: true).timeout(const Duration(seconds: 14));
+    await _player
+        .open(media, play: true)
+        .then((_) async {
+          // A slow backend can finish even after a previous stop or timeout.
+          // Do not interfere if the user has since chosen another stream.
+          if (mounted && _pausedBySleep && _selected == null) {
+            await _player.stop().catchError((_) {});
+          }
+        })
+        .timeout(const Duration(seconds: 14));
     if (!current()) return false;
     _nativeGeneration = generation;
     _openingGeneration = null;
@@ -2208,7 +2234,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _handleNativeFailover(int generation, SourceIssue reason) async {
-    if (!_isCurrentMedia(generation)) return;
+    if (_pausedBySleep || !_isCurrentMedia(generation)) return;
     final option = _selected;
     if (option == null) return;
     if (option.road != null) reason = _gatewayIssue ?? reason;
@@ -2242,7 +2268,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _fail(int generation, SourceIssue issue) {
-    if (!_isCurrentMedia(generation)) return;
+    if (_pausedBySleep || !_isCurrentMedia(generation)) return;
     final active = _selection.active;
     if (active == null) return;
     _persistProgressNow();
@@ -2316,6 +2342,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         setState(() => _sniffedM3u8 = candidate);
         _cancelProbeTimer();
         if (autoSwitchOnSniff &&
+            !_pausedBySleep &&
             _webViewActive &&
             identical(_webController, controller)) {
           unawaited(_openSniffedNative(candidate, referer: url));
@@ -2429,6 +2456,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
       if (busy || _editingSources) return;
       busy = true;
+      final wasPaused = _pausedBySleep;
       try {
         final value = await controller.runJavaScriptReturningResult(r'''
 (function() {
@@ -2457,6 +2485,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
             pos < 0 ||
             pos > duration + 1) {
           return;
+        }
+        if (wasPaused && fields[3] == '1' && fields[5] != '1') {
+          _resumeAfterSleep();
         }
         _position = Duration(milliseconds: (pos * 1000).round());
         _duration = Duration(milliseconds: (duration * 1000).round());
@@ -2493,6 +2524,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         'User-Agent': StreamResolver.mobileUserAgent,
       },
     );
+    _resumeAfterSleep();
+    _resolving = true;
     final generation = _beginMediaChange();
     try {
       await _openNativeSource(
@@ -2693,6 +2726,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final generation = _mediaGeneration;
     Future<void>.delayed(const Duration(milliseconds: 340), () {
       if (!_isCurrentMedia(generation) ||
+          _pausedBySleep ||
           _webController != ctrl ||
           !_webViewActive) {
         return;
@@ -3059,7 +3093,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } else {
       _advance();
     }
-    if (wasPlaying && _liveNative && !_player.state.completed) {
+    if (wasPlaying &&
+        !_pausedBySleep &&
+        _liveNative &&
+        !_player.state.completed) {
       await _player.play();
     }
   }
@@ -3185,6 +3222,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } finally {
       _capturing = false;
       if (resume &&
+          !_pausedBySleep &&
           current() &&
           host.mounted &&
           ModalRoute.of(host)?.isCurrent == true &&
@@ -3426,6 +3464,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _sourceOverlay(BuildContext host) {
+    if (_pausedBySleep && _selected == null && _resolveError == null) {
+      return Center(
+        child: FilledButton.icon(
+          onPressed: _retrySources,
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: Text(host.tr('继续播放', 'Resume')),
+        ),
+      );
+    }
     if (_resolving) {
       return NouveauCinemaLoadingOverlay(label: _pickerStatus(host));
     }

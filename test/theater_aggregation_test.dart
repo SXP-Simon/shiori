@@ -19,6 +19,7 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
+import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -27,7 +28,12 @@ class _Events extends PlatformPlayer {
   _Events() : super(configuration: const PlayerConfiguration());
   void playing(bool play) => playingController.add(play);
   void position(Duration pos) => positionController.add(pos);
-  void complete() => completedController.add(true);
+  void complete() {
+    // Backends can reset completion and report the same end again after pause.
+    completedController.add(false);
+    completedController.add(true);
+  }
+
   void error(String message) => errorController.add(message);
   void buffering(bool active) => bufferingController.add(active);
   void tracks(Tracks tracks) => tracksController.add(tracks);
@@ -45,6 +51,7 @@ class _Backend extends Fake implements NativePlayer {
   bool disposed = false;
 
   final opened = <String>[];
+  Completer<void>? opening;
   final requestHeaders = <Map<String, String>?>[];
   bool rejectProxy = false;
   final properties = <String, String>{};
@@ -63,6 +70,7 @@ class _Backend extends Fake implements NativePlayer {
   }) async {
     opened.add((playable as Media).uri);
     requestHeaders.add(playable.httpHeaders);
+    if (opening != null) await opening!.future;
     state = state.copyWith(
       position: Duration.zero,
       duration: const Duration(seconds: 100),
@@ -462,6 +470,16 @@ class _Theater {
     await drain();
   }
 
+  Future<void> sleep(String setting) async {
+    final controls = find.byType(CinemaControls).first;
+    tester.widget<CinemaControls>(controls).onMore!(tester.element(controls));
+    await drain();
+    await tap('Sleep timer');
+    await tap(setting);
+    await tester.tap(find.byTooltip('Close').last);
+    await drain();
+  }
+
   Future<void> confirm() async {
     for (var i = 0; i <= 11; i++) {
       backend.tick(Duration(milliseconds: 500 * i));
@@ -471,6 +489,102 @@ class _Theater {
 }
 
 void main() {
+  testWidgets(
+    'sleep after episode consumes repeated completion notifications',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.sleep('After ep');
+      app.backend.finish();
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      // Web players may expose ended=true on several consecutive clock polls.
+      app.backend.finish();
+      await app.drain();
+      expect(app.library.attempts, ['A1']);
+      await app.tap('Next episode');
+      expect(app.backend.opened.last, endsWith('A2.m3u8'));
+      expect(app.backend.state.playing, isTrue);
+    },
+  );
+
+  testWidgets('sleep timer prevents a delayed load from restarting playback', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    final late = app.library.delays['A2'] = Completer<void>();
+    await app.show();
+    await app.sleep('15 min');
+    await app.tap('Next episode');
+    expect(app.library.attempts.last, 'A2');
+    await tester.pump(const Duration(minutes: 15));
+    late.complete();
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.backend.opened, hasLength(1));
+    await app.tap('Resume');
+    expect(app.backend.opened.last, endsWith('A2.m3u8'));
+  });
+
+  testWidgets('sleep expiry pauses normal playback, and play is reversible', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.sleep('15 min');
+    await tester.pump(const Duration(minutes: 14));
+    expect(app.backend.state.playing, isTrue);
+    await tester.pump(const Duration(minutes: 1));
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    app.backend._events.error('Failed to load media');
+    await app.drain();
+    expect(app.library.attempts, ['A1']);
+    await app.backend.play();
+    await app.confirm();
+    app.backend.finish();
+    await app.drain();
+    expect(app.backend.opened.last, endsWith('A2.m3u8'));
+  });
+
+  testWidgets('a native open completing after sleep cannot start audio', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.sleep('15 min');
+    await tester.pump(const Duration(minutes: 14, seconds: 54));
+    final late = app.backend.opening = Completer<void>();
+    await app.tap('Next episode');
+    expect(app.backend.opened.last, endsWith('A2.m3u8'));
+    await tester.pump(const Duration(seconds: 6));
+    late.complete();
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    await app.tap('Resume');
+    expect(app.backend.state.playing, isTrue);
+  });
+
+  testWidgets('a stale completion cannot consume the next sleep timer', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.sleep('After ep');
+    await app.tap('Next episode');
+    app.backend._events.complete();
+    await app.drain();
+    expect(app.backend.state.playing, isTrue);
+    await app.confirm();
+    app.backend.finish();
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.library.attempts, ['A1', 'A2']);
+  });
+
   const show = BangumiSubject(id: 42, name: 'Test series');
   const first = BangumiEpisode(id: 4201, subjectId: 42, ep: 1);
   const second = BangumiEpisode(id: 4202, subjectId: 42, ep: 2);
