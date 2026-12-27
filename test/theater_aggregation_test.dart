@@ -475,6 +475,19 @@ class _Theater {
     await drain();
   }
 
+  Future<void> openDetails() async {
+    await tap('Test series');
+    final theater = find.byType(TheaterScreen, skipOffstage: false);
+    expect(ModalRoute.of(tester.element(theater))!.isCurrent, isFalse);
+  }
+
+  Future<void> returnToTheater() async {
+    final theater = find.byType(TheaterScreen, skipOffstage: false);
+    Navigator.of(tester.element(theater)).pop();
+    await drain();
+    expect(find.byType(TheaterScreen), findsOneWidget);
+  }
+
   Future<void> sleep(String setting) async {
     final controls = find.byType(CinemaControls).first;
     tester.widget<CinemaControls>(controls).onMore!(tester.element(controls));
@@ -494,6 +507,102 @@ class _Theater {
 }
 
 void main() {
+  testWidgets(
+    'opening details cancels unresolved media until explicit resume',
+    (tester) async {
+      final app = _Theater(tester);
+      app.library.failures['A1'] = SourceIssue.invalid;
+      final late = app.library.delays['B1'] = Completer<void>();
+      await app.show();
+      expect(app.library.attempts, ['A1', 'B1']);
+      await app.openDetails();
+      late.complete();
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      expect(app.backend.opened, isEmpty);
+      await app.returnToTheater();
+      await app.tap('Resume');
+      expect(app.library.attempts, ['A1', 'B1', 'B1']);
+      expect(app.backend.opened.single, endsWith('B1.m3u8'));
+      expect(app.backend.state.playing, isTrue);
+    },
+  );
+
+  testWidgets(
+    'opening the source picker during load does not cancel playback',
+    (tester) async {
+      final app = _Theater(tester);
+      final late = app.library.delays['A1'] = Completer<void>();
+      await app.show();
+      await app.tap('Playback source');
+      late.complete();
+      await app.drain();
+      final picker = find.byType(PlayerSourcePicker);
+      expect(picker, findsOneWidget);
+      expect(app.backend.state.playing, isTrue);
+      Navigator.of(tester.element(picker)).pop();
+      await app.drain();
+      expect(app.library.attempts, ['A1']);
+    },
+  );
+
+  testWidgets(
+    'a late native open stays silent while editing sources and resumes on return',
+    (tester) async {
+      final app = _Theater(tester);
+      final late = app.backend.opening = Completer<void>();
+      await app.show();
+      await app.tap('Playback source');
+      final picker = tester.widget<PlayerSourcePicker>(
+        find.byType(PlayerSourcePicker),
+      );
+      picker.onManage!();
+      await app.drain();
+      late.complete();
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      await app.returnToTheater();
+      expect(app.backend.state.playing, isTrue);
+      expect(app.library.attempts, ['A1', 'A1']);
+    },
+  );
+
+  testWidgets('a late native open stays silent behind details', (tester) async {
+    final app = _Theater(tester);
+    final late = app.backend.opening = Completer<void>();
+    await app.show();
+    expect(app.backend.opened.single, endsWith('A1.m3u8'));
+    await app.openDetails();
+    late.complete();
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.transports['A1']!.$1.isCancelled, isTrue);
+    await app.returnToTheater();
+    await app.tap('Resume');
+    expect(app.backend.state.playing, isTrue);
+  });
+
+  testWidgets('details pauses a playing episode in place and keeps its timer', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.sleep('15 min');
+    await app.openDetails();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.transports['A1']!.$1.isCancelled, isFalse);
+    await app.returnToTheater();
+    expect(find.text('Resume'), findsNothing);
+    await app.backend.play();
+    await app.drain();
+    expect(app.backend.state.playing, isTrue);
+    expect(app.backend.opened, hasLength(1));
+    await tester.pump(const Duration(minutes: 15));
+    await app.drain();
+    expect(app.backend.state.playing, isFalse);
+  });
+
   testWidgets('a warning before pausing cannot resume via fallback', (
     tester,
   ) async {

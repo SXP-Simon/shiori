@@ -49,6 +49,8 @@ import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
+enum _PauseReason { navigation, sleepTimer }
+
 enum _PlaybackMode { localFile, nativeHls, subscription, sniffer, webView }
 
 /// Reorders playback options so the anime's remembered [preferredKey] is tried
@@ -345,7 +347,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   final ValueNotifier<SleepTimerState> _sleepTimer =
       ValueNotifier<SleepTimerState>(const SleepTimerState());
   Timer? _sleepCountdownTimer;
-  bool _pausedBySleep = false;
+  _PauseReason? _pauseReason;
+  bool get _autoplayPaused => _pauseReason != null;
   late final _deviceControls = CinemaDeviceControls(
     usePlatformChannel: widget._providedVideo == null,
   );
@@ -520,19 +523,68 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  Future<void> _pauseForNavigation() async {
+  Future<void> _pauseForNavigation() => _pausePlayback(_PauseReason.navigation);
+
+  Future<void> _pausePlayback(_PauseReason reason) async {
     _persistProgressNow();
-    try {
-      if (_webViewActive) {
-        await _webController?.runJavaScript(
-          "window.__shioriWasPlaying = false; "
-          "document.querySelectorAll('video').forEach(v => v.pause());",
-        );
-      } else {
+    final pending = _resolving || _openingGeneration != null;
+    // The source editor restarts pending selection on return. Leaving for
+    // details or reaching the sleep deadline requires an explicit play.
+    final sleeping = reason == _PauseReason.sleepTimer;
+    final editing = _editingSources && !sleeping;
+    if (sleeping || !editing && (pending || _webViewActive)) {
+      _pauseReason = reason;
+      _cancelProbeTimer();
+      _errorTimer?.cancel();
+      _errorTimer = null;
+      unawaited(_setWakelock(false));
+    }
+    if (_webViewActive) {
+      final generation = _mediaGeneration;
+      final paused = await _pauseWebMedia();
+      if (!_isCurrentMedia(generation) || paused) return;
+    } else if (!pending) {
+      try {
         await _player.pause();
+      } catch (_) {
+        // A route change can race a video surface being detached.
       }
+      return;
+    }
+
+    // A pending route, a page with no media yet or a slow native open can
+    // start playing after pause() returns. Cancel without penalizing the line.
+    if (!editing) {
+      _resolveToken++;
+      _online = false;
+      _legacyPending = false;
+      _series.clear();
+    }
+    _selection.cancel(allowRetry: true);
+    _beginMediaChange();
+    _resolving = editing;
+    unawaited(_stopNativePlayback().catchError((_) {}));
+    _sourceChanged();
+  }
+
+  Future<bool> _pauseWebMedia() async {
+    try {
+      // onPageFinished can precede insertion of an autoplaying video. Keep
+      // ready media in place so the user can resume without losing position.
+      final paused = await _webController?.runJavaScriptReturningResult(r'''
+(function() {
+  window.__shioriWasPlaying = false;
+  const media = document.querySelectorAll('video, audio');
+  const ready = Array.from(media).some(
+    v => !v.paused || v.readyState >= 2 || v.currentTime > 0
+  );
+  media.forEach(v => v.pause());
+  return ready;
+})();
+''');
+      return paused == true;
     } catch (_) {
-      // A route change can race a video surface being detached.
+      return false;
     }
   }
 
@@ -586,6 +638,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sourceRevision.dispose();
     _priorityTimer?.cancel();
     _webClock?.cancel();
+    _closeWebView();
     _errorTimer?.cancel();
     _releaseSubscription();
     _nextSubtitleRequest();
@@ -660,6 +713,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _stopNativePlayback() => _stoppingGateway ?? _player.stop();
 
+  void _closeWebView() {
+    final previous = _webController;
+    _webController = null;
+    _webViewActive = false;
+    unawaited(
+      previous?.loadRequest(Uri.parse('about:blank')).catchError((_) {}),
+    );
+  }
+
   int _beginMediaChange() {
     final generation = ++_mediaGeneration;
     _webTransition.cancel();
@@ -674,14 +736,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _webClock?.cancel();
     _webPageLoading = false;
     _priorityTimer?.cancel();
-    if (_webViewActive) {
-      final previous = _webController;
-      _webController = null;
-      _webViewActive = false;
-      unawaited(
-        previous?.loadRequest(Uri.parse('about:blank')).catchError((_) {}),
-      );
-    }
+    _closeWebView();
     if (_webFullscreen) {
       final hide = _webCustomHideCallback;
       _webFullscreen = false;
@@ -781,7 +836,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _watchNativeStart() {
-    if (_pausedBySleep ||
+    if (_autoplayPaused ||
         !_nativePlaying ||
         _player.state.buffering ||
         _selection.active?.motion.started != false ||
@@ -820,7 +875,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _errorTimer?.cancel();
           _errorTimer = null;
         } else if (_player.state.playing) {
-          _resumeAfterSleep();
+          _allowPlayback();
           _checkGatewayStartup(_mediaGeneration);
           _watchNativeStart();
         }
@@ -968,46 +1023,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  void _resumeAfterSleep() {
-    if (!_pausedBySleep) return;
-    _pausedBySleep = false;
+  void _allowPlayback() {
+    if (!_autoplayPaused) return;
+    _pauseReason = null;
     unawaited(_setWakelock(true));
   }
 
   void _fireSleepTimer() {
     final afterEpisode = _sleepTimer.value.mode == SleepTimerMode.afterEpisode;
     _clearSleepTimer();
-    _pausedBySleep = true;
-    _cancelProbeTimer();
-    _errorTimer?.cancel();
-    _errorTimer = null;
-    _persistProgressNow();
-
-    if (_resolving || _openingGeneration != null) {
-      // A pending route, WebView or native open can start playing long after
-      // pause() has returned. Discard the attempt without penalizing the line.
-      _resolveToken++;
-      _online = false;
-      _legacyPending = false;
-      _series.clear();
-      _selection.cancel(allowRetry: true);
-      _beginMediaChange();
-      _resolving = false;
-      unawaited(_stopNativePlayback().catchError((_) {}));
-      _sourceChanged();
-    } else if (_webViewActive) {
-      unawaited(
-        _webController
-            ?.runJavaScript(
-              "window.__shioriWasPlaying = false;"
-              "document.querySelectorAll('video').forEach(v => v.pause());",
-            )
-            .catchError((_) {}),
-      );
-    } else {
-      unawaited(_player.pause().catchError((_) {}));
-    }
-    unawaited(_setWakelock(false));
+    unawaited(_pausePlayback(_PauseReason.sleepTimer));
     _notice(
       afterEpisode
           ? context.tr(
@@ -1021,7 +1046,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onCompleted() {
     // Some backends report end-of-media more than once. Only act on the
     // current episode, including when the previous stream has just closed.
-    if (_pausedBySleep ||
+    if (_autoplayPaused ||
         _selection.active?.motion.started != true ||
         _duration <= Duration.zero ||
         _position + const Duration(seconds: 2) < _duration) {
@@ -1298,7 +1323,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     bool recheck = false,
   }) async {
     if (_videoController == null) return;
-    _resumeAfterSleep();
+    _allowPlayback();
     final token = ++_resolveToken;
     _beginMediaChange();
     if (recheck) {
@@ -1547,7 +1572,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _advance() {
     _priorityTimer?.cancel();
     if (!mounted ||
-        _pausedBySleep ||
+        _autoplayPaused ||
         _selection.active != null ||
         _editingSources ||
         _resolveError != null) {
@@ -1747,7 +1772,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final attempt = _selection.start(option, manual: manual);
     if (attempt == null) return;
     _switchingLine = switching;
-    if (manual) _resumeAfterSleep();
+    if (manual) _allowPlayback();
     final generation = _beginMediaChange();
     _pendingSeekSeconds = resume;
     _position = Duration.zero;
@@ -1950,7 +1975,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
         .then((_) async {
           // A slow backend can finish even after a previous stop or timeout.
           // Do not interfere if the user has since chosen another stream.
-          if (mounted && _pausedBySleep && _selected == null) {
+          if (mounted &&
+              (_autoplayPaused || _editingSources) &&
+              _selected == null) {
             await _player.stop().catchError((_) {});
           }
         })
@@ -2231,7 +2258,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _handleNativeFailover(int generation, SourceIssue reason) async {
-    if (_pausedBySleep || !_isCurrentMedia(generation)) return;
+    if (_autoplayPaused || !_isCurrentMedia(generation)) return;
     final option = _selected;
     if (option == null) return;
     if (option.road != null) reason = _gatewayIssue?.issue ?? reason;
@@ -2263,7 +2290,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _fail(int generation, SourceIssue issue) {
-    if (_pausedBySleep || !_isCurrentMedia(generation)) return;
+    if (_autoplayPaused || !_isCurrentMedia(generation)) return;
     final active = _selection.active;
     if (active == null) return;
     _persistProgressNow();
@@ -2315,7 +2342,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         setState(() => _sniffedM3u8 = candidate);
         _cancelProbeTimer();
         if (autoSwitchOnSniff &&
-            !_pausedBySleep &&
+            !_autoplayPaused &&
+            !_editingSources &&
             _webViewActive &&
             identical(_webController, controller)) {
           unawaited(_openSniffedNative(candidate, referer: url));
@@ -2392,6 +2420,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
 
     if (!_isCurrentMedia(generation)) return;
+    // The page can already play while loadRequest or the inline transition
+    // is pending. Make it reachable for cancellation before dispatch.
+    _webController = controller;
     _webPageLoading = true;
     await controller.loadRequest(
       Uri.parse(url),
@@ -2407,7 +2438,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     setState(() {
-      _webController = controller;
       _webViewGlobalKey = GlobalKey();
       _webCustomFullscreenView = null;
       _webCustomHideCallback = null;
@@ -2442,7 +2472,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
       if (busy || _editingSources) return;
       busy = true;
-      final wasPaused = _pausedBySleep;
+      final wasPaused = _autoplayPaused;
       try {
         final value = await controller.runJavaScriptReturningResult(r'''
 (function() {
@@ -2477,7 +2507,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _sourceChanged();
         }
         if (wasPaused && fields[3] == '1' && fields[5] != '1') {
-          _resumeAfterSleep();
+          _allowPlayback();
         }
         _position = Duration(milliseconds: (pos * 1000).round());
         _duration = Duration(milliseconds: (duration * 1000).round());
@@ -2514,7 +2544,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         'User-Agent': StreamResolver.mobileUserAgent,
       },
     );
-    _resumeAfterSleep();
+    _allowPlayback();
     final generation = _replaceStream();
     try {
       await _openNativeSource(
@@ -2560,7 +2590,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final generation = _mediaGeneration;
     Future<void>.delayed(const Duration(milliseconds: 340), () {
       if (!_isCurrentMedia(generation) ||
-          _pausedBySleep ||
+          _autoplayPaused ||
           _webController != ctrl ||
           !_webViewActive) {
         return;
@@ -2707,8 +2737,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
   String _pickerStatus(BuildContext host) {
     if (_resolveError != null) return _resolveError!;
     final current = _selected;
-    if (_pausedBySleep && current == null) {
-      return host.tr('已定时暂停', 'Paused by sleep timer');
+    if (_autoplayPaused && current == null) {
+      return _pauseReason == _PauseReason.sleepTimer
+          ? host.tr('已定时暂停', 'Paused by sleep timer')
+          : host.tr('已暂停', 'Paused');
     }
     if (_resolving || _webPageLoading || current == null) {
       final loading = _loadingStatus(host);
@@ -2915,10 +2947,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final revision = _libraryRevision;
     final wasPlaying = _liveNative && _player.state.playing;
     _editingSources = true;
-    if (_resolving && _selection.active != null) {
-      _selection.cancel(allowRetry: true);
-      _beginMediaChange();
-    }
     await _pauseForNavigation();
     if (!mounted || !await _webTransition.waitUntilInline() || !mounted) {
       _editingSources = false;
@@ -2957,7 +2985,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _advance();
     }
     if (wasPlaying &&
-        !_pausedBySleep &&
+        !_autoplayPaused &&
         _liveNative &&
         !_player.state.completed) {
       await _player.play();
@@ -3085,7 +3113,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } finally {
       _capturing = false;
       if (resume &&
-          !_pausedBySleep &&
+          !_autoplayPaused &&
           current() &&
           host.mounted &&
           ModalRoute.of(host)?.isCurrent == true &&
@@ -3332,10 +3360,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Widget _stageStatus(BuildContext host) {
     if (_window.value == CinemaMode.floating) return const SizedBox.shrink();
-    if (_pausedBySleep && _selected == null && _resolveError == null) {
+    if (_autoplayPaused && _selected == null && _resolveError == null) {
       return Center(
         child: FilledButton.icon(
-          onPressed: _retrySources,
+          onPressed: () =>
+              _resolveAndPlay(preservePositionSeconds: _resumePosition()),
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text(host.tr('继续播放', 'Resume')),
         ),
@@ -3353,7 +3382,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (error == null) {
       if (_liveNative &&
           _nativePlaying &&
-          !_pausedBySleep &&
+          !_autoplayPaused &&
           !_player.state.completed &&
           (_player.state.buffering ||
               (_position == Duration.zero &&
