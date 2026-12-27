@@ -88,6 +88,13 @@ class BangumiSession extends ChangeNotifier {
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   BangumiEntry? entry(int id) => _shelf.entries[id];
   bool pending(int id) => _shelf.pending.containsKey(id);
+
+  /// An empty episode map and a map that has never been fetched differ.
+  /// The server's aggregate counter may also include specials or dropped episodes.
+  bool hasEpisodeHistory(int id) =>
+      viewer == null ||
+      (_shelf.episodes.containsKey(id) && !_shelf.staleEpisodes.contains(id));
+
   BangumiEpisodeState episodeState(int episodeId) {
     _episodeLookup ??= {for (final states in _shelf.episodes.values) ...states};
     return _episodeLookup![episodeId] ?? BangumiEpisodeState.none;

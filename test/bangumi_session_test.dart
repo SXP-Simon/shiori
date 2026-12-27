@@ -777,6 +777,7 @@ void main() {
       await session.login(_a);
       await session.save(_read);
       await session.refreshSubject(15);
+      expect(session.hasEpisodeHistory(15), isFalse);
       expect(api.episodeReads, 0);
       await session.refreshSubject(15, manual: true);
       expect(session.episodeState(101), _watched);
@@ -808,10 +809,14 @@ void main() {
       api.states(1, 15)
         ..remove(101)
         ..[102] = _watched;
+      expect(session.hasEpisodeHistory(15), isTrue);
       await session.loadCollection(2);
+      expect(session.hasEpisodeHistory(15), isFalse);
       expect(api.episodeReads, 1);
       final restored = await _session(api);
+      expect(restored.hasEpisodeHistory(15), isFalse);
       await restored.refresh();
+      expect(restored.hasEpisodeHistory(15), isTrue);
       expect(restored.episodeState(101), BangumiEpisodeState.none);
       expect(restored.episodeState(102), _watched);
       await restored.refresh();
