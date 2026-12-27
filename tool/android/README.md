@@ -29,6 +29,7 @@ Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROI
 Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit/libmpv-android-video-build/tree/fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/buildscripts)。构建流程在 APK 对齐和签名前处理原生库。Android 6.0 起支持 [APS2 动态重定位表](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)与 GNU 哈希，本项目最低版本为 Android 7.0。
 
 - CI 的三个 Android 播放器由 NDK LLD 在链接时直接生成 APS2 与 GNU 哈希。保留 mpv 编译优化级别和安全的相同代码折叠。按函数和数据分段，启用链接器 `--gc-sections` 与 `-O2`，用版本脚本只将 [FFmpeg 私有定义](https://github.com/FFmpeg/FFmpeg/blob/ea3d24bbe3c58b171e55fe2151fc7ffaca3ab3d2/doc/developer.texi#L196-L222)（`ff_*`）设为局部。FFmpeg 的公开接口及 mpv、JNI 导出保留。
+- Android 网络库使用 Flutter 对应的 NDK 28.2.13676358 和 CMake 3.22.1 构建。`ech_http` 0.2.4 的 ARM64 产物经 SHA-256 核对后使用相同的 APS2 压缩。未知版本保留原库，正式 CI 校验产物摘要。
 - 对预编译的 ARM64 和 x86_64 Flutter、media_kit helper 及未指定替换库时的原版播放器，`pack_libraries.dart` 保留 GNU 哈希，移除冗余的 SysV 哈希表，按原有顺序写入 APS2。保留可执行代码、数据虚拟地址、导入索引和异常展开信息。LLD 生成的播放器只核对并复制。
 
 现场回溯可能只显示这些私有函数的地址。CI 通过剥离后的 SHA-256 核对播放器，并从此次链接的 ELF 为各架构生成 `libmpv.<ABI>.debug`，与 Dart 符号一起单独归档。播放器修复可能改变原库中的函数地址，请勿混用上游调试文件。保留对应构建的符号，使用 NDK 的 LLVM 工具定位问题。

@@ -64,7 +64,9 @@ Shiori 将订阅规则当作数据读取，先从公开 HTTPS 响应中查找链
 
 ### 原生播放器操作
 
-点画面显示控件。在支持的手机上，横滑调整进度，左侧上下滑调亮度，右侧上下滑调音量，长按临时以 2 倍速播放。打开 **更多与播放设置** 可设置 **定时关闭**（可选 **播完本集**）、查看 **播放信息**，也可调整画面比例、音轨和字幕样式。可用选项随设备和片源而异。
+在视频中部左右滑动，预览会显示前进或后退的秒数、目标时间和总时长。短滑适合微调，单次最多移动 90 秒。上滑后松手取消，滑回来可继续调整。只有松手确认时才跳转，暂停时操作会保持暂停。双击左侧后退 10 秒，双击右侧快进 10 秒。
+
+点画面显示控件。在支持的手机上，左侧上下滑调亮度，右侧上下滑调音量，长按临时以 2 倍速播放。打开 **更多与播放设置** 可设置 **定时关闭**（可选 **播完本集**）、查看 **播放信息**，也可调整画面比例、音轨和字幕样式。可用选项随设备和片源而异。
 
 点 **截取画面** 可预览、保存或分享 PNG。当前有字幕时，可选 **原画** 或 **带字幕**。已经压进画面的字幕会保留在两种截图里。
 
@@ -94,11 +96,18 @@ Shiori 将订阅规则当作数据读取，先从公开 HTTPS 响应中查找链
 | --- | --- |
 | Bangumi API | `api.bgm.tv` 的条目资料 |
 | 推荐索引 | `next.bgm.tv` 的番剧推荐 |
+| 番剧封面 | `lain.bgm.tv` 的一张公开缩略图 |
 | Animeko 订阅目录 | `sub.creamycake.org` 的订阅清单 |
 | Kazumi 规则目录 | `raw.githubusercontent.com` 的 KazumiRules 索引 |
 | AniList | `graphql.anilist.co` 的条目查询 |
 | 9anime | `9anime.ms` 的首页 |
 
+**Bangumi 连接** 同时作用于两种追番模式。可先点按各项测试，再点右上角的 **保存**。检测结果会标明实际使用的连接方式。设置不会改动播放源。
+
+- **自动** 优先直连。读取资料、搜索、同步前读取账号信息或加载图片时，连接中断或约 1.8 秒仍无响应会尝试 ECH。两条连接中先成功的一条可继续使用。ECH 成功后约 10 分钟内优先使用它。提交收藏、评分和进度等操作只发送一次，避免重复写入。
+- **直连** 只用常规 HTTPS。**ECH** 要求服务器接受加密握手，失败后不会退回普通连接。手动设置的 Bangumi 代理或适用的环境代理优先于上述选项。
+- ECH 通过 HTTPS 向阿里公共 DNS 查询 `crypto.cloudflare.com` 的公开配置。请求直接发往为 Bangumi 提供服务的 Cloudflare 节点，仍按原域名验证证书。搜索词、图像和账号数据不会发给 DNS 服务。令牌只发给 `api.bgm.tv`。节点可能变化，实际可用性取决于网络。
+- 首页的放送表和热门榜单分别加载。网络慢时可先看已缓存的公开内容或内置放送表，在线结果返回后会自动更新。
 - 当 `api.bgm.tv` 超时或服务暂不可用，Shiori 可从 `next.bgm.tv` 匿名读取兼容的放送表、搜索结果、条目、分集、角色和关联作品。切换成功后的一分钟内会优先使用该接口。网页端个人资料服务暂不可用时，仍可能看到基本资料，部分公开统计会缺失。拒绝访问、限流或证书错误不会触发切换。账号同步、写入和无法等价转换的筛选只用 `api.bgm.tv`。
 - **离线番库** 支持查找索引收录的简体、繁体、日文和英文番名。Shiori 还会缓存部分公开资料和分集列表。别名或最新排期可能缺失，索引中不含视频。
 - 订阅源可下载支持的 HLS 点播和独立 WebVTT 字幕。直播、部分多轨或字节范围清单无法完整保存。已下载的剧集在停用片源后仍可播放。在线播放订阅内容时，Shiori 通过只监听本机回环地址的临时服务，将校验过的媒体请求交给播放器，局域网内其他设备无法访问。
@@ -123,10 +132,12 @@ flutter test test/bgm_*_test.dart test/bangumi_*_test.dart test/theater_aggregat
 flutter test --dart-define=SHIORI_HLS_FFMPEG=true test/subscription_download_test.dart
 ```
 
-以下可选命令访问公开服务，无需令牌。它们分别报告当前网络的可达性、核对 Bangumi 公开数据、检查 KazumiRules 目录。目录检查只解析规则，不会播放视频。
+以下可选命令访问公开服务，无需令牌。可报告网络可达性，分别以默认设置和强制 ECH 核对 Bangumi 公开数据，并检查 KazumiRules 目录。强制 ECH 检查需在未设置环境代理的网络下运行。目录检查只解析规则，不会播放视频。
 
 ```sh
 flutter test -r expanded test/bgm_connectivity_check.dart
+flutter test -r expanded test/bgm_catalog_check.dart
+flutter test -r expanded --dart-define=BANGUMI_CONNECTION=ech test/bgm_catalog_check.dart
 SHIORI_BANGUMI_PUBLIC_READS=1 flutter test test/bangumi_client_test.dart
 flutter test --dart-define=SHIORI_RULE_INDEX=https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json test/sources/directory_live_check.dart
 ```

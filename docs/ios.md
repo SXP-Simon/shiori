@@ -26,7 +26,7 @@ Connect and unlock the device, trust the computer and enable Developer Mode as d
 ```sh
 xtool devices --usb --no-wait
 xtool auth login --mode password
-xtool install --usb 'Shiori-v0.0.5-ios-unsigned.ipa'
+xtool install --usb 'Shiori-v0.0.6-ios-unsigned.ipa'
 ```
 
 If no device appears, check USB pairing and forwarding. For multiple devices, add `--udid <device-id>` after `install`. Password login uses unofficial Apple interfaces that may change. If it fails, try AltStore Classic or Xcode.

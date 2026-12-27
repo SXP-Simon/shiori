@@ -64,7 +64,9 @@ The page may request third-party resources and use existing first-party cookies 
 
 ### Native player controls
 
-Tap the video to show the controls. On supported phones, drag horizontally to seek, swipe vertically on the left for brightness or on the right for volume, and hold to play at 2×. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
+Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
+
+Tap the video to show the controls. On supported phones, swipe vertically on the left for brightness or on the right for volume, and hold to play at 2×. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
 
 Use **Take screenshot** to preview, save or share a PNG. When a subtitle is active, choose **Original** or **With subtitles**. Text already burned into the video remains in both.
 
@@ -94,11 +96,18 @@ Open **Settings → Playback & system → Connections**. Tap one service or **Te
 | --- | --- |
 | Bangumi API | Title details at `api.bgm.tv` |
 | Recommendations | Community recommendations at `next.bgm.tv` |
+| Covers | A public thumbnail at `lain.bgm.tv` |
 | Animeko catalog | Subscription list at `sub.creamycake.org` |
 | Kazumi catalog | KazumiRules index at `raw.githubusercontent.com` |
 | AniList | Title query at `graphql.anilist.co` |
 | 9anime | Home page at `9anime.ms` |
 
+**Bangumi connection** applies in both viewing modes. Tap individual checks to try a setting, then tap **Save** at the top. Results show which connection worked. These settings leave playback sources unchanged.
+
+- **Auto** starts with standard HTTPS. When a read, search, account lookup or image request disconnects or gets no response for about 1.8 seconds, Shiori also tries ECH. The first successful response wins. After ECH succeeds, Shiori prefers it for about ten minutes. The transport sends edits to your collection, ratings and progress only once.
+- **Direct** uses standard HTTPS only. **ECH** requires the server to accept an encrypted handshake. A configured Bangumi proxy or an applicable environment proxy takes priority over either setting.
+- For ECH, Shiori uses HTTPS to ask AliDNS for the public settings of `crypto.cloudflare.com`. It connects to Cloudflare nodes serving Bangumi and verifies the original host’s certificate. AliDNS receives no searches, images or account data. Tokens go only to `api.bgm.tv`. Nodes can change and availability depends on your network.
+- The schedule and trending list load independently. On slow networks, Home can show cached public data or a local schedule until live data arrives.
 - If `api.bgm.tv` times out or has an outage, Shiori can read compatible public schedules, searches, titles, episodes, cast and related works anonymously from `next.bgm.tv`. After a successful switch it prefers that endpoint for one minute. If the web profile service is down, basic profile details may still be available without public counts. Access denials, rate limits and certificate errors do not trigger a switch. Account sync, writes and filters without an equivalent use `api.bgm.tv`.
 - **Offline catalog** searches indexed Simplified Chinese, Traditional Chinese, Japanese and English titles. Shiori also caches some public details and episode lists. Aliases and recent schedule changes may be missing. The index contains no video.
 - Subscription downloads support eligible on-demand HLS and separate WebVTT subtitles. Live streams and some multi-track or byte-range playlists cannot be saved in full. Downloaded episodes still play after you disable a source. For online subscription playback, a temporary service passes checked media requests to the player over the device’s loopback address, inaccessible from the local network.
@@ -123,10 +132,12 @@ flutter test test/bgm_*_test.dart test/bangumi_*_test.dart test/theater_aggregat
 flutter test --dart-define=SHIORI_HLS_FFMPEG=true test/subscription_download_test.dart
 ```
 
-The optional checks below read public data without a token. They report service reachability, validate Bangumi responses, and check the public KazumiRules directory. Directory checks parse rules without starting a video.
+The optional checks below read public data without a token. They report reachability, validate public Bangumi data in Auto and ECH modes, and check the public KazumiRules directory. The ECH-only check requires a connection without an environment proxy. Directory checks parse rules without starting a video.
 
 ```sh
 flutter test -r expanded test/bgm_connectivity_check.dart
+flutter test -r expanded test/bgm_catalog_check.dart
+flutter test -r expanded --dart-define=BANGUMI_CONNECTION=ech test/bgm_catalog_check.dart
 SHIORI_BANGUMI_PUBLIC_READS=1 flutter test test/bangumi_client_test.dart
 flutter test --dart-define=SHIORI_RULE_INDEX=https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json test/sources/directory_live_check.dart
 ```

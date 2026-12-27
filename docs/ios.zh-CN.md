@@ -26,7 +26,7 @@ Shiori 支持 **iOS 或 iPadOS 13 及以上版本**。签名工具可能要求�
 ```sh
 xtool devices --usb --no-wait
 xtool auth login --mode password
-xtool install --usb 'Shiori-v0.0.5-ios-unsigned.ipa'
+xtool install --usb 'Shiori-v0.0.6-ios-unsigned.ipa'
 ```
 
 如果没有列出设备，请检查 USB 配对和转发。连接多台设备时，可在 `install` 后加 `--udid <设备标识符>` 选择设备。密码登录依赖 Apple 的非公开接口，可能随接口变化而失效。遇到登录问题时可尝试 AltStore Classic 或 Xcode。

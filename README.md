@@ -21,13 +21,19 @@ Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what ai
 
 ## Get started
 
-Open the [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) and use the download links or expand **Assets**. Each file name includes the version and ends with one of the names below.
+Choose the v0.0.6 installer for your device below. The [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) lists all assets.
 
-- **Android 7.0 or later** — Choose `arm64-v8a.apk` for most phones, `armeabi-v7a.apk` for 32-bit ARM devices or `x86_64.apk` for 64-bit x86 devices and emulators. Choose `universal.apk` if unsure. Open the APK and allow installs from your browser or file manager if prompted. You can install over an earlier release. The app uses `.apk.gz` files for in-app updates.
-- **Windows x64** — Quit Shiori, extract all of `windows-x64.zip` to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it.
-- **Linux x64** — On a compatible Ubuntu or Debian desktop, download `linux-x64.deb`. In your download directory, run `sudo apt install ./Shiori-v0.0.5-linux-x64.deb` with the file name you downloaded. The package is built on Ubuntu 24.04. APT installs dependencies such as GTK 3, `libgles2` and `libmpv2`. Saving your AniList or Bangumi sign-in requires an unlocked system keyring such as GNOME Keyring.
-- **macOS** — Choose `macos-arm64.zip` for Apple silicon (macOS 11+) or `macos-x64.zip` for Intel (10.15+). Quit Shiori, unzip the archive and move `Shiori.app` to Applications. These builds use ad hoc signatures and have no Apple notarization. If macOS blocks the first launch, verify the source and checksum before choosing **System Settings → Privacy & Security → Open Anyway**, if available. After an upgrade, macOS may ask for access to existing app data.
-- **iOS and iPadOS 13 or later** — Download `ios-unsigned.ipa` and follow the [iOS installation guide](docs/ios.md) to sign and install it with your Apple Account. Free signing usually needs renewal every seven days. The guide covers AltStore Classic, Xcode and xtool.
+| Platform | Download | Installation and updates |
+| --- | --- | --- |
+| Android 7.0+ | [ARM64 (recommended)](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-arm64-v8a.apk) · [32-bit ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-x86_64.apk) · [Universal](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
+| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
+| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.6-linux-x64.deb` in the download folder. |
+| macOS | [Apple silicon 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
+| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
+
+- **Android** uses `.apk.gz` for in-app updates. Choose the APK above for manual installation.
+- **Linux** builds use Ubuntu 24.04. APT installs GTK 3, `libgles2`, `libmpv2` and other dependencies. Unlock your system keyring to save sign-ins.
+- **macOS** builds use ad hoc signatures and have no Apple notarization. If macOS blocks the first launch, verify the source and checksum before choosing **System Settings → Privacy & Security → Open Anyway**, if available. After an upgrade, macOS may ask for access to existing app data.
 
 To try [prereleases](https://github.com/SXP-Simon/shiori/releases), enable **Include prereleases** in **Settings → App updates**.
 
@@ -48,7 +54,7 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 
 ## Choose a viewing mode
 
-Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. Both modes are available in the [Bangumi preview](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.3).
+Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads.
 
 | Mode | Find and play | Track |
 | --- | --- | --- |
@@ -56,6 +62,8 @@ Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → View
 | Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
 
 For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
+
+Both modes use Auto for Bangumi by default. If titles, recommendations or artwork load slowly, open **Settings → Playback & system → Connections** to test each service. You can try **ECH** before saving the change.
 
 [Learn about sources, sync, recommendations and network settings](docs/bangumi.md)
 
@@ -78,7 +86,7 @@ These sample lineups illustrate the layout. Today's schedule and recommendations
 - **Search by image.** Tap the image icon in the search bar and choose a screenshot or paste a public image link. Shiori sends the processed image to [trace.moe](https://trace.moe/) only when you tap **Find matches**. Tap a frame to compare it with your screenshot, or open a match in Bangumi or AniList.
 - **Keep your place.** Save shows to your library and resume from your watch history. Tap the pin beside an available source to prefer it for that series.
 - **Watch offline.** Choose **Download episodes** on a show’s page to queue several episodes. In the player, **Download** preselects the current episode and audio. Open **Library → Offline** to play saved episodes or pause, resume and retry downloads by show.
-- **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
+- **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touchscreens, swipe to see how far you will move and where you will land. Use a short swipe for fine adjustments. Release to seek or slide up to cancel. Double-tap either side to jump 10 seconds or hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
 - **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
 
@@ -131,6 +139,8 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 When changing AniList requests, run the [API compatibility checks](tool/anilist/README.md). Validate mock operations against the official GraphQL schema locally and check public reads separately.
 
 Build the Linux desktop app with Flutter 3.47.9 for its [X11 window resize fix](https://github.com/flutter/flutter/pull/187626). Use Flutter 3.44.8 on the other platforms. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
+
+All platforms need CMake 3.22 or later, Ninja and a C++17 toolchain. On the first build or test run, the [ech_http](https://pub.dev/packages/ech_http/versions/0.2.4) build hook downloads its platform dependencies from GitHub and verifies their SHA-256 hashes. The networking library ships with the app.
 
 For CI-equivalent Android packages, [build the three Android players](tool/android/README.md#android-播放器构建) and set the Gradle environment variables first. A build with the default media_kit player omits Shiori’s Android EGL and HLS patches.
 

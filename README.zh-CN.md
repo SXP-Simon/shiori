@@ -21,13 +21,19 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 开始使用
 
-打开[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)，按平台选择下载链接或展开 **Assets**。文件名中含有版本号，下面列出的是文件名末尾的部分。
+按设备选择下方的 v0.0.6 安装包。也可以在[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)查看所有附件。
 
-- **Android 7.0 及以上**　大多数手机选 `arm64-v8a.apk`，32 位 ARM 设备选 `armeabi-v7a.apk`，64 位 x86 设备和模拟器选 `x86_64.apk`。不确定时选 `universal.apk`。打开 APK，按系统提示允许浏览器或文件管理器安装应用。升级可直接覆盖旧版。`.apk.gz` 供应用内更新使用。
-- **Windows x64**　退出旧版，将 `windows-x64.zip` 完整解压到新文件夹，运行其中的 `shiori.exe`。请保留同目录的 DLL 和 `data` 文件夹。
-- **Linux x64**　使用兼容的 Ubuntu 或 Debian 桌面系统，下载 `linux-x64.deb`。在下载目录运行 `sudo apt install ./Shiori-v0.0.5-linux-x64.deb`，文件名以实际下载为准。安装包在 Ubuntu 24.04 构建，APT 会安装 GTK 3、`libgles2` 和 `libmpv2` 等依赖。保存 AniList 或 Bangumi 登录信息需要解锁系统密钥环，例如 GNOME Keyring。
-- **macOS**　Apple 芯片（macOS 11 及以上）选 `macos-arm64.zip`，Intel（10.15 及以上）选 `macos-x64.zip`。退出旧版，解压后将 `Shiori.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」选择「仍要打开」（若有此选项）。升级后，系统可能要求重新授权访问应用数据。
-- **iOS 与 iPadOS 13 及以上**　下载 `ios-unsigned.ipa`，按照 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签一次。指南包含 AltStore Classic、Xcode 和 xtool 的操作步骤。
+| 平台 | 下载 | 安装与升级 |
+| --- | --- | --- |
+| Android 7.0 及以上 | [ARM64（推荐）](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-arm64-v8a.apk) · [32 位 ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-x86_64.apk) · [通用包](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-universal.apk) | 大多数手机选 ARM64，不确定时选通用包。打开 APK，按提示允许安装，可覆盖旧版。 |
+| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-windows-x64.zip) | 退出旧版，完整解压到新文件夹，运行 `shiori.exe`。保留同目录的 DLL 和 `data` 文件夹。 |
+| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-linux-x64.deb) | 在兼容的 Ubuntu 或 Debian 桌面系统上，从下载目录运行 `sudo apt install ./Shiori-v0.0.6-linux-x64.deb`。 |
+| macOS | [Apple 芯片 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-macos-x64.zip) | 退出旧版，解压后将 `Shiori.app` 移到「应用程序」。 |
+| iOS 与 iPadOS 13 及以上 | [未签名 IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.6/Shiori-v0.0.6-ios-unsigned.ipa) | 按 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签。升级请沿用原账户和应用标识。 |
+
+- **Android** 的 `.apk.gz` 供应用内更新使用。手动安装请下载表中的 APK。
+- **Linux** 包在 Ubuntu 24.04 构建。APT 会安装 GTK 3、`libgles2`、`libmpv2` 等依赖。保存登录信息需解锁系统密钥环。
+- **macOS** 版使用临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」选择「仍要打开」（若有此选项）。升级后系统可能要求重新授权访问应用数据。
 
 要尝试[预发布版本](https://github.com/SXP-Simon/shiori/releases)，可在 **设置 → 版本与更新** 打开「接收预发布版本」。
 
@@ -48,7 +54,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 选择追番模式
 
-点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式**。切换后保留已有书签、播放历史和缓存。两种模式均可在 [Bangumi 预发布版](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.3) 中体验。
+点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式**。切换后保留已有书签、播放历史和缓存。
 
 | 模式 | 发现与播放 | 进度 |
 | --- | --- | --- |
@@ -56,6 +62,8 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 | 大陆追番 | 从 Bangumi 放送表、探索或离线番库选番，聚合已启用的片源 | 直接保存在本机，需要跨设备同步时再连接 Bangumi |
 
 使用大陆追番模式时，打开 **设置 → 追番与生态 → 聚合片源**，浏览 KazumiRules 或 Animeko 订阅源。核对域名后，只启用你信任且有权使用的站点。切集会优先尝试本次观看中播通的线路。查找、连接、换源和缓冲时，画面中央会显示对应的图标。
+
+两种模式访问 Bangumi 都默认使用自动连接。若资料、推荐或图片加载慢，可到 **设置 → 播放与连接 → 连接与诊断**，分别测试 Bangumi API、推荐索引和番剧封面。可先试用 **ECH**，确认可用后再保存。
 
 [查看片源、收藏同步、推荐与网络设置指南](docs/bangumi.zh-CN.md)
 
@@ -78,7 +86,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 - **以图搜番**　在搜索框左侧点图片图标，选择截图或输入公开图片直链。确认预览后点 **开始识别**，Shiori 才会将处理后的图片发送给 [trace.moe](https://trace.moe/)。点候选画面对照原图，也可以打开对应的 Bangumi 或 AniList 条目。
 - **接着上次看**　把番剧收藏进书签匣，从观看历史继续播放。点线路旁的图钉，可以为这部番固定优先播放的线路。
 - **离线观看**　在详情页点 **选集缓存** 可批量选择剧集。在播放器里点 **缓存本集** 会预选当前集和音轨。到 **书签匣 → 离线缓存** 按番剧播放、暂停下载、继续或重试。
-- **播放控制**　在 **播放线路** 中选择可用线路。原生播放器支持直连 HLS 流、离线缓存，以及拖动进度条、0.5× 至 2× 倍速、全屏、下一集、字幕轨道和样式设置。触控布局下可滑动或双击跳转，长按以 2× 播放。控制栏会随窗口宽度调整，页面和图片加载时会显示流光占位。
+- **播放控制**　在 **播放线路** 中选择可用线路。原生播放器支持直连 HLS 流、离线缓存，以及拖动进度条、0.5× 至 2× 倍速、全屏、下一集、字幕轨道和样式设置。在触屏上横滑可预览前进或后退的秒数和目标时间。短距离滑动微调，松手跳转，上滑取消。双击画面左右两侧可跳过 10 秒，长按以 2× 播放。控制栏会随窗口宽度调整，页面和图片加载时会显示流光占位。
 - **视频截图与小窗**　在原生播放器中点相机按钮，可以预览、保存或分享 PNG，可选择原画或带字幕版本。Android 8 及以上设备在系统支持且允许时会显示 **小窗播放** 按钮。
 - **外观与片源**　四套配色均支持浅色、深色和跟随系统。规则源管理支持导入和测试兼容 `KazumiRules` 的规则。
 
@@ -131,6 +139,8 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 改动 AniList 请求时，请运行[接口兼容性测试](tool/anilist/README.md)。模拟请求可在本地对照官方 GraphQL 类型和枚举校验，公开读取单独验证。
 
 Linux 桌面版使用 Flutter 3.47.9，其中包含 [X11 窗口缩放修复](https://github.com/flutter/flutter/pull/187626)。其他平台使用 Flutter 3.44.8。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
+
+各平台都需 CMake 3.22 及以上、Ninja 和 C++17 工具链。首次构建或测试时，[ech_http](https://pub.dev/packages/ech_http/versions/0.2.4) 的构建脚本会从 GitHub 下载对应平台的依赖并校验 SHA-256。网络库随安装包提供。
 
 若要复现 CI 构建的 Android 版本，请先[构建三种架构的播放器](tool/android/README.md#android-播放器构建)并设置 Gradle 环境变量。使用 media_kit 默认播放器时，构建产物将缺少 Shiori 的 Android EGL 和 HLS 补丁。
 

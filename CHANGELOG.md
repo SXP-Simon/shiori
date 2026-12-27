@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.6
+
+- Tap Shiori to switch catalogs. Both can sync with Bangumi.
+- Shiori tries ECH on slow Bangumi connections. Test the API and covers in Settings.
+- Choose KazumiRules or Animeko sources. Stalled streams can switch and resume.
+- Fine-tune playback with a swipe. See the seconds skipped and slide up to cancel.
+- Search by screenshot. Confirm before sending it to trace.moe to find the episode and time.
+- Download multiple episodes and manage each show’s downloads in Library.
+
 ## v0.0.6-pre.3
 
 - Search either catalog with a screenshot. Confirm before sending it to trace.moe to find the episode and timestamp.
