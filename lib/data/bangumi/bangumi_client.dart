@@ -129,8 +129,10 @@ class BangumiClient {
   String _username = '';
   int _epoch = 0;
   int _revision = 0;
-  CancelToken _pending = CancelToken();
-  final _public = CancelToken();
+  // A shared, long-lived Dio cancel token retains callbacks and the latest
+  // request options (including credentials). Track only in-flight requests.
+  final _active = <CancelToken, bool>{};
+  bool _disposed = false;
 
   void bind(BangumiUser? viewer, String token) {
     if (viewer != null &&
@@ -139,8 +141,9 @@ class BangumiClient {
             viewer.username.isEmpty)) {
       throw _unauthorized();
     }
-    _pending.cancel();
-    _pending = CancelToken();
+    for (final request in _active.entries.toList()) {
+      if (request.value) request.key.cancel();
+    }
     _epoch++;
     _token = viewer == null ? '' : token;
     _username = viewer?.username ?? '';
@@ -149,7 +152,11 @@ class BangumiClient {
   void dispose() {
     onUnauthorized = null;
     bind(null, '');
-    _public.cancel();
+    _disposed = true;
+    for (final cancel in _active.keys.toList()) {
+      cancel.cancel();
+    }
+    _active.clear();
     _reads.clear();
     if (_ownsDio) _dio.close(force: true);
   }
@@ -203,13 +210,14 @@ class BangumiClient {
       throw _throttled(until);
     }
     final epoch = _epoch;
-    final cancel = mine && verifying == null ? _pending : _public;
+    final bound = mine && verifying == null;
     final headers = <String, String>{
       'User-Agent': _userAgent ??= await _buildAgent(),
       'Accept': 'application/json',
       if (data != null) 'Content-Type': 'application/json',
     };
-    if (cancel.isCancelled) throw _unauthorized();
+    if (_disposed || bound && epoch != _epoch) throw _unauthorized();
+    final cancel = CancelToken();
     // Absolute URLs, no redirects (including 307/308), no inherited bearer,
     // cookies or query values from a preconfigured Dio.
     final options =
@@ -231,6 +239,7 @@ class BangumiClient {
       (k, v) => const {'authorization', 'cookie'}.contains(k.toLowerCase()),
     );
     if (token.isNotEmpty) options.headers['Authorization'] = 'Bearer $token';
+    _active[cancel] = bound;
     try {
       final response = await _dio.fetch<dynamic>(options);
       if (cancel.isCancelled) throw _unauthorized();
@@ -315,6 +324,8 @@ class BangumiClient {
         '无法连接 Bangumi，请检查网络后重试',
         'Cannot reach Bangumi. Check your connection and try again.',
       );
+    } finally {
+      _active.remove(cancel);
     }
   }
 

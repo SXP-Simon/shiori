@@ -646,4 +646,26 @@ void main() {
       expect(revoked, isFalse);
     },
   );
+
+  test(
+    'Completed requests release their cancellation handles before an account switch',
+    () async {
+      final probe = _Probe();
+      probe.client.bind(
+        const BangumiUser(id: 7, username: 'reader'),
+        'fixture-token',
+      );
+      probe.handle = (request) => request.uri.path == '/v0/me'
+          ? {'id': 7, 'username': 'reader'}
+          : _subject;
+      await probe.client.me();
+      await probe.client.me();
+      await probe.client.subject(15);
+      await probe.client.subject(15);
+      final tokens = probe.calls.map((r) => r.cancelToken!).toSet();
+      expect(tokens, hasLength(4));
+      probe.client.bind(null, '');
+      expect(tokens.where((token) => token.isCancelled), isEmpty);
+    },
+  );
 }
