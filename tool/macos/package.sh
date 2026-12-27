@@ -60,6 +60,7 @@ for arch in arm64 x86_64; do
   test -s "$check/Contents/Resources/PLAYER-LICENSES.txt"
   test -s "$check/Contents/Resources/README.md"
   for binary in "$check/Contents/MacOS/Shiori" "$frameworks/App.framework/App" \
+      "$frameworks/ech_http.framework/ech_http" \
       "$frameworks/FlutterMacOS.framework/FlutterMacOS" "$frameworks/Mpv.framework/Mpv"; do
     test "$(lipo -archs "$binary")" = "$arch"
   done

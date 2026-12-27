@@ -64,6 +64,15 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics
 
+      - name: Check CMake and Ninja for the native HTTP client
+        if: matrix.target == 'macos' || matrix.target == 'ios'
+        run: |
+          set -euo pipefail
+          for tool in cmake ninja; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+            "$tool" --version
+          done
+
       - name: Build the Linux bundle, install the DEB and check its window
         if: matrix.target == 'linux'
         run: |
@@ -75,7 +84,7 @@ jobs:
           desktop-file-validate linux/resources/*.desktop
           tool/linux/pub_get.sh
           # Run request isolation and download regressions on the Linux-only Dart SDK.
-          flutter test --no-pub --reporter expanded test/bangumi_client_test.dart test/subscription_download_test.dart
+          flutter test --no-pub --reporter expanded test/bangumi_client_test.dart test/bangumi_route_test.dart test/subscription_download_test.dart
           flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
           tool/linux/package_deb.sh "$TAG" build/linux/x64/release/bundle dist
           deb="./dist/Shiori-$TAG-linux-x64.deb"

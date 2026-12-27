@@ -171,6 +171,7 @@ tasks.configureEach {
             releaseTools.workers.await()
             val libraries =
                 outputs.files.asFileTree.matching {
+                    include("**/arm64-v8a/libech_http.so")
                     if (patchedMpv.any { it.first == "arm" }) include("**/armeabi-v7a/libmpv.so")
                     for (abi in listOf("arm64-v8a", "x86_64")) {
                         include(

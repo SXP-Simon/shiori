@@ -35,7 +35,7 @@ xcrun lipo "$app/$executable" -verify_arch arm64
 xcrun vtool -show-build "$app/$executable" | grep -E 'platform[[:space:]]+IOS$'
 
 # These framework names match the vendored iOS video-default build in media_kit.
-for framework in App Flutter Mpv Avcodec Avformat Avutil Avfilter Swscale Swresample Ass \
+for framework in App Flutter ech_http Mpv Avcodec Avformat Avutil Avfilter Swscale Swresample Ass \
     Dav1d Freetype Fribidi Harfbuzz Png16 Mbedcrypto Mbedtls Mbedx509 Uchardet Xml2; do
   xcrun lipo "$app/Frameworks/$framework.framework/$framework" -verify_arch arm64
 done

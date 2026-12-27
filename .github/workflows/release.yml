@@ -81,7 +81,8 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;25.2.9519653'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'ndk;25.2.9519653' 'ndk;28.2.13676358' 'cmake;3.22.1'
           cache="$RUNNER_TEMP/mpv-inputs"
           output="$RUNNER_TEMP/shiori-mpv"
           tools="$ANDROID_HOME/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -234,13 +235,14 @@ jobs:
           # The APKs must contain the same libraries that were checked before
           # signing, regardless of single-ABI vs universal ZIP compression.
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            for lib in libflutter libapp libmpv libmediakitandroidhelper libdartjni libdatastore_shared_counter; do
+            for lib in libflutter libapp libech_http libmpv libmediakitandroidhelper libdartjni libdatastore_shared_counter; do
               entry="lib/$abi/$lib.so"
               unzip -p "dist/Shiori-$TAG-$abi.apk" "$entry" > "$RUNNER_TEMP/checked.so"
               unzip -p "dist/Shiori-$TAG-universal.apk" "$entry" | cmp - "$RUNNER_TEMP/checked.so"
               # Also catch an AGP task rename that skips both transformations.
               case "$abi/$lib" in
                 arm64-v8a/libflutter) expected=87aff410a049705d942ccac4f501dc7590d09637382ed746ff1415cf6bf0a799 ;;
+                arm64-v8a/libech_http) expected=9768deebba28736172201bfd7d75657ff10b36cda2060c7d588bd800ca2f28af ;;
                 arm64-v8a/libmediakitandroidhelper) expected=a2abc0e1e46b301beae29354422a94d5ac7aa365169fa9e9cafde474d5d1e985 ;;
                 x86_64/libflutter) expected=03b9ae377d4361003739ec3c3ff0428250b226dc2a26ae2f4cbd7c9df71e63a0 ;;
                 x86_64/libmediakitandroidhelper) expected=1ac7981e0a15ca52ac498ea917f04e470f3cc2567d2a9785453c6986fa384e0a ;;
@@ -487,7 +489,7 @@ jobs:
           flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true "--split-debug-info=$symbols"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bundle = 'build\windows\x64\runner\Release'
-          foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
+          foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'ech_http.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
             if (!(Test-Path "$bundle\$file")) { throw "Missing $file" }
           }
           $info = (Get-Item "$bundle\shiori.exe").VersionInfo

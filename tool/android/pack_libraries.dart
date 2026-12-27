@@ -24,6 +24,9 @@ const _fixedX64 =
 
 // Each original ELF64 SHA-256 maps to its independently checked APS2 result.
 const _verified = {
+  // ech_http 0.2.4, arm64-v8a, NDK 28.2.13676358.
+  'f3b5266da139896dd237f08f6a5df24a505c3b422ace0d4c2ffaf23752073532':
+      '9768deebba28736172201bfd7d75657ff10b36cda2060c7d588bd800ca2f28af',
   // Flutter 3.44.8, NDK 28.2.13676358 and media_kit_libs_android_video 1.3.8.
   // arm64-v8a: libflutter, libmpv, libmediakitandroidhelper.
   'ac977ad375350cf07a9cb88b60530f2e035423eb22932af48c60426d5010ac20':

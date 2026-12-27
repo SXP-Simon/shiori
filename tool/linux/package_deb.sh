@@ -22,7 +22,7 @@ fi
 
 if [[ "$(dpkg --print-architecture)" != amd64 || ! -x "$bundle/shiori" ||
       ! -f "$bundle/lib/libapp.so" || ! -f "$bundle/lib/libflutter_linux_gtk.so" ||
-      ! -d "$bundle/data/flutter_assets" ]]; then
+      ! -f "$bundle/lib/libech_http.so" || ! -d "$bundle/data/flutter_assets" ]]; then
   echo "Build the x64 Flutter release bundle before packaging." >&2
   exit 2
 fi

@@ -32,7 +32,7 @@ jobs:
           flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true "--split-debug-info=$symbols"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bundle = 'build\windows\x64\runner\Release'
-          foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
+          foreach ($file in 'shiori.exe', 'flutter_windows.dll', 'ech_http.dll', 'libmpv-2.dll', 'data\app.so', 'data\flutter_assets\FontManifest.json') {
             if (!(Test-Path "$bundle\$file")) { throw "Missing $file" }
           }
           $version = ((Select-String -Path pubspec.yaml -Pattern '^version:').Line -split '\s+')[1]
