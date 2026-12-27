@@ -336,17 +336,20 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     text: widget.controller.network.address,
   );
   late final _selected = <NetworkService>{
-    if (widget.controller.network.address.isEmpty)
-      ...NetworkService.values
-    else
+    if (widget.controller.network.address.isEmpty) ...{
+      NetworkService.aniList,
+      NetworkService.nineAnime,
+    } else
       ...widget.controller.network.services,
   };
+  final _scroll = ScrollController();
   final _results = <WatchProbe, ProbeResult>{};
   final _pending = <WatchProbe>{};
   bool _changed = false, _failed = false, _saving = false;
 
   @override
   void dispose() {
+    _scroll.dispose();
     _address.dispose();
     super.dispose();
   }
@@ -384,10 +387,30 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     }
   }
 
-  Future<void> _run(WatchProbe p) async {
+  void _testAll(WatchNetwork network) {
+    FocusScope.of(context).unfocus();
+    if (_scroll.hasClients && _scroll.offset > 0) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(0);
+      } else {
+        unawaited(
+          _scroll.animateTo(
+            0,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOut,
+          ),
+        );
+      }
+    }
+    for (final probe in WatchProbe.values) {
+      unawaited(_run(probe, network));
+    }
+  }
+
+  Future<void> _run(WatchProbe p, WatchNetwork network) async {
     if (!_pending.add(p)) return;
     setState(() => _results.remove(p));
-    final result = await p.check(widget.controller.network);
+    final result = await p.check(network);
     if (!mounted) return;
     setState(() {
       _results[p] = result;
@@ -415,10 +438,15 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
   @override
   Widget build(BuildContext context) {
     final ready = _pending.isEmpty && !_saving;
-    final checkable = !_changed && !_saving;
-    final network = widget.controller.network;
+    final parsed = WatchNetwork.parse(_address.text);
+    final invalid = _changed && parsed == null;
+    final noServices = _address.text.trim().isNotEmpty && _selected.isEmpty;
+    final checkable = !_saving && !invalid && !noServices;
+    // A trial must never reconfigure the active account or player transports.
+    final network = _changed && checkable
+        ? (WatchNetwork()..configure(parsed!, _selected))
+        : widget.controller.network;
     final theme = Theme.of(context);
-    final invalid = _changed && WatchNetwork.parse(_address.text) == null;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('连接与诊断', 'Connections'))),
       body: SafeArea(
@@ -426,11 +454,14 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: ListView(
+              controller: _scroll,
               padding: const EdgeInsets.all(18),
               children: [
                 PrismGroupedCard(
                   header: PrismSectionHeader(
-                    title: context.tr('服务检测', 'Check services'),
+                    title: _changed && checkable
+                        ? context.tr('测试中使用未保存的设置', 'Testing unsaved settings')
+                        : context.tr('服务检测', 'Check services'),
                     icon: Icons.network_check_rounded,
                   ),
                   children: [
@@ -444,7 +475,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                           if (_results[p] case final r?) _label(r),
                         ].join(' · '),
                         onTap: checkable && !_pending.contains(p)
-                            ? () => _run(p)
+                            ? () => _run(p, network)
                             : null,
                         trailing: _pending.contains(p)
                             ? const SizedBox.square(
@@ -474,11 +505,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   alignment: Alignment.centerRight,
                   child: TextButton.icon(
                     onPressed: checkable && ready
-                        ? () {
-                            for (final p in WatchProbe.values) {
-                              unawaited(_run(p));
-                            }
-                          }
+                        ? () => _testAll(network)
                         : null,
                     icon: const Icon(Icons.network_ping_rounded),
                     label: Text(context.tr('检测全部', 'Test all')),
@@ -557,14 +584,28 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   ),
                   style: theme.textTheme.bodySmall,
                 ),
+                if (noServices)
+                  Text(
+                    context.tr(
+                      '选择至少一项服务，或清空地址恢复默认连接。',
+                      'Select a service or clear the address to restore defaults.',
+                    ),
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
                 if (_failed)
                   Text(
                     context.tr('保存失败，请重试', 'Could not save. Try again.'),
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
                 const SizedBox(height: 18),
+                if (_changed && checkable)
+                  OutlinedButton.icon(
+                    onPressed: ready ? () => _testAll(network) : null,
+                    icon: const Icon(Icons.network_check_rounded),
+                    label: Text(context.tr('试用新设置，不保存', 'Test without saving')),
+                  ),
                 FilledButton(
-                  onPressed: ready && _changed && !invalid ? _save : null,
+                  onPressed: ready && _changed && checkable ? _save : null,
                   child: Text(context.tr('保存连接设置', 'Save connection settings')),
                 ),
               ],

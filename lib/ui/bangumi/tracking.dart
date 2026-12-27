@@ -265,8 +265,8 @@ class _TrackingState extends State<_TrackingSheet> {
           if (subject.type == 2 && entry != null && entry.progress > 0)
             Text(
               context.tr(
-                '已看 ${entry.progress} 集',
-                '${entry.progress} episodes watched',
+                '标记进度 ${entry.progress} 集',
+                'Episode progress: ${entry.progress}',
               ),
               style: text.labelMedium,
             ),

@@ -11,6 +11,7 @@ import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/picks.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
+import 'package:shiori/ui/bangumi/up_next.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 enum _Pane { library, discover, favorites, stats, account }
@@ -351,6 +352,19 @@ class _LibraryState extends State<_Library> {
                     ),
                   ),
                 ),
+                if (type == 2 &&
+                    session
+                        .entriesFor(2)
+                        .any((e) => e.status == BangumiStatus.watching))
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: () =>
+                          pushBgm<void>(context, BgmUpNextPage(app: app)),
+                      icon: const Icon(Icons.subscriptions_outlined),
+                      label: Text(context.tr('追番更新', 'Up next')),
+                    ),
+                  ),
                 if (session.viewer == null)
                   BgmMessage(
                     context.tr(
@@ -538,7 +552,7 @@ class _Statistics extends StatelessWidget {
           children: [
             for (final row in [
               (context.tr('收藏数', 'Titles'), '${entries.length}'),
-              (context.tr('动画集数', 'Anime episodes'), '$episodes'),
+              (context.tr('标记集数', 'Episodes marked'), '$episodes'),
               (context.tr('平均分', 'Mean score'), mean),
             ])
               NouveauVineCard(

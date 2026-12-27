@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/data/bangumi_discovery.dart';
@@ -15,6 +16,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/main.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
@@ -527,6 +529,52 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('Connections preview stays isolated from the app until saved', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t, size: const Size(495, 1580));
+    final app = f.app;
+    await t.pumpWidget(f.host(ConnectionSettings(controller: app)));
+    await _frames(t);
+    await t.enterText(find.byType(TextField), 'user:pass@host:3128');
+    await _frames(t);
+    expect(find.text('Test without saving'), findsNothing);
+    await t.enterText(find.byType(TextField), 'localhost:3128');
+    await _frames(t);
+    expect(find.text('Test without saving'), findsOneWidget);
+    expect(find.text('Testing unsaved settings'), findsOneWidget);
+    PackageInfo.setMockInitialValues(
+      appName: 'Shiori',
+      packageName: 'io.shiori.nouveau.shiori',
+      version: '0.0.6',
+      buildNumber: '9',
+      buildSignature: '',
+    );
+    await _tap(t, find.text('Test without saving'));
+    // Flutter's test HTTP client rejects every request. No saved proxy or
+    // credential should change when a user tries a draft, even on failure.
+    await _frames(t);
+    expect(find.textContaining('Proxy · Unavailable'), findsNWidgets(2));
+    expect(find.textContaining('Default · Unavailable'), findsNWidgets(2));
+    expect(app.network.address, isEmpty);
+    await _tap(t, find.text('AniList'));
+    await _tap(t, find.text('9anime, native playback and downloads'));
+    expect(find.text('Test without saving'), findsNothing);
+    expect(find.textContaining('Select a service'), findsOneWidget);
+    await _tap(t, find.text('AniList'));
+    await _tap(t, find.text('Save connection settings'));
+    expect(app.network.address, 'localhost:3128');
+    expect(app.network.services, {NetworkService.aniList});
+    expect(app.network.routed(WatchProbe.bangumi.uri), isFalse);
+    expect(app.network.routed(WatchProbe.aniList.uri), isTrue);
+    await _tap(t, find.byTooltip('Reset'));
+    expect(app.network.address, 'localhost:3128');
+    await _tap(t, find.text('Save connection settings'));
+    expect(app.network.address, isEmpty);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('Offline search, tag filters, direct ID and secret rejection', (
     t,
