@@ -376,18 +376,67 @@ def _check_pip_motion(adb, shell, output):
     raise RuntimeError("Failed to enter system picture-in-picture")
 
 
-def _check_player_actions(adb, shell, tap, output, stack):
+def _check_brightness_and_back(adb, shell, output):
+    """Swipe both ways during VP9 playback, then leave the player."""
+    bars, width, y = _stripes((output / "progress.png").read_bytes(), cmy=False)
+    if not bars:
+        raise RuntimeError("No VP9 picture for brightness test")
+    setting = "settings get system screen_brightness"
+    system = shell(setting)
+    readings = {"system": system}
+
+    def expect(stage, previous=None):
+        # Both Android 11 and 15 omit sbrt from LayoutParams at the system
+        # default. A missing activity must not count as a successful reset.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            window = shell(f"dumpsys window {PACKAGE}")
+            if f"package={PACKAGE} " in window and "mAttrs=" in window:
+                match = re.search(r"mAttrs=.*?\bsbrt=([\d.]+)", window)
+                level = float(match.group(1)) if match else None
+                readings[stage] = level
+                if previous is None and level is None:
+                    return
+                if previous is not None and level is not None:
+                    change = level - previous if stage == "up" else previous - level
+                    if change >= 0.01:
+                        return level
+            time.sleep(0.15)
+        raise RuntimeError(f"Unexpected window brightness at {stage}: {readings}")
+
+    expect("before")
+    # Start away from the nearest limit, including a fully lit emulator.
+    level = (128 if system == "null" else int(system)) / 255
+    step = width // 5 if level >= 0.5 else -(width // 5)
+    x = width // 6
+    for dy in (step, -step):
+        stage = "down" if dy > 0 else "up"
+        shell(f"input swipe {x} {y} {x} {y + dy} 600")
+        level = expect(stage, level)
+        (output / f"brightness-{stage}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        if shell(setting) != system:
+            raise RuntimeError("Player changed global screen brightness")
+    shell("input keyevent KEYCODE_BACK")
+    expect("restored")
+    if shell(setting) != system:
+        raise RuntimeError("Leaving the player changed global screen brightness")
+    (output / "brightness.json").write_text(json.dumps(readings, indent=2) + "\n")
+    print("Verified player window brightness", readings, flush=True)
+
+
+def _check_player_actions(adb, shell, tap, output, stack, *, density, more_button):
     # Use the actual video rectangle, including the device's status-bar
     # inset. The HUD auto-hides faster than an accessibility dump on ARM.
     png = (output / "AV1/progress.png").read_bytes()
     bars, width, y = _stripes(png, cmy=True)
     if not bars:
         raise RuntimeError("No AV1 picture for player action tests")
-    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
     top = round(y - width * 9 / 32 + 22 * density)
 
     def press_action(offset):
-        x = width - round(offset * density)
+        # The More button is the new rightmost action. Keep the original
+        # offsets when testing archived APKs without this button.
+        x = width - round((offset + (44 if more_button else 0)) * density)
         shell(f"input tap {width // 2} {y}; sleep 0.65; input tap {x} {top}")
 
     folder = "/sdcard/Pictures/Shiori"
@@ -480,9 +529,11 @@ def check_playback(serial: str, output: Path):
     token = "shiori-test-" + secrets.token_hex(6)
     remote = f"{DATA}/app_flutter/shiori_downloads/{token}"
     dump = f"/data/local/tmp/{token}.xml"
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
 
-    def tap(stage, *labels, required=(), dark=None, snapshot=False):
+    def tap(stage, *labels, required=(), dark=None, snapshot=False, scroll=None):
         deadline = time.monotonic() + 45
+        swipes = 0
         while time.monotonic() < deadline:
             xml = shell(
                 f"rm -f {dump}; uiautomator dump {dump} >/dev/null 2>&1; "
@@ -491,7 +542,22 @@ def check_playback(serial: str, output: Path):
             if xml.startswith("<"):
                 (output / f"{stage}.xml").write_text(xml + "\n")
                 bounds = _bounds(xml, labels)
-                if bounds and (not required or _bounds(xml, required)):
+                ready = bounds and (not required or _bounds(xml, required))
+                if scroll and (dock := _bounds(xml, ("Settings", "设置"))):
+                    # The floating dock can cover the appearance controls
+                    # even while Flutter exposes them to accessibility.
+                    safe_bottom = (dock[1] + dock[3]) // 2 - 44 * density
+                    if scroll == "down" and bounds and (bounds[1] + bounds[3]) // 2 >= safe_bottom:
+                        ready = False
+                    if not ready and swipes < 4:
+                        x, height = dock[0] // 2, dock[1]
+                        start, end = height * 3 // 4, height // 3
+                        if scroll == "up":
+                            start, end = end, start
+                        shell(f"input swipe {x} {start} {x} {end} 500")
+                        swipes += 1
+                        continue
+                if ready:
                     if dark is not None:
                         # Wait out any in-flight palette transition. The status and
                         # navigation bars alone cannot change the majority of pixels.
@@ -539,6 +605,7 @@ def check_playback(serial: str, output: Path):
         if not version:
             raise RuntimeError("Unknown installed version code")
         code = int(version.group(1))
+        new_controls = code >= 100000
         _fixture(folder, token, remote, bangumi=code >= 90000)
         if shell("id -u") != "0":
             adb("root")
@@ -584,7 +651,9 @@ def check_playback(serial: str, output: Path):
                     # The app seeks to the previous position when switching tracks.
                     start = tap("theater", "Dub", "DUB", "DUB 配音")
                 else:
-                    if not clip.hls:
+                    if new_controls and clip.name == "AV1":
+                        _check_brightness_and_back(adb, shell, output / "VP9")
+                    elif not clip.hls:
                         shell("input keyevent KEYCODE_BACK")
                     start = tap(f"offline-{clip.name}", clip.name)
                     position = 0
@@ -600,16 +669,18 @@ def check_playback(serial: str, output: Path):
 
             # The workflow also accepts archived APKs without these actions.
             if code >= 60000:
-                _check_player_actions(adb, shell, tap, output, stack)
+                _check_player_actions(
+                    adb, shell, tap, output, stack, density=density, more_button=new_controls
+                )
 
             # Use the same release UI, including persistence across process death.
             # Keep these preference changes out of all cold-start measurements.
             launch = f"am start -S -W -n {PACKAGE}/.MainActivity"
             shell(launch)
             tap("en-home", "Settings", dark=False)
-            tap("en-settings", "简体中文", required=("Language",), dark=False)
-            tap("zh-settings", "深色", required=("界面语言",), dark=False)
-            tap("dark-settings", "放送表", required=("偏好设置",), dark=True)
+            tap("en-settings", "简体中文", required=("Language",), dark=False, scroll="down")
+            tap("zh-settings", "深色", required=("界面语言",), dark=False, scroll="down")
+            tap("dark-settings", "放送表", required=("偏好设置",), dark=True, scroll="up")
             tap("dark-schedule", "AniList", required=("每日放送表",), dark=True)
             tap("dark-anilist", "书签匣", required=("发现", "同步"), dark=True)
             tap("dark-library", "首页", required=("离线缓存",), dark=True)
@@ -625,6 +696,7 @@ def check_playback(serial: str, output: Path):
             # A visible first frame does not imply the audio clock is running.
             for name, command in {
                 "logcat": "logcat -d -t 4000",
+                "window": f"dumpsys window {PACKAGE}",
                 "audio": "dumpsys media.audio_flinger",
                 "policy": "dumpsys media.audio_policy",
                 "codecs": "dumpsys media.codec",
