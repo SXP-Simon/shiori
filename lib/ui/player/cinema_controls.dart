@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
@@ -198,7 +199,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                 ),
               );
         final actions = <Widget>[
-          if (moveVolume) const MaterialDesktopVolumeButton(sliderWidth: 40),
+          if (moveVolume) _DesktopVolume(widget.player, width: 40),
           skip,
           if (moveNext) widget.next,
           if (widget.sources != null && isFullscreen(context))
@@ -258,7 +259,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                   : const MaterialPositionIndicator(style: time),
               leading: [
                 if (desktop) const MaterialDesktopPlayOrPauseButton(),
-                if (desktop && !moveVolume) const MaterialDesktopVolumeButton(),
+                if (desktop && !moveVolume) _DesktopVolume(widget.player),
               ],
               trailing: [
                 if (widget.onEpisodes != null)
@@ -527,6 +528,111 @@ class _CinemaControlsState extends State<CinemaControls> {
       },
     ),
   );
+}
+
+// media_kit removes the volume button when its bars fade. Keep the gain on
+// the player so unmuting after a fade, resize or fullscreen switch is safe.
+class _DesktopVolume extends StatefulWidget {
+  const _DesktopVolume(this.player, {this.width = 52});
+
+  final Player player;
+  final double width;
+
+  @override
+  State<_DesktopVolume> createState() => _DesktopVolumeState();
+}
+
+class _DesktopVolumeState extends State<_DesktopVolume> {
+  static final _beforeMute = Expando<double>();
+  bool _hover = false;
+
+  void _set(double value) {
+    final player = widget.player;
+    final level = value.clamp(0.0, 100.0);
+    if (level == 0 && player.state.volume > 0) {
+      _beforeMute[player] = player.state.volume;
+    }
+    unawaited(player.setVolume(level).catchError((_) {}));
+  }
+
+  Widget _slider(double level) => SizedBox(
+    width: widget.width + 18,
+    child: SliderTheme(
+      data: const SliderThemeData(
+        trackHeight: 1.2,
+        activeTrackColor: Colors.white,
+        inactiveTrackColor: Colors.white24,
+        thumbColor: Colors.white,
+        thumbShape: RoundSliderThumbShape(
+          enabledThumbRadius: 6,
+          elevation: 0,
+          pressedElevation: 0,
+        ),
+      ),
+      child: Slider(
+        padding: const EdgeInsets.only(left: 6, right: 18),
+        value: level,
+        max: 100,
+        onChanged: _set,
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final player = widget.player;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 150);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+            _set(player.state.volume - event.scrollDelta.dy.sign * 5);
+          }
+        },
+        child: StreamBuilder<double>(
+          stream: player.stream.volume,
+          initialData: player.state.volume,
+          builder: (_, snapshot) {
+            final level = snapshot.requireData.clamp(0.0, 100.0);
+            final icon = switch (level) {
+              0 => Icons.volume_off,
+              < 50 => Icons.volume_down,
+              _ => Icons.volume_up,
+            };
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: level == 0
+                      ? context.tr('取消静音', 'Unmute')
+                      : context.tr('静音', 'Mute'),
+                  color: Colors.white,
+                  iconSize: 22,
+                  icon: AnimatedSwitcher(
+                    duration: duration,
+                    child: Icon(icon, key: ValueKey(icon)),
+                  ),
+                  onPressed: () =>
+                      _set(level == 0 ? _beforeMute[player] ?? 100 : 0),
+                ),
+                const SizedBox(width: 12),
+                AnimatedSize(
+                  alignment: Alignment.centerLeft,
+                  duration: duration,
+                  child: _hover ? _slider(level) : const SizedBox.shrink(),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 class _SpeedHold extends StatefulWidget {

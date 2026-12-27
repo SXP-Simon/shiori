@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,7 @@ class _Player extends PlatformPlayer {
   Future<void> setVolume(double volume) async {
     gains.add(volume);
     state = state.copyWith(volume: volume);
+    volumeController.add(volume);
   }
 
   @override
@@ -137,6 +139,75 @@ void main() {
     );
     expect(dimmer, findsNothing);
     expect(rig.controls.visualDimOpacity, 0);
+    await _settle(tester);
+  });
+
+  for (final scenario in ['resize', 'hide']) {
+    testWidgets(
+      'desktop unmute restores the previous volume after a HUD $scenario',
+      (tester) async {
+        final rig = await _mount(tester, platform: TargetPlatform.linux);
+        await rig.backend.setVolume(24);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(120, 130));
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(const Offset(140, 160));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byIcon(Icons.volume_down));
+        await tester.pump();
+        expect(rig.backend.state.volume, 0);
+        if (scenario == 'resize') {
+          await tester.binding.setSurfaceSize(const Size(460, 620));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+        } else {
+          await tester.pump(const Duration(seconds: 4));
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(find.byIcon(Icons.volume_off), findsNothing);
+          await mouse.moveTo(const Offset(150, 160));
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byIcon(Icons.volume_off));
+        await tester.pump();
+        expect(rig.backend.gains, [24, 0, 24]);
+        await _settle(tester);
+      },
+    );
+  }
+
+  testWidgets('desktop volume slider and wheel take over from mute', (
+    tester,
+  ) async {
+    final rig = await _mount(tester, platform: TargetPlatform.windows);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(120, 130));
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(const Offset(140, 160));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byIcon(Icons.volume_up));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final button = tester.getCenter(find.byIcon(Icons.volume_off));
+    await mouse.moveTo(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(32);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.sendEventToBinding(
+      PointerScrollEvent(position: button, scrollDelta: const Offset(0, -5)),
+    );
+    await tester.pump();
+    expect(rig.backend.state.volume, 37);
+    await tester.tap(find.byIcon(Icons.volume_down));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byIcon(Icons.volume_off));
+    await tester.pump();
+    expect(rig.backend.gains, [0, 32, 37, 0, 37]);
     await _settle(tester);
   });
 
