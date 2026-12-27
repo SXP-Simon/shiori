@@ -407,7 +407,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   static const _autoNextKey = 'shiori_autoplay_next_v1';
   SourceIssue? _legacyIssue;
   CancelToken? _resolvingRoad;
-  Future<void>? _stoppingGateway;
+  Future<void>? _stoppingNative;
   ({SourceIssue issue, bool startup})? _gatewayIssue;
   Timer? _priorityTimer;
   Timer? _errorTimer;
@@ -427,6 +427,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   // Player state
   Duration _position = Duration.zero;
+  bool _episodeHasPlayed = false;
   Duration _duration = Duration.zero;
   double _playbackRate = 1.0;
   bool _subtitlesEnabled = true;
@@ -758,27 +759,22 @@ class _TheaterScreenState extends State<TheaterScreen> {
     // Let libavformat stop first. Closing the loopback socket while the
     // demuxer is reading ahead triggers retries on the item being replaced.
     // A hung decoder must never prevent cancellation.
-    final stopping = _player
-        .stop()
-        .timeout(const Duration(milliseconds: 350))
-        .catchError((_) {});
-    _stoppingGateway = stopping;
-    unawaited(
-      stopping.whenComplete(() {
-        token.cancel();
-        if (identical(_stoppingGateway, stopping)) _stoppingGateway = null;
-      }),
-    );
+    unawaited(_stopNativePlayback(gateway: true).whenComplete(token.cancel));
   }
 
-  Future<void> _stopNativePlayback() async {
-    // A previous decoder can be slow to stop. Never count cleanup time as
-    // a failure of the new selection before it has even been opened.
-    try {
-      await (_stoppingGateway ?? _player.stop()).timeout(
-        const Duration(seconds: 3),
-      );
-    } catch (_) {}
+  Future<void> _stopNativePlayback({bool gateway = false}) {
+    // Stop once. The new page, playlist or subscription can resolve in
+    // parallel, but touching the decoder must wait for the previous stop.
+    return _stoppingNative ??= Future<void>.sync(() => _player.stop())
+        .timeout(
+          gateway
+              ? const Duration(milliseconds: 350)
+              : const Duration(seconds: 3),
+        )
+        .catchError((_) {})
+        .whenComplete(() {
+          _stoppingNative = null;
+        });
   }
 
   void _closeWebView() {
@@ -1085,7 +1081,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
       rate: rate,
     );
     // Live sources without duration must not wait for VOD metadata.
-    if (attempt.motion.started) _finishStartCheck(true);
+    if (attempt.motion.started) {
+      _episodeHasPlayed = true;
+      _finishStartCheck(true);
+    }
     if (confirmed) {
       // Web and live streams may never emit a finite native duration. After
       // sustained playback the new clock supersedes the old resume target.
@@ -1451,6 +1450,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
         direct: _duration > _position + const Duration(seconds: 4),
       );
     }
+    // A seek all the way back to zero supersedes any persisted timestamp.
+    // Preserve this across retries, including when the first new line fails.
+    if (_episodeHasPlayed) return null;
     final previous =
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
     if (previous == null ||
@@ -1503,7 +1505,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _syncControlNotifiers();
     _sourceChanged();
 
-    await _stopNativePlayback();
+    unawaited(_stopNativePlayback());
 
     if (!mounted || token != _resolveToken) return;
     if (_subscriptionOnly) {
@@ -1962,10 +1964,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sourceChanged();
 
     try {
-      if (manual) {
-        await _stopNativePlayback();
-        if (!_isCurrentMedia(generation)) return;
-      }
+      if (manual) unawaited(_stopNativePlayback());
       switch (option.mode) {
         case _PlaybackMode.localFile:
           await _openLocalCachedTask(option.cachedTask!, generation);
@@ -2127,6 +2126,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     int generation, {
     Duration timeout = PlaybackWatchdog.initialWait,
   }) async {
+    if (_stoppingNative case final stop?) await stop;
     if (!_isCurrentMedia(generation)) return false;
     final option = _selected;
     if (option == null) return false;
@@ -2582,7 +2582,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         !_isCurrentMedia(generation)) {
       return;
     }
-    await _stopNativePlayback();
+    if (_stoppingNative case final stop?) await stop;
 
     if (!_isCurrentMedia(generation)) return;
     final controller = Platform.isIOS || Platform.isMacOS
@@ -3015,6 +3015,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (_detail == null) _aniListMatch.clear();
       _localEpisodeNumber = null;
       _currentWatchUrl = watchUrl;
+      _episodeHasPlayed = false;
       _pendingResume = null;
       _audioChoice = _captionChoice = null;
       _nextSyncAttempt = null;

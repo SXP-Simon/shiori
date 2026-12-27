@@ -53,6 +53,8 @@ class _Backend extends Fake implements NativePlayer {
 
   final opened = <String>[];
   Completer<void>? opening;
+  Completer<void>? stopping;
+  int stops = 0;
   final requestHeaders = <Map<String, String>?>[];
   bool rejectProxy = false;
   bool video = true;
@@ -101,6 +103,8 @@ class _Backend extends Fake implements NativePlayer {
     bool synchronized = true,
     bool notify = true,
   }) async {
+    stops++;
+    if (stopping case final pending?) await pending.future;
     state = state.copyWith(playing: false);
     _events.playing(false);
   }
@@ -1287,6 +1291,51 @@ void main() {
     app.backend.buffer(false);
     await app.drain();
     expect(status, findsNothing);
+  });
+
+  testWidgets(
+    'prepare a manual replacement while the decoder stops, but never open it early',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      const position = Duration(milliseconds: 37650);
+      app.backend.tick(position);
+      final picker = await app.sources();
+      final before = app.backend.stops;
+      final stop = app.backend.stopping = Completer<void>();
+      picker.items[1].onPlay!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(app.backend.stops, before + 1);
+      expect(app.backend.opened, hasLength(1));
+      stop.complete();
+      await app.drain();
+      expect(app.backend.opened.last, endsWith('B1.m3u8'));
+      expect(app.backend.starts, const [null, position]);
+      expect(app.backend.stops, before + 1);
+    },
+  );
+
+  testWidgets('a deliberate seek to zero is retained across a manual handoff', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend.tick(const Duration(seconds: 51));
+    await app.drain();
+    await tester.pump(const Duration(seconds: 6));
+    await app.backend.seek(Duration.zero);
+    await app.drain();
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    app.backend._events.duration(app.backend.length);
+    await app.drain();
+    expect(app.backend.opened.last, endsWith('B1.m3u8'));
+    expect(app.backend.starts, [null, null]);
+    expect(app.backend.seeks, [Duration.zero]);
   });
 
   testWidgets('only the current episode inherits a precise manual handoff', (
