@@ -8,10 +8,24 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+
+class BgmGroupsTile extends StatelessWidget {
+  const BgmGroupsTile({super.key, required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: const Icon(Icons.groups_outlined),
+    title: Text(context.tr('公开小组', 'Public groups')),
+    trailing: const Icon(Icons.chevron_right_rounded),
+    onTap: () => pushBgm<void>(context, BgmGroupsPage(controller: controller)),
+  );
+}
 
 Future<void> openBangumiSearch(
   BuildContext context,
@@ -422,6 +436,11 @@ class _BgmBrowseState extends State<BgmBrowse> {
         ? ListView(
             children: [
               ...controls,
+              if (type == _user)
+                Padding(
+                  padding: gap,
+                  child: BgmGroupsTile(controller: app),
+                ),
               Padding(
                 padding: bgmPadding(context),
                 child: BgmMessage(

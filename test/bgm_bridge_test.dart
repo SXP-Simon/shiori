@@ -190,6 +190,14 @@ void main() {
           262897,
         );
         expect(BangumiLink.fromText('$host/person/12')?.page, 'person');
+        expect(BangumiLink.fromText('$host/group/test_a-1')?.key, 'test_a-1');
+        final topic = BangumiLink.parse('https://$host/group/topic/21');
+        expect(topic?.page, 'groupTopic');
+        expect(topic?.siteUrl, 'https://bgm.tv/group/topic/21');
+        expect(
+          BangumiLink.parse('shiori://bangumi/group/topic/21')?.path,
+          topic?.path,
+        );
         expect(
           BangumiLink.parse('https://$host/subject/topic/1')?.page,
           'topic',
@@ -209,6 +217,10 @@ void main() {
         'https://bgm.tv/subject/1#token=secret',
         'access%5ftoken%3Dsecret https://bgm.tv/user/a',
         'https://bgm.tv/oauth/authorize',
+        'https://bgm.tv/group/topic/',
+        'https://bgm.tv/group/topic/01',
+        'https://bgm.tv/group/evil?secret=key',
+        'https://bgm.tv/group/-/topics',
       ]) {
         expect(BangumiLink.fromText(v), isNull, reason: v);
       }
@@ -226,6 +238,10 @@ void main() {
         playbackEpisodes(show.id, [ep, wrong, special, dup, recap]),
         isEmpty,
       );
+      const reused = BangumiEpisode(id: 444, subjectId: 262897, ep: 3);
+      expect(playbackEpisodes(show.id, [ep, ep]), {2: ep});
+      expect(playbackEpisodes(show.id, [ep, reused]), isEmpty);
+      expect(playbackEpisodes(show.id, [reused, dup, ep]), isEmpty);
       final detail = show.playback([ep, special], sourceNumbers: [5]);
       expect(detail.slug, 'bgm:262897');
       expect(bangumiWatch(detail.episodes.first.watchUrl), (

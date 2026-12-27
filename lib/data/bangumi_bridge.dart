@@ -46,6 +46,7 @@ class BangumiLink {
   int get id => int.tryParse(key) ?? 0;
   String get path => switch (page) {
     'topic' => '/subject/topic/$key',
+    'groupTopic' => '/group/topic/$key',
     _ => '/$page/$key',
   };
   String get siteUrl => 'https://bgm.tv$path';
@@ -59,6 +60,7 @@ class BangumiLink {
     caseSensitive: false,
   );
   static final _identifier = RegExp(r'^[A-Za-z0-9_]{1,64}$');
+  static final _group = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$');
   static final _sensitive = RegExp(
     r'(?:^|[?&#:\s])(?:access_token|refresh_token|id_token|code|auth_token|token|token_type|secret|client_secret|oauth_token)\s*=|(?:^|\s)bearer\s+',
     caseSensitive: false,
@@ -112,13 +114,19 @@ class BangumiLink {
       parts.removeAt(0);
     }
     if (parts.length == 3 &&
-        parts[0] == 'subject' &&
         parts[1] == 'topic' &&
         _positive(parts[2]) != null) {
-      return BangumiLink('topic', parts[2]);
+      return switch (parts[0]) {
+        'subject' => BangumiLink('topic', parts[2]),
+        'group' => BangumiLink('groupTopic', parts[2]),
+        _ => null,
+      };
     }
     if (parts.length != 2) return null;
     final page = parts[0], key = parts[1];
+    if (page == 'group' && key != 'topic' && _group.hasMatch(key)) {
+      return BangumiLink(page, key);
+    }
     if (page == 'user' && _identifier.hasMatch(key)) {
       return BangumiLink(page, key);
     }
@@ -185,6 +193,7 @@ Map<int, BangumiEpisode> playbackEpisodes(
   Iterable<BangumiEpisode> episodes,
 ) {
   final indexed = <int, BangumiEpisode>{}, duplicates = <int>{};
+  final numbersByChapter = <int, int>{};
   for (final e in episodes) {
     if (!e.isMain ||
         e.id < 1 ||
@@ -196,6 +205,12 @@ Map<int, BangumiEpisode> playbackEpisodes(
       continue;
     }
     final n = e.number.toInt();
+    final previous = numbersByChapter.putIfAbsent(e.id, () => n);
+    if (previous != n) {
+      duplicates
+        ..add(previous)
+        ..add(n);
+    }
     if (indexed[n] != null && indexed[n]!.id != e.id) duplicates.add(n);
     indexed[n] = e;
   }

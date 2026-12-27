@@ -19,13 +19,15 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
-import 'package:shiori/ui/bangumi/source_panel.dart';
+import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/front.dart';
 import 'package:shiori/ui/bangumi/hub.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/picks.dart';
+import 'package:shiori/ui/bangumi/routes.dart';
+import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
@@ -386,6 +388,22 @@ Future<void> _tap(WidgetTester t, Finder find) async {
 }
 
 void main() {
+  testWidgets('Public group links keep their own directory and topic routes', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    Widget route(String path) =>
+        bangumiPage(f.app, BangumiLink.parse('https://bgm.tv/$path')!);
+    expect(route('group/all'), isA<BgmGroupsPage>());
+    expect(route('group/discover'), isA<BgmGroupsPage>());
+    expect((route('group/dev') as BgmGroupPage).name, 'dev');
+    expect((route('group/topic/21') as BgmGroupTopicPage).id, 21);
+    expect(route('subject/topic/21'), isA<BgmPostPage>());
+    await t.pumpWidget(f.host(BangumiHub(controller: f.app)));
+    await _frames(t);
+    expect(find.text('Public groups'), findsOneWidget);
+  });
   testWidgets(
     'Mode picker switches catalog without touching the English feed on mainland',
     (t) async {

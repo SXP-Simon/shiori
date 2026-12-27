@@ -78,6 +78,7 @@ class _BangumiHubState extends State<BangumiHub> {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _switch(_Pane.library),
           ),
+          BgmGroupsTile(controller: app),
           ListTile(
             leading: const Icon(Icons.insights_rounded),
             title: Text(context.tr('本机统计', 'On-device stats')),

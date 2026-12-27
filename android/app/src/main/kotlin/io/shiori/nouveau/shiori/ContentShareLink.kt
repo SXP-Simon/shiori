@@ -18,7 +18,10 @@ internal object ContentShareLink {
     private val escapedAscii = Regex("""%(?:25)?([0-7][0-9a-fA-F])""")
     private val bangumiSites = setOf("bgm.tv", "bangumi.tv", "chii.in")
     private val bangumiContent =
-        Regex("""/(?:subject/(?:topic/)?[1-9][0-9]{0,8}|(?:person|character|ep|blog|index)/[1-9][0-9]{0,8}|user/[A-Za-z0-9_]{1,64})/?""")
+        Regex(
+            """/(?:subject/(?:topic/)?[1-9][0-9]{0,8}|(?:person|character|ep|blog|index)/[1-9][0-9]{0,8}|""" +
+                """user/[A-Za-z0-9_]{1,64}|group/(?:topic/[1-9][0-9]{0,8}|(?!topic/?$)[A-Za-z0-9_][A-Za-z0-9_-]{0,63}))/?""",
+        )
     private val aniListRoutes =
         setOf(
             "anime",
