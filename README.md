@@ -63,6 +63,8 @@ Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → View
 
 For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
 
+Built-in catalogs support virtual IPs from VPNs. You can also set a proxy just for these catalogs under **Connections**. If GitHub is unavailable, choose **Browse via jsDelivr**.
+
 Both modes use Auto for Bangumi by default. If titles, recommendations or artwork load slowly, open **Settings → Playback & system → Connections** to test each service. You can try **ECH** before saving the change.
 
 [Learn about sources, sync, recommendations and network settings](docs/bangumi.md)
