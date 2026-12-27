@@ -4,7 +4,9 @@
 
 Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
-![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop-azure-en.png)
+| Loading the home feed | Profile editor | Personal statistics |
+| :---: | :---: | :---: |
+| ![First home frame in Coral Rose](docs/preview/rose-home.png) | ![Write a bio and choose an AniList accent](docs/preview/rose-edit-en.png) | ![Viewing time and genre preferences](docs/preview/rose-stats-en.png) |
 
 ## Get started
 
@@ -20,11 +22,18 @@ To check for later preview builds in the app, enable **Include prereleases** in 
 
 Release assets include `SHA256SUMS.txt`. Android, macOS and iOS bundle libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later). The `android-player-sources.zip` and `apple-player-sources.zip` assets pair with the app source from the same tag. See the [notices](NOTICES), [Android relinking instructions](tool/android/README.md) and [Apple player source guide](tool/apple/README.md).
 
-Shiori starts in English. Switch to Simplified Chinese in **Settings → Language**. You can choose English or romaji titles and set your preferred audio separately.
+Shiori starts in English with Coral Rose as its default pink theme. Upgrades preserve your chosen palette. Switch to Simplified Chinese in **Settings → Language**. You can set title language and preferred audio separately.
+
+<details>
+<summary>Desktop and mobile views in the optional Azure theme</summary>
+
+![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop-azure-en.png)
 
 | Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
 | ![Featured anime and the latest episodes](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
+
+</details>
 
 ## Watching in Shiori
 
@@ -39,6 +48,16 @@ Shiori starts in English. Switch to Simplified Chinese in **Settings → Languag
 
 Paste an AniList link into search to open a title, character, staff member, studio, profile or discussion. On Android, you can also share the link to Shiori. Select **Find in Shiori** on an anime page to look for a matching playback source.
 
+### Profile and notifications
+
+After signing in, go to **AniList → Sync → Edit profile** or open your own profile. Preview your Markdown bio before saving. If the same field changed on another device, you can use the online version or keep your draft and review it before saving again. Your AniList profile color is independent of Shiori’s theme. The editor links to AniList for avatar, banner, username and account privacy settings.
+
+Under **Options**, choose title and person name languages, who may message you, and when list updates create or merge activities. **Alerts** controls your AniList inbox. Opening it preserves unread counts and does not enable device notifications.
+
+### Airing calendar and statistics
+
+Tap the calendar in **Discover** or **Lists**. With a linked profile, see the next episode for titles you’re watching, rewatching or planning to watch in your device’s time zone. Guests can browse seven days of public airings. Open **Stats** on a profile to explore genres, scores, studios and more. Share a link to a breakdown, or select a date in the activity calendar to read that day’s public posts.
+
 ### Cast and voice actors
 
 Open a matched series and scroll past the episodes. Tap a portrait to see the character’s appearances, or tap the actor’s name to explore their voice roles and production credits. Choose **All** to filter the cast by role and language.
@@ -51,6 +70,8 @@ Open a matched series and scroll past the episodes. Tap a portrait to see the ch
 
 Browse public pages without signing in, or enter a username for a read-only view. Connect your own account in **AniList → Sync** to edit anime and manga lists, rate titles, save favorites and optionally sync watch progress.
 
+Edit dates, repeat counts, manga volumes, priority, notes and visibility. Rate titles on your account’s scale. Expand the editor for custom lists and advanced scoring where enabled. Creating a custom list saves it to your account immediately, even if you discard the edits for the current title. In **Favorites**, reorder titles, characters, staff and studios within each category, then save to sync.
+
 **You might also like** appears below series details and in the player. Community picks come first. If a title has no votes, Shiori can suggest anime with similar themes and labels them separately.
 
 | AniList title | Watch progress | Community picks |
@@ -59,15 +80,17 @@ Browse public pages without signing in, or enter a username for a read-only view
 
 ### Activity and discussions
 
-Read posts with inline images, reveal spoilers when you’re ready and follow nested replies. Open an image to zoom in, or jump straight to a linked comment. With a connected account you can reply, quote, like, subscribe, write reviews and manage your own posts.
+Read posts with inline images, reveal spoilers when you’re ready and follow nested replies. Open an image to zoom in, or jump straight to a linked comment. With a connected account you can reply, quote, like, subscribe, pin activities and create, edit or remove your own reviews. To message someone, open their profile and check the recipient and visibility before sending. Private messages load remote images only after you choose to open them.
 
 | Activity | Forum thread | Title statistics |
 | :---: | :---: | :---: |
 | ![A post with an image, a hidden spoiler and replies](docs/preview/activity.png) | ![A thread with a collapsible reply and quote controls](docs/preview/thread.png) | ![Watch status and score distributions for an anime](docs/preview/stats.png) |
 
-*Screenshots show the English interface in the Azure theme. They were rendered from the app’s Flutter screens with sample posts and viewing progress.*
+*Screenshots show Shiori’s Flutter screens in Coral Rose and Azure with sample accounts, posts and viewing progress.*
 
 ## Build from source
+
+When changing AniList requests, run the [API compatibility checks](tool/anilist/README.md). Validate mock operations against the official GraphQL schema locally and check public reads separately.
 
 Use Flutter 3.44.8 and the toolchain for your target. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
 
@@ -86,7 +109,7 @@ flutter build windows --release --no-pub
 
 # Linux, then package the generated bundle
 flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
-tag=v0.0.5-pre.1  # Use the version in pubspec.yaml without its build number
+tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
 tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
 # On macOS, set tag as above before packaging the Apple builds
@@ -96,6 +119,6 @@ tool/ios/package_unsigned_ipa.sh "$tag" dist
 
 Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
 
-On a branch, the [Release workflow](.github/workflows/release.yml) produces build artifacts. The optional `tag` must match `v<version>` from `pubspec.yaml` without its build number. Use `ports_only` or run the [Linux and Apple workflow](.github/workflows/platforms.yml) directly to build just the new ports. The Release workflow publishes from version tags with test inputs disabled and marks tags such as `v0.0.5-pre.1` as prereleases.
+On a branch, the [Release workflow](.github/workflows/release.yml) produces build artifacts. The optional `tag` must match `v<version>` from `pubspec.yaml` without its build number. Use `ports_only` or run the [Linux and Apple workflow](.github/workflows/platforms.yml) directly to build just the new ports. The Release workflow publishes from version tags with test inputs disabled and marks tags such as `v0.0.5-pre.2` as prereleases.
 
 Shiori is an independent client. It does not host video content. Availability and offline support depend on the source you use.
