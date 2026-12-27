@@ -21,7 +21,7 @@ class BangumiSession extends ChangeNotifier {
   final BangumiStore _store;
   BangumiAccount? _account;
   BangumiShelf _shelf = BangumiShelf();
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
   Future<void>? _synchronizing;
   final _details = <int, Future<void>>{};
   final _conflicts = <int>{};
@@ -83,9 +83,14 @@ class BangumiSession extends ChangeNotifier {
         );
 
   Future<T> _serial<T>(Future<T> Function() action) {
-    final result = _tail.then((_) => action());
-    _tail = result.then<void>((_) {}, onError: (Object _) {});
-    return result;
+    // Start a new chain in the caller's zone. Constructing the controller
+    // should not schedule work before the first storage transaction.
+    final result = (_tail ?? Future<void>.value()).then((_) => action());
+    final next = result.then<void>((_) {}, onError: (Object _) {});
+    _tail = next;
+    return result.whenComplete(() {
+      if (identical(_tail, next)) _tail = null;
+    });
   }
 
   Future<void> _commit(int ticket, bool Function(BangumiShelf) edit) =>

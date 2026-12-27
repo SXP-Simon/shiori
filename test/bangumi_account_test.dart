@@ -221,4 +221,23 @@ void main() {
     expect(session.viewer, isNull);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'Constructing outside runAsync does not pin subsequent storage transactions to a zone',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final session = BangumiSession(client: _MockClient());
+      addTearDown(session.dispose);
+      await t.runAsync(
+        () => session
+            .bootstrap(fetchRemote: false)
+            .timeout(const Duration(seconds: 5)),
+      );
+      await session.save(const BangumiEntry(subject: _show));
+      await t.runAsync(
+        () => session.removeLocal(_show.id).timeout(const Duration(seconds: 5)),
+      );
+      expect(session.entries, isEmpty);
+    },
+  );
 }
