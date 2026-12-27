@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 
+import 'package:shiori/data/nine_anime/anisrc_hls.dart';
 import 'package:shiori/data/nine_anime/nine_anime_parser.dart';
 import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
 import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
@@ -95,9 +96,28 @@ class StreamResolver {
 
   /// Recheck page messages in Dart. An analytics URL mentioning a playlist
   /// in a parameter, or an individual transport packet, is not a stream.
-  static String? webMediaUrl(String raw) {
+  static String? webMediaUrl(
+    String raw, {
+    String? previous,
+    List<HlsStreamSource> sources = const [],
+  }) {
     try {
       final uri = publicSourceUri(raw.trim());
+      if (RegExp(
+        r'/init(?:-\d+)?\.mp4$',
+        caseSensitive: false,
+      ).hasMatch(uri.path)) {
+        return null;
+      }
+      final url = uri.toString();
+      // Resource timing also reports the rendition playlists, initialization
+      // files and individual fragments. A recognized master stays selected
+      // until the site loads another known server for the episode.
+      if (previous != null &&
+          sources.any((s) => s.hasPlaylist(previous)) &&
+          !sources.any((s) => s.hasPlaylist(url))) {
+        return null;
+      }
       final direct = RegExp(
         r'(?:\.m3u8|\.mp4|/m3u8(?:/[^./]*)?)$',
         caseSensitive: false,
@@ -108,7 +128,7 @@ class StreamResolver {
             r'(?:^|&)(?:format|type)=m3u8(?:&|$)',
             caseSensitive: false,
           ).hasMatch(uri.query);
-      return direct || playlist ? uri.toString() : null;
+      return direct || playlist ? url : null;
     } on SourceFailure {
       return null;
     }
@@ -327,10 +347,38 @@ class StreamResolver {
     );
   }
 
+  /// Some single-variant AniSrc masters cause FFmpeg to eagerly open every
+  /// subtitle playlist. Probe only the selected native source, never a
+  /// download, a sniffed URL, or a source already supplying sidecars.
+  Future<HlsStreamSource> prepareNative(
+    HlsStreamSource source, {
+    String? overrideUrl,
+    CancelToken? cancelToken,
+  }) async {
+    final url = overrideUrl ?? source.m3u8Url;
+    if (!source.hasPlaylist(url)) return source;
+    if (!_download &&
+        source.subtitles.isEmpty &&
+        identical(source.headers, _anisrcHeaders) &&
+        Uri.tryParse(url)?.path.endsWith('.m3u8') == true) {
+      final variant = await AniSrcHls(
+        _dio,
+        _anisrcHeaders,
+      ).variant(url, cancelToken);
+      if (variant != null) {
+        return source.withPlaylist(variant.video, captions: variant.subtitles);
+      }
+    }
+    return url == source.m3u8Url ? source : source.withPlaylist(url);
+  }
+
   /// Fetches WebVTT subtitle text on demand with the required anisrc headers.
   Future<String?> fetchSubtitleVtt(String vttUrl) async {
     final trimmed = vttUrl.trim();
     if (trimmed.isEmpty) return null;
+    if (!_download && Uri.tryParse(trimmed)?.path.endsWith('.m3u8') == true) {
+      return AniSrcHls(_dio, _anisrcHeaders).caption(trimmed);
+    }
     try {
       final response = await _getWithRetry(trimmed, headers: _anisrcHeaders);
       final data = response.data;

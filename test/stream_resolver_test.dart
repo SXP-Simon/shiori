@@ -142,6 +142,7 @@ void main() {
       '$host/list.m3u8.ts',
       '$host/a.m3u8.js',
       '$host/m3u8/seg-001.ts',
+      '$host/media/init.mp4?token=first',
       '$host/video.mpd?format=m3u8',
       'http://cdn.example.org/watch.mp4',
       'https://127.0.0.1/list.m3u8',
@@ -150,6 +151,34 @@ void main() {
     ]) {
       expect(StreamResolver.webMediaUrl(url), isNull, reason: url);
     }
+  });
+
+  test('Web keeps a known master through caption and fragment requests', () {
+    const cdn = 'https://media.example.org';
+    const alt = 'https://mirror.example.org';
+    const sources = [
+      HlsStreamSource(
+        id: 's15',
+        name: 'Server 15',
+        m3u8Url: '$cdn/m.m3u8',
+        altOrigins: [alt],
+      ),
+      HlsStreamSource(id: 's16', name: 'Server 16', m3u8Url: '$cdn/other.m3u8'),
+    ];
+    for (final host in [cdn, alt]) {
+      String? observed(String url) => StreamResolver.webMediaUrl(
+        url,
+        previous: '$host/m.m3u8',
+        sources: sources,
+      );
+      expect(observed('$host/s/en.m3u8'), isNull);
+      expect(observed('$host/video/0003.mp4'), isNull);
+      expect(observed('$cdn/other.m3u8'), sources.last.m3u8Url);
+    }
+    final mirror = sources.first.withPlaylist('$alt/m.m3u8');
+    expect(mirror.alternateUrl(0), sources.first.m3u8Url);
+    expect(mirror.alternateUrl(1), isNull);
+    expect(mirror.hasPlaylist('$alt/m.m3u8?different'), isFalse);
   });
 
   test('a refused caption is not automatically requested again', () async {

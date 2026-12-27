@@ -398,6 +398,27 @@ class HlsStreamSource {
   final List<SubtitleItem> subtitles;
   final double? durationSeconds;
 
+  /// Only the exact signed URL or an origin announced by this same source.
+  bool hasPlaylist(String url) =>
+      url == m3u8Url ||
+      altOrigins.asMap().keys.any((i) => alternateUrl(i) == url);
+
+  HlsStreamSource withPlaylist(String url, {List<SubtitleItem>? captions}) {
+    final origin = Uri.parse(url).origin;
+    final previous = Uri.parse(m3u8Url).origin;
+    return HlsStreamSource(
+      id: id,
+      name: name,
+      m3u8Url: url,
+      altOrigins: previous == origin
+          ? altOrigins
+          : [previous, ...altOrigins.where((item) => item != origin)],
+      headers: headers,
+      subtitles: captions ?? subtitles,
+      durationSeconds: durationSeconds,
+    );
+  }
+
   /// Returns an alternate URL if an alternate proxy host is available.
   String? alternateUrl(int altIndex) {
     if (altIndex < 0 || altIndex >= altOrigins.length) return null;
