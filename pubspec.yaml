@@ -1,7 +1,7 @@
 name: shiori
 description: Shiori (栞) — Art Nouveau third-party cross-platform client for 9anime.ms.
 publish_to: 'none'
-version: 0.0.5-pre.2+7
+version: 0.0.5+8
 
 environment:
   sdk: ^3.10.0
