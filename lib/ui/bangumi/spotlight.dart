@@ -492,11 +492,14 @@ class _Pager extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final motion = !MediaQuery.disableAnimationsOf(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final marker = Color.lerp(scheme.primary, scheme.onSurface, .4)!;
     Widget arrow(int by) => IconButton(
       tooltip: by < 0
           ? context.tr('上一个推荐', 'Previous pick')
           : context.tr('下一个推荐', 'Next pick'),
       onPressed: () => move((current + by) % count),
+      color: scheme.onSurface,
       icon: Icon(
         by < 0 ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
         size: 21,
@@ -504,7 +507,7 @@ class _Pager extends StatelessWidget {
       visualDensity: VisualDensity.compact,
     );
     return Material(
-      color: scheme.surface.withValues(alpha: .89),
+      color: scheme.surface.withValues(alpha: highContrast ? .9 : .64),
       borderRadius: BorderRadius.circular(99),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: wide ? 1 : 6),
@@ -530,8 +533,8 @@ class _Pager extends StatelessWidget {
                         height: 5,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(5),
-                          color: scheme.primary.withValues(
-                            alpha: i == current ? 1 : .3,
+                          color: marker.withValues(
+                            alpha: i == current ? 1 : .42,
                           ),
                         ),
                       ),
