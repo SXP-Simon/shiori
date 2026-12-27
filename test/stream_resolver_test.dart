@@ -21,6 +21,7 @@ class _Servers {
   final dio = Dio();
   Completer<String>? backup;
   Completer<String>? captions;
+  int? rejectCaptions;
   final captionStarted = Completer<bool>();
 
   _Servers() {
@@ -29,6 +30,19 @@ class _Servers {
       InterceptorsWrapper(
         onRequest: (request, handler) async {
           requests.add(request.uri);
+          if (request.uri.path == '/en.vtt' && rejectCaptions != null) {
+            handler.reject(
+              DioException.badResponse(
+                statusCode: rejectCaptions!,
+                requestOptions: request,
+                response: Response<String>(
+                  statusCode: rejectCaptions,
+                  requestOptions: request,
+                ),
+              ),
+            );
+            return;
+          }
           final result = switch (request.uri.path) {
             '/one' =>
               '''<article data-ix-watch='{"ep":1,"token":"xyz","wf":{"p":"/r/","s":{"main":"m","backup":"b"},"l":{"dub":"d"}},"mr":{"k":"s","i":"1"}}'></article>''',
@@ -79,6 +93,35 @@ class _Servers {
 }
 
 void main() {
+  test('a refused caption is not automatically requested again', () async {
+    final servers = _Servers()..rejectCaptions = 429;
+    final session = await servers.open();
+    for (final line in session.nativeSources) {
+      expect(
+        await line.subtitles.single.loadVtt(servers.resolver.fetchSubtitleVtt),
+        isNull,
+      );
+    }
+    expect(
+      servers.requests.where((url) => url.path == '/en.vtt'),
+      hasLength(1),
+    );
+  });
+
+  test(
+    'login pages and JSON errors are not saved as subtitle tracks',
+    () async {
+      for (final body in [
+        '<!DOCTYPE html><body>Login</body>',
+        '{"error":"denied"}',
+      ]) {
+        final servers = _Servers()
+          ..captions = (Completer<String>()..complete(body));
+        expect(await servers.resolver.fetchSubtitleVtt(_caption), isNull);
+      }
+    },
+  );
+
   test('new stream hosts are scoped to one network and one exact hostname', () {
     final first = _network();
     final second = _network();

@@ -366,8 +366,10 @@ class SubtitleItem {
   /// In-flight per episode. Opening video must not wait for a caption server.
   final Future<String?>? prefetched;
 
-  Future<String?> loadVtt(Future<String?> Function(String) fetch) async =>
-      vttData ?? await prefetched ?? await fetch(url);
+  // A completed prefetch is also authoritative when the server refused it.
+  // Each mirror shares that result. A manual retry gets a fresh copy.
+  Future<String?> loadVtt(Future<String?> Function(String) fetch) =>
+      vttData != null ? Future.value(vttData) : prefetched ?? fetch(url);
 
   SubtitleItem copyWith({String? vttData}) => SubtitleItem(
     label: label,

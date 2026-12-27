@@ -2126,7 +2126,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
       if (!current()) return;
       _subtitleFetch = null;
-      if (vtt != null && vtt.trim().isNotEmpty) {
+      if (vtt != null && vtt.trim().isNotEmpty || target.prefetched != null) {
+        // Drop a failed shared prefetch so an explicit tap can try again.
         target = target.copyWith(vttData: vtt);
         _availableSubtitles[index] = target;
         _subListNotifier.value = List<SubtitleItem>.unmodifiable(

@@ -244,7 +244,16 @@ class StreamResolver {
     try {
       final response = await _getWithRetry(trimmed, headers: _anisrcHeaders);
       final data = response.data;
-      if (data == null || data.trim().isEmpty) return null;
+      final body = data?.trimLeft() ?? '';
+      // Some mirrors return HTTP 200 with their website or an API error.
+      // Keep WebVTT, SRT and ASS data intact, including timing and styling.
+      if (body.isEmpty ||
+          RegExp(
+            r'^(?:<(?:!doctype|html|head|body|script)\b|\{\s*"|\[\s*\{)',
+            caseSensitive: false,
+          ).hasMatch(body)) {
+        return null;
+      }
       return data;
     } catch (_) {
       return null;
