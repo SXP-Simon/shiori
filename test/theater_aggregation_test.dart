@@ -1,0 +1,777 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart' hide AudioTrack;
+import 'package:media_kit/media_kit.dart' as native show AudioTrack;
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/downloads/hls_download_manager.dart';
+import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/player/source_picker.dart';
+import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+class _Events extends PlatformPlayer {
+  _Events() : super(configuration: const PlayerConfiguration());
+  void playing(bool play) => playingController.add(play);
+  void position(Duration pos) => positionController.add(pos);
+  void complete() => completedController.add(true);
+  void error(String message) => errorController.add(message);
+  void buffering(bool active) => bufferingController.add(active);
+  void tracks(Tracks tracks) => tracksController.add(tracks);
+}
+
+class _Backend extends Fake implements NativePlayer {
+  final _events = _Events();
+  @override
+  final configuration = const PlayerConfiguration();
+  @override
+  PlayerState state = PlayerState();
+  @override
+  PlayerStream get stream => _events.stream;
+  @override
+  bool disposed = false;
+
+  final opened = <String>[];
+  final properties = <String, String>{};
+  final seeks = <Duration>[];
+  final subtitles = <SubtitleTrack>[];
+  final audio = <native.AudioTrack>[];
+
+  @override
+  Future<void> dispose({bool synchronized = true}) => _events.dispose();
+
+  @override
+  Future<void> open(
+    Playable playable, {
+    bool play = true,
+    bool synchronized = true,
+  }) async {
+    opened.add((playable as Media).uri);
+    state = state.copyWith(
+      position: Duration.zero,
+      duration: const Duration(seconds: 100),
+      playing: play,
+      tracks: const Tracks(),
+      track: const Track(),
+      subtitle: const ['', ''],
+      buffering: false,
+      completed: false,
+    );
+    _events.playing(play);
+  }
+
+  @override
+  Future<void> stop({
+    bool open = false,
+    bool synchronized = true,
+    bool notify = true,
+  }) async {
+    state = state.copyWith(playing: false);
+    _events.playing(false);
+  }
+
+  @override
+  Future<void> play({bool synchronized = true}) async {
+    state = state.copyWith(playing: true);
+    _events.playing(true);
+  }
+
+  @override
+  Future<void> pause({bool synchronized = true}) async {
+    await stop();
+  }
+
+  @override
+  Future<void> setRate(double rate, {bool synchronized = true}) async {
+    state = state.copyWith(rate: rate);
+  }
+
+  @override
+  Future<void> setSubtitleTrack(
+    SubtitleTrack track, {
+    bool synchronized = true,
+  }) async {
+    subtitles.add(track);
+    state = state.copyWith(track: state.track.copyWith(subtitle: track));
+  }
+
+  @override
+  Future<void> setAudioTrack(
+    native.AudioTrack track, {
+    bool synchronized = true,
+  }) async {
+    audio.add(track);
+    state = state.copyWith(track: state.track.copyWith(audio: track));
+  }
+
+  void deliver(Tracks tracks) {
+    state = state.copyWith(tracks: tracks);
+    _events.tracks(tracks);
+  }
+
+  @override
+  Future<void> seek(Duration duration, {bool synchronized = true}) async {
+    seeks.add(duration);
+    tick(duration);
+  }
+
+  @override
+  Future<void> setProperty(
+    String name,
+    String value, {
+    bool waitForInitialization = true,
+  }) async {
+    properties[name] = value;
+  }
+
+  @override
+  Future<String> getProperty(
+    String name, {
+    bool waitForInitialization = true,
+  }) async => properties[name] ?? '';
+
+  void tick(Duration at) {
+    state = state.copyWith(position: at);
+    _events.position(at);
+  }
+
+  void buffer(bool active) {
+    state = state.copyWith(buffering: active);
+    _events.buffering(active);
+  }
+
+  void finish() {
+    tick(state.duration);
+    state = state.copyWith(completed: true);
+    _events.complete();
+  }
+}
+
+class _Video extends Fake implements VideoController {
+  _Video(this.player);
+  @override
+  final Player player;
+  @override
+  final notifier = ValueNotifier<PlatformVideoController?>(null);
+}
+
+class _Library extends SourceLibrary {
+  var queries = 0;
+  final requests = <(String?, List<String>)>[];
+  final attempts = <String>[];
+  final delays = <String, Completer<void>>{};
+  final failures = <String, SourceIssue>{};
+  final sides = <String, List<SubtitleItem>>{};
+  final captions = <(String, String, CancelToken?)>[];
+  Completer<String?>? delayedCaption;
+  @override
+  Future<String?> subtitle(
+    String sourceId,
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
+    captions.add((sourceId, url, cancelToken));
+    final pending = delayedCaption;
+    if (pending != null) return pending.future;
+    return 'WEBVTT\n\n00:00.000 --> 00:01.000\nTest caption\n';
+  }
+
+  final enabled = {'A', 'B', 'C', 'D'};
+  @override
+  int revision = 0;
+  @override
+  int get enabledCount => enabled.length;
+  @override
+  bool isEnabled(String sourceId) => enabled.contains(sourceId);
+  void disable(String id) {
+    enabled.remove(id);
+    revision++;
+    notifyListeners();
+  }
+
+  @override
+  Stream<SourceBatch> search(
+    List<String> titles, {
+    String? subjectKey,
+    String? preferredSourceId,
+    CancelToken? cancelToken,
+  }) async* {
+    queries++;
+    requests.add((subjectKey, titles));
+    var index = 0;
+    for (final name in [...enabled]) {
+      yield SourceBatch(
+        sourceId: name,
+        sourceName: name,
+        priority: index++,
+        roads: [
+          SourceRoad(
+            id: 'line-$name',
+            sourceId: name,
+            sourceName: name,
+            title: titles.first,
+            detailUrl: 'https://example.org/title',
+            name: 'Main',
+            episodes: {for (var i = 1; i <= 3; i++) i: 'page-$i'},
+            priority: 0,
+          ),
+        ],
+      );
+    }
+  }
+
+  @override
+  Future<HlsStreamSource> resolve(
+    SourceRoad road,
+    int episode, {
+    CancelToken? cancelToken,
+    bool hlsOnly = false,
+  }) async {
+    final attempt = '${road.sourceId}$episode';
+    attempts.add(attempt);
+    // Deliberately ignore cancellation, emulating a late callback.
+    await delays[attempt]?.future;
+    final issue = failures[attempt];
+    if (issue != null) throw SourceFailure(issue);
+    return HlsStreamSource(
+      id: attempt,
+      name: attempt,
+      m3u8Url: 'https://media.example.org/$attempt.m3u8',
+      subtitles: sides[attempt] ?? const [],
+    );
+  }
+}
+
+class _Resolver extends StreamResolver {
+  final requests = <AudioTrack>[];
+  final captions = <String>[];
+  @override
+  Future<String?> fetchSubtitleVtt(String url) async {
+    captions.add(url);
+    return null;
+  }
+
+  @override
+  Future<WatchSession> resolveWatch(
+    String watchUrl, {
+    AudioTrack lang = AudioTrack.sub,
+    String animeSlug = '',
+  }) async {
+    requests.add(lang);
+    return WatchSession(
+      animeSlug: animeSlug,
+      watchUrl: watchUrl,
+      enTitle: 'Test series',
+      jpTitle: 'テスト',
+      episodeNumber: 1,
+      episodeTitle: 'Test',
+      lang: lang,
+      nativeSources: [
+        if (lang == AudioTrack.dub)
+          const HlsStreamSource(
+            id: 'native1',
+            name: 'Native',
+            m3u8Url: 'https://media.example.org/dub.m3u8',
+          ),
+      ],
+    );
+  }
+}
+
+class _Downloads extends HlsDownloadManager {
+  _Downloads() : super(resolver: StreamResolver(), store: LocalShelfStore());
+  int? cached;
+  @override
+  DownloadTaskRecord? completedTaskFor({
+    required String slug,
+    required int episodeNumber,
+    required AudioTrack audio,
+    String? watchUrl,
+  }) {
+    if (episodeNumber != cached) return null;
+    return DownloadTaskRecord(
+      id: 'cached',
+      animeSlug: slug,
+      infoUrl: 'https://bgm.tv/subject/42',
+      enTitle: 'Test series',
+      jpTitle: 'テスト',
+      posterUrl: '',
+      episodeNumber: episodeNumber,
+      episodeTitle: 'Test',
+      watchUrl: watchUrl!,
+      audio: audio,
+      status: DownloadStatus.completed,
+      localPlaylistPath: '/cache/playlist.m3u8',
+      createdAtMs: 0,
+      updatedAtMs: 0,
+    );
+  }
+}
+
+class _Controller extends AppController {
+  _Controller({
+    required super.sources,
+    required super.resolver,
+    required super.downloads,
+  });
+
+  final synced = <(String, int, String)>[];
+  @override
+  Future<void> markBangumiPlayed(
+    String slug,
+    int episodeNumber,
+    String watchUrl,
+  ) async {
+    synced.add((slug, episodeNumber, watchUrl));
+  }
+}
+
+class _Theater {
+  final library = _Library();
+  final backend = _Backend();
+  late final video = _Video(Player(platformPlayer: backend));
+  final resolver = _Resolver();
+  final downloads = _Downloads();
+  late final controller = _Controller(
+    sources: library,
+    resolver: resolver,
+    downloads: downloads,
+  );
+  _Theater(this.tester);
+  final WidgetTester tester;
+
+  Future<void> show({
+    double width = 390,
+    double height = 850,
+    double scale = 1.0,
+    bool english = false,
+    AppLanguage language = AppLanguage.en,
+    String? watchUrl,
+  }) async {
+    SharedPreferences.setMockInitialValues({'shiori_autoplay_next_v1': true});
+    await controller.store.init();
+    if (english) {
+      await controller.setViewingMode(
+        ViewingMode.english,
+        tracker: TrackingService.bangumi,
+      );
+    }
+    addTearDown(controller.dispose);
+    addTearDown(backend.dispose);
+    addTearDown(video.notifier.dispose);
+    await tester.binding.setSurfaceSize(Size(width, height));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final detail = AnimeDetail(
+      slug: english ? 'test-en' : bangumiSlug(42),
+      infoUrl: english
+          ? 'https://9anime.ms/info/test-en'
+          : 'https://bgm.tv/subject/42',
+      enTitle: 'Test series',
+      jpTitle: 'テスト',
+      posterUrl: '',
+      episodes: [
+        for (var i = 1; i <= 3; i++)
+          EpisodeItem(
+            number: i,
+            title: 'Episode $i',
+            watchUrl: english
+                ? 'https://9anime.ms/watch/test-en/$i'
+                : bangumiWatchUrl(42, i == 3 ? 0 : 4200 + i, i),
+            hasDub: english,
+          ),
+      ],
+    );
+    final start = tester.binding.clock.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: language.locale,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
+        supportedLocales: AppLanguage.supportedLocales,
+        theme: buildNouveauTheme(
+          BotanicalPalette.celadon,
+          Brightness.light,
+        ).copyWith(platform: TargetPlatform.android),
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: Size(width, height),
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: TheaterScreen.test(
+            controller: controller,
+            watchUrl: watchUrl ?? detail.episodes.first.watchUrl,
+            animeDetail: detail,
+            initialAudio: AudioTrack.dub,
+            video: video,
+            elapsed: () => tester.binding.clock.now().difference(start),
+          ),
+        ),
+      ),
+    );
+    await drain();
+  }
+
+  Future<void> drain() async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  Future<void> tap(String label) async {
+    final target = find.text(label).first;
+    await tester.ensureVisible(target);
+    await tester.pump();
+    await tester.tap(target);
+    await drain();
+  }
+
+  Future<void> confirm() async {
+    for (var i = 0; i <= 11; i++) {
+      backend.tick(Duration(milliseconds: 500 * i));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+  }
+}
+
+void main() {
+  testWidgets(
+    'confirmed source survives manual and automatic episode changes',
+    (tester) async {
+      final app = _Theater(tester);
+      app.library.failures.addAll({
+        'A1': SourceIssue.invalid,
+        'B1': SourceIssue.unavailable,
+        'C2': SourceIssue.network,
+      });
+      await app.show();
+      expect(app.library.attempts, ['A1', 'B1', 'C1']);
+      expect(app.library.requests.single.$1, 'bgm:42');
+      expect(app.library.requests.single.$2, contains('Test series'));
+      expect(app.backend.opened.single, endsWith('C1.m3u8'));
+      expect(find.text('Dub'), findsNothing);
+      await app.confirm();
+      await app.tap('Next episode');
+      expect(app.library.attempts, ['A1', 'B1', 'C1', 'C2', 'D2']);
+      await app.confirm();
+      app.backend.finish();
+      await app.drain();
+      expect(app.backend.opened.last, endsWith('D3.m3u8'));
+      expect(app.library.attempts, ['A1', 'B1', 'C1', 'C2', 'D2', 'D3']);
+      expect(app.library.queries, 1);
+      expect(app.controller.preferredSourceFor('bgm:42'), isNull);
+      expect(app.controller.synced, [
+        ('bgm:42', 2, bangumiWatchUrl(42, 4202, 2)),
+      ]);
+      expect(app.controller.progressFor('bgm:42')?.episodeNumber, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('late source is ignored after manual episode change', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    final late = app.library.delays['A1'] = Completer<void>();
+    await app.show();
+    expect(app.library.attempts, ['A1']);
+    await app.tap('Next episode');
+    expect(app.library.attempts, ['A1', 'A2']);
+    late.complete();
+    await app.drain();
+    expect(app.backend.opened.single, endsWith('A2.m3u8'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('failed source can be selected apart from the saved preference', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.library.failures['A1'] = SourceIssue.invalid;
+    await app.show();
+    await app.tap('Playback source');
+    final picker = tester.widget<PlayerSourcePicker>(
+      find.byType(PlayerSourcePicker),
+    );
+    expect(picker.items.first.failed, isTrue);
+    expect(picker.items[1].active, isTrue);
+    picker.items[2].onPin!();
+    await app.drain();
+    expect(app.controller.preferredSourceFor('bgm:42'), 'sub:C:line-C');
+    app.library.failures.clear();
+    picker.items.first.onPlay!();
+    await app.drain();
+    expect(app.library.attempts, ['A1', 'B1', 'A1']);
+    await app.confirm();
+    await app.tap('Next episode');
+    expect(app.library.attempts.last, 'C2');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'failure exhaustion stops, explicit retry performs just one more scan',
+    (tester) async {
+      final app = _Theater(tester);
+      for (final id in app.library.enabled) {
+        app.library.failures['${id}1'] = SourceIssue.unavailable;
+      }
+      await app.show(width: 320, height: 690, scale: 1.55);
+      expect(app.library.attempts, ['A1', 'B1', 'C1', 'D1']);
+      await tester.pump(const Duration(minutes: 2));
+      expect(app.library.queries, 1);
+      expect(app.backend.opened, isEmpty);
+      expect(find.text('No more sources to try.'), findsWidgets);
+      app.library.failures.clear();
+      await app.tap('Retry');
+      expect(app.library.queries, 2);
+      expect(app.backend.opened.single, endsWith('A1.m3u8'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'zero sources shows setup, no searches or calls to legacy resolver',
+    (tester) async {
+      final app = _Theater(tester);
+      app.library.enabled.clear();
+      await app.show(width: 320, height: 680, scale: 1.6);
+      expect(find.text('Manage sources'), findsWidgets);
+      expect(find.text('No sources enabled.'), findsWidgets);
+      expect(app.library.queries, 0);
+      expect(app.resolver.requests, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('shared network outage pauses attempts until user retries', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.library.failures['A1'] = SourceIssue.offline;
+    await app.show();
+    expect(app.library.attempts, ['A1']);
+    app.library.failures.clear();
+    await app.tap('Retry');
+    expect(app.library.attempts, ['A1', 'A1']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('disabled source and late completion cannot reopen stale media', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    final stale = app.library.delays['A1'] = Completer<void>();
+    await app.show();
+    app.library.disable('A');
+    await app.drain();
+    stale.complete();
+    await app.drain();
+    expect(app.library.queries, 2);
+    expect(app.library.attempts, ['A1', 'B1']);
+    expect(app.backend.opened, [endsWith('B1.m3u8')]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'cached episode uses only local media and online fallback stays opt-in',
+    (tester) async {
+      final app = _Theater(tester);
+      app.downloads.cached = 1;
+      await app.show();
+      expect(app.backend.opened.single, endsWith('/cache/playlist.m3u8'));
+      expect(app.library.queries, 0);
+      expect(app.resolver.requests, isEmpty);
+      await app.confirm();
+      await app.tap('Next episode');
+      expect(app.library.queries, 1);
+      expect(app.library.attempts, ['A2']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'player error coalescing, resume on replacement and paused startup',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.backend.pause();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 13));
+      expect(app.library.attempts, ['A1']);
+      app.backend.buffer(true);
+      await app.backend.play();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 13));
+      expect(app.library.attempts, ['A1']);
+      app.backend.buffer(false);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 13));
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+      app.backend._events.error('temporary warning');
+      await tester.pump();
+      app.backend.tick(const Duration(seconds: 35));
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+      app.backend._events.error('invalid media');
+      app.backend._events.error('invalid media');
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1', 'C1']);
+      expect(app.library.requests.single.$1, 'bgm:42');
+      expect(app.library.requests.single.$2, contains('Test series'));
+      expect(app.backend.seeks.last, const Duration(seconds: 35));
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'English Dub never silently switches to a subscription and unlinked progress stays local',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show(english: true);
+      expect(app.resolver.requests, [AudioTrack.dub]);
+      expect(app.library.queries, 0);
+      expect(app.backend.opened.single, endsWith('dub.m3u8'));
+      await app.confirm();
+      app.backend.tick(const Duration(seconds: 85));
+      await app.drain();
+      expect(app.controller.synced, isEmpty);
+      await app.controller.linkBangumi('test-en', 42);
+      app.backend.tick(const Duration(seconds: 86));
+      await app.drain();
+      expect(app.controller.synced, [
+        ('test-en', 1, 'https://9anime.ms/watch/test-en/1'),
+      ]);
+      await app.controller.linkBangumi('test-en', null);
+      await app.tap('Sub');
+      await app.drain();
+      expect(app.resolver.requests, [AudioTrack.dub, AudioTrack.sub]);
+      expect(app.library.attempts, ['A1']);
+      expect(app.backend.seeks.last, const Duration(seconds: 86));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'desktop theater and compact media setup keep sources accessible',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show(width: 1170, height: 632, scale: 1.45);
+      expect(find.text('Playback source'), findsOneWidget);
+      await app.tap('Playback source');
+      expect(find.byType(PlayerSourcePicker), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  const sidecars = [
+    SubtitleItem(
+      label: 'English',
+      lang: 'en',
+      url: 'https://example.org/english.vtt',
+    ),
+    SubtitleItem(
+      label: '简体中文',
+      lang: 'zh-CN',
+      url: 'https://example.org/zh.vtt',
+    ),
+  ];
+
+  testWidgets(
+    'subscription captions respect locale without 9anime headers and late text cannot enter later screenshots',
+    (tester) async {
+      final app = _Theater(tester);
+      app.library.sides['A1'] = sidecars;
+      app.library.sides['A2'] = sidecars;
+      final delayed = app.library.delayedCaption = Completer<String?>();
+      await app.show(language: AppLanguage.zh);
+      expect(app.library.captions.single.$1, 'A');
+      expect(app.library.captions.single.$2, sidecars[1].url);
+      app.library.delayedCaption = null;
+      await app.tap('下一集');
+      expect(app.library.captions.first.$3!.isCancelled, isTrue);
+      delayed.complete('WEBVTT\n\n00:00.000 --> 00:01.000\nLate\n');
+      await app.drain();
+      expect(app.backend.subtitles.single.id, contains('Test caption'));
+      expect(app.resolver.captions, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'multiple embedded tracks support manual audio choice and use only text captions',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show(width: 320, height: 720, scale: 1.4);
+      app.backend.deliver(
+        const Tracks(
+          audio: [
+            native.AudioTrack('auto', null, null),
+            native.AudioTrack('1', 'Original', 'ja'),
+            native.AudioTrack('2', 'English Dub', 'en'),
+          ],
+          subtitle: [
+            SubtitleTrack('no', null, null),
+            SubtitleTrack('1', 'Images', 'eng', codec: 'hdmv_pgs_subtitle'),
+            SubtitleTrack('2', '日本語', 'ja'),
+            SubtitleTrack('3', 'English', 'en', codec: 'webvtt'),
+          ],
+        ),
+      );
+      await app.drain();
+      expect(app.backend.subtitles.last.id, '3');
+      expect(app.library.captions, isEmpty);
+      expect(app.resolver.captions, isEmpty);
+      await app.tap('Audio tracks');
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'English Dub'),
+      );
+      await app.drain();
+      expect(app.backend.audio.single.id, '2');
+      await app.tap('Next episode');
+      expect(app.backend.state.track.subtitle.id, 'auto');
+      expect(find.text('Audio tracks'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a matching embedded sid does not clear the cue on the first frame',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      app.backend.properties['sid'] = '1';
+      app.backend.state = app.backend.state.copyWith(
+        subtitle: const ['First cue', ''],
+      );
+      app.backend.deliver(
+        const Tracks(
+          subtitle: [SubtitleTrack('1', 'English', 'en', codec: 'mov_text')],
+        ),
+      );
+      await app.drain();
+      expect(app.backend.subtitles, isEmpty);
+      expect(app.backend.state.subtitle.first, 'First cue');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a mismatched subject cannot borrow a same-numbered local episode',
+    (tester) async {
+      final app = _Theater(tester);
+      app.downloads.cached = 1;
+      await app.show(watchUrl: bangumiWatchUrl(43, 4301, 1));
+      expect(find.text('Invalid episode.'), findsWidgets);
+      expect(app.backend.opened, isEmpty);
+      expect(app.library.queries, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

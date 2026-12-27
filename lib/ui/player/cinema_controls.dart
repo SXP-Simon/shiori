@@ -26,6 +26,7 @@ class CinemaControls extends StatefulWidget {
     required this.seek,
     required this.capture,
     required this.float,
+    this.sources,
   });
 
   final VideoState video;
@@ -39,6 +40,7 @@ class CinemaControls extends StatefulWidget {
   final ValueChanged<int> seek;
   final ValueChanged<BuildContext> capture;
   final ValueChanged<BuildContext> float;
+  final ValueChanged<BuildContext>? sources;
 
   @override
   State<CinemaControls> createState() => _CinemaControlsState();
@@ -123,6 +125,16 @@ class _CinemaControlsState extends State<CinemaControls> {
           if (moveVolume) const MaterialDesktopVolumeButton(sliderWidth: 40),
           if (compact) skip,
           if (moveNext) widget.next,
+          if (widget.sources != null && isFullscreen(context))
+            IconButton(
+              tooltip: context.tr('播放线路', 'Playback sources'),
+              icon: const Icon(
+                Icons.dns_rounded,
+                size: 22,
+                color: Colors.white,
+              ),
+              onPressed: () => widget.sources!(context),
+            ),
           if (mode == CinemaMode.inline)
             IconButton(
               tooltip: context.tr('小窗播放', 'Picture-in-picture'),
