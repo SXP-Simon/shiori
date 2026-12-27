@@ -348,6 +348,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       ValueNotifier<SleepTimerState>(const SleepTimerState());
   Timer? _sleepCountdownTimer;
   _PauseReason? _pauseReason;
+  // Only a stable identity survives cancellation. Resolve fresh media on
+  // Resume, including when a failed local copy was replaced with online video.
+  ({String? line, bool retry})? _resumeOnline;
   bool get _autoplayPaused => _pauseReason != null;
   late final _deviceControls = CinemaDeviceControls(
     usePlatformChannel: widget._providedVideo == null,
@@ -555,6 +558,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
     // A pending route, a page with no media yet or a slow native open can
     // start playing after pause() returns. Cancel without penalizing the line.
     if (!editing) {
+      final current = _selected;
+      if (current != null && !current.local) {
+        _resumeOnline = (
+          line: current.line,
+          retry:
+              _selection.failure(current) != null &&
+              current.line != _selection.lastGood,
+        );
+      } else if (current == null && _online) {
+        _resumeOnline ??= (line: null, retry: false);
+      }
       _resolveToken++;
       _online = false;
       _legacyPending = false;
@@ -1321,8 +1335,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _resolveAndPlay({
     int? preservePositionSeconds,
     bool recheck = false,
+    bool resume = false,
   }) async {
     if (_videoController == null) return;
+    if (!resume) _resumeOnline = null;
     _allowPlayback();
     final token = ++_resolveToken;
     _beginMediaChange();
@@ -1332,6 +1348,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _selection.recheck();
     } else {
       _selection.beginEpisode();
+      if (_resumeOnline case (line: final line?, retry: true)) {
+        // A manual retry can target a previously rejected line. Keep the
+        // other failures and the last successful source intact.
+        _selection.forgetWhere((failed) => failed == line);
+      }
     }
     _online = false;
     _legacyPending = false;
@@ -1368,7 +1389,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       watchUrl: _currentWatchUrl,
     );
     if (cachedTask != null) {
-      // A download must not trigger any source searches in the background.
+      // Stay offline unless resuming an online selection made by the user.
       _localEpisodeNumber = cachedTask.episodeNumber;
       final local = _cacheOption = _ServerOption(
         resource: 'local_${cachedTask.id}',
@@ -1380,8 +1401,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _options = [local];
       _syncControlNotifiers();
       unawaited(_loadAniListRecommendations());
-      await _activateOption(local);
-      return;
+      if (_resumeOnline == null) {
+        await _activateOption(local);
+        return;
+      }
     }
     await _searchOnline(token);
   }
@@ -1506,7 +1529,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       final titles = sourceTitles(detail);
       if (titles.isNotEmpty) {
         final preferred =
-            subscriptionId(_pinned) ?? subscriptionId(_selection.lastGood);
+            subscriptionId(_resumeOnline?.line) ??
+            subscriptionId(_pinned) ??
+            subscriptionId(_selection.lastGood);
         _series.search(
           subject: detail.slug,
           titles: titles,
@@ -1580,8 +1605,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     final choice = _selection.choose(
       _options,
-      preferred: _pinned,
-      enabled: _isEnabled,
+      preferred: _resumeOnline?.line ?? _pinned,
+      // Local copies open directly before search. During online fallback
+      // leave them in the picker, but never silently reopen a bad download.
+      enabled: (option) => (!_online || !option.local) && _isEnabled(option),
       stillSearching: (line) {
         final id = subscriptionId(line);
         if (id == null) {
@@ -1771,6 +1798,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final switching = _selection.attempted;
     final attempt = _selection.start(option, manual: manual);
     if (attempt == null) return;
+    _resumeOnline = null;
     _switchingLine = switching;
     if (manual) _allowPlayback();
     final generation = _beginMediaChange();
@@ -2946,6 +2974,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final token = _resolveToken;
     final revision = _libraryRevision;
     final wasPlaying = _liveNative && _player.state.playing;
+    final wasPaused = _liveNative && !_player.state.playing;
     _editingSources = true;
     await _pauseForNavigation();
     if (!mounted || !await _webTransition.waitUntilInline() || !mounted) {
@@ -2979,6 +3008,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (_selection.active == null) {
         _resolveError = null;
         _resolving = true;
+        if (wasPaused || _autoplayPaused) {
+          // Changing or disabling the paused source must not start another.
+          await _pausePlayback(_pauseReason ?? _PauseReason.navigation);
+          return;
+        }
       }
       _refreshSubscriptions();
     } else {
@@ -3363,8 +3397,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (_autoplayPaused && _selected == null && _resolveError == null) {
       return Center(
         child: FilledButton.icon(
-          onPressed: () =>
-              _resolveAndPlay(preservePositionSeconds: _resumePosition()),
+          onPressed: () => _resolveAndPlay(
+            preservePositionSeconds: _resumePosition(),
+            resume: true,
+          ),
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text(host.tr('继续播放', 'Resume')),
         ),

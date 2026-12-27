@@ -475,6 +475,11 @@ class _Theater {
     await drain();
   }
 
+  Future<PlayerSourcePicker> sources() async {
+    await tap('Playback source');
+    return tester.widget<PlayerSourcePicker>(find.byType(PlayerSourcePicker));
+  }
+
   Future<void> openDetails() async {
     await tap('Test series');
     final theater = find.byType(TheaterScreen, skipOffstage: false);
@@ -602,6 +607,176 @@ void main() {
     await app.drain();
     expect(app.backend.state.playing, isFalse);
   });
+
+  testWidgets(
+    'Resume honors a pending manual switch over the last good source',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final late = app.library.delays['B1'] = Completer<void>();
+      (await app.sources()).items[1].onPlay!();
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1']);
+      await app.openDetails();
+      late.complete();
+      await app.drain();
+      await app.returnToTheater();
+      expect(app.backend.state.playing, isFalse);
+      await app.tap('Resume');
+      expect(app.library.attempts, ['A1', 'B1', 'B1']);
+      expect(app.backend.opened.last, endsWith('B1.m3u8'));
+    },
+  );
+
+  testWidgets(
+    'Resume retries only the explicitly chosen failed line after sleep',
+    (tester) async {
+      final app = _Theater(tester);
+      for (final source in app.library.enabled) {
+        app.library.failures['${source}1'] = SourceIssue.invalid;
+      }
+      await app.show();
+      app.library.failures.clear();
+      final late = app.library.delays['B1'] = Completer<void>();
+      (await app.sources()).items[1].onPlay!();
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'B1', 'C1', 'D1', 'B1']);
+      await app.sleep('15 min');
+      await tester.pump(const Duration(minutes: 15));
+      late.complete();
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      await app.tap('Resume');
+      expect(app.library.attempts, ['A1', 'B1', 'C1', 'D1', 'B1', 'B1']);
+      expect(app.backend.state.playing, isTrue);
+      final picker = await app.sources();
+      expect(picker.items.first.failed, isTrue);
+    },
+  );
+
+  testWidgets('Resume stays online after opting out of a failed download', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.downloads.cached = 1;
+    await app.show();
+    app.backend._events.error('invalid media');
+    await app.drain();
+    await app.drain();
+    expect(app.backend.opened.single, endsWith('/cache/playlist.m3u8'));
+    final late = app.library.delays['A1'] = Completer<void>();
+    (await app.sources()).onOnline!();
+    await app.drain();
+    expect(app.library.attempts, ['A1']);
+    await app.openDetails();
+    late.complete();
+    await app.drain();
+    await app.returnToTheater();
+    await app.tap('Resume');
+    expect(app.backend.opened.last, endsWith('A1.m3u8'));
+  });
+
+  testWidgets('disabling a paused source in settings cannot start another', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.backend.pause();
+    await app.drain();
+    (await app.sources()).onManage!();
+    await app.drain();
+    app.library.disable('A');
+    await app.drain();
+    await app.returnToTheater();
+    expect(app.backend.state.playing, isFalse);
+    expect(app.library.attempts, ['A1']);
+    await app.tap('Resume');
+    expect(app.library.attempts, ['A1', 'B1']);
+    expect(app.backend.state.playing, isTrue);
+    expect(app.backend.seeks.last, const Duration(seconds: 5));
+  });
+
+  testWidgets(
+    'Resume skips a disabled pending source without autoplaying on return',
+    (tester) async {
+      final app = _Theater(tester);
+      final late = app.library.delays['A1'] = Completer<void>();
+      await app.show();
+      await app.openDetails();
+      app.library.disable('A');
+      late.complete();
+      await app.drain();
+      await app.returnToTheater();
+      expect(app.backend.state.playing, isFalse);
+      await app.tap('Resume');
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(app.backend.state.playing, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Resume falls back if the previous source no longer lists the episode',
+    (tester) async {
+      final app = _Theater(tester);
+      final late = app.library.delays['A1'] = Completer<void>();
+      await app.show();
+      await app.openDetails();
+      app.library.searchFailures['A'] = SourceIssue.missing;
+      late.complete();
+      await app.drain();
+      await app.returnToTheater();
+      await app.tap('Resume');
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(app.backend.opened.single, endsWith('B1.m3u8'));
+    },
+  );
+
+  testWidgets('choosing another episode drops a suspended manual switch', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    final late = app.library.delays['B1'] = Completer<void>();
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    await app.openDetails();
+    await app.returnToTheater();
+    await app.tap('Next episode');
+    late.complete();
+    await app.drain();
+    expect(app.library.attempts, ['A1', 'B1', 'A2']);
+    expect(app.backend.opened.last, endsWith('A2.m3u8'));
+  });
+
+  for (final editing in [false, true]) {
+    testWidgets(
+      'interrupted local startup remains offline after ${editing ? "settings" : "details"}',
+      (tester) async {
+        final app = _Theater(tester);
+        app.downloads.cached = 1;
+        final late = app.backend.opening = Completer<void>();
+        await app.show();
+        if (editing) {
+          (await app.sources()).onManage!();
+          await app.drain();
+        } else {
+          await app.openDetails();
+        }
+        late.complete();
+        await app.drain();
+        expect(app.backend.state.playing, isFalse);
+        await app.returnToTheater();
+        if (!editing) await app.tap('Resume');
+        expect(app.backend.state.playing, isTrue);
+        expect(app.backend.opened, hasLength(2));
+        expect(app.backend.opened.last, endsWith('/cache/playlist.m3u8'));
+        expect(app.library.queries, 0);
+        expect(app.resolver.requests, isEmpty);
+      },
+    );
+  }
 
   testWidgets('a warning before pausing cannot resume via fallback', (
     tester,
