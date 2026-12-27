@@ -15,6 +15,7 @@ Switching preserves accounts, bookmarks, watch history, downloads and your track
 
 When Bangumi is your tracker, open **Settings → Watching & ecosystem → Bangumi**. Bangumi provides title details, episode numbers and community recommendations. The bundled `bangumi-data` index helps match titles and lists official services. Playback comes from your downloads or a separate source.
 
+- Swipe the featured poster on Home or use the arrows on wide screens. Tap the poster for details, or the bookmark icon to save the title on this device. Shiori uses Bangumi's cover artwork and shows today's schedule when trending picks are unavailable.
 - Open **Up next** from **Watching** on Home or **Bangumi → Library**. It starts with shows and episodes already on this device. **Check this page** looks up at most ten shows on Bangumi. Private shows require a separate opt-in each visit. The count includes unmarked main episodes with a known broadcast date before today in Japan. Today's schedule appears separately. This view does not schedule background alerts.
 - Check the weekly schedule in Japan time and filter by your collection. Tap the clock to compare Beijing and Japan times when the local schedule agrees with the weekday. The listed broadcast date can differ from a source’s availability.
 - Open **Bangumi → Explore** to search by title, number (for example `#400602`), tag, year or rating. Browse anime, books, music, games, live action, characters, people and users. Enter `@username` to visit a profile. Numeric IDs work for people without a username.

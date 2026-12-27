@@ -2,14 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
-## Unreleased
+## v0.0.6-pre.2
 
-- Tap Shiori on Home to switch catalogs. The English catalog can now track with Bangumi too.
-- Keep progress and notes on this device, or sync your collection with Bangumi.
-- See which episodes you missed, check today’s schedule and get suggestions based on shows you pick.
-- Read episode discussions, public groups and profile timelines.
-- Choose trusted sources. The next episode tries the last working route first.
-- Search the local title index and play saved episodes offline.
+- Tap Shiori on Home to switch catalogs. The English catalog can also track with Bangumi.
+- Swipe posters on Home, save local bookmarks and sync progress with Bangumi.
+- Choose trusted KazumiRules or Animeko sources. New episodes try the last working source first.
+- Small icons show search, connection, switching and buffering. See which source is next.
+- Pick episodes and adjust brightness or volume in fullscreen. Pause when the episode ends.
+- Improved subtitles and offline playback. Smaller offline index and desktop packages.
 
 ## v0.0.5
 

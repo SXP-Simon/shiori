@@ -48,19 +48,21 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 
 ## Choose a viewing mode
 
-Tap **Shiori ▾** on Home, or open **Settings → Watching & sources → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. These features are available on the development branch first.
+Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. Both modes are available in the [Bangumi preview](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.2).
 
 | Mode | Find and play | Track |
 | --- | --- | --- |
 | English catalog | Browse 9anime and choose original or dubbed audio | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
 | Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
 
-For Mainland playback, choose **Add playback sources → Browse KazumiRules** or paste a compatible Animeko subscription. Review the domains and enable only sources you trust and have permission to use. When you change episodes, Shiori tries a working route from this session first and moves on if it fails.
+For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
 
 [Learn about sources, sync, recommendations and network settings](docs/bangumi.md)
 
 <details>
 <summary>Mainland / Bangumi mode in Simplified Chinese (Coral Rose)</summary>
+
+These sample lineups illustrate the layout. Today's schedule and recommendations change over time.
 
 ![Shiori on desktop in Mainland / Bangumi mode with Simplified Chinese UI and Coral Rose theme](docs/preview/bangumi-desktop-rose-zh.png)
 
@@ -73,9 +75,9 @@ For Mainland playback, choose **Add playback sources → Browse KazumiRules** or
 ## Watching in Shiori
 
 - **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
-- **Keep your place.** Save shows to your library and resume from your watch history. Shiori remembers the playback source you chose for each series.
+- **Keep your place.** Save shows to your library and resume from your watch history. Tap the pin beside an available source to prefer it for that series.
 - **Watch offline.** Select episodes and an audio track on the series page. Manage supported downloads under **Library → Offline**.
-- **Control playback.** Choose a route under **Playback source**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections display placeholders while they load.
+- **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
 - **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
 
