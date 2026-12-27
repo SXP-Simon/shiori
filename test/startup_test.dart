@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -109,6 +110,65 @@ void main() {
       ShioriApp(controller: app, initialize: true, initialLink: link),
     );
   }
+
+  test(
+    'Native launch colors match the Flutter bookmark before storage opens',
+    () {
+      String read(String path) => File(path).readAsStringSync();
+      String hex(Color color) =>
+          '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
+      const android = 'android/app/src/main/res';
+      const apple = 'ios/Runner/Assets.xcassets';
+      final imageSet = jsonDecode(
+        read('$apple/LaunchImage.imageset/Contents.json'),
+      );
+      final colors = jsonDecode(
+        read('$apple/LaunchPaper.colorset/Contents.json'),
+      );
+      for (final brightness in Brightness.values) {
+        final dark = brightness == Brightness.dark;
+        final palette = NouveauPalette.of(
+          BotanicalPalette.defaultPalette,
+          brightness,
+        );
+        final background = hex(palette.scheme.surface);
+        final ink = hex(palette.scheme.primary);
+        final style = read('$android/values${dark ? '-night' : ''}/styles.xml');
+        expect(style, contains('name="shiori_background">$background<'));
+        expect(style, contains('name="shiori_launch_ink">$ink<'));
+        bool variant(dynamic entry) =>
+            dark == (entry['appearances']?.first['value'] == 'dark');
+        final file = imageSet['images'].singleWhere(variant)['filename'];
+        final rgb = colors['colors'].singleWhere(
+          variant,
+        )['color']['components'];
+        final paper = [
+          'red',
+          'green',
+          'blue',
+        ].map((key) => (rgb[key] as String).substring(2)).join();
+        expect('#$paper', background);
+        expect(
+          read('$apple/LaunchImage.imageset/$file'),
+          contains('stroke="$ink"'),
+        );
+      }
+      expect(
+        read('$android/values-v31/styles.xml'),
+        contains('@color/shiori_background'),
+      );
+      expect(
+        read('$android/drawable/launch_bookmark.xml'),
+        contains('@color/shiori_launch_ink'),
+      );
+      for (final screen in ['Main', 'LaunchScreen']) {
+        expect(
+          read('ios/Runner/Base.lproj/$screen.storyboard'),
+          contains('key="backgroundColor" name="LaunchPaper"'),
+        );
+      }
+    },
+  );
 
   for (final brightness in Brightness.values) {
     testWidgets(

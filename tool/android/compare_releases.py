@@ -49,6 +49,53 @@ def sample_home(adb, out, started, settle):
         writer.writerows(samples)
 
 
+def sample_launch(adb, out):
+    """Collect untimed evidence of native splash, first frame and the home transition."""
+    from PIL import Image
+
+    out.mkdir()
+    # Run separately after the measured rounds. Starting without -W allows
+    # screencap to see the native bookmark before Flutter's first frame.
+    run(*adb, "shell", "am", "force-stop", PACKAGE)
+    started = time.monotonic()
+    run(
+        *adb,
+        "shell",
+        "am",
+        "start",
+        "-n",
+        f"{PACKAGE}/.MainActivity",
+        "-a",
+        "android.intent.action.MAIN",
+        "-c",
+        "android.intent.category.LAUNCHER",
+    )
+    rows = []
+    last = None
+    for delay in (0.06, 0.16, 0.3, 0.5, 0.8, 1.1, 1.5, 2, 3, 4.5, 6):
+        now = time.monotonic() - started
+        if now > delay + 0.15 and rows:
+            continue
+        time.sleep(max(0, delay - now))
+        png = subprocess.check_output((*adb, "exec-out", "screencap", "-p"), timeout=120)
+        elapsed = round((time.monotonic() - started) * 1000)
+        with Image.open(io.BytesIO(png)) as frame:
+            w, h = frame.size
+            body = frame.crop((0, h // 10, w, h * 9 // 10)).convert("RGB")
+            digest = hashlib.sha256(body.tobytes()).hexdigest()
+            colors = body.getcolors(maxcolors=w * h)
+            count, rgb = max(colors)
+        if digest != last:
+            last = digest
+            filename = f"frame-{elapsed:05}.png"
+            (out / filename).write_bytes(png)
+            rows.append((elapsed, filename, "#%02X%02X%02X" % rgb, count))
+    with (out / "frames.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["capture_finished_ms", "png", "dominant_body_rgb", "pixels"])
+        writer.writerows(rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("serial", help="Serial of a fresh emulator")
@@ -162,6 +209,7 @@ def main():
     if args.playback:
         from offline_playback import check_playback
 
+        sample_launch(adb, args.output / "launch")
         check_playback(args.serial, args.output / "playback")
 
 
