@@ -407,6 +407,42 @@ class BangumiClient {
     }
   }
 
+  Future<BangumiPage<BangumiRevision>> revisions(
+    BangumiWiki kind,
+    int id, {
+    int offset = 0,
+  }) => _page(
+    '/v0/revisions/${kind.name}s',
+    (v) => BangumiRevision.fromJson(kind, id, v),
+    query: {'${kind.name}_id': _id(id)},
+    offset: offset,
+    limit: 20,
+    accept: (v) => v.id > 0 && v.createdAt > 0,
+  );
+
+  Future<BangumiSnapshot> snapshot(BangumiRevision revision) async {
+    final kind = revision.kind;
+    final payload = _object(
+      await _read('/v0/revisions/${kind.name}s/${_id(revision.id)}'),
+    );
+    final actual = BangumiRevision.fromJson(kind, revision.targetId, payload);
+    if (payload['id'] != revision.id ||
+        actual.createdAt != revision.createdAt) {
+      throw _invalid();
+    }
+    final data = _object(payload['data'] ?? const <String, dynamic>{});
+    if (data.isEmpty) return const BangumiSnapshot();
+    // Only subjects have a flat record. Other endpoints may include several
+    // versions in one response. Don't show an adjacent version by mistake.
+    if (kind == BangumiWiki.subject) {
+      if (data['subject_id'] != revision.targetId) throw _invalid();
+      return BangumiSnapshot.fromJson(data);
+    }
+    final row = data[revision.id.toString()];
+    if (row == null) return const BangumiSnapshot();
+    return BangumiSnapshot.fromJson(_object(row));
+  }
+
   Future<BangumiSubject> subject(int id) => _catalog((web) async {
     final path = web ? '/p1/subjects' : '/v0/subjects';
     final data = _object(await _read('$path/${_id(id)}', catalog: true));

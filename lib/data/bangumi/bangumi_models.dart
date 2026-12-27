@@ -1000,3 +1000,66 @@ class BangumiIndexEdit {
     _ => 'collect_${index!.id}',
   };
 }
+
+/// Public wiki history is separate from a viewer's private activity.
+enum BangumiWiki { subject, episode, character, person }
+
+class BangumiRevision {
+  const BangumiRevision({
+    required this.kind,
+    required this.targetId,
+    required this.id,
+    required this.createdAt,
+    required this.creator,
+    required this.summary,
+  });
+
+  final BangumiWiki kind;
+  final int targetId, id, createdAt;
+  final BangumiUser creator;
+  final String summary;
+
+  factory BangumiRevision.fromJson(
+    BangumiWiki kind,
+    int targetId,
+    BangumiJson json,
+  ) => BangumiRevision(
+    kind: kind,
+    targetId: targetId,
+    id: _i(json['id']),
+    createdAt: _timestamp(json['created_at']),
+    creator: BangumiUser.fromJson(_map(json['creator'])),
+    summary: _s(json['summary']),
+  );
+}
+
+/// Only fields from the selected public version. Keep wiki markup inert.
+class BangumiSnapshot {
+  const BangumiSnapshot({
+    this.name = '',
+    this.nameCn = '',
+    this.body = '',
+    this.info = '',
+    this.airdate = '',
+    this.duration = '',
+    this.episodes = 0,
+  });
+
+  final String name, nameCn, body, info, airdate, duration;
+  final int episodes;
+
+  factory BangumiSnapshot.fromJson(BangumiJson json) => BangumiSnapshot(
+    name: _s(json['name'] ?? json['prsn_name']),
+    nameCn: _s(json['name_cn']),
+    body: _s(
+      json['field_summary'] ??
+          json['prsn_summary'] ??
+          json['summary'] ??
+          json['desc'],
+    ),
+    info: _s(json['field_infobox'] ?? json['prsn_infobox'] ?? json['infobox']),
+    airdate: _s(json['airdate']),
+    duration: _s(json['duration']),
+    episodes: _i(json['field_eps']),
+  );
+}

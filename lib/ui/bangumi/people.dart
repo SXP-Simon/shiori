@@ -7,15 +7,19 @@ import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
+import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class BgmInfo extends StatelessWidget {
-  const BgmInfo({super.key, required this.fields});
+  const BgmInfo({super.key, required this.fields, required this.history});
+  final BgmRevisionsButton history;
   final Map<String, String> fields;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (fields.isEmpty) return const SizedBox.shrink();
+    if (fields.isEmpty) {
+      return Align(alignment: AlignmentDirectional.centerStart, child: history);
+    }
     return Card(
       margin: EdgeInsets.zero,
       child: ExpansionTile(
@@ -25,6 +29,7 @@ class BgmInfo extends StatelessWidget {
         leading: const Icon(Icons.list_alt_rounded),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         children: [
+          Align(alignment: AlignmentDirectional.centerStart, child: history),
           for (final e in fields.entries)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 7),
@@ -391,7 +396,17 @@ class _ProfileState extends State<_Profile> {
                   NouveauExpandableText(text: p.summary, collapsedMaxLines: 6),
                 ],
                 const SizedBox(height: 16),
-                BgmInfo(fields: p.info),
+                BgmInfo(
+                  fields: p.info,
+                  history: BgmRevisionsButton(
+                    app: app,
+                    kind: p.isCharacter
+                        ? BangumiWiki.character
+                        : BangumiWiki.person,
+                    id: p.id,
+                    title: p.title,
+                  ),
+                ),
                 const SizedBox(height: 20),
                 BgmTabs<bool>(
                   selected: works,

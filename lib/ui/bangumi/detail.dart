@@ -18,6 +18,7 @@ import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/hub.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
+import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
@@ -528,8 +529,19 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                       s.collection.isNotEmpty ||
                       s.votes > 0)
                     block(_Ratings(subject: s), top: 16),
-                  if (s.info.isNotEmpty)
-                    block(BgmInfo(fields: s.info), top: 12),
+                  if (metadata && !s.nsfw && !s.locked)
+                    block(
+                      BgmInfo(
+                        fields: s.info,
+                        history: BgmRevisionsButton(
+                          app: app,
+                          kind: BangumiWiki.subject,
+                          id: s.id,
+                          title: title,
+                        ),
+                      ),
+                      top: 12,
+                    ),
                   block(_CommunityJump(open: () => _openCommunity(s)), top: 16),
                   if (!failed || metadata)
                     SliverPadding(

@@ -323,7 +323,98 @@ void main() {
       }
     },
   );
+  test(
+    'Edit history is anonymous and the snapshot must match the selected version',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      const row = {
+        'id': 25,
+        'created_at': '2021-03-04T12:03:04+08:00',
+        'creator': {'username': 'some_editor', 'nickname': 'Public editor'},
+        'summary': 'Added an alias',
+      };
+      for (final kind in BangumiWiki.values) {
+        f.handle = (_) => {
+          'total': 21,
+          'offset': 20,
+          'data': [row],
+        };
+        final item = (await f.client.revisions(
+          kind,
+          15,
+          offset: 20,
+        )).items.single;
+        final request = f.calls.last;
+        expect(request.uri.path, '/v0/revisions/${kind.name}s');
+        expect(request.uri.queryParameters, {
+          'offset': '20',
+          'limit': '20',
+          '${kind.name}_id': '15',
+        });
+        expect(item.creator.displayName, 'Public editor');
+        expect(item.summary, 'Added an alias');
+        final nested = {
+          '24': {'name': 'older'},
+          '25': {'name': 'chosen'},
+        };
+        f.handle = (_) => {
+          ...row,
+          'data': kind == BangumiWiki.subject
+              ? {'name': 'chosen', 'field_eps': 12, 'subject_id': 15}
+              : nested,
+        };
+        final snap = await f.client.snapshot(item);
+        expect(snap.name, 'chosen');
+        expect(snap.episodes, kind == BangumiWiki.subject ? 12 : 0);
+        expect(f.calls.last.uri.path, '/v0/revisions/${kind.name}s/25');
+        f.handle = (_) => {...row, 'id': 26, 'data': nested};
+        await expectLater(f.client.snapshot(item), _status(422));
+        f.handle = (_) => {
+          ...row,
+          'data': kind == BangumiWiki.subject
+              ? {'name': 'conflict', 'subject_id': 65}
+              : {
+                  '24': {'name': 'wrong'},
+                },
+        };
+        if (kind == BangumiWiki.subject) {
+          await expectLater(f.client.snapshot(item), _status(422));
+        } else {
+          expect((await f.client.snapshot(item)).name, isEmpty);
+        }
+      }
+      for (final request in f.calls) {
+        expect(request.uri.host, 'api.bgm.tv');
+        expect(request.headers['Authorization'], isNull);
+        expect(request.headers['Cookie'], isNull);
+        expect(request.method, 'GET');
+      }
+    },
+  );
+
   if (Platform.environment['SHIORI_BANGUMI_PUBLIC_READS'] == '1') {
+    test(
+      'Public wiki lists and selected snapshots are readable without an account',
+      () async {
+        final client = BangumiClient();
+        addTearDown(client.dispose);
+        for (final (kind, id) in const [
+          (BangumiWiki.subject, 262897),
+          (BangumiWiki.character, 56775),
+          (BangumiWiki.person, 10503),
+          (BangumiWiki.episode, 994798),
+        ]) {
+          final page = await client.revisions(kind, id);
+          expect(page.items, isNotEmpty);
+          final snapshot = await client.snapshot(page.items.first);
+          if (kind == BangumiWiki.subject) {
+            expect(snapshot.name, contains('ゆるキャン'));
+          }
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
     test(
       'Anonymous catalogue continuity with a simulated v0 outage and real Bangumi web reads',
       () async {

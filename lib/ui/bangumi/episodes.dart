@@ -8,6 +8,7 @@ import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
+import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
@@ -601,6 +602,12 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                   ),
                   icon: const Icon(Icons.forum_outlined),
                   label: Text(context.tr('本集讨论', 'Episode discussion')),
+                ),
+                BgmRevisionsButton(
+                  app: controller,
+                  kind: BangumiWiki.episode,
+                  id: e.id,
+                  title: e.title.isEmpty ? _label(e) : e.title,
                 ),
               ],
             ),
