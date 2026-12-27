@@ -233,8 +233,14 @@ void main() {
   testWidgets(
     'back interrupts a pending directory and its streaming placeholders',
     (tester) async {
-      final pending = Completer<Object>();
-      final reader = SourceFixture((_, token) => pending.future);
+      final index = Completer<Object>(), pending = Completer<Object>();
+      final reader = SourceFixture(
+        (request, _) => switch (request.uri.pathSegments.last) {
+          'index.json' => index.future,
+          'A.json' => xpathRule(),
+          _ => pending.future,
+        },
+      );
       final library = SourceLibrary(reader: reader);
       addTearDown(library.dispose);
       await _open(tester, Scaffold(body: SourceSetupCard(library: library)));
@@ -243,16 +249,115 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+      expect(find.byType(NouveauCinemaSpinner), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(reader.requests.single.uri.toString(), kazumiDirectory);
+      index.complete([
+        {'name': 'A'},
+        {'name': 'B'},
+      ]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(NouveauCinemaSpinner), findsNothing);
+      expect(find.text('Checking rules 1 / 2'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        .5,
+      );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(reader.tokens.single.isCancelled, isTrue);
-      pending.complete(xpathRule());
+      expect(reader.tokens.last.isCancelled, isTrue);
+      pending.complete(xpathRule(name: 'B'));
       await tester.pumpAndSettle();
       expect(library.entries, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('cancel search, then inspect a site without matching episodes', (
+    tester,
+  ) async {
+    final pending = Completer<Object>(), episodes = Completer<Object>();
+    final reader = SourceFixture((_, _) => pending.future);
+    final library = await installed(reader, [
+      xpathRule(),
+      xpathRule(name: 'B'),
+    ]);
+    addTearDown(library.dispose);
+    await _open(
+      tester,
+      SourceMatchScreen(library: library, titles: const [testName]),
+    );
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    expect(find.byType(NouveauCinemaSpinner), findsOneWidget);
+    expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+    await tester.tap(find.byTooltip('Stop searching'));
+    await tester.pumpAndSettle();
+    expect(reader.tokens.single.isCancelled, isTrue);
+    await library.setEnabled(library.entries.first.id, false);
+    await tester.pumpAndSettle();
+    reader.reply = (req, _) =>
+        req.uri.path == '/search' ? searchHtml() : episodes.future;
+    await _tap(tester, find.byTooltip('Search'));
+    await tester.tap(find.text('b.example/detail/10'));
+    await tester.pump();
+    expect(find.byType(NouveauCinemaSpinner), findsOneWidget);
+    expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+    episodes.complete(roadHtml(contents: ''));
+    pending.complete(searchHtml(title: 'Obsolete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Obsolete'), findsNothing);
+    expect(find.text('No matching episodes'), findsOneWidget);
+    expect(find.text('Check link'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('changing titles cancels the old check and ignores late media', (
+    tester,
+  ) async {
+    final old = Completer<Object>();
+    final reader = SourceFixture(
+      (request, _) => switch (request.uri.path) {
+        '/search' => searchHtml() + searchHtml(title: 'New', id: '11'),
+        '/detail/10' => roadHtml(),
+        '/detail/11' => roadHtml(
+          name: 'South',
+          contents: '<a href="/ep/2">2</a>',
+        ),
+        '/ep/1' => old.future,
+        _ => '<video src="https://new.example/show.m3u8"></video>',
+      },
+    );
+    final library = await installed(reader, [xpathRule()]);
+    addTearDown(library.dispose);
+    await _open(
+      tester,
+      SourceMatchScreen(library: library, titles: const [testName]),
+    );
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('a.example/detail/10'));
+    await tester.tap(find.text('Check link'));
+    await tester.pump();
+    final token = reader.tokens.last;
+    expect(token.isCancelled, isFalse);
+    expect(find.byType(NouveauCinemaSpinner), findsOneWidget);
+    await tester.ensureVisible(find.text('New'));
+    await tester.tap(find.text('New'));
+    await tester.pumpAndSettle();
+    expect(token.isCancelled, isTrue);
+    expect(find.text('South'), findsOneWidget);
+    await _tap(tester, find.text('Check link'));
+    old.complete('<video src="https://old.example/show.m3u8"></video>');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('South · 2 · new.example'), findsOneWidget);
+    expect(find.textContaining('old.example'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final language in AppLanguage.values) {
     testWidgets(
@@ -306,6 +411,31 @@ void main() {
           find.text(language.tr('使用这个条目', 'Use this title')),
           findsNothing,
         );
+        final pending = Completer<Object>();
+        reader.reply = (_, _) => pending.future;
+        final check = find.text(language.tr('试解析', 'Check link'));
+        await tester.ensureVisible(check);
+        await tester.pumpAndSettle();
+        final center = tester.getCenter(check);
+        await tester.tap(check);
+        await tester.pump();
+        final cancel = find.text(language.tr('取消', 'Cancel'));
+        expect(tester.getCenter(cancel), center);
+        final spinner = tester.widget<NouveauCinemaSpinner>(
+          find.byType(NouveauCinemaSpinner),
+        );
+        expect(spinner.icon, Icons.link_rounded);
+        expect(spinner.size, 20);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.byType(NouveauStreamingShimmer), findsNothing);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(reader.tokens.last.isCancelled, isTrue);
+        pending.complete('<video src="https://old.example/play.m3u8"></video>');
+        await tester.pumpAndSettle();
+        expect(find.byType(NouveauCinemaSpinner), findsNothing);
+        expect(find.textContaining('old.example'), findsNothing);
+        expect(check, findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

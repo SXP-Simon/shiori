@@ -66,7 +66,9 @@ class _SourceReviewState extends State<_SourceReview> {
     setState(() => _saving = true);
     try {
       await widget.library.install(selection);
-      if (mounted) Navigator.of(context).pop(selection.length);
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).pop(selection.length);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -77,15 +79,33 @@ class _SourceReviewState extends State<_SourceReview> {
   Widget _pending(BuildContext context) => ListView(
     padding: _padding,
     children: [
-      _Guide(
-        _total > 0
-            ? context.tr(
-                '正在检查规则 $_loaded / $_total',
-                'Checking rules $_loaded / $_total',
-              )
-            : context.tr('正在读取目录…', 'Reading directory…'),
+      Row(
+        children: [
+          _total == 0
+              ? _sourceSpinner(context, Icons.radar_rounded)
+              : Icon(
+                  Icons.rule_rounded,
+                  size: 20,
+                  color: context.nouveau.accentInk,
+                ),
+          Expanded(
+            child: _Guide(
+              _total > 0
+                  ? context.tr(
+                      '正在检查规则 $_loaded / $_total',
+                      'Checking rules $_loaded / $_total',
+                    )
+                  : context.tr('正在读取目录…', 'Reading directory…'),
+            ),
+          ),
+        ],
       ),
-      LinearProgressIndicator(value: _total == 0 ? null : _loaded / _total),
+      SizedBox(
+        height: 4,
+        child: _total == 0
+            ? null
+            : LinearProgressIndicator(value: _loaded / _total),
+      ),
       const SizedBox(height: 14),
       const _LoadingRows(),
     ],

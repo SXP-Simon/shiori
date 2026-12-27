@@ -1,5 +1,12 @@
 part of 'source_settings.dart';
 
+Widget _sourceSpinner(BuildContext context, IconData icon) =>
+    NouveauCinemaSpinner(
+      size: 20,
+      icon: icon,
+      color: context.nouveau.accentInk,
+    );
+
 /// The same one-source search is used for diagnostics and explicit title
 /// corrections. Diagnostics never attach a hit to a title.
 class SourceMatchScreen extends StatefulWidget {
@@ -32,6 +39,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
   Object? _mediaFailure;
   String? _resolved;
   CancelToken? _request;
+  SourceRoad? _probing;
 
   @override
   void initState() {
@@ -46,15 +54,24 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
     super.dispose();
   }
 
-  void _reset() {
+  void _cancel() {
     _request?.cancel();
     _request = null;
-    _hits = null;
+    _probing = null;
+  }
+
+  void _collapse() {
+    _cancel();
     _hit = null;
     _roads = null;
     _resolved = null;
     _mediaFailure = null;
     _failure = null;
+  }
+
+  void _reset() {
+    _collapse();
+    _hits = null;
   }
 
   Future<void> _search(String id) async {
@@ -64,6 +81,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
     final token = CancelToken();
     setState(() {
       _reset();
+      _source = id;
       _keyword = keyword;
       _request = token;
     });
@@ -78,18 +96,15 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
   }
 
   Future<void> _check(SourceHit hit) async {
-    _request?.cancel();
     final token = CancelToken();
     setState(() {
+      _collapse();
       _request = token;
       _hit = hit;
-      _roads = null;
-      _mediaFailure = null;
-      _resolved = null;
-      _failure = null;
     });
     try {
-      final roads = await widget.library.inspect(hit, cancelToken: token);
+      final result = await widget.library.inspect(hit, cancelToken: token);
+      final roads = result.where((r) => r.episodes.isNotEmpty).toList();
       if (roads.isEmpty) throw const SourceFailure(SourceIssue.missing);
       if (mounted && !token.isCancelled) setState(() => _roads = roads);
     } catch (error) {
@@ -102,7 +117,9 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
   Future<void> _probe(SourceRoad road, int number) async {
     final token = CancelToken();
     setState(() {
+      _cancel();
       _request = token;
+      _probing = road;
       _mediaFailure = null;
       _resolved = null;
     });
@@ -121,7 +138,12 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
     } catch (error) {
       if (mounted && !token.isCancelled) setState(() => _mediaFailure = error);
     } finally {
-      if (mounted && !token.isCancelled) setState(() => _request = null);
+      if (mounted && !token.isCancelled) {
+        setState(() {
+          _request = null;
+          _probing = null;
+        });
+      }
     }
   }
 
@@ -133,9 +155,13 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
     }
     try {
       await widget.library.match(subject, _keyword, selected);
-      if (mounted) Navigator.pop(context);
+      if (mounted &&
+          _hit == selected &&
+          ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context);
+      }
     } catch (error) {
-      if (mounted) _notice(context, _error(context, error));
+      if (mounted && _hit == selected) _notice(context, _error(context, error));
     }
   }
 
@@ -143,12 +169,27 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
     final numbers = road.episodes.keys.toList()..sort();
     final label =
         numbers.take(8).join(' · ') + (numbers.length > 8 ? ' …' : '');
+    final pending = _probing == road;
     return PrismListRow(
       title: road.name,
       subtitle: label,
-      trailing: TextButton(
-        onPressed: _request != null ? null : () => _probe(road, numbers.first),
-        child: Text(context.tr('试解析', 'Check link')),
+      trailing: TextButton.icon(
+        onPressed: pending
+            ? () => setState(_cancel)
+            : _request == null
+            ? () => _probe(road, numbers.first)
+            : null,
+        icon: pending
+            ? _sourceSpinner(context, Icons.link_rounded)
+            : const Icon(Icons.link_rounded, size: 20),
+        label: IndexedStack(
+          index: pending ? 1 : 0,
+          alignment: Alignment.center,
+          children: [
+            Text(context.tr('试解析', 'Check link')),
+            Text(context.tr('取消', 'Cancel')),
+          ],
+        ),
       ),
     );
   }
@@ -163,9 +204,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final road in roads) _line(road),
-          if (_request != null)
-            const LinearProgressIndicator()
-          else if (_mediaFailure != null)
+          if (_mediaFailure != null)
             _Guide(_error(context, _mediaFailure!))
           else if (_resolved != null)
             _Guide(context.tr('已找到链接 · $_resolved', 'Link found · $_resolved'))
@@ -199,7 +238,10 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
       final saved = entry == null || subject == null
           ? null
           : widget.library.matchFor(entry.id, subject);
-      final hits = _hits;
+      final current = entry?.id == _source;
+      final hits = current ? _hits : null;
+      final searching = current && hits == null && _request != null;
+      final inspecting = _request != null && _roads == null ? _hit : null;
       return _SourcePage(
         title: subject == null
             ? context.tr('测试播放源', 'Check source')
@@ -281,6 +323,11 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                 controller: _query,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _search(entry.id),
+                onChanged: (_) {
+                  if (_hits != null || _request != null || _failure != null) {
+                    setState(_reset);
+                  }
+                },
                 maxLength: 180,
                 decoration: InputDecoration(
                   labelText: context.tr('站点上的番名', 'Title on this site'),
@@ -294,12 +341,21 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                           IconButton(
                             tooltip: context.tr('清空', 'Clear'),
                             icon: const Icon(Icons.close_rounded),
-                            onPressed: _query.clear,
+                            onPressed: () {
+                              _query.clear();
+                              setState(_reset);
+                            },
                           ),
                         IconButton(
-                          tooltip: context.tr('搜索', 'Search'),
-                          icon: const Icon(Icons.search_rounded),
-                          onPressed: () => _search(entry.id),
+                          tooltip: searching
+                              ? context.tr('停止搜索', 'Stop searching')
+                              : context.tr('搜索', 'Search'),
+                          icon: searching
+                              ? _sourceSpinner(context, Icons.radar_rounded)
+                              : const Icon(Icons.search_rounded),
+                          onPressed: searching
+                              ? () => setState(_reset)
+                              : () => _search(entry.id),
                         ),
                       ],
                     ),
@@ -328,9 +384,9 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                 ),
               ],
               const SizedBox(height: 14),
-              if (hits == null && _failure != null)
+              if (current && hits == null && _failure != null)
                 _Guide(_error(context, _failure!))
-              else if (hits == null && _request != null)
+              else if (searching)
                 const _LoadingRows()
               else if (hits != null) ...[
                 PrismSectionHeader(
@@ -356,18 +412,17 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                             PrismListRow(
                               title: hit.title,
                               subtitle: hit.hint,
-                              trailing: Icon(
-                                hit == _hit
-                                    ? Icons.expand_less_rounded
-                                    : Icons.expand_more_rounded,
-                              ),
+                              keepTrailingInline: true,
+                              trailing: hit == inspecting
+                                  ? _sourceSpinner(context, Icons.radar_rounded)
+                                  : Icon(
+                                      hit == _hit
+                                          ? Icons.expand_less_rounded
+                                          : Icons.expand_more_rounded,
+                                      size: 20,
+                                    ),
                               onTap: () => hit == _hit
-                                  ? setState(() {
-                                      _request?.cancel();
-                                      _request = null;
-                                      _hit = null;
-                                      _failure = null;
-                                    })
+                                  ? setState(_collapse)
                                   : _check(hit),
                             ),
                             if (_hit == hit) _details(),
