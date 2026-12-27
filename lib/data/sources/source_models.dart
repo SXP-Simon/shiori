@@ -24,6 +24,8 @@ enum SourceIssue {
   network,
   offline,
   timeout,
+  tls,
+  redirect,
   blocked,
   limited,
   verification,
@@ -50,6 +52,14 @@ class SourceFailure implements Exception {
       'You appear to be offline',
     ),
     SourceIssue.timeout => language.tr('此站点响应超时', 'This site timed out'),
+    SourceIssue.tls => language.tr(
+      'HTTPS 安全连接失败，请检查系统时间和代理的证书设置',
+      'HTTPS connection failed. Check the device clock and proxy certificates.',
+    ),
+    SourceIssue.redirect => language.tr(
+      '目录跳转到了其他地址，已停止读取',
+      'The catalog redirected to another address. Loading stopped.',
+    ),
     SourceIssue.blocked => language.tr(
       '访问受限或地址不安全',
       'Access denied or unsafe address',
@@ -74,6 +84,17 @@ class SourceFailure implements Exception {
     SourceIssue.cancelled => language.tr('已取消', 'Cancelled'),
     SourceIssue.missing => language.tr('未匹配到正片', 'No matching episodes'),
   };
+}
+
+/// Never include the resolved addresses or URL in user-visible errors.
+class NonPublicSourceAddress extends SourceFailure {
+  const NonPublicSourceAddress() : super(SourceIssue.blocked);
+
+  @override
+  String message(AppLanguage language) => language.tr(
+    '域名解析到了非公网地址。若使用代理，请为此站点关闭 Fake-IP 后重试。',
+    'The host resolved to a non-public address. If using a proxy, disable Fake-IP for this site and retry.',
+  );
 }
 
 /// The API refused the episode lookup itself, before selecting a channel.

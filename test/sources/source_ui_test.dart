@@ -53,6 +53,33 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('failed GitHub catalog offers a manual mirror without saving', (
+    tester,
+  ) async {
+    final reader = SourceFixture((request, _) {
+      if (request.uri.toString() == kazumiDirectory) {
+        throw const SourceFailure(SourceIssue.tls);
+      }
+      return xpathRule();
+    });
+    final library = SourceLibrary(reader: reader);
+    addTearDown(library.dispose);
+    await _open(
+      tester,
+      SourceSettingsScreen(library: library),
+      size: const Size(410, 900),
+    );
+    await _tap(tester, find.text('Browse KazumiRules'));
+    expect(find.textContaining('proxy certificates'), findsOneWidget);
+    expect(reader.requests, hasLength(1));
+    await _tap(tester, find.text('Browse via jsDelivr'));
+    expect(reader.requests.last.uri.toString(), kazumiCdnDirectory);
+    expect(find.text('cdn.jsdelivr.net'), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsOneWidget);
+    expect(library.entries, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'switching a mirror requires approval and preserves a disabled site',
     (tester) async {

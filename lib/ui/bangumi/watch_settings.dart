@@ -784,6 +784,10 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                       title: Text(switch (service) {
                         NetworkService.bangumi => 'Bangumi',
                         NetworkService.aniList => 'AniList',
+                        NetworkService.sourceCatalogs => context.tr(
+                          '内置订阅目录与规则文件',
+                          'Built-in catalogs and rule files',
+                        ),
                         NetworkService.nineAnime => context.tr(
                           '9anime、原生播放与缓存',
                           '9anime, native playback and downloads',
@@ -803,8 +807,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 const SizedBox(height: 12),
                 Text(
                   context.tr(
-                    '网页播放器、系统浏览器和第三方订阅按各自的网络设置连接。这里不提供公共代理或镜像。',
-                    'Web players, the browser and third-party subscriptions use their own network settings. No public proxy or mirror is bundled.',
+                    '自定义订阅、规则内的站点、网页播放器和系统浏览器仍按各自的网络设置连接。',
+                    'Custom subscriptions, sites in rules, web players and browsers use their own network settings.',
                   ),
                   style: theme.textTheme.bodySmall,
                 ),

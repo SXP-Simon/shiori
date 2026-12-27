@@ -5,13 +5,14 @@ import 'dart:typed_data';
 
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:shiori/data/sources/source_directories.dart';
 import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
 import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
 import 'package:shiori/services/bangumi_transport.dart';
 
 export 'package:shiori/services/bangumi_transport.dart' show BangumiConnection;
 
-enum NetworkService { bangumi, aniList, nineAnime }
+enum NetworkService { bangumi, aniList, nineAnime, sourceCatalogs }
 
 /// A user-configured CONNECT proxy. No hosted relay or credential field.
 /// Normal certificate verification and the original service origin stay intact.
@@ -142,6 +143,7 @@ class WatchNetwork extends HttpOverrides {
       return NetworkService.bangumi;
     }
     if (under('anilist.co') || under('anili.st')) return NetworkService.aniList;
+    if (isBuiltInSourceFile(url)) return NetworkService.sourceCatalogs;
     if (_knownPlayer(url.host) || _dynamicNineAnimeHosts.contains(url.host)) {
       return NetworkService.nineAnime;
     }
@@ -180,10 +182,8 @@ enum WatchProbe {
   bangumi('https://api.bgm.tv/v0/subjects/262897'),
   recommendations('https://next.bgm.tv/p1/subjects/262897/recs?limit=1'),
   bangumiCover('https://lain.bgm.tv/r/100/pic/cover/l/0f/50/262897_d3555.jpg'),
-  animekoSubs('https://sub.creamycake.org/v1/css1.json'),
-  kazumiRules(
-    'https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json',
-  ),
+  animekoSubs(animekoSubsDirectory),
+  kazumiRules(kazumiDirectory),
   aniList('https://graphql.anilist.co'),
   nineAnime('https://9anime.ms/home');
 

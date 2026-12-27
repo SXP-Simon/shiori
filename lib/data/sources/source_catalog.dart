@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 
+import 'source_directories.dart' show sourceFileName;
 import 'source_http.dart';
 import 'source_models.dart';
 import 'source_spec.dart';
@@ -63,10 +64,14 @@ Uri sourceDirectoryUri(String raw) {
       ],
     );
   }
-  if (uri.path.endsWith('/') || uri.path.isEmpty) {
-    return uri.resolve('index.json');
+  final file = uri.path.endsWith('/') || uri.path.isEmpty
+      ? uri.resolve('index.json')
+      : uri;
+  if (file.toString() ==
+      kazumiDirectory.replaceFirst('/main/', '/refs/heads/main/')) {
+    return Uri.parse(kazumiDirectory);
   }
-  return uri;
+  return file;
 }
 
 String _label(JsonMap raw, int position) {
@@ -91,7 +96,7 @@ Future<SourcePreview> loadSourceCatalog(
   if (!raw.startsWith('[') && !raw.startsWith('{')) {
     origin = sourceDirectoryUri(raw);
     raw = (await reader.read(
-      SourceRequest(origin, byteLimit: 1024 * 1024),
+      SourceRequest.catalog(origin, byteLimit: 1024 * 1024),
       cancel,
     )).text;
   }
@@ -130,15 +135,13 @@ Future<SourcePreview> loadSourceCatalog(
             !config.containsKey('baseURL');
         if (isIndex) {
           if (origin == null ||
-              !RegExp(
-                r'^[\w\-\u3400-\u9fff][\w\u3400-\u9fff.-]{0,68}$',
-              ).hasMatch(label) ||
+              !sourceFileName.hasMatch(label) ||
               !names.add(label.toLowerCase())) {
             throw badRule;
           }
           final link = origin.resolve('${Uri.encodeComponent(label)}.json');
           final file = await reader.read(
-            SourceRequest(link, byteLimit: 32768),
+            SourceRequest.catalog(link, byteLimit: 32768),
             cancel,
           );
           if (file.text.length > 32768) throw badRule;

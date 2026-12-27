@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -8,6 +9,7 @@ import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/sources/source_media.dart';
 import 'package:shiori/services/player/playback_session.dart';
+import 'package:shiori/services/watch_network.dart';
 
 import 'fixtures.dart';
 
@@ -49,6 +51,180 @@ Matcher rejects(SourceIssue issue) =>
 void main() {
   final site = Uri.parse('https://shows.example/index.json');
   final request = SourceRequest(site);
+  test('VPN DNS does not block built-in indexes or their JSON files', () async {
+    for (final url in [
+      kazumiDirectory,
+      kazumiCdnDirectory,
+      animekoSubsDirectory,
+    ]) {
+      final adapter = _FixtureAdapter(
+        (options) => ResponseBody.fromString(
+          jsonEncode(
+            options.uri.path.endsWith('index.json')
+                ? [
+                    {'name': 'A', 'version': '1.0'},
+                  ]
+                : xpathRule(),
+          ),
+          200,
+        ),
+      );
+      final reader = _readerFor(
+        adapter,
+        answers: ['198.18.0.23', 'fdfe:dcba:9876::10'],
+      );
+      final library = SourceLibrary(reader: reader);
+      addTearDown(library.dispose);
+      final preview = await library.preview(url);
+      expect(preview.entries.single.name, 'A');
+      expect(library.entries, isEmpty);
+      expect(adapter.requests.map((r) => r.uri), [
+        Uri.parse(url),
+        if (url != animekoSubsDirectory) Uri.parse(url).resolve('A.json'),
+      ]);
+      for (final request in adapter.requests) {
+        expect(request.method, 'GET');
+        expect(request.followRedirects, isFalse);
+        expect(
+          request.headers.keys.map((h) => h.toLowerCase()),
+          isNot(contains('authorization')),
+        );
+        expect(
+          request.headers.keys.map((h) => h.toLowerCase()),
+          isNot(contains('cookie')),
+        );
+      }
+      // Same URL, but requested by a rule or as media, still uses strict DNS.
+      await expectLater(
+        reader.checkMedia(Uri.parse(url), CancelToken()),
+        rejects(SourceIssue.blocked),
+      );
+      await expectLater(
+        reader.read(SourceRequest(Uri.parse(url)), CancelToken()),
+        rejects(SourceIssue.blocked),
+      );
+      expect(adapter.requests, hasLength(url == animekoSubsDirectory ? 1 : 2));
+    }
+  });
+  test(
+    'catalog proxy stays scoped to the exact repository and safe filenames',
+    () async {
+      final network = WatchNetwork()
+        ..configure('127.0.0.1:7890', {NetworkService.sourceCatalogs});
+      final index = Uri.parse(kazumiDirectory);
+      for (final url in [
+        index,
+        index.resolve('星路-1.0.json'),
+        Uri.parse(kazumiCdnDirectory).resolve('A.json'),
+        Uri.parse(animekoSubsDirectory),
+      ]) {
+        expect(
+          network.findProxyFromEnvironment(url, const {}),
+          'PROXY 127.0.0.1:7890',
+        );
+      }
+      final adapter = _FixtureAdapter(
+        (_) => throw StateError('unsafe request'),
+      );
+      final reader = _readerFor(adapter, answers: ['198.19.0.2']);
+      for (final other in [
+        site,
+        index.resolve('/different/repo/main/index.json'),
+        index.resolve('folder/foo.json'),
+        index.resolve('A%2FB.json'),
+        index.resolve('A.js'),
+        index.resolve('.hidden.json'),
+        index.resolve('%FF.json'),
+        index.resolve('index.json?file=.json'),
+        index.replace(host: 'raw.githubusercontent.com.test'),
+        Uri.parse(kazumiCdnDirectory).resolve('../index.json'),
+        Uri.parse(animekoSubsDirectory).resolve('another.json'),
+      ]) {
+        expect(network.routed(other), isFalse, reason: other.toString());
+        await expectLater(
+          reader.read(
+            SourceRequest.catalog(other, byteLimit: 128),
+            CancelToken(),
+          ),
+          rejects(SourceIssue.blocked),
+        );
+      }
+      expect(adapter.requests, isEmpty);
+    },
+  );
+  test(
+    'built-in catalogs reject redirects, cancellation and oversized bodies',
+    () async {
+      final entry = SourceRequest.catalog(
+        Uri.parse(kazumiDirectory),
+        byteLimit: 5,
+      );
+      final adapter = _FixtureAdapter(
+        (_) => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['/other.json'],
+          },
+        ),
+      );
+      final reader = _readerFor(adapter);
+      await expectLater(
+        reader.read(entry, CancelToken()..cancel()),
+        rejects(SourceIssue.cancelled),
+      );
+      await expectLater(
+        reader.read(entry, CancelToken()),
+        rejects(SourceIssue.redirect),
+      );
+      expect(adapter.requests, hasLength(1));
+      final oversized = _readerFor(
+        _FixtureAdapter((_) => ResponseBody.fromString('123456', 200)),
+      );
+      await expectLater(
+        oversized.read(entry, CancelToken()),
+        rejects(SourceIssue.invalid),
+      );
+    },
+  );
+  test('an unsafe or empty result never poisons the next DNS lookup', () async {
+    var calls = 0;
+    final reader = PublicSourceReader(
+      lookup: (_) async => switch (++calls) {
+        1 => [InternetAddress('198.18.0.1')],
+        2 => [],
+        _ => [InternetAddress('1.1.1.1')],
+      },
+    );
+    addTearDown(reader.close);
+    await expectLater(
+      reader.checkMedia(site, CancelToken()),
+      throwsA(isA<NonPublicSourceAddress>()),
+    );
+    await expectLater(
+      reader.checkMedia(site, CancelToken()),
+      rejects(SourceIssue.network),
+    );
+    await reader.checkMedia(site, CancelToken());
+    await reader.checkMedia(site, CancelToken());
+    expect(calls, 3);
+  });
+  test('TLS failures are distinct from address policy or proxy DNS', () {
+    for (final error in [
+      const HandshakeException('private'),
+      DioException(
+        requestOptions: RequestOptions(path: '/'),
+        error: const HandshakeException('private'),
+      ),
+      DioException(
+        requestOptions: RequestOptions(path: '/'),
+        type: DioExceptionType.badCertificate,
+      ),
+    ]) {
+      expect(sourceFailure(error).issue, SourceIssue.tls);
+      expect(sourceFailure(error).toString(), isNot(contains('private')));
+    }
+  });
   test(
     'validated HTTPS links only, including after relative URL resolution',
     () {

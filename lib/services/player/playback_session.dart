@@ -306,6 +306,7 @@ class PlaybackSession {
       case SourceIssue.unavailable:
       case SourceIssue.invalid:
       case SourceIssue.network:
+      case SourceIssue.tls:
       case SourceIssue.unsupported:
         _failedLines[key] = reason;
         if (key == _lastGood) _lastGood = null;

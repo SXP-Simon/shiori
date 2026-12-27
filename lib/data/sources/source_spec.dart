@@ -3,16 +3,14 @@ import 'dart:convert';
 import 'package:shiori/core/rules/xpath_rule_engine.dart';
 import 'package:shiori/core/xpath/tiny_xpath.dart';
 
+import 'source_directories.dart';
 import 'source_http.dart';
 import 'source_models.dart';
 
-typedef JsonMap = Map<String, dynamic>;
+export 'source_directories.dart'
+    show kazumiDirectory, kazumiCdnDirectory, animekoSubsDirectory;
 
-const kazumiDirectory =
-    'https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json';
-const kazumiCdnDirectory =
-    'https://cdn.jsdelivr.net/gh/Predidit/KazumiRules@main/index.json';
-const animekoSubsDirectory = 'https://sub.creamycake.org/v1/css1.json';
+typedef JsonMap = Map<String, dynamic>;
 
 const badRule = SourceFailure(SourceIssue.invalid);
 const unsupportedRule = SourceFailure(SourceIssue.unsupported);

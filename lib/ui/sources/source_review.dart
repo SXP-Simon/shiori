@@ -11,6 +11,7 @@ class _SourceReview extends StatefulWidget {
 class _SourceReviewState extends State<_SourceReview> {
   SourcePreview? _result;
   Object? _failure;
+  late String _input = widget.input;
   int _loaded = 0, _total = 0;
   final _selected = <String>{};
   CancelToken? _request;
@@ -34,15 +35,17 @@ class _SourceReviewState extends State<_SourceReview> {
   Future<void> _load() async {
     _request?.cancel();
     final token = _request = CancelToken();
+    _filterController.clear();
     setState(() {
       _result = null;
       _failure = null;
       _loaded = _total = 0;
       _selected.clear();
+      _filter = '';
     });
     try {
       final result = await widget.library.preview(
-        widget.input,
+        _input,
         cancelToken: token,
         progress: (n, total) {
           if (!mounted || token.isCancelled) return;
@@ -111,21 +114,48 @@ class _SourceReviewState extends State<_SourceReview> {
     ],
   );
 
+  Widget _retry(BuildContext context) {
+    final mirror = switch (_input) {
+      kazumiDirectory => kazumiCdnDirectory,
+      kazumiCdnDirectory => kazumiDirectory,
+      _ => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NouveauVineButton(
+          label: context.tr('重试', 'Retry'),
+          icon: Icons.refresh_rounded,
+          onPressed: _load,
+        ),
+        if (mirror != null)
+          TextButton.icon(
+            onPressed: () {
+              _input = mirror;
+              _load();
+            },
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: Text(
+              mirror == kazumiCdnDirectory
+                  ? context.tr('通过 jsDelivr 浏览', 'Browse via jsDelivr')
+                  : context.tr('通过 GitHub 浏览', 'Browse via GitHub'),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _problem(BuildContext context, Object error) => ListView(
     padding: _padding,
     children: [
       _Guide(_error(context, error)),
       _Guide(
         context.tr(
-          '现有订阅未改变。请检查网络和规则格式，或换一个可信的目录。',
-          'Your sources have not changed. Check the network and rule format or choose another trusted directory.',
+          '现有订阅未改变。可以重试或换一个可信的目录。',
+          'Your sources have not changed. Retry or choose another trusted catalog.',
         ),
       ),
-      NouveauVineButton(
-        label: context.tr('重试', 'Retry'),
-        icon: Icons.refresh_rounded,
-        onPressed: _load,
-      ),
+      _retry(context),
     ],
   );
 
@@ -201,6 +231,7 @@ class _SourceReviewState extends State<_SourceReview> {
                     'Both modes share subscriptions. Sites see searches and episode requests, and web pages may use site cookies. Shiori keeps your Bangumi and AniList tokens private. Choose only trusted sites you may use.',
                   ),
                 ),
+                if (result.entries.isEmpty) _retry(context),
                 if (result.entries.length > 6)
                   TextField(
                     controller: _filterController,

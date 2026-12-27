@@ -16,6 +16,8 @@ void main() {
 
   test('GitHub repository, directory, branch and individual JSON links', () {
     for (final e in const {
+      'https://raw.githubusercontent.com/Predidit/KazumiRules/refs/heads/main/index.json':
+          kazumiDirectory,
       'https://github.com/Predidit/KazumiRules': kazumiDirectory,
       'https://github.com/Predidit/KazumiRules.git': kazumiDirectory,
       'https://github.com/Predidit/KazumiRules/raw/refs/heads/main/index.json':

@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:shiori/core/rules/xpath_rule_engine.dart';
 
+import 'source_directories.dart';
 import 'source_models.dart';
 
 const _unsafe = SourceFailure(SourceIssue.blocked);
@@ -97,7 +98,15 @@ class SourceRequest {
     this.postData,
     this.episodePage = false,
     this.byteLimit = PublicSourceReader.maxBytes,
-  });
+  }) : catalog = false;
+
+  const SourceRequest.catalog(this.uri, {required this.byteLimit})
+    : catalog = true,
+      headers = const {},
+      postData = null,
+      episodePage = false;
+
+  final bool catalog;
   final Uri uri;
   final Map<String, String> headers;
   final String? postData;
@@ -122,6 +131,9 @@ SourceFailure sourceFailure(Object error) {
   if (error is SourceFailure) return error;
   if (error is DioException) {
     if (error.type == DioExceptionType.cancel) return _cancelled;
+    if (error.type == DioExceptionType.badCertificate) {
+      return const SourceFailure(SourceIssue.tls);
+    }
     if (error.type == DioExceptionType.connectionTimeout ||
         error.type == DioExceptionType.sendTimeout ||
         error.type == DioExceptionType.receiveTimeout) {
@@ -133,6 +145,7 @@ SourceFailure sourceFailure(Object error) {
   if (error is TimeoutException) {
     return const SourceFailure(SourceIssue.timeout);
   }
+  if (error is TlsException) return const SourceFailure(SourceIssue.tls);
   if (error is SocketException) {
     // Only classify an OS-reported local connectivity failure as device-wide.
     // DNS, TLS and remote connection errors can affect just one site.
@@ -158,6 +171,7 @@ class PublicSourceReader implements SourceReader {
     Dio? client,
     Future<List<InternetAddress>> Function(String)? lookup,
   }) : _lookup = lookup ?? InternetAddress.lookup,
+       _catalog = client,
        _dio = client ?? Dio() {
     if (client == null) {
       _dio.httpClientAdapter = IOHttpClientAdapter(
@@ -167,6 +181,10 @@ class PublicSourceReader implements SourceReader {
   }
 
   final Dio _dio;
+  // Stock HTTPS, as in the connectivity check. Some VPNs return virtual
+  // addresses to local DNS queries and resolve the real host in the tunnel.
+  // This isolated client only makes fixed, anonymous directory GETs.
+  Dio? _catalog;
   final Future<List<InternetAddress>> Function(String) _lookup;
   final _recent = <String, (DateTime, Future<List<InternetAddress>>)>{};
   static const maxBytes = 2 * 1024 * 1024;
@@ -177,21 +195,22 @@ class PublicSourceReader implements SourceReader {
     final current = _recent[uri.host];
     if (current != null && current.$1.isAfter(now)) return current.$2;
     if (_recent.length >= 128) _recent.remove(_recent.keys.first);
-    final request = _publicLookup(uri.host);
+    late final Future<List<InternetAddress>> request;
+    request = _publicLookup(uri.host).onError((Object error, StackTrace stack) {
+      // A user may immediately retry after switching networks or DNS modes.
+      if (identical(_recent[uri.host]?.$2, request)) _recent.remove(uri.host);
+      Error.throwWithStackTrace(error, stack);
+    });
     _recent[uri.host] = (now.add(const Duration(seconds: 20)), request);
     return request;
   }
 
   Future<List<InternetAddress>> _publicLookup(String host) async {
-    late List<InternetAddress> addresses;
-    try {
-      addresses = await _lookup(host).timeout(const Duration(seconds: 7));
-    } catch (_) {
-      _recent.remove(host);
-      rethrow;
-    }
+    final addresses = await _lookup(host).timeout(const Duration(seconds: 7));
     if (addresses.isEmpty) throw const SourceFailure(SourceIssue.network);
-    if (!addresses.every(isPublicSourceAddress)) throw _unsafe;
+    if (!addresses.every(isPublicSourceAddress)) {
+      throw const NonPublicSourceAddress();
+    }
     return addresses;
   }
 
@@ -283,12 +302,15 @@ class PublicSourceReader implements SourceReader {
       if (name == 'referer' || name == 'origin') publicSourceUri(e.value);
       headers[name] = e.value;
     }
+    final builtIn = request.catalog && isBuiltInSourceFile(uri);
+    final client = builtIn ? (_catalog ??= Dio()) : _dio;
     for (var redirects = 0; redirects <= 3; redirects++) {
-      await checkMedia(uri, cancel);
+      if (cancel.isCancelled) throw _cancelled;
+      if (!builtIn) await checkMedia(uri, cancel);
       // Bound the underlying stream as well as the result consumed below.
       final hop = CancelToken();
       unawaited(cancel.whenCancel.then((_) => hop.cancel()));
-      final response = await _dio.requestUri<ResponseBody>(
+      final response = await client.requestUri<ResponseBody>(
         uri,
         cancelToken: hop,
         data: request.postData,
@@ -309,6 +331,7 @@ class PublicSourceReader implements SourceReader {
       var readStarted = false;
       try {
         if ([301, 302, 303, 307, 308].contains(code)) {
+          if (builtIn) throw const SourceFailure(SourceIssue.redirect);
           final location = response.headers.value('location');
           if (request.postData != null || location == null) throw _unsafe;
           final next = publicSourceUri(location, base: uri);
@@ -369,5 +392,8 @@ class PublicSourceReader implements SourceReader {
   }
 
   @override
-  void close() => _dio.close(force: true);
+  void close() {
+    _dio.close(force: true);
+    if (!identical(_dio, _catalog)) _catalog?.close(force: true);
+  }
 }
