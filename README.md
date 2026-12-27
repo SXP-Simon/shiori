@@ -48,7 +48,7 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 
 ## Choose a viewing mode
 
-Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. Both modes are available in the [Bangumi preview](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.2).
+Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. Both modes are available in the [Bangumi preview](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.3).
 
 | Mode | Find and play | Track |
 | --- | --- | --- |

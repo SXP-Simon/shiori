@@ -2,13 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
-## Unreleased
+## v0.0.6-pre.3
 
-- Search with a screenshot. Confirm before sending it, then compare episodes, timestamps and similarity.
+- Search either catalog with a screenshot. Confirm before sending it to trace.moe to find the episode and timestamp.
 - Switching sources keeps your place when possible. Stalled streams now trigger a faster retry.
 - Use the original bottom-right fullscreen button in the 9anime web player on Android.
-- Queue episodes from the show or player and manage downloads by series in your library.
-- Fixed unreadable player options, text showing through dark dialogs and ornaments covering posters.
+- Queue multiple episodes from the show or player. Pause, resume or retry downloads by series.
+- Fixed unreadable player options in light mode and text showing through dark dialogs.
+- Poster ornaments now appear only while the cover is loading.
 
 ## v0.0.6-pre.2
 

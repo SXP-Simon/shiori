@@ -48,7 +48,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 选择追番模式
 
-点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式**。切换后保留已有书签、播放历史和缓存。两种模式均可在 [Bangumi 预发布版](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.2) 中体验。
+点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式**。切换后保留已有书签、播放历史和缓存。两种模式均可在 [Bangumi 预发布版](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.3) 中体验。
 
 | 模式 | 发现与播放 | 进度 |
 | --- | --- | --- |
