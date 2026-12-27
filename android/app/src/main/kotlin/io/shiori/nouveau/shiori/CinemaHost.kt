@@ -12,11 +12,14 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Rational
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -27,6 +30,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Host-only parts of the native player. No broad storage access is needed. */
 class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
@@ -97,6 +101,57 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
                         activity.setPictureInPictureParams(params())
                     }
                     result.success(null)
+                }
+                "getBrightness" -> {
+                    val current = activity.window.attributes.screenBrightness
+                    val level =
+                        if (current >= 0f) {
+                            current.toDouble()
+                        } else {
+                            Settings.System.getInt(
+                                activity.contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                128,
+                            ) / 255.0
+                        }
+                    result.success(level.coerceIn(0.01, 1.0))
+                }
+                "setBrightness" -> {
+                    val value = (call.arguments as Number).toFloat().coerceIn(0.01f, 1.0f)
+                    activity.runOnUiThread {
+                        val lp = activity.window.attributes
+                        lp.screenBrightness = value
+                        activity.window.attributes = lp
+                    }
+                    result.success(null)
+                }
+                "resetBrightness" -> {
+                    activity.runOnUiThread {
+                        val lp = activity.window.attributes
+                        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        activity.window.attributes = lp
+                    }
+                    result.success(null)
+                }
+                "getVolume" -> {
+                    val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    result.success((cur.toDouble() / max).coerceIn(0.0, 1.0))
+                }
+                "setVolume" -> {
+                    val level = (call.arguments as Number).toDouble().coerceIn(0.0, 1.0)
+                    val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val step = if (level <= 0.005) 0 else ceil(level * max).toInt().coerceIn(1, max)
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+                    val gain =
+                        if (step == 0) {
+                            0.0
+                        } else {
+                            ((level / (step.toDouble() / max)) * 100.0).coerceIn(0.0, 100.0)
+                        }
+                    result.success(gain)
                 }
                 else -> result.notImplemented()
             }

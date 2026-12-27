@@ -6,6 +6,7 @@ import UIKit
   UIDocumentPickerDelegate
 {
   private var exportResult: FlutterResult?
+  private var originalBrightness: CGFloat?
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
@@ -13,15 +14,39 @@ import UIKit
     AniListCredentials.register(with: messenger)
     FlutterMethodChannel(name: "io.shiori.nouveau.shiori/cinema", binaryMessenger: messenger)
       .setMethodCallHandler { [weak self] call, result in
-        guard call.method == "save" else {
-          result(FlutterMethodNotImplemented)
-          return
-        }
         guard let self else {
-          result(FlutterError(code: "export_unavailable", message: "Cannot open Files", details: nil))
+          result(FlutterError(code: "cinema_unavailable", message: "Player action unavailable", details: nil))
           return
         }
-        self.exportFile(call.arguments, type: "png", result: result)
+        switch call.method {
+        case "save":
+          self.exportFile(call.arguments, type: "png", result: result)
+        case "getBrightness":
+          result(Double(UIScreen.main.brightness))
+        case "setBrightness":
+          guard let value = (call.arguments as? NSNumber)?.doubleValue else {
+            result(FlutterError(code: "invalid_arg", message: "Expected brightness number", details: nil))
+            return
+          }
+          let clamped = CGFloat(max(0.01, min(1.0, value)))
+          DispatchQueue.main.async {
+            if self.originalBrightness == nil {
+              self.originalBrightness = UIScreen.main.brightness
+            }
+            UIScreen.main.brightness = clamped
+          }
+          result(nil)
+        case "resetBrightness":
+          DispatchQueue.main.async {
+            if let original = self.originalBrightness {
+              UIScreen.main.brightness = original
+              self.originalBrightness = nil
+            }
+          }
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
       }
     FlutterMethodChannel(name: "io.shiori.nouveau.shiori/updates", binaryMessenger: messenger)
       .setMethodCallHandler { [weak self] call, result in

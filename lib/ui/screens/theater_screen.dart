@@ -43,6 +43,7 @@ import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/cinema_source_rect.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
+import 'package:shiori/ui/player/player_overlays.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
@@ -345,6 +346,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
       ValueNotifier<List<SubtitleItem>>(const []);
   final ValueNotifier<String> _nextUrlNotifier = ValueNotifier<String>('');
   final ValueNotifier<String> _headerTitleNotifier = ValueNotifier<String>('');
+  final ValueNotifier<String> _episodeSubtitleNotifier = ValueNotifier<String>(
+    '',
+  );
+  final ValueNotifier<List<EpisodeItem>> _episodesNotifier =
+      ValueNotifier<List<EpisodeItem>>(const []);
+  final ValueNotifier<bool> _showPlayerInfo = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _moreActiveNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<BoxFit> _videoFit = ValueNotifier<BoxFit>(BoxFit.contain);
+  final ValueNotifier<SleepTimerState> _sleepTimer =
+      ValueNotifier<SleepTimerState>(const SleepTimerState());
+  Timer? _sleepCountdownTimer;
+  DateTime? _sleepDeadline;
+  late final _deviceControls = CinemaDeviceControls(
+    usePlatformChannel: widget._providedVideo == null,
+  );
 
   WebViewController? _webController;
   WebViewController? _bgSnifferController;
@@ -458,6 +474,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _videoController = provided;
     }
     _bindPlayerStreams();
+    unawaited(_deviceControls.initialize(_player));
     _syncControlNotifiers();
 
     unawaited(_setWakelock(true));
@@ -600,6 +617,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _subListNotifier.dispose();
     _nextUrlNotifier.dispose();
     _headerTitleNotifier.dispose();
+    _episodeSubtitleNotifier.dispose();
+    _episodesNotifier.dispose();
+    _showPlayerInfo.dispose();
+    _moreActiveNotifier.dispose();
+    _videoFit.dispose();
+    _sleepTimer.dispose();
+    _sleepCountdownTimer?.cancel();
+    _deviceControls.dispose();
     if (widget._providedVideo == null) _player.dispose();
     unawaited(_applyWebFullscreenChrome(false));
     unawaited(_setWakelock(false));
@@ -897,7 +922,110 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (confirmed) _sourceChanged();
   }
 
+  void _syncMoreActive() {
+    _moreActiveNotifier.value =
+        _showPlayerInfo.value || _sleepTimer.value.active;
+  }
+
+  void _togglePlayerInfo() {
+    _showPlayerInfo.value = !_showPlayerInfo.value;
+    _syncMoreActive();
+  }
+
+  void _clearSleepTimer() {
+    _sleepCountdownTimer?.cancel();
+    _sleepCountdownTimer = null;
+    _sleepDeadline = null;
+    _sleepTimer.value = const SleepTimerState();
+    _syncMoreActive();
+  }
+
+  void _setSleepTimer(SleepTimerMode mode, {Duration? customDuration}) {
+    _sleepCountdownTimer?.cancel();
+    _sleepCountdownTimer = null;
+    _sleepDeadline = null;
+    if (mode == SleepTimerMode.off) {
+      _sleepTimer.value = const SleepTimerState();
+      _syncMoreActive();
+      return;
+    }
+    if (mode == SleepTimerMode.afterEpisode) {
+      _sleepTimer.value = const SleepTimerState(
+        mode: SleepTimerMode.afterEpisode,
+      );
+      _syncMoreActive();
+      _notice(
+        context.tr('将在本集播完后自动暂停', 'Playback will pause after this episode.'),
+      );
+      return;
+    }
+    final duration = customDuration ?? mode.presetDuration;
+    if (duration == null || duration <= Duration.zero) {
+      _clearSleepTimer();
+      return;
+    }
+    _sleepDeadline = DateTime.now().add(duration);
+    _sleepTimer.value = SleepTimerState(mode: mode, remaining: duration);
+    _syncMoreActive();
+    _sleepCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        _sleepCountdownTimer?.cancel();
+        return;
+      }
+      final deadline = _sleepDeadline;
+      if (deadline == null) {
+        _clearSleepTimer();
+        return;
+      }
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) {
+        _fireSleepTimer();
+      } else {
+        _sleepTimer.value = SleepTimerState(mode: mode, remaining: left);
+      }
+    });
+    _notice(
+      context.isChinese
+          ? '将在 ${duration.inMinutes} 分钟后暂停播放'
+          : 'Playback will pause in ${duration.inMinutes} min.',
+    );
+  }
+
+  void _fireSleepTimer() {
+    _clearSleepTimer();
+    unawaited(_player.pause().catchError((_) {}));
+    if (_webViewActive) {
+      unawaited(
+        _webController
+            ?.runJavaScript(
+              "document.querySelectorAll('video').forEach(v => v.pause());",
+            )
+            .catchError((_) {}),
+      );
+    }
+    unawaited(_setWakelock(false));
+    if (mounted) {
+      _notice(
+        context.tr('定时关闭已生效，已暂停播放', 'Sleep timer ended. Playback paused.'),
+      );
+    }
+  }
+
   void _onCompleted() {
+    if (_sleepTimer.value.mode == SleepTimerMode.afterEpisode) {
+      _clearSleepTimer();
+      unawaited(_player.pause().catchError((_) {}));
+      unawaited(_setWakelock(false));
+      if (mounted) {
+        _notice(
+          context.tr(
+            '本集播完，已按定时关闭暂停',
+            'Episode finished. Paused by sleep timer.',
+          ),
+        );
+      }
+      return;
+    }
     final next = _nextEpisodeWatchUrl();
     if (!_autoNext ||
         next.isEmpty ||
@@ -1019,16 +1147,34 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _syncControlNotifiers() {
     final lang = widget.controller.titleLanguage;
+    final zh = widget.controller.appLanguage.isChinese;
     final showTitle =
         _session?.titleFor(lang) ??
         _detail?.titleFor(lang) ??
         widget.initialProgress?.titleFor(lang) ??
         '';
     final epNum = _currentEpisodeNumber;
-    _headerTitleNotifier.value = [
-      if (epNum > 0) 'EP $epNum',
-      if (showTitle.isNotEmpty) showTitle,
-    ].join(' · ');
+    final epTitle =
+        (_session?.episodeTitle ??
+                _detail?.episodes
+                    .where((item) => item.number == epNum)
+                    .firstOrNull
+                    ?.title ??
+                '')
+            .trim();
+    final distinctEpTitle =
+        epTitle.isNotEmpty && epTitle.toLowerCase() != 'episode $epNum'
+        ? epTitle
+        : '';
+    _headerTitleNotifier.value = showTitle.isNotEmpty
+        ? showTitle
+        : (epNum > 0 ? (zh ? '第 $epNum 集' : 'Episode $epNum') : '');
+    _episodeSubtitleNotifier.value = showTitle.isEmpty || epNum <= 0
+        ? ''
+        : distinctEpTitle.isNotEmpty
+        ? '${epNum.toString().padLeft(2, '0')} · $distinctEpTitle'
+        : (zh ? '第 $epNum 集' : 'Episode $epNum');
+    _episodesNotifier.value = _detail?.episodes ?? const <EpisodeItem>[];
     _nextUrlNotifier.value = _nextEpisodeWatchUrl();
   }
 
@@ -1261,6 +1407,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _legacyOptions = _buildServerOptions(session);
         if (_legacyOptions.isEmpty) _legacyIssue = SourceIssue.unavailable;
         _syncControlNotifiers();
+        if (!_subscriptionOnly && _detail == null && !_awaitingDetail) {
+          unawaited(_loadDetailIfMissing());
+        }
         unawaited(_loadAniListRecommendations());
       }
     } catch (error) {
@@ -3075,24 +3224,75 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _openEpisodesSheet(BuildContext host) {
+    final watched =
+        (widget.controller.progressFor(_effectiveSlug) ??
+                widget.initialProgress)
+            ?.watchedEpisodes ??
+        const <int>{};
+    unawaited(
+      showCinemaEpisodesSheet(
+        host,
+        episodes: _episodesNotifier.value,
+        currentEpisode: _currentEpisodeNumber,
+        watchedEpisodes: watched,
+        onSelect: _switchEpisode,
+      ),
+    );
+  }
+
+  void _openMoreSheet(BuildContext host) {
+    unawaited(
+      showCinemaMoreSheet(
+        host,
+        sleepTimer: _sleepTimer,
+        onSelectSleepTimer: _setSleepTimer,
+        showInfo: _showPlayerInfo,
+        onShowInfoChanged: (value) {
+          _showPlayerInfo.value = value;
+          _syncMoreActive();
+        },
+        videoFit: _videoFit,
+        onVideoFitChanged: (fit) => _videoFit.value = fit,
+        autoNext: _autoNext,
+        onAutoNextChanged: _setAutoNext,
+        onCaptionStyle: () => _editCaptions(host),
+        onSources: () => _openServerSheet(host),
+        onCapture: () => _capture(host),
+        audioTracksMenu: _mediaAudioMenu(host),
+      ),
+    );
+  }
+
   Widget _nativeControls(VideoState state) => Builder(
     builder: (host) {
       if (isFullscreen(host)) {
         _webTransition.trackFullscreenRoute(ModalRoute.of(host));
       }
-      final controls = CinemaControls(
-        video: state,
-        player: _player,
-        window: _window,
-        style: _captionStyle,
-        title: _headerTitleNotifier,
-        speed: _buildSpeedPopupButton(),
-        subtitles: _buildSubtitlePopupButton(host),
-        next: _buildNextEpisodeHudButton(),
-        seek: _seekBy,
-        capture: _capture,
-        float: _enterSmallWindow,
-        sources: _openServerSheet,
+      final controls = ValueListenableBuilder<List<EpisodeItem>>(
+        valueListenable: _episodesNotifier,
+        builder: (_, episodes, _) => CinemaControls(
+          video: state,
+          player: _player,
+          window: _window,
+          style: _captionStyle,
+          title: _headerTitleNotifier,
+          subtitle: _episodeSubtitleNotifier,
+          speed: _buildSpeedPopupButton(),
+          subtitles: _buildSubtitlePopupButton(host),
+          next: _buildNextEpisodeHudButton(),
+          seek: _seekBy,
+          capture: _capture,
+          float: _enterSmallWindow,
+          sources: _openServerSheet,
+          onEpisodes: episodes.length > 1 ? _openEpisodesSheet : null,
+          onMore: _openMoreSheet,
+          moreActive: _moreActiveNotifier,
+          showInfo: _showPlayerInfo,
+          onToggleInfo: _togglePlayerInfo,
+          sourceLabelBuilder: _pickerStatus,
+          deviceControls: _deviceControls,
+        ),
       );
       if (!isFullscreen(host)) return controls;
       return Stack(
@@ -3216,6 +3416,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     final setup =
         _subscriptionOnly && widget.controller.sources.enabledCount == 0;
+    final accent = host.nouveau.cinemaAccent;
     return Center(
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -3225,9 +3426,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           decoration: BoxDecoration(
             color: NouveauColors.cinemaPopup,
             borderRadius: BorderRadius.circular(19),
-            border: Border.all(
-              color: NouveauColors.cinemaGold.withValues(alpha: .4),
-            ),
+            border: Border.all(color: accent.withValues(alpha: .4)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3248,7 +3447,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                       onPressed: _retrySources,
                       child: Text(
                         host.tr('重新检测', 'Retry'),
-                        style: const TextStyle(color: NouveauColors.cinemaGold),
+                        style: TextStyle(color: accent),
                       ),
                     ),
                   TextButton(
@@ -3259,7 +3458,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                       setup
                           ? host.tr('管理订阅源', 'Manage sources')
                           : host.tr('选择线路', 'Choose source'),
-                      style: const TextStyle(color: NouveauColors.cinemaGold),
+                      style: TextStyle(color: accent),
                     ),
                   ),
                   if (!setup &&
@@ -3269,7 +3468,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                       onPressed: () => _switchAudio(AudioTrack.sub),
                       child: Text(
                         host.tr('切换至原声 SUB', 'Try SUB'),
-                        style: const TextStyle(color: NouveauColors.cinemaGold),
+                        style: TextStyle(color: accent),
                       ),
                     ),
                 ],
@@ -3290,16 +3489,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
         fit: StackFit.expand,
         children: [
           if (controller != null)
-            Video(
-              controller: controller,
-              wakelock: widget._providedVideo == null,
-              controls: _nativeControls,
-              fill: Colors.black,
-              onEnterFullscreen: _enterNativeFullscreen,
-              onExitFullscreen: _exitNativeFullscreen,
-              // The same scalable layer handles inline, fullscreen and PiP.
-              subtitleViewConfiguration: const SubtitleViewConfiguration(
-                visible: false,
+            ValueListenableBuilder<BoxFit>(
+              valueListenable: _videoFit,
+              builder: (_, fit, _) => Video(
+                controller: controller,
+                wakelock: widget._providedVideo == null,
+                controls: _nativeControls,
+                fill: Colors.black,
+                fit: fit,
+                onEnterFullscreen: _enterNativeFullscreen,
+                onExitFullscreen: _exitNativeFullscreen,
+                // The same scalable layer handles inline, fullscreen and PiP.
+                subtitleViewConfiguration: const SubtitleViewConfiguration(
+                  visible: false,
+                ),
               ),
             ),
           if (_bgSnifferController case final sniffer?)

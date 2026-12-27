@@ -1,13 +1,188 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart' show Player;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 const _channel = MethodChannel('io.shiori.nouveau.shiori/cinema');
 
 enum CinemaMode { unavailable, inline, entering, floating }
+
+enum CinemaGestureKind { brightness, volume }
+
+/// Coordinates smooth, clamped vertical swipe brightness and volume controls.
+/// Uses native window brightness / Android media stream when available, with
+/// a visual dimmer scrim and player volume fallback on desktop platforms.
+class CinemaDeviceControls extends ChangeNotifier {
+  CinemaDeviceControls({this.usePlatformChannel = true});
+
+  static const double maxGestureStep = 0.045;
+  final bool usePlatformChannel;
+
+  double _brightness = 0.75;
+  double _volume = 1.0;
+  bool _nativeBrightness = false;
+  bool _nativeVolume = false;
+  bool _disposed = false;
+  bool _initialized = false;
+  CinemaGestureKind? _activeKind;
+  Timer? _hudTimer;
+  Timer? _channelDebounce;
+  double? _pendingBrightness;
+  double? _pendingVolume;
+
+  double get brightness => _brightness;
+  double get volume => _volume;
+  bool get nativeBrightness => _nativeBrightness;
+  bool get nativeVolume => _nativeVolume;
+  CinemaGestureKind? get activeKind => _activeKind;
+  double get activeValue => switch (_activeKind) {
+    CinemaGestureKind.brightness => _brightness,
+    CinemaGestureKind.volume => _volume,
+    null => 0.0,
+  };
+
+  /// Fallback screen dimmer opacity when native window brightness is unavailable.
+  double get visualDimOpacity =>
+      _nativeBrightness ? 0.0 : ((1.0 - _brightness) * 0.72).clamp(0.0, 0.72);
+
+  Future<void> initialize(Player player) async {
+    if (_initialized || _disposed) return;
+    _initialized = true;
+    _volume = (player.state.volume / 100.0).clamp(0.0, 1.0);
+    if (!usePlatformChannel || (!Platform.isAndroid && !Platform.isIOS)) return;
+    try {
+      final b = await _channel.invokeMethod<num>('getBrightness');
+      if (!_disposed && b != null && b.isFinite) {
+        _nativeBrightness = true;
+        _brightness = b.toDouble().clamp(0.01, 1.0);
+      }
+    } on PlatformException {
+      // Fall back to visual dimmer scrim.
+    } on MissingPluginException {
+      // Fall back to visual dimmer scrim.
+    }
+    if (Platform.isAndroid) {
+      try {
+        final v = await _channel.invokeMethod<num>('getVolume');
+        if (!_disposed && v != null && v.isFinite) {
+          _nativeVolume = true;
+          _volume = v.toDouble().clamp(0.0, 1.0);
+        }
+      } on PlatformException {
+        // Fall back to mpv player volume.
+      } on MissingPluginException {
+        // Fall back to mpv player volume.
+      }
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  void _showHud(CinemaGestureKind kind) {
+    _activeKind = kind;
+    _hudTimer?.cancel();
+    _hudTimer = Timer(const Duration(milliseconds: 700), () {
+      if (_disposed) return;
+      _activeKind = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  void applyBrightnessTarget(double rawTarget) {
+    if (_disposed || !rawTarget.isFinite) return;
+    final clampedTarget = rawTarget.clamp(0.01, 1.0);
+    final step = (clampedTarget - _brightness).clamp(
+      -maxGestureStep,
+      maxGestureStep,
+    );
+    final next = (_brightness + step).clamp(0.01, 1.0);
+    _brightness = next;
+    _showHud(CinemaGestureKind.brightness);
+    if (!_nativeBrightness) return;
+    _pendingBrightness = next;
+    _channelDebounce ??= Timer(const Duration(milliseconds: 16), () {
+      _flushPlatform();
+    });
+  }
+
+  void applyVolumeTarget(double rawTarget, Player player) {
+    if (_disposed || !rawTarget.isFinite) return;
+    final clampedTarget = rawTarget.clamp(0.0, 1.0);
+    final step = (clampedTarget - _volume).clamp(
+      -maxGestureStep,
+      maxGestureStep,
+    );
+    final next = (_volume + step).clamp(0.0, 1.0);
+    _volume = next;
+    _showHud(CinemaGestureKind.volume);
+    if (!_nativeVolume) {
+      unawaited(player.setVolume(next * 100.0).catchError((_) {}));
+      return;
+    }
+    _pendingVolume = next;
+    unawaited(_applyNativeVolume(next, player));
+  }
+
+  Future<void> _applyNativeVolume(double level, Player player) async {
+    try {
+      final gain = await _channel.invokeMethod<num>('setVolume', level);
+      if (_disposed || gain == null || !gain.isFinite) return;
+      // Only apply the latest target gain to avoid jitter from racing calls.
+      if (_pendingVolume == level) {
+        await player.setVolume(gain.toDouble().clamp(0.0, 100.0));
+      }
+    } on PlatformException {
+      // Fall back to direct player volume if native audio call fails.
+      if (!_disposed) {
+        unawaited(player.setVolume(level * 100.0).catchError((_) {}));
+      }
+    } on MissingPluginException {
+      if (!_disposed) {
+        unawaited(player.setVolume(level * 100.0).catchError((_) {}));
+      }
+    }
+  }
+
+  void _flushPlatform() {
+    _channelDebounce?.cancel();
+    _channelDebounce = null;
+    final b = _pendingBrightness;
+    _pendingBrightness = null;
+    if (b != null && _nativeBrightness) {
+      unawaited(
+        _channel.invokeMethod<void>('setBrightness', b).catchError((_) {}),
+      );
+    }
+  }
+
+  void reset({Player? player}) {
+    if (_nativeBrightness) {
+      unawaited(
+        _channel.invokeMethod<void>('resetBrightness').catchError((_) {}),
+      );
+    }
+    if (_nativeVolume && player != null) {
+      unawaited(player.setVolume(100.0).catchError((_) {}));
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _hudTimer?.cancel();
+    _channelDebounce?.cancel();
+    if (_nativeBrightness) {
+      unawaited(
+        _channel.invokeMethod<void>('resetBrightness').catchError((_) {}),
+      );
+    }
+    super.dispose();
+  }
+}
 
 /// The activity owns a single system window. Only its current video may
 /// receive controls, even if another theater is below it in the route stack.
