@@ -4,6 +4,7 @@ import io
 import json
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -72,7 +73,8 @@ def _record(folder, slug, remote, clip):
     )
     subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
     (folder / "en.vtt").write_text(
-        f"WEBVTT\n\n00:00:00.500 --> 00:00:{clip.seconds:02d}.000\n{SUBTITLE}\n", encoding="utf-8"
+        f"WEBVTT\n\n00:00:00.500 --> 00:00:{clip.seconds:02d}.000\n{SUBTITLE}\n",
+        encoding="utf-8",
     )
     count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
     return {
@@ -96,10 +98,36 @@ def _record(folder, slug, remote, clip):
     }
 
 
-def _fixture(folder, token, remote):
+def _fixture(folder, token, remote, *, bangumi=False, force_light=False):
     tasks = [_record(folder / c.name, c.slug(token), f"{remote}/{c.name}", c) for c in CLIPS]
+    if bangumi:
+        # Reuse our generated color bars, never a copy of an actual show.
+        # Slot zero is a source-only episode with no remote collection ID.
+        shutil.copytree(folder / "H264", folder / "bgm")
+        tasks.append(
+            {
+                **next(task for task in tasks if task["enTitle"] == "H264"),
+                "id": "bgm:400602|1|sub",
+                "animeSlug": "bgm:400602",
+                "enTitle": "葬送的芙莉莲",
+                "jpTitle": "葬送のフリーレン",
+                "watchUrl": "shiori://bangumi/subject/400602/episode/0?number=1",
+                "updatedAtMs": 0,
+                "localDirPath": f"{remote}/bgm",
+                "localPlaylistPath": f"{remote}/bgm/index.m3u8",
+                "subtitles": [
+                    {
+                        "label": "English",
+                        "lang": "en",
+                        "localPath": f"{remote}/bgm/en.vtt",
+                    }
+                ],
+            }
+        )
     prefs = ET.Element("map")
     ET.SubElement(prefs, "string", name="flutter.shiori_downloads_v1").text = json.dumps(tasks)
+    if force_light:
+        ET.SubElement(prefs, "long", name="flutter.shiori_theme_mode_index_v1", value="1")
     ET.ElementTree(prefs).write(folder / "task.xml", encoding="utf-8", xml_declaration=True)
 
 
@@ -350,19 +378,127 @@ def _check_pip_motion(adb, shell, output):
     raise RuntimeError("Failed to enter system picture-in-picture")
 
 
-def _check_player_actions(adb, shell, tap, output, stack):
+def _check_brightness_and_back(adb, shell, output):
+    """Swipe both ways during VP9 playback, then leave the player."""
+    bars, width, y = _stripes((output / "progress.png").read_bytes(), cmy=False)
+    if not bars:
+        raise RuntimeError("No VP9 picture for brightness test")
+    setting = "settings get system screen_brightness"
+    system = shell(setting)
+    readings = {"system": system}
+
+    def expect(stage, previous=None):
+        # Both Android 11 and 15 omit sbrt from LayoutParams at the system
+        # default. A missing activity must not count as a successful reset.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            window = shell(f"dumpsys window {PACKAGE}")
+            if f"package={PACKAGE} " in window and "mAttrs=" in window:
+                match = re.search(r"mAttrs=.*?\bsbrt=([\d.]+)", window)
+                level = float(match.group(1)) if match else None
+                readings[stage] = level
+                if previous is None and level is None:
+                    return
+                if previous is not None and level is not None:
+                    change = level - previous if stage == "up" else previous - level
+                    if change >= 0.01:
+                        return level
+            time.sleep(0.15)
+        raise RuntimeError(f"Unexpected window brightness at {stage}: {readings}")
+
+    expect("before")
+    # Start away from the nearest limit, including a fully lit emulator.
+    level = (128 if system == "null" else int(system)) / 255
+    step = width // 5 if level >= 0.5 else -(width // 5)
+    x = width // 6
+    for dy in (step, -step):
+        stage = "down" if dy > 0 else "up"
+        shell(f"input swipe {x} {y} {x} {y + dy} 600")
+        level = expect(stage, level)
+        (output / f"brightness-{stage}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        if shell(setting) != system:
+            raise RuntimeError("Player changed global screen brightness")
+    shell("input keyevent KEYCODE_BACK")
+    expect("restored")
+    if shell(setting) != system:
+        raise RuntimeError("Leaving the player changed global screen brightness")
+    (output / "brightness.json").write_text(json.dumps(readings, indent=2) + "\n")
+    print("Verified player window brightness", readings, flush=True)
+
+
+def _press_action(shell, png, density, offset):
     # Use the actual video rectangle, including the device's status-bar
     # inset. The HUD auto-hides faster than an accessibility dump on ARM.
-    png = (output / "AV1/progress.png").read_bytes()
     bars, width, y = _stripes(png, cmy=True)
     if not bars:
-        raise RuntimeError("No AV1 picture for player action tests")
-    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
+        raise RuntimeError("No CMY picture for player action tests")
     top = round(y - width * 9 / 32 + 22 * density)
+    x = width - round(offset * density)
+    shell(f"input tap {width // 2} {y}; sleep 0.65; input tap {x} {top}")
+
+
+def _check_chip(output, stage, label):
+    """Require both dark fill and visible bright lettering inside an unselected chip."""
+    bounds = _bounds((output / f"{stage}.xml").read_text(), (label,))
+    with Image.open(output / f"{stage}.png") as frame:
+        if not bounds or bounds[2] > frame.width or bounds[3] > frame.height:
+            raise RuntimeError(f"Missing {label} in {stage}")
+        left, top, right, bottom = bounds
+        # Ignore the outline and touch padding around the text.
+        dx, dy = (right - left) // 8, (bottom - top) // 4
+        area = frame.crop((left + dx, top + dy, right - dx, bottom - dy))
+        levels = area.convert("L").histogram()
+    dark, bright, total = sum(levels[:86]), sum(levels[220:]), sum(levels)
+    print("Player chip", label, bounds, "dark/bright/total", dark, bright, total, flush=True)
+    if dark < total // 2 or bright < max(8, total // 100):
+        raise RuntimeError(f"Low contrast for {label} in {stage}.png")
+
+
+def _check_player_theme(adb, shell, tap, output, density):
+    """Force opposite system and app modes only on this disposable AVD."""
+    previous = shell("cmd uimode night").removeprefix("Night mode: ")
+    if previous not in ("yes", "no", "auto", "custom", "custom_schedule", "custom_bedtime"):
+        raise RuntimeError("Cannot determine the AVD night mode to restore")
+    try:
+        shell("cmd uimode night yes")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            config = shell("am get-config")
+            if re.search(r"\bnight\b", config):
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError(f"System did not switch to dark mode: {config}")
+        (output / "system-night.txt").write_text(config + "\n")
+        time.sleep(0.8)
+        png = adb("exec-out", "screencap", "-p")
+        (output / "player-light.png").write_bytes(png)
+        with Image.open(io.BytesIO(png)) as frame:
+            # The area below the video must still have the app's light theme.
+            body = frame.crop((0, frame.height // 2, frame.width, frame.height * 9 // 10))
+            levels = body.convert("L").histogram()
+            if sum(levels[190:]) < sum(levels) // 2:
+                raise RuntimeError("Player page did not stay light in dark system mode")
+        _press_action(shell, png, density, 30)
+        # Check the ratio before expanding the timer, which can push it offscreen.
+        tap("more-aspect", "Sleep timer", required=("Crop",), snapshot=True)
+        tap("more-sleep", "Close", required=("15 min",), snapshot=True)
+        _check_chip(output, "more-aspect", "Crop")
+        _check_chip(output, "more-sleep", "15 min")
+    finally:
+        restored = shell(f"cmd uimode night {previous}")
+        time.sleep(0.5)
+    if restored != f"Night mode: {previous}":
+        raise RuntimeError(f"Failed to restore night mode: {restored}")
+
+
+def _check_player_actions(adb, shell, tap, output, stack, *, density, more_button):
+    av1 = (output / "AV1/progress.png").read_bytes()
 
     def press_action(offset):
-        x = width - round(offset * density)
-        shell(f"input tap {width // 2} {y}; sleep 0.65; input tap {x} {top}")
+        # The More button is the new rightmost action. Keep the original
+        # offsets when testing archived APKs without this button.
+        _press_action(shell, av1, density, offset + (44 if more_button else 0))
 
     folder = "/sdcard/Pictures/Shiori"
     if shell(f"test ! -e {folder} && echo empty") != "empty":
@@ -376,7 +512,10 @@ def _check_player_actions(adb, shell, tap, output, stack):
     raw = next((n for n in names if re.fullmatch(r"Shiori-\d+\.png", n)), None)
     if not raw or raw[:-4] + "-cc.png" not in names:
         raise RuntimeError("Both exports must come from the same preview")
-    for name, artifact in [(raw, "original.png"), (raw[:-4] + "-cc.png", "captioned.png")]:
+    for name, artifact in [
+        (raw, "original.png"),
+        (raw[:-4] + "-cc.png", "captioned.png"),
+    ]:
         path = f"{folder}/{name}"
         stack.callback(shell, f"rm -f {path}")
         (output / artifact).write_bytes(adb("exec-out", "cat", path))
@@ -404,6 +543,32 @@ def _check_player_actions(adb, shell, tap, output, stack):
     _check_pip_motion(adb, shell, output)
 
 
+def _check_bangumi(adb, shell, tap, output, launch):
+    """Exercise both intents and an offline resume, with no source or account."""
+    tap("back-to-home", "首页", required=("偏好设置",))
+    tap("switch-mode", "切换追番模式 · 英配动漫", required=("首页",), snapshot=True)
+    tap("choose-mainland", "大陆追番", required=("英配动漫",), snapshot=True)
+    tap("confirm-mainland", "使用此模式", required=("添加聚合片源",))
+    tap("mainland-home", "Bangumi", required=("首页",), dark=True)
+    tap("mainland-library", "首页", required=("探索",), dark=True)
+
+    # ACTION_VIEW on a warm engine first. The offline index must supply the
+    # title and the local playlist must remain usable with zero active sources.
+    subject = "https://bgm.tv/subject/400602"
+    shell(f"am start -W -a android.intent.action.VIEW -d {subject} -n {PACKAGE}/.MainActivity")
+    start = tap("bangumi-detail", "播放 1", required=("葬送的芙莉莲",), dark=True)
+    clip = next(c for c in CLIPS if c.name == "H264")
+    saved = _watch(adb, shell, output / "bangumi", clip, "bgm:400602", start, 5)
+
+    # Verify the mode and the resume point across two clean process restarts.
+    shell(launch)
+    tap("mainland-after-restart", "Bangumi", required=("继续观看",), dark=True)
+    shell(f"{launch} -a android.intent.action.VIEW -d shiori://bangumi/subject/400602")
+    start = tap("bangumi-resume", "续看 1", required=("葬送的芙莉莲",), dark=True)
+    _watch(adb, shell, output / "bangumi-resumed", clip, "bgm:400602", start, saved)
+    print("Verified Bangumi mode, both links, local playback and resume", flush=True)
+
+
 def check_playback(serial: str, output: Path):
     """Called only after compare_releases verifies a new AVD and installs the APKs."""
     if not re.fullmatch(r"emulator-\d+", serial):
@@ -425,9 +590,11 @@ def check_playback(serial: str, output: Path):
     token = "shiori-test-" + secrets.token_hex(6)
     remote = f"{DATA}/app_flutter/shiori_downloads/{token}"
     dump = f"/data/local/tmp/{token}.xml"
+    density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
 
-    def tap(stage, *labels, required=(), dark=None, snapshot=False):
+    def tap(stage, *labels, required=(), dark=None, snapshot=False, scroll=None):
         deadline = time.monotonic() + 45
+        swipes = 0
         while time.monotonic() < deadline:
             xml = shell(
                 f"rm -f {dump}; uiautomator dump {dump} >/dev/null 2>&1; "
@@ -435,8 +602,33 @@ def check_playback(serial: str, output: Path):
             )
             if xml.startswith("<"):
                 (output / f"{stage}.xml").write_text(xml + "\n")
-                bounds = _bounds(xml, labels)
-                if bounds and (not required or _bounds(xml, required)):
+                # Group cards open episode management on their title. Use
+                # the dedicated play control when present. Older releases
+                # expose only the original flat, tappable episode labels.
+                if stage.startswith("offline-") and (
+                    "Play offline · " in xml or "离线播放 · " in xml
+                ):
+                    bounds = _bounds(
+                        xml, [f"{prefix} · {labels[0]}" for prefix in ("Play offline", "离线播放")]
+                    )
+                else:
+                    bounds = _bounds(xml, labels)
+                ready = bounds and (not required or _bounds(xml, required))
+                if scroll and (dock := _bounds(xml, ("Settings", "设置"))):
+                    # The floating dock can cover the appearance controls
+                    # even while Flutter exposes them to accessibility.
+                    safe_bottom = (dock[1] + dock[3]) // 2 - 44 * density
+                    if scroll == "down" and bounds and (bounds[1] + bounds[3]) // 2 >= safe_bottom:
+                        ready = False
+                    if not ready and swipes < 4:
+                        x, height = dock[0] // 2, dock[1]
+                        start, end = height * 3 // 4, height // 3
+                        if scroll == "up":
+                            start, end = end, start
+                        shell(f"input swipe {x} {start} {x} {end} 500")
+                        swipes += 1
+                        continue
+                if ready:
                     if dark is not None:
                         # Wait out any in-flight palette transition. The status and
                         # navigation bars alone cannot change the majority of pixels.
@@ -480,7 +672,12 @@ def check_playback(serial: str, output: Path):
 
     with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
         folder = Path(temp)
-        _fixture(folder, token, remote)
+        version = re.search(r"versionCode=(\d+)", shell(f"dumpsys package {PACKAGE}"))
+        if not version:
+            raise RuntimeError("Unknown installed version code")
+        code = int(version.group(1))
+        new_controls = code >= 100000
+        _fixture(folder, token, remote, bangumi=code >= 90000, force_light=new_controls)
         if shell("id -u") != "0":
             adb("root")
             stack.callback(restore_adb)
@@ -525,35 +722,46 @@ def check_playback(serial: str, output: Path):
                     # The app seeks to the previous position when switching tracks.
                     start = tap("theater", "Dub", "DUB", "DUB 配音")
                 else:
-                    if not clip.hls:
+                    if new_controls and clip.name == "AV1":
+                        _check_brightness_and_back(adb, shell, output / "VP9")
+                    elif not clip.hls:
                         shell("input keyevent KEYCODE_BACK")
-                    start = tap(f"offline-{clip.name}", clip.name)
+                    start = tap(f"offline-{clip.name}", clip.name, scroll="down")
                     position = 0
                 position = _watch(
-                    adb, shell, output / clip.name, clip, clip.slug(token), start, position
+                    adb,
+                    shell,
+                    output / clip.name,
+                    clip,
+                    clip.slug(token),
+                    start,
+                    position,
                 )
+                if new_controls and clip.name == "HEVC":
+                    _check_player_theme(adb, shell, tap, output, density)
 
             # The workflow also accepts archived APKs without these actions.
-            version = re.search(r"versionCode=(\d+)", shell(f"dumpsys package {PACKAGE}"))
-            if not version:
-                raise RuntimeError("Unknown installed version code")
-            if int(version.group(1)) >= 60000:
-                _check_player_actions(adb, shell, tap, output, stack)
+            if code >= 60000:
+                _check_player_actions(
+                    adb, shell, tap, output, stack, density=density, more_button=new_controls
+                )
 
             # Use the same release UI, including persistence across process death.
             # Keep these preference changes out of all cold-start measurements.
             launch = f"am start -S -W -n {PACKAGE}/.MainActivity"
             shell(launch)
             tap("en-home", "Settings", dark=False)
-            tap("en-settings", "简体中文", required=("Language",), dark=False)
-            tap("zh-settings", "深色", required=("界面语言",), dark=False)
-            tap("dark-settings", "放送表", required=("偏好设置",), dark=True)
+            tap("en-settings", "简体中文", required=("Language",), dark=False, scroll="down")
+            tap("zh-settings", "深色", required=("界面语言",), dark=False, scroll="down")
+            tap("dark-settings", "放送表", required=("偏好设置",), dark=True, scroll="up")
             tap("dark-schedule", "AniList", required=("每日放送表",), dark=True)
             tap("dark-anilist", "书签匣", required=("发现", "同步"), dark=True)
             tap("dark-library", "首页", required=("离线缓存",), dark=True)
             shell(launch)
             tap("dark-home", "设置", required=("首页",), dark=True)
             print("Verified Chinese and dark mode after a cold restart", flush=True)
+            if code >= 90000:
+                _check_bangumi(adb, shell, tap, output, launch)
         except Exception:
             with suppress(subprocess.SubprocessError):
                 (output / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))
@@ -561,6 +769,7 @@ def check_playback(serial: str, output: Path):
             # A visible first frame does not imply the audio clock is running.
             for name, command in {
                 "logcat": "logcat -d -t 4000",
+                "window": f"dumpsys window {PACKAGE}",
                 "audio": "dumpsys media.audio_flinger",
                 "policy": "dumpsys media.audio_policy",
                 "codecs": "dumpsys media.codec",

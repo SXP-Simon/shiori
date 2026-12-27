@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:io' show File, Platform;
 
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide AudioTrack;
+import 'package:media_kit/media_kit.dart' as native show AudioTrack;
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -13,24 +17,47 @@ import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
+import 'package:shiori/data/sources/source_http.dart' show sourceFailure;
+import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/cinema_host.dart';
+import 'package:shiori/services/player/media_tracks.dart';
+import 'package:shiori/services/player/playback_environment.dart';
+import 'package:shiori/services/player/playback_gateway.dart';
+import 'package:shiori/services/player/playback_proxy.dart';
+import 'package:shiori/services/player/playback_session.dart';
+import 'package:shiori/services/player/series_sources.dart';
+import 'package:shiori/services/player/subscription_probe.dart';
 import 'package:shiori/services/player/video_frame.dart';
+import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
+import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/cinema_source_rect.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
+import 'package:shiori/ui/player/player_overlays.dart';
+import 'package:shiori/ui/player/source_picker.dart';
+import 'package:shiori/ui/player/web_player.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
-enum _PlaybackMode { localFile, nativeHls, sniffer, webView }
+enum _PauseReason { navigation, sleepTimer }
+
+// Only same-episode handoffs have a known, previously playing timeline.
+// Restored history still waits for the new media to report its duration.
+typedef _ResumeTarget = ({Duration position, bool direct});
+
+enum _PlaybackMode { localFile, nativeHls, subscription, sniffer, webView }
 
 /// Reorders playback options so the anime's remembered [preferredKey] is tried
 /// first while keeping the relative fallback order of every remaining option.
@@ -46,22 +73,23 @@ List<T> orderSourceOptionsByPreference<T>(
   return <T>[options[idx], ...options.take(idx), ...options.skip(idx + 1)];
 }
 
-class _ServerOption {
+class _ServerOption extends PlaybackRoute {
   const _ServerOption({
-    required this.id,
-    required this.prefKey,
+    required super.resource,
+    super.line,
+    super.local,
     required this.label,
     required this.mode,
-    this.nativeIndex,
+    this.source,
+    this.road,
     this.embedUrl,
     this.cachedTask,
   });
 
-  final String id;
-  final String prefKey;
   final String label;
   final _PlaybackMode mode;
-  final int? nativeIndex;
+  final HlsStreamSource? source;
+  final SourceRoad? road;
   final String? embedUrl;
   final DownloadTaskRecord? cachedTask;
 }
@@ -76,7 +104,37 @@ class TheaterScreen extends StatefulWidget {
     this.aniListOrigin,
     this.initialProgress,
     this.initialAudio,
-  });
+  }) : _providedVideo = null,
+       _gateway = PlaybackGateway.open,
+       _elapsed = null,
+       _sampleNetwork = null;
+
+  /// A widget test supplies an in-memory player instead of a platform texture.
+  @visibleForTesting
+  const TheaterScreen.test({
+    super.key,
+    required this.controller,
+    required this.watchUrl,
+    required VideoController video,
+    PlaybackLink gateway = PlaybackGateway.open,
+    Duration Function()? elapsed,
+    Future<String?> Function()? sampleNetwork,
+    this.infoUrl,
+    this.animeDetail,
+    this.aniListOrigin,
+    this.initialProgress,
+    this.initialAudio,
+  }) : _providedVideo = video,
+       _gateway = gateway,
+       _elapsed = elapsed,
+       _sampleNetwork = sampleNetwork;
+
+  final PlaybackLink _gateway;
+
+  final Duration Function()? _elapsed;
+  final Future<String?> Function()? _sampleNetwork;
+
+  final VideoController? _providedVideo;
 
   final AppController controller;
   final String watchUrl;
@@ -99,14 +157,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     1.5,
     1.75,
     2.0,
-  ];
-  static const List<String> _allowedHosts = [
-    '9anime.ms',
-    'anisrc.com',
-    'megaplay.buzz',
-    'tryembed.site',
-    'maplerivet.work',
-    'quietharbor.live',
   ];
 
   static const String _snifferScript = r'''
@@ -219,53 +269,53 @@ class _TheaterScreenState extends State<TheaterScreen> {
   injectCompactStyle();
   document.addEventListener('DOMContentLoaded', injectCompactStyle);
 
-  function report(url) {
+  // Check both earlier and later requests. Never override fetch, XHR or
+  // media property setters on a page that owns its playback controls.
+  var last = '';
+  function report(raw) {
     try {
-      if (!url || typeof url !== 'string') return;
-      if (url.indexOf('.m3u8') !== -1 || url.indexOf('m3u8') !== -1) {
-        if (window.ShioriSniffer && window.ShioriSniffer.postMessage) {
-          window.ShioriSniffer.postMessage(url);
-        }
-      }
+      if (!raw || raw.length > 4096 || /[\\\x00-\x20\x7f]/.test(raw)) return;
+      var u = new URL(raw, document.baseURI);
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) return;
+      var direct = /(?:\.m3u8|\.mp4|\/m3u8(?:\/[^./]*)?)$/i.test(u.pathname);
+      var playlist = !/\.[^/]*$/.test(u.pathname) &&
+        /[?&](?:format|type)=m3u8(?:&|$)/i.test(u.search);
+      if (!direct && !playlist) return;
+      u.hash = '';
+      if (last === u.href || !window.ShioriSniffer) return;
+      window.ShioriSniffer.postMessage(u.href);
+      last = u.href;
     } catch (_) {}
   }
-  try {
-    var origFetch = window.fetch;
-    if (origFetch) {
-      window.fetch = function() {
-        try {
-          var arg = arguments[0];
-          var url = typeof arg === 'string' ? arg : (arg && arg.url);
-          report(url);
-        } catch (_) {}
-        return origFetch.apply(this, arguments);
-      };
+  function scan(node) {
+    if (node.matches && node.matches('video, video source')) {
+      report(node.getAttribute('src') || node.currentSrc);
     }
-  } catch (_) {}
-  try {
-    var origOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(method, url) {
-      report(url);
-      return origOpen.apply(this, arguments);
-    };
-  } catch (_) {}
-  try {
-    var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
-    if (desc && desc.set) {
-      Object.defineProperty(HTMLMediaElement.prototype, 'src', {
-        configurable: true,
-        get: desc.get,
-        set: function(v) {
-          report(v);
-          return desc.set.call(this, v);
-        }
+    if (node.querySelectorAll) {
+      node.querySelectorAll('video, video source').forEach(function(el) {
+        report(el.getAttribute('src') || el.currentSrc);
       });
     }
-  } catch (_) {}
-  try {
-    document.querySelectorAll('video, source').forEach(function(el) {
-      report(el.src || el.getAttribute('src'));
+  }
+  function resources(items) {
+    items.forEach(function(item) {
+      if (item.responseStatus >= 400) return;
+      if (/^(video|fetch|xmlhttprequest)$/.test(item.initiatorType)) report(item.name);
     });
+  }
+  scan(document);
+  try {
+    new MutationObserver(function(changes) {
+      changes.forEach(function(change) {
+        if (change.type === 'attributes') scan(change.target);
+        else change.addedNodes.forEach(scan);
+      });
+    }).observe(document, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ['src']
+    });
+    resources(performance.getEntriesByType('resource'));
+    new PerformanceObserver(function(entries) { resources(entries.getEntries()); })
+      .observe({entryTypes: ['resource']});
   } catch (_) {}
 })();
 ''';
@@ -276,6 +326,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
   late final ValueNotifier<NouveauCaptionStyle> _captionStyle;
   bool _capturing = false;
   int _subtitleRequest = 0;
+  CancelToken? _subtitleFetch;
+  bool _tracksReady = false;
+  int _sidecarCount = 0;
+  List<native.AudioTrack> _mediaAudio = const [];
+  List<SubtitleTrack> _mediaText = const [];
+  TrackHint? _audioChoice;
+  TrackHint? _captionChoice;
   late final Player _player;
   VideoController? _videoController;
   final List<StreamSubscription<Object?>> _subs = [];
@@ -287,8 +344,28 @@ class _TheaterScreenState extends State<TheaterScreen> {
       ValueNotifier<List<SubtitleItem>>(const []);
   final ValueNotifier<String> _nextUrlNotifier = ValueNotifier<String>('');
   final ValueNotifier<String> _headerTitleNotifier = ValueNotifier<String>('');
+  final ValueNotifier<String> _episodeSubtitleNotifier = ValueNotifier<String>(
+    '',
+  );
+  final ValueNotifier<List<EpisodeItem>> _episodesNotifier =
+      ValueNotifier<List<EpisodeItem>>(const []);
+  final ValueNotifier<bool> _showPlayerInfo = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _moreActiveNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<BoxFit> _videoFit = ValueNotifier<BoxFit>(BoxFit.contain);
+  final ValueNotifier<SleepTimerState> _sleepTimer =
+      ValueNotifier<SleepTimerState>(const SleepTimerState());
+  Timer? _sleepCountdownTimer;
+  _PauseReason? _pauseReason;
+  // Only a stable identity survives cancellation. Resolve fresh media on
+  // Resume, including when a failed local copy was replaced with online video.
+  ({String? line, bool retry})? _resumeOnline;
+  bool get _autoplayPaused => _pauseReason != null;
+  late final _deviceControls = CinemaDeviceControls(
+    usePlatformChannel: widget._providedVideo == null,
+  );
 
   WebViewController? _webController;
+  WebViewController? _bgSnifferController;
   GlobalKey _webViewGlobalKey = GlobalKey();
   Widget? _webCustomFullscreenView;
   OnHideCustomWidgetCallback? _webCustomHideCallback;
@@ -305,28 +382,70 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int? _localEpisodeNumber;
   int? get _aniListId => _aniListMatch.id;
   List<_ServerOption> _options = const [];
-  int _selectedOptionIndex = 0;
+  List<_ServerOption> _legacyOptions = const [];
+  _ServerOption? _cacheOption;
+  final _sessions = <AudioTrack, PlaybackSession>{};
+  PlaybackSession get _selection => _sessions.putIfAbsent(
+    _currentAudio,
+    () => PlaybackSession(elapsed: widget._elapsed),
+  );
+  _ServerOption? get _selected => _selection.active?.route as _ServerOption?;
+  final _series = SeriesSources();
+  late final _environment = PlaybackEnvironment(sample: widget._sampleNetwork);
+  final _proxy = PlaybackProxy();
+  final _sourceRevision = ValueNotifier(0);
+  late final bool _subscriptionOnly;
+  bool get _trackBangumi => _subscriptionOnly || widget.controller.useBangumi;
+  bool get _allowSubscriptions => _currentAudio == AudioTrack.sub;
+  String? get _pinned => widget.controller.preferredSourceFor(_effectiveSlug);
+  late int _libraryRevision;
+  bool _online = false;
+  bool _legacyPending = false;
+  bool _editingSources = false;
+  bool _autoNext = false;
+  int _autoNextEdit = 0;
+  static const _autoNextKey = 'shiori_autoplay_next_v1';
+  SourceIssue? _legacyIssue;
+  CancelToken? _resolvingRoad;
+  Future<void>? _stoppingNative;
+  ({SourceIssue issue, bool startup})? _gatewayIssue;
+  Timer? _priorityTimer;
+  Timer? _errorTimer;
+  Timer? _webClock;
+  bool _nativePlaying = false;
+  bool _nativeHasPlayed = false;
 
   bool _resolving = true;
+  bool _switchingLine = false;
+  bool _webPageLoading = false;
   String? _resolveError;
   int _resolveToken = 0;
   int _mediaGeneration = 0;
   int? _nativeGeneration;
+  int? _openingGeneration;
+  bool _webUnavailable = false;
 
   // Player state
   Duration _position = Duration.zero;
+  bool _episodeHasPlayed = false;
   Duration _duration = Duration.zero;
   double _playbackRate = 1.0;
   bool _subtitlesEnabled = true;
   List<SubtitleItem> _availableSubtitles = const [];
   int _selectedSubtitleIndex = -1;
   int _altOriginIndex = 0;
-  int? _pendingSeekSeconds;
+  _ResumeTarget? _pendingResume;
+  Completer<bool>? _startCheck;
+  bool _openedAtTarget = false;
+  bool _resumeSeekSent = false;
+  CancelToken? _preparingNative;
 
   Timer? _saveTimer;
   Timer? _probeTimer;
-  int _probeToken = 0;
-  final Set<String> _failedOptionKeys = <String>{};
+  PlaybackWatchdog? _probe;
+  late final AppLifecycleListener _lifecycle;
+  final _syncedBangumiEpisodes = <(int, int, int)>{};
+  final _bangumiMisses = <(int, int, int), int>{};
   final _syncedAniListEpisodes = <(int, int, int)>{};
   DateTime? _nextSyncAttempt;
 
@@ -336,29 +455,45 @@ class _TheaterScreenState extends State<TheaterScreen> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChange);
     _currentWatchUrl = widget.watchUrl;
     _detail = widget.animeDetail;
-    _currentAudio =
-        widget.initialAudio ??
-        widget.initialProgress?.audio ??
-        widget.controller.preferredAudio;
+    _subscriptionOnly =
+        bangumiIdFromSlug(_effectiveSlug) != null ||
+        bangumiIdFromUrl(_currentWatchUrl) != null ||
+        Uri.tryParse(_currentWatchUrl)?.isScheme('shiori') == true;
+    _currentAudio = _subscriptionOnly
+        ? AudioTrack.sub
+        : widget.initialAudio ??
+              widget.initialProgress?.audio ??
+              widget.controller.preferredAudio;
 
     // Initialize the Dart playback backend immediately before its first use.
-    MediaKit.ensureInitialized();
+    _libraryRevision = widget.controller.sources.revision;
+    widget.controller.sources.addListener(_onLibraryChange);
+    _series.addListener(_onSearchResult);
+    unawaited(_readAutoNext());
     _captionStyle = ValueNotifier(readCaptionStyle(widget.controller.store));
     unawaited(_window.initialize());
-    _player = Player();
-    if (!Platform.isMacOS) _videoController = VideoController(_player);
+    final provided = widget._providedVideo;
+    if (provided == null) {
+      MediaKit.ensureInitialized();
+      _player = Player();
+      if (!Platform.isMacOS) _videoController = VideoController(_player);
+    } else {
+      _player = provided.player;
+      _videoController = provided;
+    }
     _bindPlayerStreams();
     _syncControlNotifiers();
 
     unawaited(_setWakelock(true));
     _startProgressTimer();
     _loadDetailIfMissing();
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS && provided == null) {
       unawaited(_initializeMacOSVideo());
     } else {
-      _resolveAndPlay(preservePositionSeconds: null);
+      _resolveAndPlay(preservePosition: null);
     }
     if (_detail != null) {
       _loadAniListRecommendations();
@@ -373,6 +508,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _loadAniListRecommendations() async {
+    if (_trackBangumi) return;
     final changed = await _aniListMatch.update(
       widget.controller.anilist,
       aniListSourceQuery(
@@ -383,7 +519,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
     if (!mounted || !changed) return;
     setState(() {});
-    _maybeAutoSyncAniList();
+    _maybeAutoSync();
   }
 
   String _resolveInfoUrl() {
@@ -396,24 +532,113 @@ class _TheaterScreenState extends State<TheaterScreen> {
       (u) => u.isNotEmpty,
       orElse: () {
         final slug = _effectiveSlug.trim();
+        if (_subscriptionOnly) {
+          final id =
+              bangumiIdFromSlug(slug) ?? bangumiIdFromUrl(_currentWatchUrl);
+          return id == null ? '' : 'https://bgm.tv/subject/$id';
+        }
         return slug.isNotEmpty ? 'https://9anime.ms/info/$slug' : '';
       },
     );
   }
 
-  Future<void> _pauseForNavigation() async {
+  Future<void> _pauseForNavigation() => _pausePlayback(_PauseReason.navigation);
+
+  bool get _inPictureInPicture =>
+      _window.value == CinemaMode.entering ||
+      _window.value == CinemaMode.floating;
+
+  void _onLifecycleChange(AppLifecycleState state) {
+    if (!mounted) return;
+    _probe?.suspend();
+    _selection.active?.motion.interrupt();
+    if (_inPictureInPicture || _autoplayPaused || _editingSources) return;
+    if (state == AppLifecycleState.resumed) {
+      if (_liveNative) _checkGatewayStartup(_mediaGeneration);
+      if (_online && _selection.active == null) _advance();
+    } else if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) &&
+        (_resolving || _openingGeneration != null || _webViewActive)) {
+      // Video pauses an existing native stream on backgrounding. Cover a
+      // still-pending open and WebView autoplay, which Video cannot see.
+      unawaited(_pauseForNavigation());
+    }
+  }
+
+  Future<void> _pausePlayback(_PauseReason reason) async {
     _persistProgressNow();
-    try {
-      if (_webViewActive) {
-        await _webController?.runJavaScript(
-          "window.__shioriWasPlaying = false; "
-          "document.querySelectorAll('video').forEach(v => v.pause());",
-        );
-      } else {
+    final pending =
+        _resolving || _openingGeneration != null || _startCheck != null;
+    // The source editor restarts pending selection on return. Leaving for
+    // details or reaching the sleep deadline requires an explicit play.
+    final sleeping = reason == _PauseReason.sleepTimer;
+    final editing = _editingSources && !sleeping;
+    if (!editing) {
+      // A truncated native file may report EOF as well as paused. Remember
+      // navigation explicitly so it cannot start a replacement behind detail.
+      if (sleeping || _pauseReason == null) _pauseReason = reason;
+      _probe?.suspend();
+      _errorTimer?.cancel();
+      _errorTimer = null;
+      unawaited(_setWakelock(false));
+    }
+    if (_webViewActive) {
+      final generation = _mediaGeneration;
+      final paused = await _pauseWebMedia();
+      if (!_isCurrentMedia(generation) || paused) return;
+    } else if (!pending) {
+      try {
         await _player.pause();
+      } catch (_) {
+        // A route change can race a video surface being detached.
       }
+      return;
+    }
+
+    // A pending route, a page with no media yet or a slow native open can
+    // start playing after pause() returns. Cancel without penalizing the line.
+    if (!editing) {
+      final current = _selected;
+      if (current != null && !current.local) {
+        _resumeOnline = (
+          line: current.line,
+          retry:
+              _selection.failure(current) != null &&
+              current.line != _selection.lastGood,
+        );
+      } else if (current == null && _online) {
+        _resumeOnline ??= (line: null, retry: false);
+      }
+      _resolveToken++;
+      _online = false;
+      _legacyPending = false;
+      _series.clear();
+    }
+    _selection.cancel(allowRetry: true);
+    _beginMediaChange();
+    _resolving = editing;
+    unawaited(_stopNativePlayback());
+    _sourceChanged();
+  }
+
+  Future<bool> _pauseWebMedia() async {
+    try {
+      // onPageFinished can precede insertion of an autoplaying video. Keep
+      // ready media in place so the user can resume without losing position.
+      final paused = await _webController?.runJavaScriptReturningResult(r'''
+(function() {
+  window.__shioriWasPlaying = false;
+  const media = document.querySelectorAll('video, audio');
+  const ready = Array.from(media).some(
+    v => !v.paused || v.readyState >= 2 || v.currentTime > 0
+  );
+  media.forEach(v => v.pause());
+  return ready;
+})();
+''');
+      return paused == true;
     } catch (_) {
-      // A route change can race a video surface being detached.
+      return false;
     }
   }
 
@@ -439,7 +664,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (infoUrl.isEmpty) return;
     _awaitingDetail = true;
     try {
-      final fetched = await widget.controller.client.fetchDetail(infoUrl);
+      final fetched = await widget.controller
+          .resolvePlaybackDetail(infoUrl)
+          .timeout(const Duration(seconds: 18));
       if (!mounted || _detail != null) return;
       setState(() {
         _detail = fetched;
@@ -450,12 +677,28 @@ class _TheaterScreenState extends State<TheaterScreen> {
       // Playback can still continue with a resolved watch session.
     } finally {
       _awaitingDetail = false;
-      _maybeAutoSyncAniList();
+      if (mounted && _online) _refreshSubscriptions();
+      _maybeAutoSync();
     }
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _finishStartCheck(false);
+    _preparingNative?.cancel();
+    _resolveToken++;
+    _mediaGeneration++;
+    _selection.cancel();
+    widget.controller.sources.removeListener(_onLibraryChange);
+    _series.dispose();
+    _sourceRevision.dispose();
+    _priorityTimer?.cancel();
+    _webClock?.cancel();
+    _closeWebView();
+    _errorTimer?.cancel();
+    _releaseSubscription();
+    _nextSubtitleRequest();
     _aniListMatch.clear();
     _saveTimer?.cancel();
     _cancelProbeTimer();
@@ -471,8 +714,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _subListNotifier.dispose();
     _nextUrlNotifier.dispose();
     _headerTitleNotifier.dispose();
-    _player.dispose();
-    unawaited(_applyWebFullscreenChrome(false));
+    _episodeSubtitleNotifier.dispose();
+    _episodesNotifier.dispose();
+    _showPlayerInfo.dispose();
+    _moreActiveNotifier.dispose();
+    _videoFit.dispose();
+    _sleepTimer.dispose();
+    _sleepCountdownTimer?.cancel();
+    _deviceControls.dispose();
+    if (widget._providedVideo == null) _player.dispose();
+    if (_webFullscreen) {
+      _webFullscreen = false;
+      _webCustomHideCallback?.call();
+      unawaited(_applyWebFullscreenChrome(false));
+    }
     unawaited(_setWakelock(false));
     super.dispose();
   }
@@ -488,14 +743,69 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _cancelProbeTimer() {
-    _probeToken++;
+    _probe = null;
     _probeTimer?.cancel();
     _probeTimer = null;
   }
 
+  void _releaseSubscription() {
+    final token = _resolvingRoad;
+    _resolvingRoad = null;
+    if (token == null) return;
+    if (_nativeGeneration == null && _openingGeneration == null) {
+      token.cancel();
+      return;
+    }
+    // Let libavformat stop first. Closing the loopback socket while the
+    // demuxer is reading ahead triggers retries on the item being replaced.
+    // A hung decoder must never prevent cancellation.
+    unawaited(_stopNativePlayback(gateway: true).whenComplete(token.cancel));
+  }
+
+  Future<void> _stopNativePlayback({bool gateway = false}) {
+    // Stop once. The new page, playlist or subscription can resolve in
+    // parallel, but touching the decoder must wait for the previous stop.
+    return _stoppingNative ??= Future<void>.sync(() => _player.stop())
+        .timeout(
+          gateway
+              ? const Duration(milliseconds: 350)
+              : const Duration(seconds: 3),
+        )
+        .catchError((_) {})
+        .whenComplete(() {
+          _stoppingNative = null;
+        });
+  }
+
+  void _closeWebView() {
+    final previous = _webController;
+    _webController = null;
+    _webViewActive = false;
+    unawaited(
+      previous?.loadRequest(Uri.parse('about:blank')).catchError((_) {}),
+    );
+  }
+
   int _beginMediaChange() {
     final generation = ++_mediaGeneration;
+    _finishStartCheck(false);
+    _openedAtTarget = _resumeSeekSent = false;
+    _preparingNative?.cancel();
+    _preparingNative = null;
     _webTransition.cancel();
+    _bgSnifferController = null;
+    _releaseSubscription();
+    _nativeGeneration = null;
+    _openingGeneration = null;
+    _nativePlaying = false;
+    _nativeHasPlayed = false;
+    _gatewayIssue = null;
+    _errorTimer?.cancel();
+    _errorTimer = null;
+    _webClock?.cancel();
+    _webPageLoading = false;
+    _priorityTimer?.cancel();
+    _closeWebView();
     if (_webFullscreen) {
       final hide = _webCustomHideCallback;
       _webFullscreen = false;
@@ -505,7 +815,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       hide?.call();
     }
     _cancelProbeTimer();
-    _subtitleRequest++;
+    _nextSubtitleRequest();
+    _tracksReady = false;
+    _sidecarCount = 0;
+    _mediaAudio = const [];
+    _mediaText = const [];
     _availableSubtitles = const [];
     _selectedSubtitleIndex = -1;
     _subListNotifier.value = const [];
@@ -516,22 +830,110 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool _isCurrentMedia(int generation) =>
       mounted && generation == _mediaGeneration;
 
-  void _startProbeTimer(int generation, {required Duration timeout}) {
-    if (!_isCurrentMedia(generation)) return;
+  Future<void> _readAutoNext() async {
+    final request = _autoNextEdit;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || request != _autoNextEdit) return;
+      if (prefs.get(_autoNextKey) == true) {
+        _autoNext = true;
+        _sourceChanged();
+      }
+    } catch (_) {
+      // Leave automatic continuation off if preferences are unavailable.
+    }
+  }
+
+  Future<void> _setAutoNext(bool value) async {
+    final request = ++_autoNextEdit;
+    _autoNext = value;
+    _sourceChanged();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (request != _autoNextEdit) return;
+      if (!await prefs.setBool(_autoNextKey, value)) {
+        throw StateError('Autoplay setting was not persisted.');
+      }
+    } catch (_) {
+      if (mounted && request == _autoNextEdit) {
+        _notice(
+          context.tr(
+            '连播设置仅本次有效',
+            'Autoplay setting applies to this session only.',
+          ),
+        );
+      }
+    }
+  }
+
+  void _sourceChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _sourceRevision.value++;
+  }
+
+  bool get _liveNative =>
+      mounted &&
+      _nativeGeneration == _mediaGeneration &&
+      !_webViewActive &&
+      _selection.active != null;
+
+  bool get _suspendProbe {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return _autoplayPaused ||
+        _capturing ||
+        _editingSources ||
+        _webTransition.waiting ||
+        _inPictureInPicture ||
+        lifecycle == AppLifecycleState.inactive ||
+        lifecycle == AppLifecycleState.hidden ||
+        lifecycle == AppLifecycleState.paused;
+  }
+
+  bool get _atEnd =>
+      _pendingResume == null &&
+      _selection.active?.motion.started == true &&
+      _duration > Duration.zero &&
+      _position + const Duration(seconds: 2) >= _duration;
+
+  void _watchNative(int generation, Duration timeout) {
+    if (!_isCurrentMedia(generation) || !_liveNative) return;
     _cancelProbeTimer();
-    final currentProbeToken = _probeToken;
-    _probeTimer = Timer(timeout, () {
-      if (!_isCurrentMedia(generation) || currentProbeToken != _probeToken) {
+    final attempt = _selection.active!;
+    final probe = _probe = PlaybackWatchdog(
+      now: _selection.elapsed,
+      startup: timeout,
+      hasVideo: _hasFrame,
+      buffer: _player.state.buffer,
+    );
+    _probeTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!_liveNative ||
+          !_isCurrentMedia(generation) ||
+          !_selection.isCurrent(attempt)) {
+        timer.cancel();
         return;
       }
-      if (_selectedOptionIndex < 0 || _selectedOptionIndex >= _options.length) {
+      final state = _player.state;
+      // A backend may never enter playing after open(play: true). Once it
+      // does, a later pause belongs to the user. A truncated file may also
+      // report completed at zero, before any frame has been presented.
+      final playing = _nativePlaying && state.playing;
+      if (_suspendProbe ||
+          (state.completed ? _atEnd : _nativeHasPlayed && !playing)) {
+        probe.suspend();
         return;
       }
-      final opt = _options[_selectedOptionIndex];
-      if (opt.mode == _PlaybackMode.nativeHls) {
-        _handleNativeFailover();
-      } else if (opt.mode == _PlaybackMode.sniffer && _sniffedM3u8 == null) {
-        _advanceToNextPlayableOption(markCurrentFailed: true);
+      if (probe.stalled(
+        now: _selection.elapsed,
+        position: _position,
+        buffer: state.buffer,
+        hasVideo: _hasFrame,
+        playing: playing,
+        buffering: state.buffering,
+        started: attempt.motion.started,
+      )) {
+        timer.cancel();
+        unawaited(_handleNativeFailover(generation, SourceIssue.timeout));
       }
     });
   }
@@ -539,67 +941,295 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _bindPlayerStreams() {
     _subs.add(
       _player.stream.position.listen((pos) {
+        if (!_liveNative || !_hasFrame) return;
+        if (pos > _position) _gatewayIssue = null;
+        _observeResume(pos);
+        final started = _position == Duration.zero && pos > Duration.zero;
         _position = pos;
-        if (pos > Duration.zero && !_webViewActive) {
-          _cancelProbeTimer();
-        }
-        _maybeAutoSyncAniList();
+        if (started) _sourceRevision.value++;
+        _observeMotion(
+          position: pos,
+          playing: _player.state.playing,
+          buffering: _player.state.buffering,
+          rate: _player.state.rate,
+        );
+        _maybeAutoSync();
       }),
     );
-
     _subs.add(
       _player.stream.playing.listen((playing) {
         unawaited(_window.syncPlaying(playing));
-        if (playing && !_webViewActive && _position > Duration.zero) {
-          _cancelProbeTimer();
+        if (!_liveNative) return;
+        _nativePlaying = playing;
+        _nativeHasPlayed |= playing;
+        _sourceRevision.value++;
+        if (!playing) {
+          _selection.active?.motion.interrupt();
+          _probe?.suspend();
+          _errorTimer?.cancel();
+          _errorTimer = null;
+        } else if (_player.state.playing) {
+          _allowPlayback();
+          _checkGatewayStartup(_mediaGeneration);
         }
       }),
     );
-
     _subs.add(
-      _player.stream.duration.listen((dur) {
-        _duration = dur;
-        if (dur.inSeconds > 0 && _pendingSeekSeconds != null) {
-          final target = _pendingSeekSeconds!;
-          _pendingSeekSeconds = null;
-          if (target > 2 && target < dur.inSeconds - 4) {
-            _player.seek(Duration(seconds: target));
-          }
+      _player.stream.buffering.listen((buffering) {
+        if (!_liveNative) return;
+        _sourceRevision.value++;
+        if (buffering) {
+          _selection.active?.motion.interrupt();
         }
       }),
     );
-
+    _subs.add(_player.stream.duration.listen(_onDuration));
+    _subs.add(_player.stream.tracks.listen(_onMediaTracks));
+    _subs.add(
+      _player.stream.completed.listen((completed) {
+        if (_liveNative && completed) _onCompleted();
+      }),
+    );
     _subs.add(
       _player.stream.error.listen((error) {
-        if (!mounted ||
-            _webViewActive ||
+        if ((!_liveNative && _openingGeneration != _mediaGeneration) ||
             _webTransition.waiting ||
-            isFrameCaptureError(error)) {
+            isFrameCaptureError(error) ||
+            error.toLowerCase().contains('subtitle') ||
+            _errorTimer != null) {
           return;
         }
-        _handleNativeFailover();
+        final generation = _mediaGeneration;
+        final at = _position;
+        // mpv can report a recoverable decoder warning or an error from the
+        // just-closed item. A moving clock on the new item takes precedence.
+        _errorTimer = Timer(const Duration(milliseconds: 550), () {
+          _errorTimer = null;
+          if (!_isCurrentMedia(generation) ||
+              !_liveNative ||
+              !_nativePlaying ||
+              !_player.state.playing ||
+              _position != at ||
+              _suspendProbe) {
+            return;
+          }
+          unawaited(_handleNativeFailover(generation, playbackFailure(error)));
+        });
       }),
     );
   }
 
-  void _maybeAutoSyncAniList() {
+  void _onDuration(Duration duration) {
+    if (!_liveNative) return;
+    _duration = duration;
+    final target = _pendingResume;
+    if (duration.inSeconds <= 0 || target == null || _resumeSeekSent) return;
+    if (target.position + const Duration(seconds: 4) >= duration) {
+      if (_startCheck != null) {
+        _finishStartCheck(false);
+      } else {
+        _pendingResume = null;
+      }
+    } else if (!_openedAtTarget) {
+      _seekForResume(target.position);
+    } else {
+      _finishStartCheck(true);
+    }
+  }
+
+  void _finishStartCheck(bool valid) {
+    _startCheck?.complete(valid);
+    _startCheck = null;
+  }
+
+  void _seekForResume(Duration target) {
+    _resumeSeekSent = true;
+    _selection.active?.motion.interrupt();
+    unawaited(_player.seek(target).catchError((_) {}));
+  }
+
+  void _observeResume(Duration position) {
+    final target = _pendingResume;
+    // mpv can report the clamped timestamp *before* reporting duration.
+    if (target == null || _startCheck != null) return;
+    if (position + const Duration(milliseconds: 750) >= target.position) {
+      _pendingResume = null;
+    } else if (_openedAtTarget &&
+        !_resumeSeekSent &&
+        !_player.state.buffering &&
+        position >= const Duration(milliseconds: 200) &&
+        _duration > target.position + const Duration(seconds: 4)) {
+      // A backend can ignore Media.start. Correct once on actual playback,
+      // never on its initial zero timestamp or each duration notification.
+      _seekForResume(target.position);
+    }
+  }
+
+  void _observeMotion({
+    required Duration position,
+    required bool playing,
+    required bool buffering,
+    required double rate,
+  }) {
+    final attempt = _selection.active;
+    if (attempt == null || attempt.motion.confirmed) return;
+    final confirmed = _selection.observe(
+      attempt,
+      position: position,
+      playing: playing,
+      buffering: buffering,
+      rate: rate,
+    );
+    // Live sources without duration must not wait for VOD metadata.
+    if (attempt.motion.started) {
+      _episodeHasPlayed = true;
+      _finishStartCheck(true);
+    }
+    if (confirmed) {
+      // Web and live streams may never emit a finite native duration. After
+      // sustained playback the new clock supersedes the old resume target.
+      _pendingResume = null;
+      _sourceChanged();
+    }
+  }
+
+  void _syncMoreActive() {
+    _moreActiveNotifier.value =
+        _showPlayerInfo.value || _sleepTimer.value.active;
+  }
+
+  void _togglePlayerInfo() {
+    _showPlayerInfo.value = !_showPlayerInfo.value;
+    _syncMoreActive();
+  }
+
+  void _clearSleepTimer() {
+    _sleepCountdownTimer?.cancel();
+    _sleepCountdownTimer = null;
+    _sleepTimer.value = const SleepTimerState();
+    _syncMoreActive();
+  }
+
+  void _setSleepTimer(SleepTimerMode mode, {Duration? customDuration}) {
+    _sleepCountdownTimer?.cancel();
+    _sleepCountdownTimer = null;
+    if (mode == SleepTimerMode.off) {
+      _sleepTimer.value = const SleepTimerState();
+      _syncMoreActive();
+      return;
+    }
+    if (mode == SleepTimerMode.afterEpisode) {
+      _sleepTimer.value = const SleepTimerState(
+        mode: SleepTimerMode.afterEpisode,
+      );
+      _syncMoreActive();
+      _notice(
+        context.tr('将在本集播完后自动暂停', 'Playback will pause after this episode.'),
+      );
+      return;
+    }
+    final duration = customDuration ?? mode.presetDuration;
+    if (duration == null || duration <= Duration.zero) {
+      _clearSleepTimer();
+      return;
+    }
+    _sleepTimer.value = SleepTimerState(mode: mode, remaining: duration);
+    _syncMoreActive();
+    _sleepCountdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        _sleepCountdownTimer?.cancel();
+        return;
+      }
+      // tick includes missed intervals when the event loop was suspended.
+      final left = duration - Duration(seconds: timer.tick);
+      if (left <= Duration.zero) {
+        _fireSleepTimer();
+      } else {
+        _sleepTimer.value = SleepTimerState(mode: mode, remaining: left);
+      }
+    });
+    _notice(
+      context.isChinese
+          ? '将在 ${duration.inMinutes} 分钟后暂停播放'
+          : 'Playback will pause in ${duration.inMinutes} min.',
+    );
+  }
+
+  void _allowPlayback() {
+    if (!_autoplayPaused) return;
+    _pauseReason = null;
+    unawaited(_setWakelock(true));
+  }
+
+  void _fireSleepTimer() {
+    final afterEpisode = _sleepTimer.value.mode == SleepTimerMode.afterEpisode;
+    _clearSleepTimer();
+    unawaited(_pausePlayback(_PauseReason.sleepTimer));
+    _notice(
+      afterEpisode
+          ? context.tr(
+              '本集播完，已按定时关闭暂停',
+              'Episode finished. Paused by sleep timer.',
+            )
+          : context.tr('定时关闭已生效，已暂停播放', 'Sleep timer ended. Playback paused.'),
+    );
+  }
+
+  void _onCompleted() {
+    // Some backends report end-of-media more than once. Only act on the
+    // current episode, including when the previous stream has just closed.
+    if (_autoplayPaused || !_atEnd) {
+      return;
+    }
+    if (_sleepTimer.value.mode == SleepTimerMode.afterEpisode) {
+      _fireSleepTimer();
+      return;
+    }
+    if (!_autoNext || _capturing || _editingSources) return;
+    _switchEpisode(_nextEpisodeWatchUrl());
+  }
+
+  void _maybeAutoSync() {
     if (!mounted ||
+        _pendingResume != null ||
         _resolving ||
         _awaitingDetail ||
-        _webViewActive ||
-        !widget.controller.isAniListAuthenticated ||
-        !widget.controller.anilistAutoSync) {
+        _resolveError != null ||
+        _webViewActive) {
       return;
     }
     final durSec = _duration.inSeconds;
     final posSec = _position.inSeconds;
-    if (durSec < 60 || posSec <= 0) return;
-    if (posSec / durSec < 0.8) return;
+    if (durSec <= 0 || posSec <= 0 || posSec / durSec < 0.8) return;
+    if (_trackBangumi) {
+      final controller = widget.controller;
+      final id = controller.bangumiSubjectFor(_effectiveSlug);
+      final episode = _currentEpisodeNumber;
+      if (id == null ||
+          episode <= 0 ||
+          _selection.active?.motion.confirmed != true ||
+          _nextSyncAttempt?.isAfter(DateTime.now()) == true) {
+        return;
+      }
+      final key = (controller.bangumi.epoch, id, episode);
+      if ((_bangumiMisses[key] ?? 0) >= 2 ||
+          bangumiWatch(_currentWatchUrl)?.episode == 0) {
+        return;
+      }
+      if (_syncedBangumiEpisodes.add(key)) {
+        unawaited(_syncBangumi(key, _effectiveSlug, _currentWatchUrl));
+      }
+      return;
+    }
+    if (durSec < 60 ||
+        !widget.controller.isAniListAuthenticated ||
+        !widget.controller.anilistAutoSync) {
+      return;
+    }
     if (_aniListMatch.canRetry) {
       _loadAniListRecommendations();
       return;
     }
-
     final epNum = _currentEpisodeNumber;
     final mediaId = _aniListId;
     if (mediaId == null || mediaId <= 0 || epNum <= 0) return;
@@ -607,6 +1237,39 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final key = (widget.controller.aniListSession.epoch, mediaId, epNum);
     if (!_syncedAniListEpisodes.add(key)) return;
     unawaited(_syncProgress(key));
+  }
+
+  Future<void> _syncBangumi(
+    (int, int, int) key,
+    String slug,
+    String url,
+  ) async {
+    try {
+      final marked = await widget.controller.markBangumiPlayed(
+        slug,
+        key.$3,
+        url,
+      );
+      if (!mounted || key.$1 != widget.controller.bangumi.epoch) return;
+      if (marked) return;
+      _syncedBangumiEpisodes.remove(key);
+      // One retry in this episode, plus a fresh chance on a replay.
+      if (_currentWatchUrl == url) {
+        _bangumiMisses[key] = (_bangumiMisses[key] ?? 0) + 1;
+        _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
+      }
+    } catch (_) {
+      if (!mounted || key.$1 != widget.controller.bangumi.epoch) return;
+      _syncedBangumiEpisodes.remove(key);
+      if (_currentWatchUrl != url) return;
+      _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
+      _notice(
+        context.tr(
+          '未能更新 Bangumi，本地播放记录仍会保留',
+          'Bangumi could not update. Your local progress is safe.',
+        ),
+      );
+    }
   }
 
   Future<void> _syncProgress((int, int, int) key) async {
@@ -635,16 +1298,34 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _syncControlNotifiers() {
     final lang = widget.controller.titleLanguage;
+    final zh = widget.controller.appLanguage.isChinese;
     final showTitle =
         _session?.titleFor(lang) ??
         _detail?.titleFor(lang) ??
         widget.initialProgress?.titleFor(lang) ??
         '';
     final epNum = _currentEpisodeNumber;
-    _headerTitleNotifier.value = [
-      if (epNum > 0) 'EP $epNum',
-      if (showTitle.isNotEmpty) showTitle,
-    ].join(' · ');
+    final epTitle =
+        (_session?.episodeTitle ??
+                _detail?.episodes
+                    .where((item) => item.number == epNum)
+                    .firstOrNull
+                    ?.title ??
+                '')
+            .trim();
+    final distinctEpTitle =
+        epTitle.isNotEmpty && epTitle.toLowerCase() != 'episode $epNum'
+        ? epTitle
+        : '';
+    _headerTitleNotifier.value = showTitle.isNotEmpty
+        ? showTitle
+        : (epNum > 0 ? (zh ? '第 $epNum 集' : 'Episode $epNum') : '');
+    _episodeSubtitleNotifier.value = showTitle.isEmpty || epNum <= 0
+        ? ''
+        : distinctEpTitle.isNotEmpty
+        ? '${epNum.toString().padLeft(2, '0')} · $distinctEpTitle'
+        : (zh ? '第 $epNum 集' : 'Episode $epNum');
+    _episodesNotifier.value = _detail?.episodes ?? const <EpisodeItem>[];
     _nextUrlNotifier.value = _nextEpisodeWatchUrl();
   }
 
@@ -666,11 +1347,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
         widget.initialProgress!.slug.isNotEmpty) {
       return widget.initialProgress!.slug;
     }
-    return '';
+    final id = bangumiIdFromUrl(_currentWatchUrl);
+    return id == null ? '' : bangumiSlug(id);
   }
 
   void _persistProgressNow({bool periodic = false}) {
-    if (_webViewActive) return;
+    if (_webViewActive ||
+        _resolving ||
+        _resolveError != null ||
+        _pendingResume != null) {
+      return;
+    }
     final slug = _effectiveSlug;
     if (slug.isEmpty) return;
 
@@ -679,7 +1366,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     final posSec = _position.inSeconds;
     final durSec = _duration.inSeconds;
-    if (posSec <= 0 && durSec <= 0 && _session == null) return;
+    if (posSec <= 0) return;
 
     final detail = _detail;
     final prev = widget.controller.progressFor(slug) ?? widget.initialProgress;
@@ -712,6 +1399,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int get _currentEpisodeNumber {
     if (_session != null) return _session!.episodeNumber;
     if (_localEpisodeNumber != null) return _localEpisodeNumber!;
+    final watch = bangumiWatch(_currentWatchUrl);
+    if (watch != null) return watch.number;
     final episodes = _detail?.episodes;
     if (episodes != null) {
       for (final ep in episodes) {
@@ -734,38 +1423,98 @@ class _TheaterScreenState extends State<TheaterScreen> {
       final cur = _currentEpisodeNumber;
       final idx = episodes.indexWhere((e) => e.number == cur);
       if (idx >= 0 && idx + 1 < episodes.length) {
+        // An offline Bangumi list may contain only a few downloads. Never
+        // skip a missing episode or follow a reassigned chapter number.
+        if (_subscriptionOnly &&
+            (episodes[idx + 1].number != cur + 1 ||
+                !compatibleEpisodeUrls(
+                  _currentWatchUrl,
+                  episodes[idx].watchUrl,
+                ))) {
+          return '';
+        }
         return episodes[idx + 1].watchUrl;
       }
     }
     return '';
   }
 
-  Future<void> _resolveAndPlay({int? preservePositionSeconds}) async {
+  _ResumeTarget? _resumePosition() {
+    if (_pendingResume != null) return _pendingResume;
+    if (_position > Duration.zero) {
+      // Keep subsecond precision across all mirrors. A genuine restart near
+      // zero must not resurrect an older point from watch history.
+      if (_position < const Duration(seconds: 1)) return null;
+      return (
+        position: _position,
+        direct: _duration > _position + const Duration(seconds: 4),
+      );
+    }
+    // A seek all the way back to zero supersedes any persisted timestamp.
+    // Preserve this across retries, including when the first new line fails.
+    if (_episodeHasPlayed) return null;
+    final previous =
+        widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
+    if (previous == null ||
+        previous.episodeNumber != _currentEpisodeNumber ||
+        !compatibleEpisodeUrls(previous.episodeWatchUrl, _currentWatchUrl) ||
+        previous.positionSeconds <= 5) {
+      return null;
+    }
+    return (
+      position: Duration(seconds: previous.positionSeconds),
+      direct: false,
+    );
+  }
+
+  Future<void> _resolveAndPlay({
+    _ResumeTarget? preservePosition,
+    bool recheck = false,
+    bool resume = false,
+  }) async {
     if (_videoController == null) return;
+    if (!resume) _resumeOnline = null;
+    _allowPlayback();
     final token = ++_resolveToken;
     _beginMediaChange();
-    _failedOptionKeys.clear();
-    setState(() {
-      _resolving = true;
-      _resolveError = null;
-      _webViewActive = false;
-      _webFullscreen = false;
-      _webCustomFullscreenView = null;
-      _webCustomHideCallback = null;
-      _sniffedM3u8 = null;
-      _altOriginIndex = 0;
-      _position = Duration.zero;
-      _duration = Duration.zero;
-    });
+    if (recheck) {
+      _series.clear();
+      _webUnavailable = false;
+      _selection.recheck();
+    } else {
+      _selection.beginEpisode();
+      if (_resumeOnline case (line: final line?, retry: true)) {
+        // A manual retry can target a previously rejected line. Keep the
+        // other failures and the last successful source intact.
+        _selection.forgetWhere((failed) => failed == line);
+      }
+    }
+    _online = false;
+    _legacyPending = false;
+    _legacyIssue = null;
+    _switchingLine = false;
+    _legacyOptions = const [];
+    _cacheOption = null;
+    _options = const [];
+    _resolving = true;
+    _resolveError = null;
+    _sniffedM3u8 = null;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _pendingResume = preservePosition;
     _syncControlNotifiers();
+    _sourceChanged();
 
-    try {
-      await _player.stop();
-    } catch (_) {}
+    await _stopNativePlayback();
 
     if (!mounted || token != _resolveToken) return;
-
-    // Instant offline playback when the episode is already cached locally.
+    if (_subscriptionOnly) {
+      final watch = bangumiWatch(_currentWatchUrl);
+      if (watch == null || watch.subject != bangumiIdFromSlug(_effectiveSlug)) {
+        _stopWithMessage(context.tr('无法识别本集', 'Invalid episode.'));
+        return;
+      }
+    }
     final cachedTask = widget.controller.downloads.completedTaskFor(
       slug: _effectiveSlug,
       episodeNumber: _currentEpisodeNumber,
@@ -773,131 +1522,360 @@ class _TheaterScreenState extends State<TheaterScreen> {
       watchUrl: _currentWatchUrl,
     );
     if (cachedTask != null) {
-      final localOption = _ServerOption(
-        id: 'local_${cachedTask.id}',
-        prefKey: 'local_cache',
+      // Stay offline unless resuming an online selection made by the user.
+      _localEpisodeNumber = cachedTask.episodeNumber;
+      final local = _cacheOption = _ServerOption(
+        resource: 'local_${cachedTask.id}',
         label: context.tr('离线缓存', 'Download'),
         mode: _PlaybackMode.localFile,
         cachedTask: cachedTask,
+        local: true,
       );
-      int? resumeSec = preservePositionSeconds;
-      if (resumeSec == null) {
-        final saved =
-            widget.controller.progressFor(_effectiveSlug) ??
-            widget.initialProgress;
-        if (saved != null &&
-            saved.episodeNumber == cachedTask.episodeNumber &&
-            saved.positionSeconds > 5) {
-          resumeSec = saved.positionSeconds;
-        }
-      }
-      setState(() {
-        _localEpisodeNumber = cachedTask.episodeNumber;
-        _options = [localOption];
-        _selectedOptionIndex = 0;
-        _pendingSeekSeconds = resumeSec;
-        _resolving = false;
-      });
+      _options = [local];
       _syncControlNotifiers();
-      _loadAniListRecommendations();
-      await _activateOption(0);
-      return;
-    }
-
-    try {
-      final session = await widget.controller.resolver.resolveWatch(
-        _currentWatchUrl,
-        lang: _currentAudio,
-        animeSlug: _effectiveSlug,
-      );
-      if (!mounted || token != _resolveToken) return;
-
-      final rawOptions = _buildServerOptions(session);
-      final effectiveSlug = session.animeSlug.isNotEmpty
-          ? session.animeSlug
-          : _effectiveSlug;
-      final preferredKey = widget.controller.preferredSourceFor(effectiveSlug);
-      final options = orderSourceOptionsByPreference(
-        rawOptions,
-        preferredKey,
-        (o) => o.prefKey,
-      );
-
-      // Compute resume seek position
-      int? resumeSec = preservePositionSeconds;
-      if (resumeSec == null) {
-        final saved =
-            widget.controller.progressFor(session.animeSlug) ??
-            widget.initialProgress;
-        if (saved != null &&
-            saved.episodeNumber == session.episodeNumber &&
-            saved.positionSeconds > 5) {
-          resumeSec = saved.positionSeconds;
-        }
-      }
-
-      setState(() {
-        _session = session;
-        _options = options;
-        _selectedOptionIndex = 0;
-        _pendingSeekSeconds = resumeSec;
-        _resolving = false;
-      });
-      _syncControlNotifiers();
-      _loadAniListRecommendations();
-
-      if (options.isEmpty) {
-        setState(
-          () => _resolveError = context.tr('暂无可用播放源', 'No playable sources'),
-        );
+      unawaited(_loadAniListRecommendations());
+      if (_resumeOnline == null) {
+        await _activateOption(local);
         return;
       }
+    }
+    await _searchOnline(token);
+  }
 
-      await _activateOption(0);
-    } catch (e) {
+  Future<void> _searchOnline(int token) async {
+    if (!mounted || token != _resolveToken || _online) return;
+    final network = _environment.changed();
+    // The network is shared by both tracks. A switch may be observed on the
+    // track that has no failures while the other still skips recovered lines.
+    if (_selection.active == null &&
+        (_series.hasConnectionFailure ||
+            _sessions.values.any((session) => session.hasFailures))) {
+      final changed = await network;
       if (!mounted || token != _resolveToken) return;
-      setState(() {
-        _resolving = false;
-        _resolveError = e.toString();
+      if (changed) {
+        _series.clear();
+        for (final memory in _sessions.values) {
+          memory.recheck();
+        }
+      }
+    }
+    if (!mounted || token != _resolveToken) return;
+    _online = true;
+    _legacyPending = !_subscriptionOnly;
+    if (_legacyPending) unawaited(_resolveLegacy(token));
+    _refreshSubscriptions();
+  }
+
+  Future<void> _resolveLegacy(int token) async {
+    final expected = _currentEpisodeNumber;
+    final audio = _currentAudio;
+    final watchUrl = _currentWatchUrl;
+    final clock = _selection;
+    final end = clock.elapsed + const Duration(seconds: 26);
+    bool current() =>
+        mounted &&
+        token == _resolveToken &&
+        _currentAudio == audio &&
+        _currentWatchUrl == watchUrl;
+    try {
+      var pending = widget.controller.resolver.resolveWatch(
+        watchUrl,
+        lang: audio,
+        animeSlug: _effectiveSlug,
+      );
+      var first = true;
+      while (current()) {
+        final session = await pending.timeout(end - clock.elapsed);
+        if (!current()) return;
+        if (session.lang != audio ||
+            (expected > 0 && session.episodeNumber != expected) ||
+            (_currentEpisodeNumber > 0 &&
+                session.episodeNumber != _currentEpisodeNumber)) {
+          _legacyIssue = SourceIssue.missing;
+          break;
+        }
+        // A ready backup can precede the primary page. Replace the catalog,
+        // never an active attempt, and keep the original episode deadline.
+        _session = session;
+        _legacyOptions = _buildServerOptions(session);
+        _syncControlNotifiers();
+        if (first) {
+          first = false;
+          if (!_subscriptionOnly && _detail == null && !_awaitingDetail) {
+            unawaited(_loadDetailIfMissing());
+          }
+          unawaited(_loadAniListRecommendations());
+        }
+        if (session.pendingUpdate case final update?) {
+          _refreshSubscriptions();
+          pending = update;
+          continue;
+        }
+        final mirrors = session.pendingEmbeds;
+        if (_supportsWebPlayer && !_webUnavailable && mirrors != null) {
+          _refreshSubscriptions();
+          final embeds = await mirrors.timeout(end - clock.elapsed);
+          if (!current()) return;
+          _legacyOptions = _buildServerOptions(session, embeds: embeds);
+        }
+        if (_legacyOptions.isEmpty) _legacyIssue = SourceIssue.unavailable;
+        break;
+      }
+    } catch (error) {
+      if (!current()) return;
+      _legacyIssue = sourceFailure(error).issue;
+    }
+    if (!current()) return;
+    _legacyPending = false;
+    _refreshSubscriptions();
+  }
+
+  AnimeDetail? get _queryDetail {
+    final detail = _detail;
+    if (detail != null) return detail;
+    if (_awaitingDetail || _effectiveSlug.isEmpty) return null;
+    final previous = widget.initialProgress;
+    final title = _session?.enTitle ?? previous?.enTitle ?? '';
+    final jp = _session?.jpTitle ?? previous?.jpTitle ?? '';
+    if (title.trim().isEmpty && jp.trim().isEmpty) return null;
+    return AnimeDetail(
+      slug: _effectiveSlug,
+      infoUrl: _resolveInfoUrl(),
+      enTitle: title,
+      jpTitle: jp,
+      posterUrl: previous?.posterUrl ?? '',
+    );
+  }
+
+  void _onLibraryChange() {
+    final library = widget.controller.sources;
+    if (_libraryRevision == library.revision) return;
+    _libraryRevision = library.revision;
+    _series.clear();
+    for (final memory in _sessions.values) {
+      memory.forgetWhere((line) {
+        final id = subscriptionId(line);
+        return id != null && !library.isEnabled(id);
       });
     }
+    final current = _selected?.road;
+    if (current != null &&
+        (_resolving || !library.isEnabled(current.sourceId))) {
+      _pendingResume = _resumePosition();
+      _selection.cancel(allowRetry: true);
+      _beginMediaChange();
+      _resolving = true;
+      unawaited(_stopNativePlayback());
+    }
+    if (!_editingSources && _online) {
+      if (_allowSubscriptions && _selection.active == null) {
+        _resolveError = null;
+        _resolving = true;
+      }
+      _refreshSubscriptions();
+    }
+  }
+
+  void _refreshSubscriptions() {
+    if (!mounted || !_online) return;
+    final library = widget.controller.sources;
+    final detail = _queryDetail;
+    if (_allowSubscriptions && library.enabledCount > 0 && detail != null) {
+      final titles = sourceTitles(detail);
+      if (titles.isNotEmpty) {
+        final preferred =
+            subscriptionId(_resumeOnline?.line) ??
+            subscriptionId(_pinned) ??
+            subscriptionId(_selection.lastGood);
+        _series.search(
+          subject: detail.slug,
+          titles: titles,
+          revision: library.revision,
+          fetch: (token) => library.search(
+            titles,
+            preferredSourceId: preferred,
+            subjectKey: detail.slug,
+            cancelToken: token,
+          ),
+        );
+      }
+    }
+    _onSearchResult();
+  }
+
+  bool get _waitingSubscriptions =>
+      _allowSubscriptions &&
+      widget.controller.sources.enabledCount > 0 &&
+      (_awaitingDetail || _series.pending);
+
+  bool get _waiting => _legacyPending || _waitingSubscriptions;
+
+  bool get _awaitingPrimary =>
+      _legacyPending &&
+      (_legacyOptions.isEmpty || _session?.pendingUpdate != null);
+
+  bool _isEnabled(_ServerOption option) {
+    if (option.embedUrl != null && _webUnavailable) return false;
+    final road = option.road;
+    return road == null ||
+        (_allowSubscriptions &&
+            widget.controller.sources.isEnabled(road.sourceId) &&
+            road.episodes.containsKey(_currentEpisodeNumber));
+  }
+
+  void _onSearchResult() {
+    if (!mounted || !_online) return;
+    final episode = _currentEpisodeNumber;
+    final options = [
+      ?_cacheOption,
+      ..._legacyOptions.where((candidate) => candidate.source != null),
+      if (_allowSubscriptions)
+        for (final road in _series.roadsFor(episode))
+          if (widget.controller.sources.isEnabled(road.sourceId))
+            _ServerOption(
+              resource: subscriptionLine(road),
+              line: road.rememberable ? subscriptionLine(road) : null,
+              label: [
+                road.sourceName,
+                if (road.name != road.sourceName) road.name,
+              ].where((text) => text.isNotEmpty).join(' · '),
+              mode: _PlaybackMode.subscription,
+              road: road,
+            ),
+      ..._legacyOptions.where((candidate) => candidate.source == null),
+    ];
+    _options = orderSourceOptionsByPreference(
+      options,
+      _pinned,
+      (option) => option.line ?? '',
+    );
+    _sourceChanged();
+    _advance();
+  }
+
+  void _advance() {
+    _priorityTimer?.cancel();
+    if (!mounted ||
+        _autoplayPaused ||
+        _selection.active != null ||
+        _editingSources ||
+        (!_inPictureInPicture &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.paused) ||
+        _resolveError != null) {
+      return;
+    }
+    final choice = _selection.choose(
+      _options,
+      preferred: _resumeOnline?.line ?? _pinned,
+      // Local copies open directly before search. During online fallback
+      // leave them in the picker, but never silently reopen a bad download.
+      enabled: (option) => (!_online || !option.local) && _isEnabled(option),
+      stillSearching: (line) {
+        final id = subscriptionId(line);
+        if (id == null) {
+          return _awaitingPrimary ||
+              _legacyPending && (line == 'ion' || line == 'torch');
+        }
+        return _waitingSubscriptions &&
+            widget.controller.sources.isEnabled(id) &&
+            (_awaitingDetail || _series.waitingFor(id));
+      },
+      awaitDefault:
+          _awaitingPrimary ||
+          (_waitingSubscriptions &&
+              _options.every((option) => option.embedUrl != null)),
+    );
+    final option = choice.route;
+    final wait = choice.wait;
+    if (option != null) {
+      unawaited(_activateOption(option));
+      return;
+    }
+    if (wait != null) {
+      final token = _resolveToken;
+      _priorityTimer = Timer(wait, () {
+        if (mounted && token == _resolveToken) _advance();
+      });
+      return;
+    }
+    if (!_waiting) _stopWithMessage(_emptyReason());
+  }
+
+  String _emptyReason() {
+    if (!_online && _cacheOption != null) {
+      return context.tr(
+        '缓存无法播放，可尝试在线线路',
+        'Download unavailable. Try an online source.',
+      );
+    }
+    if (_subscriptionOnly && widget.controller.sources.enabledCount == 0) {
+      return context.tr('尚未启用订阅源', 'No sources enabled.');
+    }
+    if (_webUnavailable && !_subscriptionOnly) {
+      return context.tr(
+        '网页播放器不可用，请检查系统 WebView',
+        'Web player unavailable. Check your system WebView.',
+      );
+    }
+    if (_selection.attempted || _options.isNotEmpty) {
+      return context.tr('本次线路已尝试完', 'No more sources to try.');
+    }
+    final issues = [
+      ?_legacyIssue,
+      ?_series.error,
+      for (final batch in _series.batches) ?batch.failure?.issue,
+    ];
+    if (issues.isNotEmpty && issues.toSet().length == 1) {
+      return SourceFailure(issues.first).message(context.appLanguage);
+    }
+    return context.tr('没有匹配本集的线路', 'No matching source for this episode.');
+  }
+
+  void _stopWithMessage(String text) {
+    _cancelProbeTimer();
+    _resolving = false;
+    _resolveError = text;
+    _sourceChanged();
+  }
+
+  void _retrySources() {
+    unawaited(
+      _resolveAndPlay(preservePosition: _resumePosition(), recheck: true),
+    );
   }
 
   bool get _supportsWebPlayer =>
       Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
-  List<_ServerOption> _buildServerOptions(WatchSession session) {
+  List<_ServerOption> _buildServerOptions(
+    WatchSession session, {
+    Map<String, String>? embeds,
+  }) {
     final out = <_ServerOption>[];
 
     for (var i = 0; i < session.nativeSources.length; i++) {
       final src = session.nativeSources[i];
       final label = _compactServerLabel(src.name, i);
-      final stableId = src.id.trim().isNotEmpty
-          ? src.id.trim()
-          : label.toLowerCase().replaceAll(RegExp(r'\s+'), '_');
+      final stable = nativeLine(session.nativeSources, i);
       out.add(
         _ServerOption(
-          id: 'native_${stableId}_$i',
-          prefKey: 'native_$stableId',
+          resource: stable ?? 'native_resource_$i',
+          line: stable,
           label: label,
           mode: _PlaybackMode.nativeHls,
-          nativeIndex: i,
+          source: src,
         ),
       );
     }
 
     if (_supportsWebPlayer) {
-      // Prioritize Web fallback ahead of WebView sniffers (Ion / Torch)
-      final webUrl =
-          session.embedUrls['main'] ??
-          session.embedUrls['backup'] ??
-          session.embedUrls['second'] ??
-          session.watchUrl;
-      if (webUrl.isNotEmpty) {
+      final urls = webPlaybackPages(session, embeds: embeds);
+      if (urls['main'] case final webUrl?) {
         out.add(
           _ServerOption(
-            id: 'web',
-            prefKey: 'web',
+            resource: 'web',
+            line: 'web',
             label: 'Web',
             mode: _PlaybackMode.webView,
             embedUrl: webUrl,
@@ -905,12 +1883,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
         );
       }
 
-      final backupUrl = session.embedUrls['backup'];
+      final backupUrl = urls['backup'];
       if (backupUrl != null && backupUrl.isNotEmpty) {
         out.add(
           _ServerOption(
-            id: 'ion',
-            prefKey: 'ion',
+            resource: 'ion',
+            line: 'ion',
             label: 'Ion',
             mode: _PlaybackMode.sniffer,
             embedUrl: backupUrl,
@@ -918,12 +1896,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
         );
       }
 
-      final secondUrl = session.embedUrls['second'];
+      final secondUrl = urls['second'];
       if (secondUrl != null && secondUrl.isNotEmpty) {
         out.add(
           _ServerOption(
-            id: 'torch',
-            prefKey: 'torch',
+            resource: 'torch',
+            line: 'torch',
             label: 'Torch',
             mode: _PlaybackMode.sniffer,
             embedUrl: secondUrl,
@@ -953,6 +1931,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         return context.tr('本地离线播放', 'Offline playback');
       case _PlaybackMode.nativeHls:
         return context.tr('原生 HLS 直连', 'Direct HLS');
+      case _PlaybackMode.subscription:
+        return context.tr('订阅源', 'Subscription');
       case _PlaybackMode.sniffer:
         return context.tr('WebView 嗅探', 'WebView stream');
       case _PlaybackMode.webView:
@@ -960,44 +1940,121 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
   }
 
-  Future<void> _activateOption(int index) async {
-    if (_resolving || index < 0 || index >= _options.length) return;
-    final option = _options[index];
+  Future<void> _activateOption(
+    _ServerOption option, {
+    bool manual = false,
+  }) async {
+    if (!mounted || _editingSources || !_isEnabled(option)) return;
+    if (manual) _persistProgressNow();
+    final resume = _resumePosition();
+    final switching = _selection.attempted;
+    final attempt = _selection.start(option, manual: manual);
+    if (attempt == null) return;
+    _resumeOnline = null;
+    _switchingLine = switching;
+    if (manual) _allowPlayback();
     final generation = _beginMediaChange();
-    setState(() {
-      _selectedOptionIndex = index;
-      _altOriginIndex = 0;
-      _sniffedM3u8 = null;
-    });
+    _pendingResume = resume;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _altOriginIndex = 0;
+    _sniffedM3u8 = null;
+    _resolveError = null;
+    _resolving = true;
+    _sourceChanged();
 
     try {
+      if (manual) unawaited(_stopNativePlayback());
       switch (option.mode) {
         case _PlaybackMode.localFile:
-          final task = option.cachedTask;
-          if (task == null || task.localPlaylistPath.isEmpty) return;
-          await _openLocalCachedTask(task, generation);
+          await _openLocalCachedTask(option.cachedTask!, generation);
         case _PlaybackMode.nativeHls:
-          final srcIdx = option.nativeIndex ?? 0;
-          final sources = _session?.nativeSources ?? const [];
-          if (srcIdx < 0 || srcIdx >= sources.length) return;
+          await _openNativeSource(option.source!, generation);
+        case _PlaybackMode.subscription:
+          final token = _resolvingRoad = CancelToken();
+          final media = await widget.controller.sources.resolveForPlayback(
+            option.road!,
+            _currentEpisodeNumber,
+            cancelToken: token,
+            inspectPage: _supportsWebPlayer && !_webUnavailable
+                ? (page, agent, cancel) => probeSubscriptionPage(
+                    page,
+                    agent,
+                    cancel,
+                    onView: (view) {
+                      if (_isCurrentMedia(generation)) {
+                        _bgSnifferController = view;
+                        _sourceChanged();
+                      }
+                    },
+                  )
+                : null,
+          );
+          if (!_isCurrentMedia(generation) ||
+              !_isEnabled(option) ||
+              !_selection.isCurrent(attempt)) {
+            return;
+          }
+          final local = await widget._gateway(media, token, (
+            issue, {
+            required startup,
+          }) {
+            if (!_isCurrentMedia(generation) || token.isCancelled) return;
+            _gatewayIssue = (issue: issue, startup: startup);
+            _checkGatewayStartup(generation);
+          });
+          if (!_isCurrentMedia(generation) ||
+              !_isEnabled(option) ||
+              !_selection.isCurrent(attempt)) {
+            return;
+          }
+          if (local.scheme != 'http' ||
+              local.host != '127.0.0.1' ||
+              local.userInfo.isNotEmpty ||
+              !local.hasPort) {
+            throw const SourceFailure(SourceIssue.blocked);
+          }
+          // Never pass the upstream address or its headers to the media engine.
           await _openNativeSource(
-            sources[srcIdx],
+            HlsStreamSource(
+              id: media.id,
+              name: media.name,
+              m3u8Url: local.toString(),
+              subtitles: media.subtitles,
+            ),
             generation,
-            probeTimeout: const Duration(seconds: 10),
           );
         case _PlaybackMode.sniffer:
         case _PlaybackMode.webView:
-          if (!_supportsWebPlayer) return;
-          final embedUrl = option.embedUrl;
-          if (embedUrl == null || embedUrl.isEmpty) return;
-          final sniff = option.mode == _PlaybackMode.sniffer;
-          await _openWebView(embedUrl, generation, autoSwitchOnSniff: sniff);
-          if (sniff) {
-            _startProbeTimer(generation, timeout: const Duration(seconds: 12));
+          final url = option.embedUrl!;
+          if (!_supportsWebPlayer || !WatchNetwork.allowsPlayerPage(url)) {
+            _fail(generation, SourceIssue.blocked);
+            return;
           }
+          final sniff = option.mode == _PlaybackMode.sniffer;
+          await _openWebView(url, generation, autoSwitchOnSniff: sniff);
       }
-    } catch (_) {
-      if (_isCurrentMedia(generation)) rethrow;
+    } catch (error) {
+      if (!_isCurrentMedia(generation)) return;
+      if (option.embedUrl != null &&
+          (error is MissingPluginException ||
+              error is UnsupportedError ||
+              error is PlatformException &&
+                  error.code.toLowerCase().contains('webview'))) {
+        _webUnavailable = true;
+        _fail(generation, SourceIssue.blocked);
+      } else if (error is SourceFailure) {
+        _fail(
+          generation,
+          error.issue,
+          refused: error is EpisodeLookupRefused ? option.road : null,
+        );
+      } else {
+        await _handleNativeFailover(
+          generation,
+          playbackFailure(error.toString()),
+        );
+      }
     }
   }
 
@@ -1035,31 +2092,198 @@ class _TheaterScreenState extends State<TheaterScreen> {
     HlsStreamSource source,
     int generation, {
     String? overrideUrl,
-    Duration? probeTimeout,
+    Duration probeTimeout = PlaybackWatchdog.initialWait,
   }) async {
-    final media = Media(
-      overrideUrl ?? source.m3u8Url,
-      httpHeaders: source.headers,
-    );
-    if (!await _openNativeMedia(media, generation)) return;
-    if (probeTimeout != null) {
-      _startProbeTimer(generation, timeout: probeTimeout);
+    if (!_isCurrentMedia(generation)) return;
+    var url = overrideUrl ?? source.m3u8Url;
+    // The embedded rendition set belongs to SUB. Keep the direct Dub path
+    // (and any non-AniSrc media) free of additional playlist round trips.
+    if (_currentAudio == AudioTrack.sub &&
+        _selected?.mode == _PlaybackMode.nativeHls) {
+      final token = _preparingNative = CancelToken();
+      source = await widget.controller.resolver.prepareNative(
+        source,
+        overrideUrl: overrideUrl,
+        cancelToken: token,
+      );
+      if (!_isCurrentMedia(generation) || token.isCancelled) return;
+      _preparingNative = null;
+      url = source.m3u8Url;
     }
-    await _applyPrimarySubtitle(source.subtitles, generation);
+    final media = Media(url, httpHeaders: source.headers);
+    if (!await _openNativeMedia(media, generation, timeout: probeTimeout)) {
+      return;
+    }
+    try {
+      await _applyPrimarySubtitle(source.subtitles, generation);
+    } catch (_) {
+      // A missing cue track should not disqualify a working video stream.
+    }
   }
 
-  Future<bool> _openNativeMedia(Media media, int generation) async {
+  Future<bool> _openNativeMedia(
+    Media media,
+    int generation, {
+    Duration timeout = PlaybackWatchdog.initialWait,
+  }) async {
+    if (_stoppingNative case final stop?) await stop;
     if (!_isCurrentMedia(generation)) return false;
-    setState(() {
-      _webViewActive = false;
-      _webFullscreen = false;
-      _resolveError = null;
-    });
-    await _player.open(media, play: true);
-    if (!_isCurrentMedia(generation)) return false;
+    final option = _selected;
+    if (option == null) return false;
+    final subscription = option.road != null;
+    bool current() => _isCurrentMedia(generation) && _isEnabled(option);
+    bool configured = false;
+    try {
+      configured = await _proxy
+          .apply(
+            _player.platform,
+            configured: widget.controller.network.playbackProxy,
+            nineAnime: !subscription && !option.local,
+            subscription: subscription,
+            current: current,
+          )
+          .timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      rethrow;
+    } catch (_) {
+      // A platform may not have the requested protocol configuration.
+    }
+    if (!mounted || !current()) return false;
+    if (!configured) {
+      _releaseSubscription();
+      _selection.fail(_selection.active!, SourceIssue.blocked);
+      _stopWithMessage(
+        subscription
+            ? context.tr('此播放器无法安全打开订阅源', 'Cannot safely open this source.')
+            : context.tr(
+                '无法应用播放代理设置',
+                'Could not apply playback proxy settings.',
+              ),
+      );
+      return false;
+    }
+    _openingGeneration = generation;
+    final target = _pendingResume;
+    final seconds = option.source?.durationSeconds;
+    if (target != null &&
+        target.direct &&
+        (seconds == null ||
+            seconds <= 0 ||
+            target.position.inMilliseconds + 4000 < seconds * 1000)) {
+      // mpv applies this in on_load, before presenting the first frame.
+      // Keep the same headers and decoder, without first seeking from zero.
+      _openedAtTarget = true;
+    }
+    await _player
+        .open(
+          _openedAtTarget ? media.copyWith(start: target!.position) : media,
+          play: true,
+        )
+        .then((_) async {
+          // A slow backend can finish even after a previous stop or timeout.
+          // Do not interfere if the user has since chosen another stream.
+          if (mounted &&
+              (_autoplayPaused || _editingSources) &&
+              _selected == null) {
+            await _player.stop().catchError((_) {});
+          }
+        })
+        .timeout(const Duration(seconds: 8));
+    if (!current()) return false;
     _nativeGeneration = generation;
+    _openingGeneration = null;
+    _nativeHasPlayed = _nativePlaying = _player.state.playing;
+    _webViewActive = false;
+    _webFullscreen = false;
+    _resolveError = null;
+    _resolving = false;
+    final check = _openedAtTarget ? _startCheck = Completer<bool>() : null;
+    _watchNative(generation, timeout);
+    _onDuration(_player.state.duration);
+    _sourceChanged();
     await _player.setRate(_playbackRate);
-    return _isCurrentMedia(generation);
+    if (check != null && !await check.future) {
+      if (!current() || _autoplayPaused || _editingSources) return false;
+      // Seeking from a clamped EOF can strand HLS even after play(). Open
+      // the same authorized URI once without an offset. Keep the gateway,
+      // subtitles and request headers, and don't resolve or credit a new line.
+      _pendingResume = null;
+      _openedAtTarget = false;
+      _position = _duration = Duration.zero;
+      _resolving = true;
+      _nativeGeneration = null;
+      _errorTimer?.cancel();
+      _errorTimer = null;
+      _cancelProbeTimer();
+      _selection.active?.motion.restart();
+      _sourceChanged();
+      return _openNativeMedia(media, generation, timeout: timeout);
+    }
+    return current();
+  }
+
+  int _nextSubtitleRequest() {
+    _subtitleFetch?.cancel();
+    _subtitleFetch = null;
+    return ++_subtitleRequest;
+  }
+
+  bool get _usesLibraryMedia =>
+      _selected?.road != null ||
+      _selected?.cachedTask?.fromSubscription == true ||
+      (_subscriptionOnly && _selected?.local == true);
+
+  void _onMediaTracks(Tracks tracks, {bool initial = false}) {
+    if (!_liveNative ||
+        !_tracksReady ||
+        !_usesLibraryMedia ||
+        !identical(tracks, _player.state.tracks)) {
+      return;
+    }
+    final audio = mediaAudioTracks(tracks);
+    if (!listEquals(audio, _mediaAudio)) {
+      _mediaAudio = audio;
+      final choice = _audioChoice;
+      if (choice != null && audio.length > 1) {
+        final index = matchingTrack(
+          audio.map((t) => (language: t.language, title: t.title)),
+          choice,
+        );
+        if (index >= 0 && audio[index].id != _player.state.track.audio.id) {
+          unawaited(_player.setAudioTrack(audio[index]).catchError((_) {}));
+        }
+      }
+      _sourceChanged();
+    }
+    final sidecars = _availableSubtitles.take(_sidecarCount);
+    final text = mediaTextTracks(tracks, sidecars);
+    if (listEquals(text, _mediaText)) return;
+
+    final oldIndex = _selectedSubtitleIndex - _sidecarCount;
+    final selectedId = oldIndex >= 0 && oldIndex < _mediaText.length
+        ? _mediaText[oldIndex].id
+        : null;
+    _mediaText = text;
+    _availableSubtitles = [
+      ...sidecars,
+      for (final track in text)
+        SubtitleItem(
+          label: mediaTrackLabel(track.id, track.title, track.language),
+          lang: mediaLanguage(track.language),
+          url: '',
+        ),
+    ];
+    if (initial) return;
+    _subListNotifier.value = List.unmodifiable(_availableSubtitles);
+    if (!_subtitlesEnabled || (oldIndex < 0 && _selectedSubtitleIndex >= 0)) {
+      return;
+    }
+    final kept = text.indexWhere((track) => track.id == selectedId);
+    if (kept >= 0) {
+      _subIndexNotifier.value = _selectedSubtitleIndex = _sidecarCount + kept;
+      return;
+    }
+    unawaited(_choosePrimaryCaption());
   }
 
   Future<void> _applyPrimarySubtitle(
@@ -1067,64 +2291,98 @@ class _TheaterScreenState extends State<TheaterScreen> {
     int generation,
   ) async {
     if (!_isCurrentMedia(generation)) return;
-    _subtitleRequest++;
-    final list = List<SubtitleItem>.from(subtitles);
-    _availableSubtitles = list;
-    _subListNotifier.value = List<SubtitleItem>.unmodifiable(list);
+    _nextSubtitleRequest();
+    _sidecarCount = subtitles.length;
+    _availableSubtitles = List.of(subtitles);
+    _tracksReady = true;
+    _onMediaTracks(_player.state.tracks, initial: true);
+    _subListNotifier.value = List.unmodifiable(_availableSubtitles);
+    await _choosePrimaryCaption();
+  }
 
-    if (list.isEmpty) {
-      _selectedSubtitleIndex = -1;
-      _subIndexNotifier.value = -1;
-      await _player.setSubtitleTrack(SubtitleTrack.no());
-      return;
-    }
-
-    var targetIndex = 0;
-    for (var i = 0; i < list.length; i++) {
-      final s = list[i];
-      final l = '${s.label} ${s.lang}'.toLowerCase();
-      if (l.contains('english') || l == 'en' || l.startsWith('en-')) {
-        targetIndex = i;
-        break;
+  Future<void> _choosePrimaryCaption() async {
+    if (_subtitlesEnabled && _availableSubtitles.isNotEmpty) {
+      final choice = _captionChoice;
+      if (choice != null) {
+        final index = matchingTrack(
+          _availableSubtitles.map((t) => (language: t.lang, title: t.label)),
+          choice,
+        );
+        if (index >= 0) return _selectSubtitleTrack(index);
       }
-    }
-
-    if (_subtitlesEnabled) {
-      await _selectSubtitleTrack(targetIndex);
+      final index = primaryCaption(
+        _availableSubtitles,
+        chinese: _usesLibraryMedia && context.isChinese,
+      );
+      await _selectSubtitleTrack(index);
+    } else if (_usesLibraryMedia && _subtitlesEnabled) {
+      // Allow mpv to discover in-stream text. Turning sid off while opening
+      // would otherwise drop a cue already active at the first frame.
+      _nextSubtitleRequest();
+      _subIndexNotifier.value = _selectedSubtitleIndex = -1;
     } else {
-      _selectedSubtitleIndex = -1;
-      _subIndexNotifier.value = -1;
-      await _player.setSubtitleTrack(SubtitleTrack.no());
+      await _setCaption(SubtitleTrack.no(), -1, _nextSubtitleRequest());
+    }
+  }
+
+  Future<void> _setCaption(SubtitleTrack track, int index, int request) async {
+    if (!mounted || request != _subtitleRequest) return;
+    _subIndexNotifier.value = _selectedSubtitleIndex = index;
+    try {
+      if (await alreadyShowingCaption(_player, track) ||
+          !mounted ||
+          request != _subtitleRequest) {
+        return;
+      }
+      await _player.setSubtitleTrack(track);
+    } catch (_) {
+      if (!mounted || request != _subtitleRequest) return;
+      _subIndexNotifier.value = _selectedSubtitleIndex = -1;
     }
   }
 
   Future<void> _selectSubtitleTrack(int index) async {
-    final request = ++_subtitleRequest;
+    final request = _nextSubtitleRequest();
     bool current() => mounted && request == _subtitleRequest;
     if (index < 0 || index >= _availableSubtitles.length) {
       _subtitlesEnabled = false;
-      _selectedSubtitleIndex = -1;
-      _subIndexNotifier.value = -1;
-      await _player.setSubtitleTrack(SubtitleTrack.no());
+      await _setCaption(SubtitleTrack.no(), -1, request);
       return;
     }
 
     _subtitlesEnabled = true;
-    _selectedSubtitleIndex = index;
-    _subIndexNotifier.value = index;
+    if (index >= _sidecarCount) {
+      await _setCaption(_mediaText[index - _sidecarCount], index, request);
+      return;
+    }
 
+    _subIndexNotifier.value = _selectedSubtitleIndex = index;
     var target = _availableSubtitles[index];
     var vtt = target.vttData;
     if (vtt == null || vtt.trim().isEmpty) {
-      // A previous episode can have a subtitle at the same index. Never put
-      // late text into the new episode's menu, player or screenshot.
+      // An imported track must never inherit the 9anime headers or proxy.
+      // Offline captions have already been read from the cache directory.
+      final road = _selected?.road;
       try {
-        vtt = await widget.controller.resolver.fetchSubtitleVtt(target.url);
+        if (road != null) {
+          final token = _subtitleFetch = CancelToken();
+          vtt = await widget.controller.sources.subtitle(
+            road.sourceId,
+            target.url,
+            cancelToken: token,
+          );
+        } else if (_selected?.local == false) {
+          vtt = await target.loadVtt(
+            widget.controller.resolver.fetchSubtitleVtt,
+          );
+        }
       } catch (_) {
         vtt = null;
       }
       if (!current()) return;
-      if (vtt != null && vtt.trim().isNotEmpty) {
+      _subtitleFetch = null;
+      if (vtt != null && vtt.trim().isNotEmpty || target.prefetched != null) {
+        // Drop a failed shared prefetch so an explicit tap can try again.
         target = target.copyWith(vttData: vtt);
         _availableSubtitles[index] = target;
         _subListNotifier.value = List<SubtitleItem>.unmodifiable(
@@ -1135,14 +2393,82 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
     if (!current() || _selectedSubtitleIndex != index) return;
     if (vtt != null && vtt.trim().isNotEmpty) {
-      await _player.setSubtitleTrack(
+      await _setCaption(
         SubtitleTrack.data(vtt, title: target.label, language: target.lang),
+        index,
+        request,
       );
     } else {
-      _selectedSubtitleIndex = -1;
-      _subIndexNotifier.value = -1;
-      await _player.setSubtitleTrack(SubtitleTrack.no());
+      await _setCaption(SubtitleTrack.no(), -1, request);
+      if (mounted && current()) {
+        _notice(
+          context.tr(
+            '字幕加载失败，可选择其他字幕',
+            'Caption unavailable. Try another track.',
+          ),
+        );
+      }
     }
+  }
+
+  Widget? _mediaAudioMenu(BuildContext host) {
+    if (_mediaAudio.length < 2 || !_liveNative) return null;
+    final generation = _mediaGeneration;
+    final selected = _player.state.track.audio.id;
+    final choices = <String, String>{
+      'auto': host.tr('自动', 'Automatic'),
+      for (final track in _mediaAudio)
+        track.id: mediaTrackLabel(track.id, track.title, track.language),
+    };
+    final label = host.tr('视频内音轨', 'Audio tracks');
+    return Material(
+      type: MaterialType.transparency,
+      child: PopupMenuButton<String>(
+        tooltip: label,
+        itemBuilder: (_) => [
+          for (final choice in choices.entries)
+            CheckedPopupMenuItem<String>(
+              value: choice.key,
+              checked: choice.key == selected,
+              child: Text(
+                choice.value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onSelected: (id) async {
+          if (!_isCurrentMedia(generation) || !_liveNative) return;
+          final track = id == 'auto'
+              ? native.AudioTrack.auto()
+              : _mediaAudio.where((track) => track.id == id).firstOrNull;
+          if (track == null) return;
+          try {
+            await _player.setAudioTrack(track);
+            if (_isCurrentMedia(generation)) {
+              _audioChoice = id == 'auto'
+                  ? null
+                  : (language: track.language, title: track.title);
+              _sourceChanged();
+            }
+          } catch (_) {
+            if (mounted && _isCurrentMedia(generation)) {
+              _notice(context.tr('切换音轨失败', 'Could not switch audio tracks.'));
+            }
+          }
+        },
+        child: ListTile(
+          leading: const PrismGlyphBadge(icon: Icons.graphic_eq_rounded),
+          title: Text(label),
+          subtitle: Text(
+            choices[selected] ?? choices['auto']!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.expand_more_rounded),
+        ),
+      ),
+    );
   }
 
   Future<void> _setPlaybackRate(double rate) async {
@@ -1151,70 +2477,99 @@ class _TheaterScreenState extends State<TheaterScreen> {
     await _player.setRate(rate);
   }
 
-  Future<void> _handleNativeFailover() async {
-    if (_resolving ||
-        _selectedOptionIndex < 0 ||
-        _selectedOptionIndex >= _options.length) {
+  // mpv can stay in buffering after a rejected initial request. Defer a
+  // replacement while paused. Progress clears the pending error on recovery.
+  void _checkGatewayStartup(int generation) {
+    final failure = _gatewayIssue;
+    if (failure == null ||
+        !failure.startup ||
+        _selection.active?.motion.started != false ||
+        _suspendProbe ||
+        (_liveNative && !_player.state.playing)) {
       return;
     }
-    final opt = _options[_selectedOptionIndex];
-    if (opt.mode == _PlaybackMode.nativeHls && _session != null) {
-      final srcIdx = opt.nativeIndex ?? 0;
-      if (srcIdx >= 0 && srcIdx < _session!.nativeSources.length) {
-        final src = _session!.nativeSources[srcIdx];
-        final altUrl = src.alternateUrl(_altOriginIndex);
-        if (altUrl != null) {
-          _altOriginIndex++;
-          final generation = _beginMediaChange();
-          try {
-            await _openNativeSource(
-              src,
-              generation,
-              overrideUrl: altUrl,
-              probeTimeout: const Duration(seconds: 8),
-            );
-          } catch (_) {
-            if (!_isCurrentMedia(generation)) return;
-            await _advanceToNextPlayableOption(markCurrentFailed: true);
-          }
-          return;
-        }
-      }
-    }
-
-    await _advanceToNextPlayableOption(markCurrentFailed: true);
+    _fail(generation, failure.issue);
   }
 
-  Future<void> _advanceToNextPlayableOption({
-    required bool markCurrentFailed,
-  }) async {
-    if (_selectedOptionIndex >= 0 && _selectedOptionIndex < _options.length) {
-      if (markCurrentFailed) {
-        _failedOptionKeys.add(_options[_selectedOptionIndex].prefKey);
-      }
+  // Each new origin must prove it can play. Keep the last position as a seek
+  // target, separate from the clock and startup deadline of the new stream.
+  int _replaceStream() {
+    _persistProgressNow();
+    _pendingResume = _resumePosition();
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _selection.active?.motion.restart();
+    _resolving = true;
+    final generation = _beginMediaChange();
+    _sourceChanged();
+    return generation;
+  }
+
+  Future<void> _handleNativeFailover(int generation, SourceIssue reason) async {
+    if (_autoplayPaused || !_isCurrentMedia(generation)) return;
+    final option = _selected;
+    if (option == null) return;
+    if (option.road != null && reason != SourceIssue.timeout) {
+      reason = _gatewayIssue?.issue ?? reason;
     }
-    for (var i = 0; i < _options.length; i++) {
-      if (i == _selectedOptionIndex) continue;
-      final candidate = _options[i];
-      if (!_failedOptionKeys.contains(candidate.prefKey)) {
-        await _activateOption(i);
+    final src = option.source;
+    if (src != null &&
+        reason != SourceIssue.offline &&
+        reason != SourceIssue.limited &&
+        reason != SourceIssue.verification &&
+        reason != SourceIssue.cancelled) {
+      final altUrl = src.alternateUrl(_altOriginIndex);
+      if (altUrl != null) {
+        _altOriginIndex++;
+        _switchingLine = true;
+        final next = _replaceStream();
+        try {
+          await _openNativeSource(
+            src,
+            next,
+            overrideUrl: altUrl,
+            probeTimeout: PlaybackWatchdog.alternateWait,
+          );
+        } catch (error) {
+          if (!_isCurrentMedia(next)) return;
+          await _handleNativeFailover(
+            next,
+            error is SourceFailure
+                ? error.issue
+                : playbackFailure(error.toString()),
+          );
+        }
         return;
       }
     }
-    _cancelProbeTimer();
+    _fail(generation, reason);
   }
 
-  bool _isAllowedHost(String url) {
-    if (url.startsWith('about:') || url.startsWith('data:')) return true;
-    final uri = Uri.tryParse(url);
-    if (uri == null) return false;
-    final host = uri.host.toLowerCase();
-    for (final allowed in _allowedHosts) {
-      if (host == allowed || host.endsWith('.$allowed')) {
-        return true;
-      }
+  void _fail(int generation, SourceIssue issue, {SourceRoad? refused}) {
+    if (_autoplayPaused || !_isCurrentMedia(generation)) return;
+    final active = _selection.active;
+    if (active == null) return;
+    _persistProgressNow();
+    _pendingResume = _resumePosition();
+    final episode = _currentEpisodeNumber;
+    final sameRequest = refused == null
+        ? const <_ServerOption>[]
+        : _options.where((option) {
+            final road = option.road;
+            return road != null &&
+                road.sourceId == refused.sourceId &&
+                road.episodes[episode] == refused.episodes[episode];
+          });
+    if (!_selection.fail(active, issue, sameRequest: sameRequest)) return;
+    _beginMediaChange();
+    _resolving = true;
+    _sourceChanged();
+    unawaited(_stopNativePlayback());
+    if (issue == SourceIssue.offline || issue == SourceIssue.cancelled) {
+      _stopWithMessage(SourceFailure(issue).message(context.appLanguage));
+      return;
     }
-    return false;
+    _advance();
   }
 
   Future<void> _openWebView(
@@ -1227,9 +2582,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         !_isCurrentMedia(generation)) {
       return;
     }
-    try {
-      await _player.stop();
-    } catch (_) {}
+    if (_stoppingNative case final stop?) await stop;
 
     if (!_isCurrentMedia(generation)) return;
     final controller = Platform.isIOS || Platform.isMacOS
@@ -1243,38 +2596,70 @@ class _TheaterScreenState extends State<TheaterScreen> {
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setUserAgent(StreamResolver.mobileUserAgent);
     if (!Platform.isMacOS) await controller.setBackgroundColor(Colors.black);
+    final android = controller.platform is AndroidWebViewController;
+    bool current() =>
+        _isCurrentMedia(generation) && identical(_webController, controller);
     await controller.addJavaScriptChannel(
       'ShioriSniffer',
       onMessageReceived: (message) {
-        if (!_isCurrentMedia(generation)) return;
-        final candidate = message.message.trim();
-        if (candidate.isEmpty ||
-            !candidate.startsWith('http') ||
-            _sniffedM3u8 == candidate) {
+        if (!current()) return;
+        if (android && message.message == webFullscreenMessage) {
+          if (_webViewActive) {
+            unawaited(_onWebFullscreenTap(controller, generation));
+          }
           return;
         }
+        final candidate = StreamResolver.webMediaUrl(
+          message.message,
+          previous: _sniffedM3u8,
+          sources: _session?.nativeSources ?? const [],
+        );
+        if (candidate == null || _sniffedM3u8 == candidate) return;
         setState(() => _sniffedM3u8 = candidate);
-        _cancelProbeTimer();
         if (autoSwitchOnSniff &&
-            _webViewActive &&
-            identical(_webController, controller)) {
+            !_autoplayPaused &&
+            !_editingSources &&
+            _webViewActive) {
           unawaited(_openSniffedNative(candidate, referer: url));
         }
       },
     );
-    void injectSniffer(String _) {
-      if (_isCurrentMedia(generation)) {
-        unawaited(controller.runJavaScript(_snifferScript).catchError((_) {}));
+    void injectSniffer({required bool loading}) {
+      if (current()) {
+        if (_webPageLoading != loading) {
+          _webPageLoading = loading;
+          if (_webViewActive) _sourceChanged();
+        }
+        final script = android
+            ? installWebFullscreen +
+                  syncWebFullscreen(_webFullscreen) +
+                  _snifferScript
+            : _snifferScript;
+        final target = _pendingResume;
+        final restore = target == null
+            ? ''
+            : resumeWebPlayback(target.position);
+        unawaited(
+          controller.runJavaScript(restore + script).catchError((_) {}),
+        );
       }
     }
 
     await controller.setNavigationDelegate(
       NavigationDelegate(
-        onNavigationRequest: (request) => _isAllowedHost(request.url)
+        onWebResourceError: (error) {
+          if (error.isForMainFrame == true && current()) {
+            _fail(generation, playbackFailure(error.description));
+          }
+        },
+        onNavigationRequest: (request) =>
+            request.url == 'about:blank' ||
+                _isCurrentMedia(generation) &&
+                    WatchNetwork.allowsPlayerPage(request.url)
             ? NavigationDecision.navigate
             : NavigationDecision.prevent,
-        onPageStarted: injectSniffer,
-        onPageFinished: injectSniffer,
+        onPageStarted: (_) => injectSniffer(loading: true),
+        onPageFinished: (_) => injectSniffer(loading: false),
       ),
     );
     final platform = controller.platform;
@@ -1284,49 +2669,39 @@ class _TheaterScreenState extends State<TheaterScreen> {
         await platform.setCustomWidgetCallbacks(
           onShowCustomWidget:
               (Widget customWidget, OnHideCustomWidgetCallback onHideCallback) {
-                if (!_isCurrentMedia(generation)) {
+                if (!current() || _webCustomHideCallback != null) {
                   onHideCallback();
                   return;
                 }
-                controller
-                    .runJavaScript(r'''
-(function() {
-  try {
-    var v = document.querySelector('video');
-    window.__shioriWasPlaying = !!(v && !v.paused && !v.ended);
-  } catch (_) {}
-})();
-''')
-                    .catchError((_) {});
                 setState(() {
                   _webCustomFullscreenView = customWidget;
                   _webCustomHideCallback = onHideCallback;
                   _webFullscreen = true;
                 });
-                _applyWebFullscreenChrome(true);
+                unawaited(_applyWebFullscreenChrome(true));
               },
           onHideCustomWidget: () {
-            if (!_isCurrentMedia(generation)) return;
-            setState(() {
-              _webCustomFullscreenView = null;
-              _webCustomHideCallback = null;
-              _webFullscreen = false;
-            });
-            _applyWebFullscreenChrome(false);
-            _recoverWebVideoAfterResize();
+            if (!current() || _webCustomHideCallback == null) return;
+            _setWebFullscreen(false, fromBrowser: true);
           },
         );
       } catch (_) {}
     }
 
     if (!_isCurrentMedia(generation)) return;
-    await controller.loadRequest(
-      Uri.parse(url),
-      headers: const {
-        'Referer': 'https://9anime.ms/',
-        'User-Agent': StreamResolver.mobileUserAgent,
-      },
-    );
+    // The page can already play while loadRequest or the inline transition
+    // is pending. Make it reachable for cancellation before dispatch.
+    _webController = controller;
+    _webPageLoading = true;
+    await controller
+        .loadRequest(
+          Uri.parse(url),
+          headers: const {
+            'Referer': 'https://9anime.ms/',
+            'User-Agent': StreamResolver.mobileUserAgent,
+          },
+        )
+        .timeout(PlaybackWatchdog.webWait);
 
     if (!_isCurrentMedia(generation) ||
         !await _webTransition.waitUntilInline() ||
@@ -1334,23 +2709,140 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     setState(() {
-      _webController = controller;
       _webViewGlobalKey = GlobalKey();
       _webCustomFullscreenView = null;
       _webCustomHideCallback = null;
+      _deviceControls.reset();
       _webViewActive = true;
+      _resolving = false;
       _resolveError = null;
     });
+    _sourceRevision.value++;
+    _observeWebVideo(controller, generation);
     final candidate = _sniffedM3u8;
     if (autoSwitchOnSniff && candidate != null) {
       unawaited(_openSniffedNative(candidate, referer: url));
     }
   }
 
+  /// Only for the existing, allowlisted 9anime embeds. A rule subscription
+  /// never enters this WebView or gets a JavaScript bridge. Observe real video
+  /// motion where accessible without treating page load as playback success.
+  void _observeWebVideo(WebViewController controller, int generation) {
+    bool busy = false;
+    final sniff = _selected?.mode == _PlaybackMode.sniffer;
+    _webClock?.cancel();
+    final probe = _probe = PlaybackWatchdog(
+      now: _selection.elapsed,
+      startup: sniff ? PlaybackWatchdog.initialWait : PlaybackWatchdog.webWait,
+    );
+    bool current() =>
+        _isCurrentMedia(generation) &&
+        _webViewActive &&
+        identical(_webController, controller);
+    _webClock = Timer.periodic(const Duration(seconds: 1), (timer) async {
+      if (!current()) {
+        timer.cancel();
+        return;
+      }
+      // Slow analytics, ads or nested frames must not cover usable controls.
+      if (_webPageLoading && timer.tick >= PlaybackWatchdog.webWait.inSeconds) {
+        _webPageLoading = false;
+        _sourceChanged();
+      }
+      if (busy || _editingSources) return;
+      busy = true;
+      final wasPaused = _autoplayPaused;
+      var raw = '';
+      try {
+        final value = await controller
+            .runJavaScriptReturningResult(webVideoProbe)
+            .timeout(const Duration(seconds: 2));
+        raw = value.toString().replaceAll('"', '');
+      } catch (_) {
+        // A document can be loading or unresponsive. Keep a finite deadline.
+      } finally {
+        busy = false;
+      }
+      if (!current()) return;
+      final sample = WebVideoSample.parse(raw);
+      if (wasPaused && sample != null && sample.playing && !sample.seeking) {
+        _allowPlayback();
+      }
+      if (_suspendProbe ||
+          // Do not interrupt an opaque player that may be actively playing.
+          (!sniff && raw == 'frame')) {
+        probe.suspend();
+        return;
+      }
+      if (sample != null) {
+        if (sample.failed) {
+          _fail(generation, SourceIssue.unavailable);
+          return;
+        }
+        if (_webPageLoading && sample.hasFrame) {
+          _webPageLoading = false;
+          _sourceChanged();
+        }
+        if (sample.hasFrame) {
+          if (!sample.seeking) _observeResume(sample.position);
+          _position = sample.position;
+          _duration = sample.duration;
+          _observeMotion(
+            position: _position,
+            playing: sample.playing,
+            buffering: sample.buffering,
+            rate: sample.rate,
+          );
+          if (sample.ended && _atEnd) {
+            probe.suspend();
+            _onCompleted();
+            return;
+          }
+        }
+        if (sample.userPaused) {
+          probe.suspend();
+          return;
+        }
+      }
+      if (probe.stalled(
+        now: _selection.elapsed,
+        position: sample?.position ?? Duration.zero,
+        buffer: sample?.buffer ?? Duration.zero,
+        hasVideo: sample?.hasFrame ?? false,
+        playing: sample?.playing ?? true,
+        buffering: sample?.buffering ?? false,
+        started: _selection.active?.motion.started ?? false,
+      )) {
+        _fail(generation, SourceIssue.timeout);
+      }
+    });
+  }
+
   Future<void> _openSniffedNative(
     String m3u8Url, {
     required String referer,
   }) async {
+    if (_selected?.mode == _PlaybackMode.webView) {
+      // An explicit return to a known origin keeps its captions, alternate
+      // hosts and line identity, instead of crediting Web for native playback.
+      for (final option in _legacyOptions) {
+        final source = option.source;
+        if (source != null && source.hasPlaylist(m3u8Url)) {
+          await _activateOption(
+            _ServerOption(
+              resource: option.resource,
+              line: option.line,
+              mode: option.mode,
+              label: option.label,
+              source: source.withPlaylist(m3u8Url),
+            ),
+            manual: true,
+          );
+          return;
+        }
+      }
+    }
     final uri = Uri.tryParse(referer);
     final origin = uri != null && uri.hasScheme && uri.host.isNotEmpty
         ? '${uri.scheme}://${uri.host}'
@@ -1365,12 +2857,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
         'User-Agent': StreamResolver.mobileUserAgent,
       },
     );
-    final generation = _beginMediaChange();
+    _allowPlayback();
+    final generation = _replaceStream();
     try {
       await _openNativeSource(sniffedSource, generation);
-    } catch (_) {
+    } catch (error) {
       if (!_isCurrentMedia(generation)) return;
-      await _advanceToNextPlayableOption(markCurrentFailed: true);
+      _fail(generation, playbackFailure(error.toString()));
     }
   }
 
@@ -1384,16 +2877,33 @@ class _TheaterScreenState extends State<TheaterScreen> {
                   DeviceOrientation.landscapeLeft,
                   DeviceOrientation.landscapeRight,
                 ]
-              : DeviceOrientation.values,
+              // Restore the activity's original, system-controlled policy.
+              // FULL_USER can leave a portrait-locked phone in landscape.
+              : const <DeviceOrientation>[],
         ),
-        SystemChrome.setEnabledSystemUIMode(
-          fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-        ),
+        fullscreen
+            ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky)
+            : SystemChrome.setEnabledSystemUIMode(
+                SystemUiMode.manual,
+                overlays: SystemUiOverlay.values,
+              ),
       ]);
+      if (!fullscreen && !_webFullscreen) await _restoreEdgeToEdge();
     } on PlatformException {
       // Android may reject an orientation change while leaving the player.
     } on MissingPluginException {
       // The activity can already be detached.
+    }
+  }
+
+  Future<void> _restoreEdgeToEdge() async {
+    if (!Platform.isAndroid || _webFullscreen) return;
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } on PlatformException {
+      // The manual restore already showed both bars on older Android versions.
+    } on MissingPluginException {
+      // The activity has detached.
     }
   }
 
@@ -1404,8 +2914,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final ctrl = _webController;
     if (ctrl == null || !_webViewActive) return;
     final generation = _mediaGeneration;
+    final active = _webFullscreen;
     Future<void>.delayed(const Duration(milliseconds: 340), () {
       if (!_isCurrentMedia(generation) ||
+          active != _webFullscreen ||
+          _autoplayPaused ||
           _webController != ctrl ||
           !_webViewActive) {
         return;
@@ -1441,47 +2954,55 @@ class _TheaterScreenState extends State<TheaterScreen> {
     });
   }
 
-  void _toggleWebFullscreen() {
-    // If inside an HTML5 custom fullscreen view (e.g. web player's own ⛶ icon),
-    // ask WebView to exit it cleanly so both DOM and Flutter state stay in sync.
-    if (_webFullscreen && _webCustomHideCallback != null) {
-      final cb = _webCustomHideCallback;
-      _webCustomHideCallback = null;
-      setState(() {
-        _webCustomFullscreenView = null;
-        _webFullscreen = false;
-      });
-      _applyWebFullscreenChrome(false);
-      cb?.call();
-      _recoverWebVideoAfterResize();
-      return;
+  Future<void> _onWebFullscreenTap(
+    WebViewController controller,
+    int generation,
+  ) async {
+    try {
+      final tapped = await controller
+          .runJavaScriptReturningResult(takeWebFullscreen)
+          .timeout(const Duration(seconds: 2));
+      if (tapped == true &&
+          _isCurrentMedia(generation) &&
+          identical(_webController, controller) &&
+          _webViewActive &&
+          _webCustomHideCallback == null) {
+        _setWebFullscreen(!_webFullscreen);
+      }
+    } catch (_) {
+      // The document can be replaced while the channel message is in flight.
     }
+  }
 
-    // Snapshot whether <video> is currently playing before rotating/resizing.
-    _webController
-        ?.runJavaScript(r'''
-(function() {
-  try {
-    var v = document.querySelector('video');
-    window.__shioriWasPlaying = !!(v && !v.paused && !v.ended);
-  } catch (_) {}
-})();
-''')
-        .catchError((_) {});
-
-    final next = !_webFullscreen;
-    setState(() => _webFullscreen = next);
-    _applyWebFullscreenChrome(next);
+  void _setWebFullscreen(bool active, {bool fromBrowser = false}) {
+    final controller = _webController;
+    if (controller == null || _webFullscreen == active) return;
+    final hide = _webCustomHideCallback;
+    unawaited(
+      controller
+          .runJavaScript(rememberWebPlayback + syncWebFullscreen(active))
+          .catchError((_) {}),
+    );
+    setState(() {
+      _webCustomFullscreenView = null;
+      _webCustomHideCallback = null;
+      _webFullscreen = active;
+    });
+    if (!fromBrowser) hide?.call();
+    unawaited(_applyWebFullscreenChrome(active));
     _recoverWebVideoAfterResize();
   }
 
   void _switchAudio(AudioTrack track) {
-    if (track == _currentAudio) return;
-    final resumePos = _position.inSeconds;
+    if (_subscriptionOnly || track == _currentAudio) return;
+    _audioChoice = null;
+    final resumePos = _resumePosition();
     _persistProgressNow();
+    _selection.cancel();
+    if (track == AudioTrack.dub && _series.pending) _series.clear();
     setState(() => _currentAudio = track);
     widget.controller.setPreferredAudio(track);
-    _resolveAndPlay(preservePositionSeconds: resumePos > 2 ? resumePos : null);
+    _resolveAndPlay(preservePosition: resumePos);
   }
 
   void _switchEpisode(String watchUrl) {
@@ -1494,10 +3015,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (_detail == null) _aniListMatch.clear();
       _localEpisodeNumber = null;
       _currentWatchUrl = watchUrl;
-      _pendingSeekSeconds = null;
+      _episodeHasPlayed = false;
+      _pendingResume = null;
+      _audioChoice = _captionChoice = null;
       _nextSyncAttempt = null;
+      _bangumiMisses.clear();
     });
-    _resolveAndPlay(preservePositionSeconds: null);
+    _resolveAndPlay(preservePosition: null);
   }
 
   void _seekBy(int deltaSeconds) {
@@ -1507,55 +3031,307 @@ class _TheaterScreenState extends State<TheaterScreen> {
       0,
       maxSec > 0 ? maxSec : 999999,
     );
+    _selection.active?.motion.interrupt();
+    _probe?.suspend();
     _player.seek(Duration(seconds: nextSec));
   }
 
-  Future<void> _openServerSheet() async {
-    if (_resolving || _options.isEmpty) return;
-    final resolveToken = _resolveToken;
-    final preferredKey = widget.controller.preferredSourceFor(_effectiveSlug);
-    final chosen = await showNouveauSelectOptionSheet<int>(
-      context: context,
-      title: context.tr('选择播放线路', 'Choose a source'),
-      selectedValue: _selectedOptionIndex,
-      options: List<NouveauSelectOption<int>>.generate(_options.length, (
-        index,
-      ) {
-        final opt = _options[index];
-        final iconData = opt.mode == _PlaybackMode.localFile
-            ? Icons.offline_pin_rounded
-            : opt.mode == _PlaybackMode.nativeHls
-            ? Icons.hd_rounded
-            : opt.mode == _PlaybackMode.sniffer
-            ? Icons.radar_rounded
-            : Icons.public_rounded;
-        final isPreferred = preferredKey != null && opt.prefKey == preferredKey;
-        final tag = isPreferred
-            ? (context.isChinese
-                  ? '${_modeDescription(opt.mode)} · 本番偏好'
-                  : '${_modeDescription(opt.mode)} · Preferred for this title')
-            : _modeDescription(opt.mode);
-        return NouveauSelectOption<int>(
-          value: index,
-          label: opt.label,
-          tag: tag,
-          icon: iconData,
-        );
-      }),
-    );
-    if (chosen != null &&
-        mounted &&
-        resolveToken == _resolveToken &&
-        !_resolving &&
-        chosen < _options.length) {
-      _failedOptionKeys.clear();
-      final opt = _options[chosen];
-      if (_effectiveSlug.isNotEmpty) {
-        unawaited(
-          widget.controller.setPreferredSource(_effectiveSlug, opt.prefKey),
-        );
+  ({IconData icon, String title, String? detail}) _loadingStatus(
+    BuildContext host,
+  ) {
+    final line = _selected;
+    if (line == null) {
+      return (
+        icon: Icons.radar_rounded,
+        title: host.tr('正在查找片源', 'Finding sources'),
+        detail: _waitingSubscriptions
+            ? '${_series.answered} / ${widget.controller.sources.enabledCount}'
+            : null,
+      );
+    }
+    final (icon, title) = switch (line.mode) {
+      _PlaybackMode.localFile => (
+        Icons.offline_pin_rounded,
+        host.tr('正在打开缓存', 'Opening download'),
+      ),
+      _ when _bgSnifferController != null => (
+        Icons.travel_explore_rounded,
+        host.tr('正在检测片源', 'Checking source'),
+      ),
+      _ when _switchingLine => (
+        Icons.swap_horiz_rounded,
+        host.tr('正在切换线路', 'Switching source'),
+      ),
+      _PlaybackMode.webView || _PlaybackMode.sniffer => (
+        Icons.public_rounded,
+        host.tr('正在加载播放页', 'Loading player'),
+      ),
+      _ => (Icons.link_rounded, host.tr('正在连接', 'Connecting')),
+    };
+    return (icon: icon, title: title, detail: line.local ? null : line.label);
+  }
+
+  String _pickerStatus(BuildContext host) {
+    if (_resolveError != null) return _resolveError!;
+    final current = _selected;
+    if (_autoplayPaused && current == null) {
+      return _pauseReason == _PauseReason.sleepTimer
+          ? host.tr('已定时暂停', 'Paused by sleep timer')
+          : host.tr('已暂停', 'Paused');
+    }
+    if (_resolving || _webPageLoading || current == null) {
+      final loading = _loadingStatus(host);
+      final detail = loading.detail;
+      return detail == null ? loading.title : '${loading.title} · $detail';
+    }
+    final preferred = _pinned;
+    if (preferred != null &&
+        _options.any(
+          (option) =>
+              option.line == preferred &&
+              _selection.failure(option) != null &&
+              current.line != preferred,
+        )) {
+      return host.tr(
+        '本番偏好暂不可用，当前使用 ${current.label}',
+        'Preferred source unavailable. Using ${current.label}.',
+      );
+    }
+    return host.tr('当前使用 ${current.label}', 'Using ${current.label}');
+  }
+
+  Future<void> _pin(String? line) async {
+    final slug = _effectiveSlug;
+    if (slug.isEmpty) return;
+    try {
+      if (line == null) {
+        await widget.controller.clearPreferredSource(slug);
+      } else {
+        await widget.controller.setPreferredSource(slug, line);
       }
-      await _activateOption(chosen);
+    } catch (_) {
+      if (mounted) {
+        _notice(context.tr('无法保存线路偏好', 'Could not save your preference.'));
+      }
+    }
+    if (mounted) _sourceChanged();
+  }
+
+  Future<void> _openServerSheet([BuildContext? host]) async {
+    final token = _resolveToken;
+    final action = await showModalBottomSheet<VoidCallback>(
+      context: host ?? context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(
+        maxWidth: 620,
+        maxHeight: MediaQuery.sizeOf(host ?? context).height * .87,
+      ),
+      builder: (sheet) => ValueListenableBuilder(
+        valueListenable: _sourceRevision,
+        builder: (_, _, _) {
+          if (!mounted || token != _resolveToken) {
+            return TextButton(
+              onPressed: () => Navigator.pop(sheet),
+              child: Text(sheet.tr('已切换剧集，关闭', 'Episode changed. Close')),
+            );
+          }
+          void close(VoidCallback next) => Navigator.pop(sheet, next);
+          final detail = _queryDetail;
+          final library = widget.controller.sources;
+          final pinned = _pinned;
+          final episode = _currentEpisodeNumber;
+          final problems = [
+            if (_legacyIssue != null)
+              '9anime · ${SourceFailure(_legacyIssue!).message(sheet.appLanguage)}',
+            if (_series.error != null && _allowSubscriptions)
+              SourceFailure(_series.error!).message(sheet.appLanguage),
+            if (_allowSubscriptions && _online)
+              for (final batch in _series.batches)
+                if (!batch.roads.any(
+                  (road) => road.episodes.containsKey(episode),
+                ))
+                  '${batch.sourceName} · ${batch.failure?.message(sheet.appLanguage) ?? sheet.tr("未收录本集", "Episode not listed")}',
+          ];
+          return PlayerSourcePicker(
+            status: _pickerStatus(sheet),
+            pending: _waiting || _resolving,
+            autoNext: _autoNext,
+            audioTracks: _mediaAudioMenu(sheet),
+            onAutoNext: _setAutoNext,
+            onRecheck: () => close(() => _confirmRecheck(host ?? context)),
+            onOnline: !_online && _cacheOption != null
+                ? () => close(() {
+                    _resolveError = null;
+                    _resolving = _selection.active == null;
+                    unawaited(_searchOnline(token));
+                  })
+                : null,
+            onClearPin: pinned == null ? null : () => _pin(null),
+            onManage: !_allowSubscriptions
+                ? null
+                : () => close(() => _editSources()),
+            onMatch:
+                !_allowSubscriptions ||
+                    detail == null ||
+                    library.enabledCount == 0
+                ? null
+                : () => close(() => _editSources(match: detail)),
+            onTrySub:
+                !_subscriptionOnly &&
+                    _currentAudio == AudioTrack.dub &&
+                    _resolveError != null
+                ? () => close(() => _switchAudio(AudioTrack.sub))
+                : null,
+            problems: problems,
+            items: [
+              for (final option in _options)
+                if (_isEnabled(option)) _sourceItem(sheet, option, close),
+            ],
+          );
+        },
+      ),
+    );
+    if (action != null && mounted && token == _resolveToken) action();
+  }
+
+  PlayerSourceItem _sourceItem(
+    BuildContext sheet,
+    _ServerOption option,
+    ValueChanged<VoidCallback> close,
+  ) {
+    final line = option.line;
+    final pinned = line != null && line == _pinned;
+    final active = _selected?.resource == option.resource;
+    final issue = _selection.failure(option);
+    final road = option.road;
+    final page = road == null || issue == null
+        ? null
+        : widget.controller.sources.pageFor(road, _currentEpisodeNumber);
+    final description = [
+      if (pinned) sheet.tr('本番偏好', 'Preferred'),
+      if (active) sheet.tr('当前线路', 'Current'),
+      if (!active && line != null && _selection.lastGood == line)
+        sheet.tr('上次可用', 'Last played'),
+      if (!active && issue != null)
+        SourceFailure(issue).message(sheet.appLanguage)
+      else if (road != null)
+        road.title
+      else
+        _modeDescription(option.mode),
+      if (page != null) page.host,
+    ].join(' · ');
+    return PlayerSourceItem(
+      label: option.label,
+      description: description,
+      icon: switch (option.mode) {
+        _PlaybackMode.localFile => Icons.offline_pin_rounded,
+        _PlaybackMode.nativeHls => Icons.hd_rounded,
+        _PlaybackMode.subscription => Icons.dns_rounded,
+        _PlaybackMode.sniffer => Icons.radar_rounded,
+        _PlaybackMode.webView => Icons.public_rounded,
+      },
+      pinned: pinned,
+      active: active,
+      failed: issue != null,
+      onPlay: () => close(() => _activateOption(option, manual: true)),
+      onPin: line == null || _effectiveSlug.isEmpty
+          ? null
+          : () => _pin(pinned ? null : line),
+      onPage: page == null ? null : () => close(() => _openSourcePage(page)),
+    );
+  }
+
+  Future<void> _openSourcePage(Uri uri) async {
+    await _pauseForNavigation();
+    if (!mounted) return;
+    await ShioriShare.openWithFeedback(context, uri.toString());
+  }
+
+  Future<void> _confirmRecheck(BuildContext host) async {
+    final token = _resolveToken;
+    if (_selection.active != null) {
+      final accepted = await showDialog<bool>(
+        context: host,
+        builder: (dialog) => AlertDialog(
+          title: Text(dialog.tr('重新检测线路？', 'Recheck sources?')),
+          content: Text(
+            dialog.tr(
+              '将清除本次临时失败记录并重新选源，已固定的线路保持不变。',
+              'Clear temporary failures and restart this episode at your position. Your preference stays pinned.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(dialog.tr('取消', 'Cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(dialog.tr('重新检测', 'Recheck')),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+    }
+    if (mounted && token == _resolveToken) _retrySources();
+  }
+
+  Future<void> _editSources({AnimeDetail? match}) async {
+    final token = _resolveToken;
+    final revision = _libraryRevision;
+    final wasPlaying = _liveNative && _player.state.playing;
+    final wasPaused = _liveNative && !_player.state.playing;
+    _editingSources = true;
+    await _pauseForNavigation();
+    if (!mounted || !await _webTransition.waitUntilInline() || !mounted) {
+      _editingSources = false;
+      if (mounted) _advance();
+      return;
+    }
+    final controller = widget.controller;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => match == null
+            ? SourceSettingsScreen(
+                library: controller.sources,
+                legacyRules: controller.rules,
+              )
+            : SourceMatchScreen(
+                library: controller.sources,
+                titles: sourceTitles(match),
+                subjectKey: match.slug,
+              ),
+      ),
+    );
+    _editingSources = false;
+    if (!mounted || token != _resolveToken) return;
+    if (_online && _libraryRevision != revision) {
+      if (match != null && _selected?.road != null) {
+        _pendingResume = _resumePosition();
+        _selection.cancel(allowRetry: true);
+        _beginMediaChange();
+      }
+      if (_selection.active == null) {
+        _resolveError = null;
+        _resolving = true;
+        if (wasPaused || _autoplayPaused) {
+          // Changing or disabling the paused source must not start another.
+          await _pausePlayback(_pauseReason ?? _PauseReason.navigation);
+          return;
+        }
+      }
+      _refreshSubscriptions();
+    } else {
+      _advance();
+    }
+    if (wasPlaying &&
+        !_autoplayPaused &&
+        _liveNative &&
+        !_player.state.completed) {
+      await _player.play();
     }
   }
 
@@ -1680,6 +3456,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } finally {
       _capturing = false;
       if (resume &&
+          !_autoplayPaused &&
           current() &&
           host.mounted &&
           ModalRoute.of(host)?.isCurrent == true &&
@@ -1717,7 +3494,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 .toList(),
             activeIndex: activeIndex,
             onSelected: (index) {
-              if (_isCurrentMedia(generation)) _selectSubtitleTrack(index);
+              if (!_isCurrentMedia(generation)) return;
+              _captionChoice = index >= 0 && index < _availableSubtitles.length
+                  ? (
+                      language: _availableSubtitles[index].lang,
+                      title: _availableSubtitles[index].label,
+                    )
+                  : null;
+              _selectSubtitleTrack(index);
             },
             onStyle: () => _editCaptions(host),
           ),
@@ -1738,23 +3522,87 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _openEpisodesSheet(BuildContext host) {
+    final watched =
+        (widget.controller.progressFor(_effectiveSlug) ??
+                widget.initialProgress)
+            ?.watchedEpisodes ??
+        const <int>{};
+    unawaited(
+      showCinemaEpisodesSheet(
+        host,
+        episodes: _episodesNotifier.value,
+        currentEpisode: _currentEpisodeNumber,
+        watchedEpisodes: watched,
+        onSelect: _switchEpisode,
+      ),
+    );
+  }
+
+  void _openMoreSheet(BuildContext host) {
+    unawaited(
+      showCinemaMoreSheet(
+        host,
+        sleepTimer: _sleepTimer,
+        onSelectSleepTimer: _setSleepTimer,
+        showInfo: _showPlayerInfo,
+        onShowInfoChanged: (value) {
+          _showPlayerInfo.value = value;
+          _syncMoreActive();
+        },
+        videoFit: _videoFit,
+        onVideoFitChanged: (fit) => _videoFit.value = fit,
+        autoNext: _autoNext,
+        onAutoNextChanged: _setAutoNext,
+        onCaptionStyle: () => _editCaptions(host),
+        onSources: () => _openServerSheet(host),
+        onCapture: () => _capture(host),
+        audioTracksMenu: ValueListenableBuilder(
+          valueListenable: _sourceRevision,
+          builder: (sheet, _, _) =>
+              _mediaAudioMenu(sheet) ?? const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
+
   Widget _nativeControls(VideoState state) => Builder(
     builder: (host) {
       if (isFullscreen(host)) {
         _webTransition.trackFullscreenRoute(ModalRoute.of(host));
       }
-      return CinemaControls(
-        video: state,
-        player: _player,
-        window: _window,
-        style: _captionStyle,
-        title: _headerTitleNotifier,
-        speed: _buildSpeedPopupButton(),
-        subtitles: _buildSubtitlePopupButton(host),
-        next: _buildNextEpisodeHudButton(),
-        seek: _seekBy,
-        capture: _capture,
-        float: _enterSmallWindow,
+      final controls = ValueListenableBuilder<List<EpisodeItem>>(
+        valueListenable: _episodesNotifier,
+        builder: (_, episodes, _) => CinemaControls(
+          video: state,
+          player: _player,
+          window: _window,
+          style: _captionStyle,
+          title: _headerTitleNotifier,
+          subtitle: _episodeSubtitleNotifier,
+          speed: _buildSpeedPopupButton(),
+          subtitles: _buildSubtitlePopupButton(host),
+          next: _buildNextEpisodeHudButton(),
+          seek: _seekBy,
+          capture: _capture,
+          float: _enterSmallWindow,
+          sources: _openServerSheet,
+          onEpisodes: episodes.length > 1 ? _openEpisodesSheet : null,
+          onMore: _openMoreSheet,
+          moreActive: _moreActiveNotifier,
+          showInfo: _showPlayerInfo,
+          onToggleInfo: _togglePlayerInfo,
+          sourceLabelBuilder: _pickerStatus,
+          deviceControls: _deviceControls,
+        ),
+      );
+      if (!isFullscreen(host)) return controls;
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: nouveauSystemBars(Brightness.dark),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [controls, _sourceOverlay(host)],
+        ),
       );
     },
   );
@@ -1764,10 +3612,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     return defaultEnterNativeFullscreen();
   }
 
-  Future<void> _exitNativeFullscreen() {
+  Future<void> _exitNativeFullscreen() async {
     final exit = defaultExitNativeFullscreen();
     _webTransition.fullscreenExited();
-    return exit;
+    await exit;
+    await _restoreEdgeToEdge();
   }
 
   @override
@@ -1776,7 +3625,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       canPop: !_webFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _webFullscreen) {
-          _toggleWebFullscreen();
+          _setWebFullscreen(false);
         }
       },
       child: ListenableBuilder(
@@ -1785,9 +3634,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _syncControlNotifiers();
 
           if (_webViewActive && _webFullscreen) {
-            return Scaffold(
-              backgroundColor: Colors.black,
-              body: _buildWebViewStage(context),
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: nouveauSystemBars(Brightness.dark),
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: _buildWebViewStage(context),
+              ),
             );
           }
 
@@ -1810,6 +3662,182 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  Widget _sourceRow(BuildContext host) {
+    final staticTitle = host.tr('播放线路', 'Playback source');
+    final palette = host.nouveau;
+    final text = Theme.of(host).textTheme;
+    final title = _resolveError == null ? _pickerStatus(host) : _resolveError!;
+    final working = _online && _waiting;
+    final icon = _resolving || _webPageLoading
+        ? _loadingStatus(host).icon
+        : Icons.dns_rounded;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: _openServerSheet,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              PrismGlyphBadge(icon: icon),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(staticTitle, style: text.titleSmall),
+                    const SizedBox(height: 3),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(
+                        color: _resolveError != null
+                            ? palette.scheme.error
+                            : palette.accentInk,
+                      ),
+                    ),
+                    if (working) ...[
+                      const SizedBox(height: 5),
+                      const NouveauStreamingShimmer(height: 3, radius: 2),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(Icons.expand_more_rounded, color: palette.accentInk),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // One indicator per stage, including the dedicated fullscreen route.
+  // Source events and the first position only rebuild this small overlay.
+  Widget _sourceOverlay(BuildContext host) => ValueListenableBuilder(
+    valueListenable: _sourceRevision,
+    builder: (_, _, _) => _stageStatus(host),
+  );
+
+  Widget _stageStatus(BuildContext host) {
+    if (_window.value == CinemaMode.floating) return const SizedBox.shrink();
+    if (_autoplayPaused && _selected == null && _resolveError == null) {
+      final scheme = host.nouveau.scheme;
+      return Center(
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.primaryContainer,
+            foregroundColor: scheme.onPrimaryContainer,
+          ),
+          onPressed: () => _resolveAndPlay(
+            preservePosition: _resumePosition(),
+            resume: true,
+          ),
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: Text(host.tr('继续播放', 'Resume')),
+        ),
+      );
+    }
+    if (_resolving || _webPageLoading) {
+      final feedback = _loadingStatus(host);
+      return NouveauCinemaLoadingOverlay(
+        icon: feedback.icon,
+        label: feedback.title,
+        detail: feedback.detail,
+      );
+    }
+    final error = _resolveError;
+    if (error == null) {
+      if (_liveNative &&
+          (_nativePlaying || !_nativeHasPlayed) &&
+          !_autoplayPaused &&
+          !_player.state.completed &&
+          (_startCheck != null ||
+              !_hasFrame ||
+              _player.state.buffering ||
+              (_position == Duration.zero &&
+                  !_selection.active!.motion.started))) {
+        return NouveauCinemaLoadingOverlay(
+          icon: Icons.play_arrow_rounded,
+          label: host.tr('正在缓冲', 'Buffering'),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+    final setup =
+        _subscriptionOnly && widget.controller.sources.enabledCount == 0;
+    final accent = host.nouveau.cinemaAccent;
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Container(
+          width: 310,
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          decoration: BoxDecoration(
+            color: NouveauColors.cinemaPopup,
+            borderRadius: BorderRadius.circular(19),
+            border: Border.all(color: accent.withValues(alpha: .4)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                setup ? Icons.add_link_rounded : Icons.link_off_rounded,
+                color: accent,
+                size: 20,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: kNouveauCjkFont,
+                  fontSize: 12,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  if (!setup)
+                    TextButton(
+                      onPressed: _retrySources,
+                      child: Text(
+                        host.tr('重新检测', 'Retry'),
+                        style: TextStyle(color: accent),
+                      ),
+                    ),
+                  TextButton(
+                    onPressed: setup
+                        ? _editSources
+                        : () => _openServerSheet(host),
+                    child: Text(
+                      setup
+                          ? host.tr('管理订阅源', 'Manage sources')
+                          : host.tr('选择线路', 'Choose source'),
+                      style: TextStyle(color: accent),
+                    ),
+                  ),
+                  if (!setup &&
+                      !_subscriptionOnly &&
+                      _currentAudio == AudioTrack.dub)
+                    TextButton(
+                      onPressed: () => _switchAudio(AudioTrack.sub),
+                      child: Text(
+                        host.tr('切换至原声 SUB', 'Try SUB'),
+                        style: TextStyle(color: accent),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNativeCinemaStage(BuildContext context) {
     final controller = _videoController;
     return ColoredBox(
@@ -1819,25 +3847,40 @@ class _TheaterScreenState extends State<TheaterScreen> {
         fit: StackFit.expand,
         children: [
           if (controller != null)
-            Video(
-              controller: controller,
-              controls: _nativeControls,
-              fill: Colors.black,
-              onEnterFullscreen: _enterNativeFullscreen,
-              onExitFullscreen: _exitNativeFullscreen,
-              // The same scalable layer handles inline, fullscreen and PiP.
-              subtitleViewConfiguration: const SubtitleViewConfiguration(
-                visible: false,
+            ValueListenableBuilder<BoxFit>(
+              valueListenable: _videoFit,
+              builder: (_, fit, _) => Video(
+                controller: controller,
+                wakelock: widget._providedVideo == null,
+                controls: _nativeControls,
+                fill: Colors.black,
+                fit: fit,
+                onEnterFullscreen: _enterNativeFullscreen,
+                onExitFullscreen: _exitNativeFullscreen,
+                // The same scalable layer handles inline, fullscreen and PiP.
+                subtitleViewConfiguration: const SubtitleViewConfiguration(
+                  visible: false,
+                ),
               ),
             ),
-          // Initial stream resolution indicator
-          if (_resolving) const NouveauCinemaLoadingOverlay(),
-
-          // Stream resolution error retry overlay
-          if (_resolveError != null && !_resolving)
-            NouveauCinemaRetryPill(
-              onTap: () => _resolveAndPlay(preservePositionSeconds: null),
+          if (_bgSnifferController case final sniffer?)
+            Positioned(
+              left: 0,
+              top: 0,
+              width: 1,
+              height: 1,
+              child: ExcludeSemantics(
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.01,
+                      child: WebViewWidget(controller: sniffer),
+                    ),
+                  ),
+                ),
+              ),
             ),
+          _sourceOverlay(context),
         ],
       ),
     );
@@ -1867,20 +3910,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildWebViewStage(BuildContext context) {
-    // Pure unobstructed WebView surface—never permanently overlap the web player's
-    // own title bar, back button, or fullscreen controls.
-    // All secondary controls (切回原生 HLS / 全屏) live cleanly in the below-stage
-    // console when not fullscreen; in fullscreen, system Back exits via PopScope.
+    // The page owns the only fullscreen control. System Back also exits.
     return ColoredBox(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (_webController != null) _buildWebViewSurface(),
+          _sourceOverlay(context),
           if (_webCustomFullscreenView != null)
             Positioned.fill(child: _webCustomFullscreenView!),
-          if (_webFullscreen)
-            NouveauWebFullscreenExitButton(onTap: _toggleWebFullscreen),
         ],
       ),
     );
@@ -1958,20 +3997,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              PrismSegmentedPill<AudioTrack>(
-                compact: true,
-                selected: _currentAudio,
-                onChanged: _switchAudio,
-                options: const [
-                  PillOption(value: AudioTrack.sub, label: 'SUB'),
-                  PillOption(value: AudioTrack.dub, label: 'DUB'),
-                ],
-              ),
+              if (!_subscriptionOnly)
+                PrismSegmentedPill<AudioTrack>(
+                  compact: true,
+                  selected: _currentAudio,
+                  onChanged: _switchAudio,
+                  options: const [
+                    PillOption(value: AudioTrack.sub, label: 'SUB'),
+                    PillOption(value: AudioTrack.dub, label: 'DUB'),
+                  ],
+                ),
               NouveauTheaterRoutePill(
                 icon: Icons.dns_rounded,
                 iconColor: scheme.primary,
                 label: context.tr('线路', 'Sources'),
-                onTap: _options.isEmpty ? null : _openServerSheet,
+                onTap: _openServerSheet,
               ),
               NouveauTheaterRoutePill(
                 icon: Icons.view_sidebar_rounded,
@@ -1989,63 +4029,112 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  void _downloadCurrentEpisode(int epNum, String epTitle, String showTitle) {
-    final prev =
-        widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
-    widget.controller.downloads.enqueueEpisode(
-      animeSlug: _effectiveSlug,
-      infoUrl: _detail?.infoUrl ?? widget.infoUrl ?? prev?.infoUrl ?? '',
-      enTitle:
-          _session?.enTitle ?? _detail?.enTitle ?? prev?.enTitle ?? showTitle,
-      jpTitle:
-          _session?.jpTitle ?? _detail?.jpTitle ?? prev?.jpTitle ?? showTitle,
-      posterUrl: _detail?.posterUrl ?? prev?.posterUrl ?? '',
-      backdropUrl: _detail?.backdropUrl ?? prev?.backdropUrl ?? '',
-      episode: EpisodeItem(
-        number: epNum,
-        title: epTitle.isNotEmpty ? epTitle : 'Episode $epNum',
-        watchUrl: _currentWatchUrl,
-      ),
-      audio: _currentAudio,
+  Future<void> _downloadCurrentEpisode(
+    int epNum,
+    String epTitle,
+    String showTitle,
+  ) async {
+    final controller = widget.controller;
+    final previous =
+        controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
+    final detail =
+        _detail ??
+        AnimeDetail(
+          slug: _effectiveSlug,
+          infoUrl: _resolveInfoUrl(),
+          enTitle: _session?.enTitle ?? previous?.enTitle ?? showTitle,
+          jpTitle: _session?.jpTitle ?? previous?.jpTitle ?? showTitle,
+          posterUrl: previous?.posterUrl ?? '',
+          backdropUrl: previous?.backdropUrl ?? '',
+        );
+    final item = detail.episodes
+        .where(
+          (item) =>
+              item.number == epNum &&
+              compatibleEpisodeUrls(item.watchUrl, _currentWatchUrl),
+        )
+        .firstOrNull;
+    final current = EpisodeItem(
+      number: epNum,
+      title: epTitle.isNotEmpty ? epTitle : 'Episode $epNum',
+      watchUrl: _currentWatchUrl,
+      hasSub: _currentAudio == AudioTrack.sub || item?.hasSub == true,
+      hasDub: _currentAudio == AudioTrack.dub || item?.hasDub == true,
+    );
+    await showEpisodeDownloadSheet(
+      context,
+      controller: controller,
+      detail: detail,
+      currentEpisode: current,
+      currentAudio: _currentAudio,
+      beforeManage: _pauseForNavigation,
+      playingTaskId: () => _selected?.cachedTask?.id,
     );
   }
 
   Widget _buildDownloadPill(int epNum, String epTitle, String showTitle) {
     final downloads = widget.controller.downloads;
-    return ListenableBuilder(
-      listenable: downloads,
-      builder: (context, _) {
-        final scheme = context.nouveau.scheme;
-        final currentDownload = downloads.taskFor(
-          _effectiveSlug,
-          epNum,
-          _currentAudio,
-        );
-        final cacheLabel = currentDownload == null
-            ? context.tr('缓存本集', 'Download')
-            : currentDownload.isCompleted
-            ? context.tr('已缓存', 'Downloaded')
-            : currentDownload.isActive
-            ? (context.isChinese
-                  ? '取消 ${(currentDownload.progress * 100).round()}%'
-                  : 'Cancel ${(currentDownload.progress * 100).round()}%')
-            : context.tr('重试缓存', 'Retry download');
+    DownloadTaskRecord? current() => downloads.taskFor(
+      _effectiveSlug,
+      epNum,
+      _currentAudio,
+      watchUrl: _currentWatchUrl,
+    );
 
-        return NouveauTheaterRoutePill(
-          icon: currentDownload?.isCompleted == true
-              ? Icons.offline_pin_rounded
-              : currentDownload?.isActive == true
-              ? Icons.close_rounded
-              : Icons.download_rounded,
-          iconColor: currentDownload?.isActive == true
-              ? scheme.error
-              : scheme.primary,
-          label: cacheLabel,
-          onTap: currentDownload?.isCompleted == true
-              ? null
-              : currentDownload?.isActive == true
-              ? () => downloads.cancelTask(currentDownload!.id)
-              : () => _downloadCurrentEpisode(epNum, epTitle, showTitle),
+    Widget build(BuildContext context, DownloadTaskRecord? task) {
+      final scheme = context.nouveau.scheme;
+      final pct = task != null && task.progress.isFinite
+          ? (task.progress.clamp(0.0, 1.0) * 100).floor()
+          : 0;
+      final (icon, label) = switch (task?.status) {
+        DownloadStatus.completed => (
+          Icons.offline_pin_rounded,
+          context.tr('已缓存', 'Downloaded'),
+        ),
+        DownloadStatus.queued => (
+          Icons.schedule_rounded,
+          context.tr('排队中', 'Queued'),
+        ),
+        DownloadStatus.resolving => (
+          Icons.travel_explore_rounded,
+          context.tr('正在解析', 'Finding stream'),
+        ),
+        DownloadStatus.downloading => (
+          Icons.downloading_rounded,
+          context.tr('缓存中 $pct%', 'Downloading $pct%'),
+        ),
+        DownloadStatus.paused => (
+          Icons.pause_circle_outline_rounded,
+          context.tr('已暂停 $pct%', 'Paused $pct%'),
+        ),
+        DownloadStatus.failed => (
+          Icons.refresh_rounded,
+          context.tr('重试缓存', 'Retry download'),
+        ),
+        DownloadStatus.canceled ||
+        null => (Icons.download_rounded, context.tr('缓存本集', 'Download')),
+      };
+      return NouveauTheaterRoutePill(
+        icon: icon,
+        iconColor: task?.status == DownloadStatus.failed
+            ? scheme.error
+            : scheme.primary,
+        label: label,
+        highlighted: task?.isActive == true,
+        onTap: () => _downloadCurrentEpisode(epNum, epTitle, showTitle),
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: downloads.libraryChanges,
+      builder: (context, _) {
+        final task = current();
+        if (task?.status != DownloadStatus.downloading) {
+          return build(context, task);
+        }
+        return ListenableBuilder(
+          listenable: downloads,
+          builder: (context, _) => build(context, current()),
         );
       },
     );
@@ -2061,7 +4150,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
         widget.initialProgress?.titleFor(lang) ??
         '';
     final epNum = _currentEpisodeNumber;
-    final epTitle = _session?.episodeTitle ?? '';
+    final epTitle =
+        _session?.episodeTitle ??
+        _detail?.episodes
+            .where((item) => item.number == epNum)
+            .firstOrNull
+            ?.title ??
+        '';
     final showEpTitle =
         epTitle.isNotEmpty && epTitle.toLowerCase() != 'episode $epNum';
     final epLine = epNum <= 0
@@ -2072,12 +4167,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
               : 'Episode $epNum · $epTitle')
         : (context.isChinese ? '第 $epNum 集' : 'Episode $epNum');
 
-    final activeOption =
-        (_selectedOptionIndex >= 0 && _selectedOptionIndex < _options.length)
-        ? _options[_selectedOptionIndex]
-        : null;
-    final activeServerLabel =
-        activeOption?.label ?? context.tr('加载中', 'Loading');
     final nextUrl = _nextEpisodeWatchUrl();
 
     final rawEpisodes = _detail?.episodes ?? const <EpisodeItem>[];
@@ -2141,114 +4230,128 @@ class _TheaterScreenState extends State<TheaterScreen> {
           NouveauTheaterConsoleCard(
             radius: 24,
             children: [
-              // Audio Track Row
-              NouveauTheaterConsoleRow(
-                icon: Icons.graphic_eq_rounded,
-                label: context.tr('音轨', 'Audio'),
-                trailing: PrismSegmentedPill<AudioTrack>(
-                  compact: true,
-                  selected: _currentAudio,
-                  onChanged: _switchAudio,
-                  options: [
-                    PillOption(
-                      value: AudioTrack.sub,
-                      label: context.tr('SUB 原声', 'Sub'),
-                    ),
-                    PillOption(
-                      value: AudioTrack.dub,
-                      label: context.tr('DUB 配音', 'Dub'),
-                    ),
-                  ],
+              // Imported sources do not assert that they contain an English dub.
+              if (!_subscriptionOnly)
+                NouveauTheaterConsoleRow(
+                  icon: Icons.graphic_eq_rounded,
+                  label: context.tr('音轨', 'Audio'),
+                  trailing: PrismSegmentedPill<AudioTrack>(
+                    compact: true,
+                    selected: _currentAudio,
+                    onChanged: _switchAudio,
+                    options: [
+                      PillOption(
+                        value: AudioTrack.sub,
+                        label: context.tr('SUB 原声', 'Sub'),
+                      ),
+                      PillOption(
+                        value: AudioTrack.dub,
+                        label: context.tr('DUB 配音', 'Dub'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
 
-              // Playback Server Row + Quick Next Episode
-              NouveauTheaterConsoleRow(
-                icon: Icons.dns_rounded,
-                label: context.tr('播放线路', 'Playback source'),
-                trailing: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    NouveauTheaterRoutePill(
-                      label: '$activeServerLabel ▾',
-                      onTap: _options.isEmpty ? null : _openServerSheet,
-                    ),
-                    if (_webViewActive && _sniffedM3u8 != null)
-                      NouveauTheaterRoutePill(
-                        label: context.tr('切回原生 HLS', 'Use direct HLS'),
-                        goldAccent: true,
-                        onTap: () => _openSniffedNative(
-                          _sniffedM3u8!,
-                          referer:
-                              _options[_selectedOptionIndex].embedUrl ??
-                              _currentWatchUrl,
+              ?_mediaAudioMenu(context),
+              _sourceRow(context),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (_subscriptionOnly &&
+                          widget.controller.sources.enabledCount == 0)
+                        NouveauTheaterRoutePill(
+                          icon: Icons.tune_rounded,
+                          highlighted: true,
+                          label: context.tr('管理订阅源', 'Manage sources'),
+                          onTap: _editSources,
                         ),
-                      ),
-                    if (_webViewActive)
+                      if (nextUrl.isNotEmpty)
+                        NouveauTheaterRoutePill(
+                          icon: Icons.playlist_play_rounded,
+                          label: context.tr('自动连播', 'Autoplay'),
+                          highlighted: _autoNext,
+                          onTap: () => _setAutoNext(!_autoNext),
+                        ),
+                      if (_webViewActive && _sniffedM3u8 != null)
+                        NouveauTheaterRoutePill(
+                          label: context.tr('切回原生 HLS', 'Use direct HLS'),
+                          goldAccent: true,
+                          onTap: () => _openSniffedNative(
+                            _sniffedM3u8!,
+                            referer: _selected?.embedUrl ?? _currentWatchUrl,
+                          ),
+                        ),
+                      if (_effectiveSlug.isNotEmpty && epNum > 0)
+                        _buildDownloadPill(epNum, epTitle, showTitle),
                       NouveauTheaterRoutePill(
-                        icon: Icons.fullscreen_rounded,
-                        label: context.tr('全屏', 'Full screen'),
-                        onTap: _toggleWebFullscreen,
-                      ),
-                    if (_effectiveSlug.isNotEmpty && epNum > 0)
-                      _buildDownloadPill(epNum, epTitle, showTitle),
-                    NouveauTheaterRoutePill(
-                      icon: Icons.share_rounded,
-                      label: context.tr('分享', 'Share'),
-                      onTap: () {
-                        final alId = _aniListId;
-                        final alUrl = alId != null && alId > 0
-                            ? 'https://anilist.co/anime/$alId'
-                            : (_detail?.anilistUrl ?? '');
-                        ShioriShare.showShareSheet(
-                          context,
-                          title: showTitle.isNotEmpty ? showTitle : 'Shiori',
-                          episodeLabel: epNum > 0
-                              ? (context.isChinese
-                                    ? '第 $epNum 集'
-                                    : 'Episode $epNum')
-                              : null,
-                          primaryUrl:
-                              _detail?.infoUrl ??
-                              widget.infoUrl ??
-                              _currentWatchUrl,
-                          anilistUrl: alUrl.isNotEmpty ? alUrl : null,
-                          onOpenAniList: alUrl.isEmpty
-                              ? null
-                              : () {
-                                  unawaited(_pauseForNavigation());
-                                  openAniListUrl(
+                        icon: Icons.share_rounded,
+                        label: context.tr('分享', 'Share'),
+                        onTap: () {
+                          final alId = _aniListId;
+                          final alUrl = _trackBangumi
+                              ? ''
+                              : alId != null && alId > 0
+                              ? 'https://anilist.co/anime/$alId'
+                              : (_detail?.anilistUrl ?? '');
+                          ShioriShare.showShareSheet(
+                            context,
+                            title: showTitle.isNotEmpty ? showTitle : 'Shiori',
+                            episodeLabel: epNum > 0
+                                ? (context.isChinese
+                                      ? '第 $epNum 集'
+                                      : 'Episode $epNum')
+                                : null,
+                            primaryUrl: _subscriptionOnly
+                                ? _resolveInfoUrl()
+                                : _detail?.infoUrl ??
+                                      widget.infoUrl ??
+                                      _currentWatchUrl,
+                            anilistUrl: alUrl.isNotEmpty ? alUrl : null,
+                            onOpenAniList: alUrl.isEmpty
+                                ? null
+                                : () {
+                                    unawaited(_pauseForNavigation());
+                                    openAniListUrl(
+                                      context,
+                                      widget.controller,
+                                      alUrl,
+                                    );
+                                  },
+                            malUrl: (_detail?.malUrl.isNotEmpty ?? false)
+                                ? _detail!.malUrl
+                                : null,
+                            onPostToAniList:
+                                !_trackBangumi &&
+                                    widget.controller.isAniListAuthenticated &&
+                                    epNum > 0
+                                ? () => showAniListPostActivitySheet(
                                     context,
                                     widget.controller,
-                                    alUrl,
-                                  );
-                                },
-                          malUrl: (_detail?.malUrl.isNotEmpty ?? false)
-                              ? _detail!.malUrl
-                              : null,
-                          onPostToAniList:
-                              widget.controller.isAniListAuthenticated &&
-                                  epNum > 0
-                              ? () => showAniListPostActivitySheet(
-                                  context,
-                                  widget.controller,
-                                  defaultText: alUrl.isNotEmpty
-                                      ? 'Watching [$showTitle]($alUrl) — EP $epNum'
-                                      : 'Watching $showTitle — EP $epNum',
-                                )
-                              : null,
-                        );
-                      },
-                    ),
-                    if (nextUrl.isNotEmpty)
-                      NouveauTheaterPrimaryPill(
-                        label: context.tr('下一集', 'Next episode'),
-                        onTap: () => _switchEpisode(nextUrl),
+                                    defaultText: alUrl.isNotEmpty
+                                        ? 'Watching [$showTitle]($alUrl) — EP $epNum'
+                                        : 'Watching $showTitle — EP $epNum',
+                                  )
+                                : null,
+                          );
+                        },
                       ),
-                  ],
+                      if (nextUrl.isNotEmpty)
+                        NouveauTheaterPrimaryPill(
+                          label: context.tr('下一集', 'Next episode'),
+                          onTap: () => _switchEpisode(nextUrl),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -2282,25 +4385,37 @@ class _TheaterScreenState extends State<TheaterScreen> {
             ),
           ],
 
-          AniListSourceRecommendations(
-            controller: widget.controller,
-            media: _aniListMatch.media,
-            fallback: _detail?.similar ?? const [],
-            sourceTitle: showTitle,
-            resolving: _aniListMatch.loading,
-            compact: true,
-            onRetry: _aniListMatch.failed ? _loadAniListRecommendations : null,
-            beforeOpen: _pauseForNavigation,
-            onOpenSource: (item) => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => AnimeDetailScreen(
-                  controller: widget.controller,
-                  infoUrl: item.infoUrl,
-                  initialItem: item,
+          if (_trackBangumi)
+            BangumiSourcePanel(
+              controller: widget.controller,
+              detail: _detail,
+              slug: _effectiveSlug,
+              currentEpisode: _currentEpisodeNumber,
+              watchUrl: _currentWatchUrl,
+              beforeOpen: _pauseForNavigation,
+            )
+          else
+            AniListSourceRecommendations(
+              controller: widget.controller,
+              media: _aniListMatch.media,
+              fallback: _detail?.similar ?? const [],
+              sourceTitle: showTitle,
+              resolving: _aniListMatch.loading,
+              compact: true,
+              onRetry: _aniListMatch.failed
+                  ? _loadAniListRecommendations
+                  : null,
+              beforeOpen: _pauseForNavigation,
+              onOpenSource: (item) => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AnimeDetailScreen(
+                    controller: widget.controller,
+                    infoUrl: item.infoUrl,
+                    initialItem: item,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

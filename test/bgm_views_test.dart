@@ -1,0 +1,1529 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/bangumi_catalog.dart';
+import 'package:shiori/data/bangumi_discovery.dart';
+import 'package:shiori/data/nine_anime/nine_anime_client.dart';
+import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/data/title_index.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/main.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/services/watch_network.dart';
+import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/community.dart';
+import 'package:shiori/ui/bangumi/detail.dart';
+import 'package:shiori/ui/bangumi/episodes.dart';
+import 'package:shiori/ui/bangumi/front.dart';
+import 'package:shiori/ui/bangumi/hub.dart';
+import 'package:shiori/ui/bangumi/people.dart';
+import 'package:shiori/ui/bangumi/picks.dart';
+import 'package:shiori/ui/bangumi/routes.dart';
+import 'package:shiori/ui/bangumi/source_panel.dart';
+import 'package:shiori/ui/bangumi/spotlight.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
+import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/sources/source_settings.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+const _sample = BangumiSubject(
+  id: 15,
+  nameCn: '夏日列车与海边的图书馆',
+  name: '夏の列車と海辺の図書館',
+  platform: 'TV',
+  date: '2025-07-01',
+  score: 8.3,
+  rank: 120,
+  votes: 2301,
+  popularity: 8254,
+  eps: 12,
+  summary: '海边小镇的最后一班列车开往一座旧图书馆。学生们在车厢里遇到一位走遍群岛的邮递员，从一封信开始，他们决定一起寻找失落的夏天。',
+  aliases: ['Summer Train to the Library'],
+  tags: ['日常', '治愈', '旅行', '2025年7月', '原创', '奇幻'],
+  collection: {
+    'doing': 2003,
+    'collect': 3600,
+    'wish': 2140,
+    'on_hold': 238,
+    'dropped': 273,
+  },
+  info: {'放送开始': '2025-07-01', '放送星期': '星期二', '动画制作': '东海创作组'},
+  ratings: {10: 80, 9: 123, 8: 264, 7: 50, 6: 12, 5: 5},
+);
+const _actor = BangumiPerson(
+  id: 22,
+  name: '北川',
+  nameCn: '北川',
+  career: ['seiyu'],
+);
+const _lead = BangumiPerson(
+  id: 70,
+  isCharacter: true,
+  name: '夏希',
+  nameCn: '夏希',
+  relation: '主角',
+  actors: [_actor],
+  summary: '热爱旅行的图书管理员。',
+  info: {'生日': '7月15日'},
+);
+final _more = [
+  for (final (i, title) in [
+    '风起时',
+    '云端来信',
+    '远方的光',
+    '樱花祭',
+    '星空旅人',
+    '山与海',
+    '暮色邮局',
+    '无声的夏天',
+  ].indexed)
+    BangumiSubject(
+      id: 30 + i,
+      nameCn: title,
+      score: 7.4 + i / 10,
+      date: '2025-04-02',
+      relation: i == 0 ? '续集' : '相同世界观',
+    ),
+];
+final _episodes = [
+  for (int i = 1; i <= 12; i++)
+    BangumiEpisode(
+      id: 100 + i,
+      subjectId: 15,
+      sort: i.toDouble(),
+      nameCn: i == 1 ? '最后一班列车' : '夏日旅行 第 $i 话',
+      airdate: '2025-07-01',
+      comments: 16,
+    ),
+  const BangumiEpisode(
+    id: 201,
+    subjectId: 15,
+    type: 1,
+    sort: 1,
+    name: 'Special',
+  ),
+];
+const _english = AnimeDetail(
+  slug: 'train',
+  infoUrl: 'https://9anime.ms/info/train',
+  enTitle: 'Summer Train to the Library',
+  jpTitle: '夏の列車と海辺の図書館',
+  posterUrl: '',
+  anilistId: 17,
+  malId: 11,
+  year: '2025',
+  episodes: [
+    EpisodeItem(
+      number: 1,
+      title: 'Departure',
+      watchUrl: 'https://9anime.ms/watch/train-1',
+    ),
+  ],
+);
+
+class _Api extends BangumiClient {
+  final calls = <String>[];
+  bool fail = false, noEpisodes = false, noRecommendations = false;
+  BangumiError? recommendationError;
+  List<BangumiSubject> Function(List<String>)? filtered;
+  Completer<void>? delay;
+  @override
+  Future<BangumiWeek> calendar() async {
+    calls.add('calendar');
+    if (fail) throw StateError('offline');
+    return {
+      for (int i = 1; i <= 7; i++) i: [_sample, ..._more.take(4)],
+    };
+  }
+
+  @override
+  Future<BangumiPage<BangumiSubject>> trending({
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    calls.add('trending');
+    if (fail) throw StateError('offline');
+    return BangumiPage(items: [_sample, ..._more]);
+  }
+
+  @override
+  Future<BangumiSubject> subject(int id) async {
+    calls.add('subject/$id');
+    await delay?.future;
+    if (fail) throw StateError('offline');
+    return id == 15 ? _sample : _more.firstWhere((s) => s.id == id);
+  }
+
+  @override
+  Future<List<BangumiEpisode>> episodes(int subjectId, {int? type}) async {
+    calls.add('episodes/$subjectId');
+    return noEpisodes ? [] : _episodes;
+  }
+
+  @override
+  Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async {
+    calls.add('recommendations');
+    if (recommendationError case final error?) throw error;
+    return noRecommendations ? [] : _more;
+  }
+
+  @override
+  Future<List<BangumiSubject>> relations(int id) async => _more;
+  @override
+  Future<List<BangumiPerson>> characters(int subjectId) async => [_lead];
+  @override
+  Future<List<BangumiPerson>> persons(int subjectId) async => [_actor];
+  @override
+  Future<BangumiPerson> person(int id, {required bool isCharacter}) async {
+    calls.add('person/$isCharacter/$id');
+    return isCharacter ? _lead : _actor;
+  }
+
+  @override
+  Future<List<BangumiSubject>> personSubjects(
+    int id, {
+    required bool isCharacter,
+  }) async => _more;
+  @override
+  Future<List<BangumiPerson>> personPeers(
+    int id, {
+    required bool isCharacter,
+  }) async => [isCharacter ? _actor : _lead];
+  @override
+  Future<BangumiPage<BangumiSubject>> browse({
+    String sort = 'rank',
+    int? year,
+    int? month,
+    int? category,
+    int type = 2,
+    int offset = 0,
+    int limit = 24,
+  }) async {
+    calls.add('browse/$type/$sort');
+    if (fail) throw StateError('offline');
+    return BangumiPage(items: [_sample, ..._more]);
+  }
+
+  @override
+  Future<BangumiPage<BangumiSubject>> search(
+    String keyword, {
+    String sort = 'match',
+    List<String> tags = const [],
+    List<String> airDates = const [],
+    List<String> metaTags = const [],
+    List<String> rating = const [],
+    List<String> ratingCount = const [],
+    List<String> rank = const [],
+    int type = 2,
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    calls.add('search/$keyword/$type/$sort/${tags.join()}/${airDates.join()}');
+    return BangumiPage(items: filtered?.call(tags) ?? const [_sample]);
+  }
+}
+
+class _DiscoveryApi extends _Api {
+  @override
+  Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async {
+    calls.add('similar/${subject.id}');
+    if (subject.id == 31) throw StateError('offline');
+    return [
+      if (subject.id == 15) _more[6],
+      _more[7],
+      _more[7],
+      _more[1],
+      const BangumiSubject(id: 110, type: 1, name: 'Book'),
+      const BangumiSubject(id: 111, nsfw: true, name: 'Restricted'),
+      const BangumiSubject(id: 112, locked: true, name: 'Locked'),
+    ];
+  }
+}
+
+class _Cache extends PublicCatalogCache {
+  final values = <int, Map<String, dynamic>>{};
+  @override
+  Future<Map<String, dynamic>?> read(int id) async => values[id];
+  @override
+  Future<void> write(int id, Map<String, dynamic> value) async {
+    values[id] = value;
+  }
+}
+
+class _English extends NineAnimeClient {
+  final log = <String>[];
+  Completer<void>? searchDelay, detailDelay;
+  bool duplicates = false;
+  @override
+  Future<HomeFeed> fetchHome() async {
+    log.add('home');
+    return const HomeFeed(featured: [], fresh: [], topWeek: [], topAll: []);
+  }
+
+  @override
+  Future<AnimeDetail> fetchDetail(String infoUrl) async {
+    log.add(infoUrl);
+    await detailDelay?.future;
+    return _english;
+  }
+
+  @override
+  Future<List<AnimeCardItem>> search(String query, {int page = 1}) async {
+    log.add('search/$query');
+    await searchDelay?.future;
+    return [_english.toCardItem(), if (duplicates) _english.toCardItem()];
+  }
+}
+
+class _Sources extends SourceLibrary {
+  int scans = 0;
+  Completer<void>? delay;
+  CancelToken? lastToken;
+  @override
+  int enabledCount = 0;
+  @override
+  Stream<SourceBatch> search(
+    List<String> titles, {
+    String? subjectKey,
+    String? preferredSourceId,
+    CancelToken? cancelToken,
+  }) async* {
+    scans++;
+    lastToken = cancelToken;
+    await delay?.future;
+    expect(titles.first, _sample.title);
+    expect(subjectKey, 'bgm:15');
+    yield const SourceBatch(
+      sourceId: 'a',
+      sourceName: 'Fixture',
+      priority: 0,
+      roads: [
+        SourceRoad(
+          id: 'f',
+          sourceId: 'a',
+          sourceName: 'Fixture',
+          title: 'Test',
+          detailUrl: 'https://example.org/show',
+          name: 'a',
+          episodes: {1: 'first', 7: 'seventh'},
+          priority: 0,
+        ),
+      ],
+    );
+  }
+}
+
+class _SlowProbe implements HttpClient {
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    throw const SocketException('offline');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _Fixture {
+  _Fixture({this.englishLabel = ''});
+  final String englishLabel;
+  final _Api api = _Api();
+  final _English english = _English();
+  final _Sources sources = _Sources();
+  final _Cache cache = _Cache();
+  late final app = AppController(
+    client: english,
+    bangumi: BangumiSession(client: api),
+    sources: sources,
+    catalogCache: cache,
+    titleIndex: TitleIndex(
+      load: () async =>
+          '15\t17\t11\t20250701\ttv\t\t\t\t${_sample.title}\t\t$englishLabel\t\n',
+    ),
+  );
+
+  Future<void> setup(
+    WidgetTester t, {
+    bool mainland = true,
+    Size size = const Size(390, 844),
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+      app.dispose();
+    });
+    await t.runAsync(() async {
+      await app.bootstrap(fetchRemote: false);
+      await app.setViewingMode(
+        mainland ? ViewingMode.mainland : ViewingMode.english,
+        tracker: TrackingService.bangumi,
+      );
+      if (mainland) await app.catalog.refresh();
+    });
+  }
+
+  Widget host(
+    Widget child, {
+    bool zh = false,
+    bool dark = false,
+    double scale = 1.0,
+  }) => MaterialApp(
+    key: UniqueKey(),
+    locale: zh ? AppLanguage.zh.locale : AppLanguage.en.locale,
+    supportedLocales: AppLanguage.supportedLocales,
+    localizationsDelegates: AppLanguage.localizationsDelegates,
+    theme: buildNouveauTheme(
+      app.palette,
+      dark ? Brightness.dark : Brightness.light,
+    ),
+    builder: (context, content) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(scale)),
+      child: content!,
+    ),
+    home: Scaffold(body: child),
+  );
+}
+
+Future<void> _frames(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 450));
+  await t.pump(const Duration(milliseconds: 120));
+}
+
+Future<void> _tap(WidgetTester t, Finder find) async {
+  await t.ensureVisible(find.first);
+  await _frames(t);
+  await t.tap(find.first);
+  await _frames(t);
+}
+
+void main() {
+  const cover = 'https://lain.bgm.tv/pic/cover/l/13/c5/400602_ZI8Y9.jpg';
+  test('Only original public Bangumi covers get a width variant', () {
+    for (final (width, target) in [
+      (159.0, 200),
+      (201.0, 400),
+      (590.0, 600),
+      (800.0, 800),
+      (948.5, 1200),
+    ]) {
+      expect(
+        bangumiCoverAt(cover, width),
+        cover.replaceFirst('/pic/', '/r/$target/pic/'),
+      );
+    }
+    for (final width in [double.infinity, double.nan, -5.0, 0.0, 1201.0]) {
+      expect(bangumiCoverAt(cover, width), cover);
+    }
+    for (final path in [
+      '',
+      '$cover?signature=x',
+      '$cover#fragment',
+      cover.replaceFirst('.tv/', '.tv.example/'),
+      cover.replaceFirst('/l/', '/m/'),
+      cover.replaceFirst('/pic/', '/r/200/pic/'),
+    ]) {
+      expect(bangumiCoverAt(path, 300), path);
+    }
+  });
+
+  testWidgets(
+    'Spotlight keeps the art visible and labels legible on black and white posters',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(980, 650));
+      for (final palette in BotanicalPalette.values) {
+        await f.app.setPalette(palette);
+        for (final dark in [false, true]) {
+          await t.pumpWidget(
+            f.host(
+              Align(
+                alignment: Alignment.topCenter,
+                child: BangumiSpotlight(
+                  app: f.app,
+                  items: const [_sample],
+                  fromChart: true,
+                ),
+              ),
+              dark: dark,
+            ),
+          );
+          await _frames(t);
+          final banner = find.byType(BangumiSpotlight);
+          final wash = t
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: banner,
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((box) => box.decoration)
+              .whereType<BoxDecoration>()
+              .map((decoration) => decoration.gradient)
+              .whereType<LinearGradient>()
+              .single;
+          expect(wash.colors.first.a, lessThan(.85));
+          expect(wash.colors.last.a, 0);
+          for (final label in [
+            'TRENDING',
+            _sample.title,
+            _sample.name,
+            '8.3',
+          ]) {
+            final target = find.text(label);
+            final ink = t.widget<Text>(target).style!.color!.computeLuminance();
+            final edge = t.getRect(target).right / t.getSize(banner).width;
+            // Check each stop across the label, including the first one after it.
+            for (final (i, stop) in wash.stops!.indexed) {
+              for (final poster in [Colors.white, Colors.black]) {
+                final background = Color.alphaBlend(
+                  wash.colors[i],
+                  poster,
+                ).computeLuminance();
+                final ratio = (ink + .05) / (background + .05);
+                expect(
+                  ratio >= 1 ? ratio : 1 / ratio,
+                  greaterThanOrEqualTo(4.5),
+                  reason: '$palette dark=$dark $label',
+                );
+              }
+              if (stop + 1e-6 >= edge) break;
+            }
+          }
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'Spotlight keeps the visible title on refresh, bookmarks locally, and opens details',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(1032, 780));
+      final app = f.app;
+      await app.setAppLanguage(AppLanguage.zh);
+      app.catalog.trending = [_sample, ..._more.take(4)];
+      late StateSetter update;
+      await t.pumpWidget(
+        f.host(
+          StatefulBuilder(
+            builder: (_, setState) {
+              update = setState;
+              return BangumiFront(
+                controller: app,
+                onHistory: () {},
+                onSearch: () {},
+              );
+            },
+          ),
+          zh: true,
+        ),
+      );
+      await _frames(t);
+      final banner = find.byType(BangumiSpotlight);
+      Finder here(String label) =>
+          find.descendant(of: banner, matching: find.text(label));
+      expect(here(_sample.title), findsOneWidget);
+      await _tap(t, find.byTooltip('下一个推荐'));
+      expect(here(_more.first.title), findsOneWidget);
+      app.catalog.trending = [_more[1], _sample, _more.first];
+      update(() {});
+      await _frames(t);
+      expect(here(_more.first.title), findsOneWidget);
+      await _tap(t, find.byTooltip('下一个推荐'));
+      expect(here(_more[1].title), findsOneWidget);
+      await _tap(t, find.byTooltip('上一个推荐'));
+      expect(here(_more.first.title), findsOneWidget);
+      app.catalog.trending = [_sample];
+      update(() {});
+      await _frames(t);
+      expect(here(_sample.title), findsOneWidget);
+      expect(find.byTooltip('上一个推荐'), findsNothing);
+      await _tap(t, find.byTooltip('加入 Shiori 书签'));
+      expect(app.isBookmarked(_sample.slug), isTrue);
+      expect(find.byType(BangumiDetailScreen), findsNothing);
+      await _tap(t, find.byTooltip('移除 Shiori 书签'));
+      expect(app.isBookmarked(_sample.slug), isFalse);
+      await _tap(t, here('查看详情'));
+      expect(find.byType(BangumiDetailScreen), findsOneWidget);
+      expect(f.english.log, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Mobile spotlight swipes without changing size or adding image controls',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final feed = ValueNotifier<List<BangumiSubject>>([]);
+      addTearDown(feed.dispose);
+      await t.pumpWidget(
+        f.host(
+          Align(
+            alignment: Alignment.topCenter,
+            child: ValueListenableBuilder(
+              valueListenable: feed,
+              builder: (_, items, _) =>
+                  BangumiSpotlight(app: f.app, items: items, fromChart: true),
+            ),
+          ),
+        ),
+      );
+      await _frames(t);
+      final banner = find.byType(BangumiSpotlight);
+      final loading = t.getSize(banner);
+      expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+      final show = BangumiSubject.fromJson({
+        'id': 15,
+        'type': 2,
+        'name': 'Test',
+        'nameCN': '夏日列车',
+        'platform': {'typeCN': 'TV'},
+        'info': '12话 / 2026年10月3日 / 东京',
+        'rating': {'score': 7.83, 'rank': 356},
+        'images': {'large': cover},
+      });
+      feed.value = [show, _more.first];
+      await _frames(t);
+      expect(t.getSize(banner), loading);
+      expect(find.text('TRENDING'), findsOneWidget);
+      expect(find.byTooltip('Next pick'), findsNothing);
+      expect(find.text('TV · 2026 · 12 eps'), findsOneWidget);
+      expect(show.episodeCount, 0);
+      final art = find.byType(NouveauNetworkImage);
+      expect(t.getSize(art), loading);
+      expect(
+        t.widget<NouveauNetworkImage>(art).url,
+        bangumiCoverAt(cover, 390),
+      );
+      expect(t.widget<NouveauNetworkImage>(art).fallbackUrl, cover);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsNothing);
+      expect(find.byIcon(Icons.fullscreen), findsNothing);
+      await t.drag(banner, const Offset(-340, 0));
+      await _frames(t);
+      expect(find.text(_more.first.title), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Public group links keep their own directory and topic routes', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    Widget route(String path) =>
+        bangumiPage(f.app, BangumiLink.parse('https://bgm.tv/$path')!);
+    expect(route('group/all'), isA<BgmGroupsPage>());
+    expect(route('group/discover'), isA<BgmGroupsPage>());
+    expect((route('group/dev') as BgmGroupPage).name, 'dev');
+    expect((route('group/topic/21') as BgmGroupTopicPage).id, 21);
+    expect(route('subject/topic/21'), isA<BgmPostPage>());
+    await t.pumpWidget(f.host(BangumiHub(controller: f.app)));
+    await _frames(t);
+    expect(find.text('Public groups'), findsOneWidget);
+  });
+  testWidgets(
+    'Mode picker switches catalog without touching the English feed on mainland',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, mainland: false);
+      await t.pumpWidget(ShioriApp(controller: f.app));
+      await _frames(t);
+      await _tap(t, find.byType(ViewingBrand));
+      await _tap(t, find.text('Mainland'));
+      await _tap(t, find.text('Use this mode'));
+      expect(f.app.isMainland, isTrue);
+      expect(f.english.log, isEmpty);
+      expect(f.api.calls, containsAll(['calendar', 'trending']));
+      expect(find.byType(BangumiFront), findsOneWidget);
+      expect(find.text('Airing today'), findsOneWidget);
+      await _tap(t, find.byTooltip('Search anime'));
+      expect(find.byType(BgmBrowse), findsOneWidget);
+      await _tap(t, find.byTooltip('Search by image'));
+      expect(find.text('Choose an anime screenshot'), findsOneWidget);
+      await t.pageBack();
+      await _frames(t);
+      await t.enterText(find.byType(TextField), 'https://bgm.tv/subject/15');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await _frames(t);
+      expect(find.byType(BangumiDetailScreen), findsOneWidget);
+      expect(f.english.log, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Cold subjects, warm character and rejected credential URLs stay on the correct service',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      await t.pumpWidget(
+        ShioriApp(controller: f.app, initialLink: 'https://bgm.tv/subject/15'),
+      );
+      await _frames(t);
+      expect(find.byType(BangumiDetailScreen), findsOneWidget);
+      expect(find.text(_sample.title), findsWidgets);
+      Future<void> send(String raw) =>
+          t.binding.defaultBinaryMessenger.handlePlatformMessage(
+            SystemChannels.navigation.name,
+            const JSONMethodCodec().encodeMethodCall(
+              MethodCall('pushRouteInformation', {'location': raw}),
+            ),
+            null,
+          );
+      await send('shiori://bangumi/character/70');
+      await _frames(t);
+      expect(find.byType(BgmPersonPage), findsOneWidget);
+      expect(f.api.calls, contains('person/true/70'));
+      final before = f.api.calls.length;
+      await send('https://bgm.tv/subject/15?access_token=redacted');
+      await _frames(t);
+      expect(f.api.calls.length, before);
+      expect(f.english.log, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Guest episodes are marked by exact IDs, and rejected content never starts a source search',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      await t.pumpWidget(
+        f.host(AnimeDetailScreen(controller: app, infoUrl: _sample.siteUrl)),
+      );
+      await _frames(t);
+      expect(find.byType(NouveauEpisodePillGrid), findsOneWidget);
+      expect(f.english.log, isEmpty);
+      await _tap(t, find.text('Add sources'));
+      expect(find.byType(SourceSettingsScreen), findsOneWidget);
+      await t.pageBack();
+      await _frames(t);
+      await _tap(t, find.text('Episodes'));
+      expect(find.byType(BgmEpisodeList), findsOneWidget);
+      await _tap(t, find.text('最后一班列车'));
+      expect(find.byType(BgmEpisodePage), findsOneWidget);
+      await _tap(t, find.text('Watched'));
+      expect(app.bangumi.episodeState(101), BangumiEpisodeState.watched);
+      expect(app.bangumi.episodeState(102), BangumiEpisodeState.none);
+      expect(app.bangumi.entry(15)?.progress, 1);
+      expect(app.bangumi.episodeState(201), BangumiEpisodeState.none);
+      expect(f.sources.scans, 0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Source-only listing remains playable without inventing episodes or auto-syncing',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      f.api.noEpisodes = true;
+      f.sources.enabledCount = 2;
+      await t.pumpWidget(f.host(BangumiDetailScreen(controller: app, id: 15)));
+      await _frames(t);
+      expect(find.byType(NouveauEpisodePillGrid), findsNothing);
+      await _tap(t, find.text('Find episodes'));
+      final picker = t.widget<NouveauEpisodePillGrid>(
+        find.byType(NouveauEpisodePillGrid),
+      );
+      expect(picker.episodes.map((v) => v.number), [1, 7]);
+      expect(f.sources.scans, 1);
+      final item = picker.episodes.first.data as EpisodeItem;
+      expect(bangumiWatch(item.watchUrl)?.episode, 0);
+      await app.markBangumiPlayed('bgm:15', 1, item.watchUrl);
+      expect(app.bangumi.entries, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('episode scanning can stop before a slow source responds', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    f.api.noEpisodes = true;
+    f.sources.enabledCount = 2;
+    final delay = f.sources.delay = Completer<void>();
+    await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
+    await _frames(t);
+    final check = find.text('Check episodes');
+    await t.ensureVisible(check);
+    await _frames(t);
+    final button = find.ancestor(
+      of: check,
+      matching: find.byWidgetPredicate((w) => w is TextButton),
+    );
+    final idle = t.getRect(button);
+    await _tap(t, check);
+    final spinner = find.byType(NouveauCinemaSpinner);
+    expect(t.widget<NouveauCinemaSpinner>(spinner).icon, Icons.radar_rounded);
+    expect(
+      t.getRect(
+        find.ancestor(
+          of: spinner,
+          matching: find.byWidgetPredicate((w) => w is TextButton),
+        ),
+      ),
+      idle,
+    );
+    await _tap(t, find.text('Stop'));
+    expect(f.sources.lastToken!.isCancelled, isTrue);
+    expect(check, findsOneWidget);
+    expect(spinner, findsNothing);
+    delay.complete();
+    await _frames(t);
+    expect(find.byType(NouveauEpisodePillGrid), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'English search and linking keep one compact progress icon and ignore a cleared result',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      f.english.duplicates = true;
+      final search = f.english.searchDelay = Completer<void>();
+      final lookup = f.english.detailDelay = Completer<void>();
+      await t.pumpWidget(
+        f.host(EnglishMatches(controller: f.app, subject: _sample), dark: true),
+      );
+      await _frames(t);
+      final spinner = find.byType(NouveauCinemaSpinner);
+      expect(t.widget<NouveauCinemaSpinner>(spinner).icon, Icons.radar_rounded);
+      expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+      search.complete();
+      await _frames(t);
+      final results = find.widgetWithText(ListTile, _english.enTitle);
+      expect(results, findsNWidgets(2));
+      final row = results.first;
+      final before = t.getRect(row);
+      await _tap(t, row);
+      expect(t.getRect(row), before);
+      expect(t.widget<NouveauCinemaSpinner>(spinner).icon, Icons.link_rounded);
+      expect(
+        t.widget<NouveauCinemaSpinner>(spinner).color,
+        t.element(row).nouveau.accentInk,
+      );
+      await _tap(t, find.byTooltip('Clear'));
+      expect(spinner, findsNothing);
+      lookup.complete();
+      await _frames(t);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(EnglishMatches), findsOneWidget);
+      expect(f.app.linkedEnglishShows(15), isEmpty);
+
+      // Repeating the query must still allow an explicit match.
+      await _tap(t, find.widgetWithText(ActionChip, _english.enTitle));
+      await _tap(t, row);
+      await _tap(t, find.text('Cancel'));
+      expect(spinner, findsNothing);
+      expect(f.app.linkedEnglishShows(15), isEmpty);
+      await _tap(t, row);
+      await _tap(t, find.text('Link season'));
+      expect(f.app.linkedEnglishShows(15), [_english.infoUrl]);
+      expect(find.byType(AnimeDetailScreen), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'late linked detail cannot replace the page below a closing search',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      await f.app.linkBangumi(_english.slug, 15);
+      final lookup = f.english.detailDelay = Completer<void>();
+      await t.pumpWidget(f.host(const Text('Original')));
+      final navigator = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => EnglishMatches(controller: f.app, subject: _sample),
+          ),
+        ),
+      );
+      await _frames(t);
+      await _tap(t, find.widgetWithText(ListTile, _english.slug));
+      expect(f.english.log, [_english.infoUrl]);
+      navigator.pop();
+      lookup.complete();
+      await _frames(t);
+      expect(find.text('Original'), findsOneWidget);
+      expect(find.byType(AnimeDetailScreen), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'A verified English match still requires an explicit confirmation and can be removed',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, mainland: false);
+      final app = f.app;
+      await t.pumpWidget(
+        f.host(
+          AnimeDetailScreen(
+            controller: app,
+            infoUrl: _english.infoUrl,
+            initialDetail: _english,
+          ),
+        ),
+      );
+      await _frames(t);
+      expect(app.bangumiSubjectFor('train'), isNull);
+      await _tap(t, find.text('Link Bangumi'));
+      await _tap(t, find.text(_sample.title));
+      expect(app.bangumiSubjectFor('train'), isNull);
+      await _tap(t, find.text('Link season'));
+      expect(app.bangumiSubjectFor('train'), 15);
+      expect(app.linkedEnglishShows(15), [_english.infoUrl]);
+      expect(f.api.calls, contains('subject/15'));
+      await _tap(t, find.byTooltip('Change match'));
+      await _tap(t, find.text('Unlink and keep progress'));
+      expect(app.bangumiSubjectFor('train'), isNull);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'connection spinner stays inline at narrow widths in both themes',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(312, 720));
+      for (final dark in [false, true]) {
+        await t.pumpWidget(
+          f.host(ConnectionSettings(controller: f.app), dark: dark, scale: 1.3),
+        );
+        await _frames(t);
+        final row = find.widgetWithText(
+          PrismListRow,
+          'Bangumi API · api.bgm.tv',
+        );
+        final idle = t.getRect(
+          find.descendant(of: row, matching: find.byIcon(Icons.replay_rounded)),
+        );
+        HttpOverrides.runZoned(
+          t.widget<PrismListRow>(row).onTap!,
+          createHttpClient: (_) => _SlowProbe(),
+        );
+        await t.pump();
+        final loading = find.byType(NouveauCinemaSpinner);
+        expect(t.getRect(loading), idle);
+        expect(
+          t.widget<NouveauCinemaSpinner>(loading).color,
+          t.element(row).nouveau.accentInk,
+        );
+        await t.pump(const Duration(seconds: 1));
+        expect(loading, findsNothing);
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets('Connections preview stays isolated from the app until saved', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t, size: const Size(495, 1760));
+    final app = f.app;
+    await t.pumpWidget(f.host(ConnectionSettings(controller: app)));
+    await _frames(t);
+    await t.enterText(find.byType(TextField), 'user:pass@host:3128');
+    await _frames(t);
+    expect(find.text('Test without saving'), findsNothing);
+    await t.enterText(find.byType(TextField), 'localhost:3128');
+    await _frames(t);
+    expect(find.text('Test without saving'), findsOneWidget);
+    expect(find.text('Testing unsaved settings'), findsOneWidget);
+    PackageInfo.setMockInitialValues(
+      appName: 'Shiori',
+      packageName: 'io.shiori.nouveau.shiori',
+      version: '0.0.6',
+      buildNumber: '9',
+      buildSignature: '',
+    );
+    await _tap(t, find.text('Test without saving'));
+    // Flutter's test HTTP client rejects every request. No saved proxy or
+    // credential should change when a user tries a draft, even on failure.
+    await _frames(t);
+    expect(find.textContaining('Proxy · Unavailable'), findsNWidgets(2));
+    expect(find.textContaining('Default · Unavailable'), findsNWidgets(4));
+    expect(app.network.address, isEmpty);
+    await _tap(t, find.text('AniList'));
+    await _tap(t, find.text('9anime, native playback and downloads'));
+    expect(find.text('Test without saving'), findsNothing);
+    expect(find.textContaining('Select a service'), findsOneWidget);
+    await _tap(t, find.text('AniList'));
+    await _tap(t, find.text('Save connection settings'));
+    expect(app.network.address, 'localhost:3128');
+    expect(app.network.services, {NetworkService.aniList});
+    expect(app.network.routed(WatchProbe.bangumi.uri), isFalse);
+    expect(app.network.routed(WatchProbe.aniList.uri), isTrue);
+    await _tap(t, find.byTooltip('Reset'));
+    expect(app.network.address, 'localhost:3128');
+    await _tap(t, find.text('Save connection settings'));
+    expect(app.network.address, isEmpty);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Offline search, tag filters, direct ID and secret rejection', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final app = f.app;
+    await t.pumpWidget(
+      f.host(BgmBrowse(controller: app, tag: '日常', year: 2025)),
+    );
+    await _frames(t);
+    expect(f.api.calls.last, 'search//2/heat/日常/>=2025-01-01<2026-01-01');
+    await _tap(t, find.text('Offline'));
+    final count = f.api.calls.length;
+    await t.enterText(find.byType(TextField), '夏日');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await _frames(t);
+    expect(find.text(_sample.title), findsOneWidget);
+    expect(f.api.calls.length, count);
+    await t.enterText(find.byType(TextField), 'access%5ftoken%3Dredacted');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await _frames(t);
+    expect(f.api.calls.length, count);
+    expect(find.textContaining('redacted'), findsNothing);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '夏日');
+    await t.enterText(find.byType(TextField), '#15');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await _frames(t);
+    expect(find.byType(BangumiDetailScreen), findsOneWidget);
+    await t.pageBack();
+    await _frames(t);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '夏日');
+    expect(f.english.log, isEmpty);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Play controls are available before the remote episode list', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    f.api.delay = Completer<void>();
+    f.sources.enabledCount = 1;
+    await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
+    await _frames(t);
+    expect(find.text(_sample.title), findsOneWidget);
+    expect(find.text('Find episodes'), findsOneWidget);
+    expect(f.api.calls, isNot(contains('recommendations')));
+    await _tap(t, find.text('Find episodes'));
+    final grid = t.widget<NouveauEpisodePillGrid>(
+      find.byType(NouveauEpisodePillGrid),
+    );
+    expect(grid.episodes.map((v) => v.number), [1, 7]);
+    f.api.delay!.complete();
+    await _frames(t);
+    expect(
+      t
+          .widget<NouveauEpisodePillGrid>(find.byType(NouveauEpisodePillGrid))
+          .episodes,
+      hasLength(12),
+    );
+    expect(f.sources.scans, 1);
+  });
+
+  testWidgets('Offline bookmarks do not turn books into playable series', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final app = f.app;
+    const book = BangumiSubject(id: 301, name: 'Offline book', type: 1);
+    final item = AnimeCardItem.fromJson(book.toCard().toJson());
+    await app.toggleBookmark(item);
+    f.api.fail = true;
+    for (final page in [
+      AnimeDetailScreen(
+        controller: app,
+        infoUrl: book.siteUrl,
+        initialItem: item,
+      ),
+      BangumiDetailScreen(controller: app, id: book.id),
+    ]) {
+      await t.pumpWidget(f.host(page));
+      await _frames(t);
+      expect(find.text('Offline book'), findsWidgets);
+      expect(find.text('Books'), findsWidgets);
+      expect(find.text('Add sources'), findsNothing);
+      expect(find.byType(NouveauEpisodePillGrid), findsNothing);
+      expect(f.sources.scans, 0);
+    }
+  });
+
+  testWidgets(
+    'Newly aired chapters refresh once and a missing key never counts as a watch',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, mainland: false);
+      final app = f.app;
+      await app.linkBangumi('train', 15);
+      app.catalog.remember(_sample, [_episodes.first]);
+      const url = 'https://9anime.ms/watch/train/2';
+      final both = await Future.wait([
+        app.catalog.exactEpisode(15, 2, url),
+        app.catalog.exactEpisode(15, 2, url),
+      ]);
+      expect(both.map((e) => e?.id), [102, 102]);
+      expect(f.api.calls.where((v) => v == 'episodes/15'), hasLength(1));
+      expect(await app.markBangumiPlayed('train', 2, url), isTrue);
+      expect(await app.markBangumiPlayed('train', 13, '/missing'), isFalse);
+      expect(app.bangumi.episodeState(102), BangumiEpisodeState.watched);
+      expect(app.bangumi.episodeState(101), BangumiEpisodeState.none);
+      expect(f.api.calls.where((v) => v == 'episodes/15'), hasLength(1));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Personal picks search the displayed title and each local alias',
+    (t) async {
+      final f = _Fixture(englishLabel: 'Sea-side Express');
+      await f.setup(t);
+      await f.app.catalog.prepareTitles();
+      await f.app.bangumi.markWatched(_sample, _episodes.first);
+      await t.pumpWidget(f.host(BgmPicksPage(app: f.app)));
+      await _frames(t);
+      for (final q in [
+        'unrelated keyword',
+        'sea-SIDE',
+        'train TO',
+        '夏の',
+        '图书馆',
+      ]) {
+        await t.enterText(find.byType(TextField), q);
+        await _frames(t);
+        expect(
+          find.text('No matching titles'),
+          q.startsWith('unrelated') ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(f.api.calls, isNot(contains('recommendations')));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Subscription downloads never offer an unavailable English dub', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    await f.app.setPreferredAudio(AudioTrack.dub);
+    f.sources.enabledCount = 1;
+    await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
+    await _frames(t);
+    await _tap(t, find.text('Download episodes'));
+    expect(
+      find.descendant(
+        of: find.byType(NouveauGlassBottomSheet),
+        matching: find.text('Download episodes'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('DUB'), findsNothing);
+    expect(find.text('Select all available'), findsOneWidget);
+    expect(f.app.preferredAudio, AudioTrack.dub);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Player discussions require the matching current episode', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final app = f.app;
+    app.catalog.remember(_sample, _episodes);
+    Widget panel(int number, int id) => f.host(
+      ListView(
+        children: [
+          BangumiSourcePanel(
+            controller: app,
+            detail: _sample.playback(_episodes),
+            slug: 'bgm:15',
+            currentEpisode: number,
+            watchUrl: bangumiWatchUrl(15, id, number),
+          ),
+        ],
+      ),
+    );
+    await t.pumpWidget(panel(1, 101));
+    await _frames(t);
+    expect(find.text('EP 1 discussion'), findsOneWidget);
+    for (final id in [0, 101, 201]) {
+      await t.pumpWidget(panel(2, id));
+      await _frames(t);
+      expect(find.textContaining('discussion'), findsNothing);
+    }
+    await app.linkBangumi('train', 15);
+    await t.pumpWidget(
+      f.host(
+        ListView(
+          children: [
+            BangumiSourcePanel(
+              controller: app,
+              detail: _english,
+              slug: 'train',
+              currentEpisode: 1,
+              watchUrl: _english.episodes.first.watchUrl,
+            ),
+          ],
+        ),
+      ),
+    );
+    await _frames(t);
+    expect(find.text('EP 1 discussion'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  test(
+    'Local recommendations combine evidence and keep account data off the wire',
+    () async {
+      final api = _DiscoveryApi();
+      final catalog = BangumiCatalog(api);
+      addTearDown(catalog.dispose);
+      final entries = [
+        const BangumiEntry(subject: _sample, rate: 8),
+        BangumiEntry(
+          subject: _more[0],
+          status: BangumiStatus.completed,
+          rate: 9,
+        ),
+        BangumiEntry(subject: _more[1]),
+        BangumiEntry(subject: _more[2], rate: 10, isPrivate: true),
+        BangumiEntry(subject: _more[3], status: BangumiStatus.dropped),
+        BangumiEntry(subject: _more[4], rate: 2),
+        BangumiEntry(subject: _more[5], status: BangumiStatus.wish),
+      ];
+      expect(discoverySeeds(entries).map((e) => e.subjectId), [30, 15, 31]);
+      final result = await discoveryPicks(
+        catalog,
+        entries,
+        entries.map((e) => e.subjectId).toSet(),
+      );
+      expect(api.calls, ['similar/30', 'similar/15', 'similar/31']);
+      expect(result.unavailable, 1);
+      expect(result.items.map((v) => v.subject.id), [37, 36]);
+      expect(result.items.first.reasons.map((v) => v.from.id), [30, 15]);
+    },
+  );
+  test(
+    'Tag recommendations expand a selected thin row without sharing library tags',
+    () async {
+      final api = _Api()
+        ..noRecommendations = true
+        ..filtered = (_) => [_sample, _more[1], _more[1], _more[0]];
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(catalog.dispose);
+      addTearDown(api.dispose);
+      const thin = BangumiSubject(id: 15, name: 'Train');
+      final entries = [
+        const BangumiEntry(
+          subject: thin,
+          rate: 8,
+          tags: ['personal'],
+          comment: 'note',
+        ),
+        BangumiEntry(subject: _more[0], isPrivate: true),
+      ];
+      final result = await discoveryPicks(catalog, entries, {15, 30});
+      expect(api.calls, [
+        'recommendations',
+        'subject/15',
+        'search//2/heat/日常治愈/',
+      ]);
+      expect(result.items.single.subject.id, 31);
+      expect(result.items.single.reasons.single.tag, '日常 · 治愈');
+
+      api.calls.clear();
+      catalog.remember(_sample, _episodes);
+      await discoveryPicks(catalog, entries, {15});
+      expect(api.calls, ['recommendations', 'search//2/heat/日常治愈/']);
+    },
+  );
+
+  test(
+    'Tag recommendations broaden only when no other matching titles remain',
+    () async {
+      final api = _Api()
+        ..noRecommendations = true
+        ..filtered = (tags) => [
+          _sample,
+          const BangumiSubject(id: 99, type: 1),
+          const BangumiSubject(id: 98, nsfw: true),
+          const BangumiSubject(id: 97, locked: true),
+          if (tags.length == 1) _more[0],
+        ];
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(catalog.dispose);
+      addTearDown(api.dispose);
+      final data = await catalog.similar(
+        const BangumiSubject(
+          id: 15,
+          name: 'Train',
+          tags: ['TV', '2025年7月', '日常', ' 日常 ', '治愈', '旅行'],
+        ),
+      );
+      expect(api.calls, [
+        'recommendations',
+        'search//2/heat/日常治愈/',
+        'search//2/heat/日常/',
+      ]);
+      expect(data.items.single.id, 30);
+      expect(data.tags, ['日常']);
+      api.calls.clear();
+      api.filtered = (_) =>
+          throw BangumiError('请稍候', 'Please wait.', status: 429);
+      await expectLater(catalog.similar(_sample), throwsA(isA<BangumiError>()));
+      expect(api.calls, ['recommendations', 'search//2/heat/日常治愈/']);
+    },
+  );
+
+  test(
+    'Tag recommendations respect denials without fetching extra data',
+    () async {
+      final api = _Api();
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(api.dispose);
+      addTearDown(catalog.dispose);
+      for (final status in [401, 403, 429]) {
+        api.calls.clear();
+        api.recommendationError = BangumiError(
+          '请稍候',
+          'Please wait.',
+          status: status,
+        );
+        await expectLater(
+          catalog.similar(_sample),
+          throwsA(same(api.recommendationError)),
+        );
+        expect(api.calls, ['recommendations']);
+      }
+    },
+  );
+
+  test(
+    'Tag recommendations fill a personal list when all community suggestions were saved',
+    () async {
+      final api = _Api()
+        ..filtered = (_) => [
+          _more.first,
+          const BangumiSubject(id: 120, name: 'New'),
+        ];
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(api.dispose);
+      addTearDown(catalog.dispose);
+      final entries = [
+        const BangumiEntry(subject: _sample),
+        for (final show in _more)
+          BangumiEntry(subject: show, status: BangumiStatus.wish),
+      ];
+      final picks = await discoveryPicks(catalog, entries, {15});
+      expect(picks.items.single.subject.id, 120);
+      expect(api.calls, ['recommendations', 'search//2/heat/日常治愈/']);
+      // The public shelf remains unchanged.
+      final regular = await catalog.similar(_sample);
+      expect(regular.items, _more);
+      expect(regular.tags, isEmpty);
+    },
+  );
+
+  testWidgets('Tag recommendations open Explore with both visible filters', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t, size: const Size(320, 620));
+    f.api.noRecommendations = true;
+    f.api.filtered = (_) => [_more[0]];
+    var paused = false;
+    await t.pumpWidget(
+      f.host(
+        ListView(
+          children: [
+            BgmRecommendations(
+              controller: f.app,
+              subject: _sample,
+              beforeOpen: () async {
+                paused = true;
+              },
+            ),
+          ],
+        ),
+        scale: 1.4,
+      ),
+    );
+    await _frames(t);
+    expect(find.text('Also tagged 日常 · 治愈'), findsOneWidget);
+    expect(find.text('Fans also liked'), findsNothing);
+    expect(f.api.calls.where((e) => e == 'search//2/heat/日常治愈/'), hasLength(1));
+    await _tap(t, find.byTooltip('Browse related titles'));
+    await _frames(t);
+    expect(paused, isTrue);
+    expect(find.text('Explore Bangumi'), findsOneWidget);
+    expect(t.widget<BgmBrowse>(find.byType(BgmBrowse)).tag, '日常, 治愈');
+    expect(f.api.calls.where((e) => e == 'search//2/heat/日常治愈/'), hasLength(2));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'For you waits for an explicit lookup and hides titles already in the library',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(320, 620));
+      await f.app.bangumi.markWatched(_sample, _episodes.first);
+      await t.pumpWidget(f.host(BgmPicksPage(app: f.app), scale: 1.4));
+      await _frames(t);
+      expect(f.api.calls, isNot(contains('recommendations')));
+      await _tap(t, find.text('Find recommendations'));
+      expect(f.api.calls.where((v) => v == 'recommendations'), hasLength(1));
+      expect(find.text(_more.first.title), findsOneWidget);
+      await f.app.bangumi.save(
+        BangumiEntry(subject: _more.first, status: BangumiStatus.wish),
+      );
+      await _frames(t);
+      expect(find.text(_more.first.title), findsNothing);
+      expect(f.api.calls.where((v) => v == 'recommendations'), hasLength(1));
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'A source-only resume does not wait for metadata or become a watched episode',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      f.api.noEpisodes = true;
+      final url = bangumiWatchUrl(_sample.id, 0, 4);
+      await app.saveProgress(
+        WatchProgress(
+          slug: _sample.slug,
+          infoUrl: _sample.siteUrl,
+          enTitle: _sample.title,
+          jpTitle: _sample.name,
+          posterUrl: '',
+          episodeNumber: 4,
+          episodeWatchUrl: url,
+          positionSeconds: 5,
+          durationSeconds: 1320,
+          audio: AudioTrack.sub,
+          watchedEpisodes: const {1, 2, 3},
+          updatedAtMs: 10,
+        ),
+      );
+      final resumed = await app.resolvePlaybackDetail(_sample.siteUrl);
+      expect(f.api.calls, isNot(contains('subject/15')));
+      expect(resumed.episodes.single.watchUrl, url);
+      await t.pumpWidget(
+        f.host(BangumiDetailScreen(controller: app, id: _sample.id)),
+      );
+      await _frames(t);
+      final grid = t.widget<NouveauEpisodePillGrid>(
+        find.byType(NouveauEpisodePillGrid),
+      );
+      expect(grid.currentEpisodeNumber, 4);
+      expect(grid.watchedEpisodes, isEmpty);
+      expect(grid.episodes.map((v) => v.number), [4]);
+      await app.markBangumiPlayed(_sample.slug, 4, url);
+      expect(app.bangumi.entries, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Loading, offline and retry keep the same subject and never duplicate a request',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      f.api.delay = Completer<void>();
+      await t.pumpWidget(f.host(BangumiDetailScreen(controller: app, id: 15)));
+      await _frames(t);
+      expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+      final also = app.catalog.fetch(15);
+      f.api.delay!.complete();
+      await _frames(t);
+      expect((await also).episodes.length, 13);
+      expect(f.api.calls.where((v) => v == 'subject/15'), hasLength(1));
+      f.api.fail = true;
+      await app.catalog.refresh();
+      await t.pump();
+      expect(app.catalog.offline, isTrue);
+      expect(app.catalog.trending.first.id, 15);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final (size, scale, dark, zh) in [
+    (const Size(320, 580), 1.8, true, false),
+    (const Size(280, 520), 1.6, false, true),
+    (const Size(390, 844), 1.0, false, true),
+    (const Size(1366, 850), 1.0, true, false),
+  ]) {
+    testWidgets(
+      'Catalog, detail, library, calendar and settings $size · $scale · $zh',
+      (t) async {
+        final f = _Fixture();
+        await f.setup(t, size: size);
+        final app = f.app;
+        await app.bangumi.markWatched(_sample, _episodes.first);
+        f.sources.enabledCount = 2;
+        for (final page in [
+          BangumiFront(controller: app, onHistory: () {}, onSearch: () {}),
+          BangumiCalendar(controller: app),
+          BangumiHub(controller: app, embedded: true),
+          BgmBrowse(controller: app),
+          BgmPicksPage(app: app),
+          BangumiDetailScreen(controller: app, id: 15),
+          BgmPersonPage(controller: app, initial: _lead),
+          ListView(children: [ServicesCard(controller: app)]),
+          ConnectionSettings(controller: app),
+        ]) {
+          await t.pumpWidget(f.host(page, zh: zh, dark: dark, scale: scale));
+          await _frames(t);
+          expect(t.takeException(), isNull, reason: '${page.runtimeType}');
+          if (page is BangumiCalendar) {
+            await _tap(t, find.byTooltip(zh ? '查看放送时刻' : 'Show airtimes'));
+            expect(t.takeException(), isNull);
+            expect(
+              find.byTooltip(zh ? '查看封面' : 'Show posters'),
+              findsOneWidget,
+            );
+          }
+          if (page is BangumiDetailScreen) {
+            for (int i = 0; i < 12; i++) {
+              await t.drag(
+                find.byType(CustomScrollView).first,
+                Offset(0, -size.height * .7),
+              );
+              await _frames(t);
+              expect(t.takeException(), isNull, reason: 'detail/$i');
+            }
+          }
+        }
+      },
+    );
+  }
+}

@@ -1,139 +1,90 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/data/bangumi_bridge.dart'
+    show bangumiIdFromSlug, compatibleEpisodeUrls;
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/data/sources/source_models.dart' show sourceTitles;
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/common.dart' show BgmTabs;
+import 'package:shiori/ui/widgets/download_actions.dart';
+import 'package:shiori/ui/widgets/download_library.dart';
 
-/// Both settings and the offline shelf make the same destructive operation
-/// explicit. The shelf may also remove an individual episode.
-Future<void> confirmRemoveDownloads(
-  BuildContext context,
-  AppController controller, {
-  DownloadTaskRecord? task,
-}) async {
-  final downloads = controller.downloads;
-  final tasks = task == null ? downloads.allTasks : [task];
-  if (tasks.isEmpty) return;
-  final active = tasks.where((item) => item.isActive).length;
-  final single = task != null;
-  final confirmed = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (sheet) => NouveauGlassBottomSheet(
-      title: single
-          ? sheet.tr('删除本集缓存？', 'Remove download?')
-          : sheet.tr('清空全部离线缓存？', 'Remove all downloads?'),
-      titleIcon: Icons.delete_outline_rounded,
-      titleIconColor: sheet.nouveau.scheme.error,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            [
-              if (task != null)
-                sheet.tr(
-                  '将移除《${task.titleFor(controller.titleLanguage)}》第 ${task.episodeNumber} 集（${task.audio.name.toUpperCase()}）的缓存和任务记录。',
-                  'This removes episode ${task.episodeNumber} of ${task.titleFor(controller.titleLanguage)} (${task.audio.name.toUpperCase()}) and its download record.',
-                )
-              else
-                sheet.tr(
-                  '将移除 ${tasks.length} 条任务记录和全部离线文件（${downloads.formattedTotalSize}）。',
-                  'This removes all offline files (${downloads.formattedTotalSize}) and ${tasks.length} download ${tasks.length == 1 ? 'record' : 'records'}.',
-                ),
-              if (active > 0)
-                sheet.tr(
-                  '其中 $active 个进行中的任务会被取消。',
-                  '$active active ${active == 1 ? 'download' : 'downloads'} will be canceled.',
-                ),
-              sheet.tr(
-                '追番、观看历史和 AniList 记录会保留。',
-                'Your bookmarks, watch history and AniList entries will be kept.',
-              ),
-            ].join(sheet.isChinese ? '' : ' '),
-          ),
-          const SizedBox(height: 16),
-          NouveauVineButton(
-            onPressed: () => Navigator.pop(sheet, false),
-            label: sheet.tr('保留缓存', 'Keep downloads'),
-          ),
-          const SizedBox(height: 6),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: sheet.nouveau.scheme.error,
-            ),
-            onPressed: () => Navigator.pop(sheet, true),
-            child: Text(
-              single
-                  ? sheet.tr('确认删除', 'Remove')
-                  : sheet.tr('确认清空', 'Remove all'),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-  if (confirmed != true || !context.mounted) return;
-  var failed = false;
-  try {
-    if (task == null) {
-      await downloads.clearAllDownloads();
-    } else {
-      await downloads.deleteTask(task.id);
-    }
-  } catch (_) {
-    failed = true;
-  }
-  if (context.mounted) {
-    final result = failed
-        ? context.tr(
-            '部分文件无法移除，请关闭播放后重试',
-            'Some files could not be removed. Stop playback and try again.',
-          )
-        : single
-        ? context.tr('已移除本集缓存', 'Download removed')
-        : context.tr('已清空离线缓存', 'All downloads removed');
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(result), behavior: SnackBarBehavior.floating),
-    );
-  }
-}
-
+/// Details open an empty selection. The player preselects the episode and
+/// audio currently on screen without changing the global audio preference.
 Future<void> showEpisodeDownloadSheet(
   BuildContext context, {
   required AppController controller,
   required AnimeDetail detail,
-}) {
-  return showModalBottomSheet<void>(
+  EpisodeItem? currentEpisode,
+  AudioTrack? currentAudio,
+  Future<void> Function()? beforeManage,
+  ValueGetter<String?>? playingTaskId,
+}) async {
+  final manage = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 640),
     backgroundColor: Colors.transparent,
-    builder: (_) =>
-        _EpisodeDownloadSheet(controller: controller, detail: detail),
+    builder: (_) => _EpisodeDownloadSheet(
+      controller: controller,
+      detail: detail,
+      current: currentEpisode,
+      audio: currentAudio,
+      playingTaskId: playingTaskId,
+    ),
+  );
+  if (!context.mounted || manage != true) return;
+  await beforeManage?.call();
+  if (!context.mounted) return;
+  await showDownloadGroup(
+    context,
+    controller: controller,
+    slug: detail.slug,
+    protectedTaskId: playingTaskId?.call(),
   );
 }
 
 class _EpisodeDownloadSheet extends StatefulWidget {
-  const _EpisodeDownloadSheet({required this.controller, required this.detail});
+  const _EpisodeDownloadSheet({
+    required this.controller,
+    required this.detail,
+    this.current,
+    this.audio,
+    this.playingTaskId,
+  });
 
   final AppController controller;
   final AnimeDetail detail;
+  final EpisodeItem? current;
+  final AudioTrack? audio;
+  final ValueGetter<String?>? playingTaskId;
 
   @override
   State<_EpisodeDownloadSheet> createState() => _EpisodeDownloadSheetState();
 }
 
 class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
+  static const _pageSize = 24;
+  late final List<EpisodeItem> _episodes;
+  late final int? _anchor;
+  late final Map<int, String> _ranges;
   late AudioTrack _audio;
+  int _page = 0;
+  int? _focus;
   bool _busy = false;
+  final _taskPanelKey = GlobalKey();
   final _selected = <int>{};
+  final _tasks = <int, DownloadTaskRecord>{};
+  final _available = <int>{};
 
-  // Some sources omit both badges. In that case allow the resolver to check.
+  String get _slug => widget.detail.slug;
+  bool get _mainland => bangumiIdFromSlug(_slug) != null;
+
+  // If the provider omitted both badges the resolver can still check.
   bool _supports(EpisodeItem episode) =>
       (!episode.hasSub && !episode.hasDub) ||
       (_audio == AudioTrack.sub ? episode.hasSub : episode.hasDub);
@@ -141,333 +92,614 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
   @override
   void initState() {
     super.initState();
-    _audio = widget.controller.preferredAudio;
-    if (!widget.detail.episodes.any(_supports)) {
+    final current = widget.current;
+    final items = <int, EpisodeItem>{
+      for (final ep in widget.detail.episodes)
+        if (ep.number > 0 && ep.watchUrl.isNotEmpty) ep.number: ep,
+    };
+    if (current != null) items[current.number] = current;
+    _episodes = items.values.toList()
+      ..sort((a, b) => a.number.compareTo(b.number));
+    _audio = _mainland
+        ? AudioTrack.sub
+        : widget.audio ?? widget.controller.preferredAudio;
+    if (!_mainland && !_episodes.any(_supports)) {
       _audio = _audio == AudioTrack.sub ? AudioTrack.dub : AudioTrack.sub;
     }
+    final history = widget.controller.progressFor(_slug);
+    final previous = items[history?.episodeNumber];
+    _anchor =
+        current?.number ??
+        (previous != null &&
+                compatibleEpisodeUrls(
+                  previous.watchUrl,
+                  history?.episodeWatchUrl,
+                )
+            ? previous.number
+            : null);
+    _ranges = {};
+    for (var i = 0; i < _episodes.length; i += _pageSize) {
+      final first = _episodes[i].number;
+      final last =
+          _episodes[(i + _pageSize - 1).clamp(0, _episodes.length - 1)].number;
+      _ranges[i] = first == last ? '$first' : '$first–$last';
+      if (_anchor != null && _anchor >= first && _anchor <= last) _page = i;
+    }
+    _focus = current?.number;
+    _refresh();
+    if (current != null && _available.contains(current.number)) {
+      _selected.add(current.number);
+    }
+    widget.controller.downloads.libraryChanges.addListener(_onLibraryChange);
   }
 
-  void _message(String text) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
-    );
+  @override
+  void dispose() {
+    widget.controller.downloads.libraryChanges.removeListener(_onLibraryChange);
+    super.dispose();
   }
 
-  Future<void> _startSelected(Set<int> selected) async {
-    if (_busy || selected.isEmpty) return;
-    setState(() => _busy = true);
+  void _onLibraryChange() => setState(_refresh);
+
+  // Do not rescan the whole library for each arriving HLS segment or tap.
+  // Per-file progress is observed just by the visible download controls.
+  void _refresh() {
+    _available.clear();
     final downloads = widget.controller.downloads;
-    final audio = _audio;
-    final detail = widget.detail;
-    final episodes = {
-      for (final ep in detail.episodes)
-        if (selected.contains(ep.number) && _supports(ep)) ep.number: ep,
-    };
-    final numbers = episodes.keys.toList()..sort();
-    var queued = 0;
-    try {
-      for (final number in numbers) {
-        // A different screen may have started a task since the selection.
-        final task = downloads.taskFor(detail.slug, number, audio);
-        if (task?.isActive == true ||
-            downloads.isEpisodeCached(detail.slug, number, audio)) {
-          _selected.remove(number);
-          continue;
-        }
-        await downloads.enqueueEpisode(
-          animeSlug: detail.slug,
-          infoUrl: detail.infoUrl,
-          enTitle: detail.enTitle,
-          jpTitle: detail.jpTitle,
-          posterUrl: detail.posterUrl,
-          backdropUrl: detail.backdropUrl,
-          episode: episodes[number]!,
-          audio: audio,
-        );
-        queued++;
-        _selected.remove(number);
+    for (final ep in _episodes) {
+      final task = downloads.taskFor(
+        _slug,
+        ep.number,
+        _audio,
+        watchUrl: ep.watchUrl,
+      );
+      if (task != null &&
+          (!task.isCompleted ||
+              identical(_tasks[ep.number], task) ||
+              downloads.isEpisodeCached(
+                _slug,
+                ep.number,
+                _audio,
+                watchUrl: ep.watchUrl,
+              ))) {
+        _tasks[ep.number] = task;
+        if (task.isActive || task.isPaused || task.isCompleted) continue;
+      } else {
+        _tasks.remove(ep.number);
       }
+      if (_supports(ep)) _available.add(ep.number);
+    }
+    _selected.retainAll(_available);
+  }
+
+  void _setAudio(AudioTrack audio) {
+    if (_busy || audio == _audio) return;
+    setState(() {
+      _audio = audio;
+      _selected.clear();
+      _refresh();
+      final current = widget.current;
+      if (current != null && _available.contains(current.number)) {
+        _selected.add(current.number);
+      }
+      _focus = current?.number;
+    });
+  }
+
+  Future<void> _startSelected() async {
+    if (_busy || _selected.isEmpty) return;
+    setState(() => _busy = true);
+    final detail = widget.detail;
+    try {
+      final queued = await widget.controller.downloads.enqueueEpisodes(
+        animeSlug: _slug,
+        sourceAliases: sourceTitles(detail),
+        infoUrl: detail.infoUrl,
+        enTitle: detail.enTitle,
+        jpTitle: detail.jpTitle,
+        posterUrl: detail.posterUrl,
+        backdropUrl: detail.backdropUrl,
+        episodes: _episodes
+            .where((ep) => _selected.contains(ep.number))
+            .toList(),
+        audio: _audio,
+      );
       if (!mounted) return;
-      _message(
-        context.tr(
-          '已加入离线缓存队列（$queued 集）',
-          'Queued $queued ${queued == 1 ? 'episode' : 'episodes'}.',
-        ),
+      final message = queued > 0
+          ? context.tr(
+              '已加入离线缓存队列（$queued 集）',
+              'Queued $queued ${queued == 1 ? 'episode' : 'episodes'}.',
+            )
+          : context.tr('所选剧集已在缓存列表中', 'Already in downloads.');
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
       Navigator.of(context).pop();
     } catch (_) {
-      if (mounted) {
-        setState(() => _busy = false);
-        _message(
-          context.tr(
-            '已加入 $queued 集，其余集数加入失败，请检查存储空间后重试',
-            'Queued $queued ${queued == 1 ? 'episode' : 'episodes'}. Check the available storage and try the rest again.',
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _refresh();
+      });
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              '加入缓存失败，请检查存储空间后重试',
+              'Could not queue downloads. Check the available storage and try again.',
+            ),
           ),
-        );
-      }
+        ),
+      );
     }
   }
 
-  Future<void> _cancel(List<String> ids) async {
-    if (_busy) return;
+  Future<void> _act(DownloadAction action, DownloadTaskRecord task) async {
+    if (_busy || task.id == widget.playingTaskId?.call()) return;
     setState(() => _busy = true);
     try {
-      await Future.wait(ids.map(widget.controller.downloads.cancelTask));
-      if (mounted) {
-        _message(
-          context.tr(
-            '已取消 ${ids.length} 集缓存任务',
-            'Canceled ${ids.length} ${ids.length == 1 ? 'download' : 'downloads'}.',
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        _message(context.tr('取消缓存任务失败，请重试', 'Could not cancel. Try again.'));
-      }
+      await applyDownloadAction(context, widget.controller, action, [task]);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  void _select(Iterable<int> numbers) {
+    _selected
+      ..clear()
+      ..addAll(numbers);
+  }
+
+  void _toggle(int number) {
+    setState(() {
+      _focus = number;
+      if (_available.contains(number) && !_selected.add(number)) {
+        _selected.remove(number);
+      }
+    });
+    if (!_tasks.containsKey(number)) return;
+    // A long list can place the selected episode's actions above the viewport.
+    // Only reveal them on an explicit tap, never on background progress.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focus != number) return;
+      final panel = _taskPanelKey.currentContext;
+      if (panel != null) {
+        Scrollable.ensureVisible(
+          panel,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : NouveauMotion.quick,
+        );
+      }
+    });
+  }
+
+  void _manage() => Navigator.of(context).pop(true);
+
   @override
   Widget build(BuildContext context) {
-    final scheme = context.nouveau.scheme;
-    final textTheme = Theme.of(context).textTheme;
-    final downloads = widget.controller.downloads;
-    final episodes = widget.detail.episodes;
-    final slug = widget.detail.slug;
+    final controller = widget.controller;
+    final type = Theme.of(context).textTheme;
+    final palette = context.nouveau;
+    final focus = _tasks[_focus];
+    final count = _selected.length;
+    final anchor = _anchor;
+    final ready = _tasks.values.where((task) => task.isCompleted).length;
+    final hasGroup = controller.downloads.allTasks.any(
+      (t) => t.animeSlug == _slug,
+    );
+    final allSelected = count > 0 && count == _available.length;
+    final quickStart =
+        anchor != null &&
+        _available.length > 1 &&
+        _available.any((number) => number >= anchor);
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return ListenableBuilder(
-      listenable: downloads,
-      builder: (context, _) {
-        final cached = downloads.cachedEpisodesFor(slug, _audio);
-        final active = {
-          for (final task in downloads.activeTasks)
-            if (task.animeSlug == slug && task.audio == _audio)
-              task.episodeNumber: task,
-        };
-        final available = {
-          for (final ep in episodes)
-            if (_supports(ep) &&
-                !cached.contains(ep.number) &&
-                !active.containsKey(ep.number))
-              ep.number,
-        };
-        final selection = _selected.intersection(available);
-        final allSelected =
-            available.isNotEmpty && selection.length == available.length;
-        return NouveauGlassBottomSheet(
-          title: context.tr('离线缓存选集', 'Download episodes'),
-          titleIcon: Icons.download_rounded,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final page = _episodes.skip(_page).take(_pageSize).toList();
+    final manageOnly =
+        count == 0 &&
+        hasGroup &&
+        (_available.isEmpty || focus != null && widget.current != null);
+    final title = widget.detail.titleFor(controller.titleLanguage);
+    final summary = context.tr(
+      '共 ${_episodes.length} 集${ready > 0 ? ' · 已缓存 $ready 集' : ''}',
+      '${_episodes.length} ${_episodes.length == 1 ? 'episode' : 'episodes'}${ready > 0 ? ' · $ready saved' : ''}',
+    );
+    Widget choice(String label, IconData icon, VoidCallback action) =>
+        NouveauTheaterRoutePill(
+          icon: icon,
+          iconColor: palette.accentInk,
+          label: label,
+          onTap: _busy ? null : () => setState(action),
+        );
+
+    return NouveauGlassBottomSheet(
+      footer: NouveauVineButton(
+        onPressed: _busy
+            ? null
+            : manageOnly
+            ? _manage
+            : count == 0
+            ? null
+            : _startSelected,
+        icon: manageOnly
+            ? Icons.folder_open_rounded
+            : Icons.download_for_offline_rounded,
+        label: _busy
+            ? context.tr('处理中…', 'Working…')
+            : manageOnly
+            ? context.tr('管理缓存', 'Manage downloads')
+            : count == 0
+            ? context.tr('请选择集数', 'Select episodes')
+            : context.tr(
+                '开始缓存（$count 集）',
+                'Download $count ${count == 1 ? 'episode' : 'episodes'}',
+              ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  NouveauDragScroll(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: PrismSegmentedPill<AudioTrack>(
-                        compact: true,
-                        selected: _audio,
-                        onChanged: (a) {
-                          if (_busy || a == _audio) return;
-                          setState(() {
-                            _audio = a;
-                            _selected.clear();
-                          });
-                        },
-                        options: const [
-                          PillOption(value: AudioTrack.sub, label: 'SUB'),
-                          PillOption(value: AudioTrack.dub, label: 'DUB'),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (active.isNotEmpty)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _cancel(
-                              active.values.map((t) => t.id).toList(),
-                            ),
-                      child: Text(
-                        context.tr(
-                          '取消进行中 (${active.length})',
-                          'Cancel active (${active.length})',
-                        ),
-                        style: TextStyle(color: scheme.error),
-                      ),
-                    ),
-                  if (available.isNotEmpty)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () {
-                              setState(() {
-                                _selected.clear();
-                                if (!allSelected) _selected.addAll(available);
-                              });
-                            },
-                      child: Text(
-                        allSelected
-                            ? context.tr('取消全选', 'Deselect all')
-                            : context.tr('全选未缓存', 'Select all available'),
-                      ),
-                    ),
-                ],
-              ),
-              if (!episodes.any(_supports))
-                Text(
-                  context.tr(
-                    '该音轨暂无可缓存的剧集',
-                    'No episodes available for this audio track.',
-                  ),
-                  style: textTheme.bodySmall,
-                )
-              else if (active.isNotEmpty)
-                Text(
-                  context.tr(
-                    '点击正在缓存的剧集可立即取消',
-                    'Tap an episode to cancel its download.',
-                  ),
-                  style: textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              const SizedBox(height: 10),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 280),
-                child: GridView.builder(
-                  primary: false,
-                  shrinkWrap: true,
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: episodes.length,
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 105 * scale.clamp(1, 2),
-                    mainAxisExtent: 32 + 14 * scale,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                  ),
-                  itemBuilder: (context, index) {
-                    final ep = episodes[index];
-                    final number = ep.number;
-                    final task = active[number];
-                    final isDone = cached.contains(number);
-                    final canSelect = available.contains(number);
-                    final selected = selection.contains(number);
-                    final (
-                      background,
-                      foreground,
-                      border,
-                      label,
-                      state,
-                    ) = switch ((isDone, task, canSelect, selected)) {
-                      (true, _, _, _) => (
-                        scheme.secondaryContainer,
-                        scheme.onSecondaryContainer,
-                        scheme.secondary.withValues(alpha: .45),
-                        '$number ✓',
-                        context.tr('已缓存', 'Downloaded'),
-                      ),
-                      (_, final t?, _, _) => (
-                        scheme.primaryContainer,
-                        scheme.onPrimaryContainer,
-                        scheme.primary.withValues(alpha: .55),
-                        '$number · ${(t.progress * 100).round()}% ✕',
-                        context.tr('正在缓存，点击取消', 'Downloading, tap to cancel'),
-                      ),
-                      (_, _, false, _) => (
-                        scheme.surfaceContainerLow,
-                        scheme.onSurfaceVariant.withValues(alpha: .55),
-                        context.nouveau.hairline,
-                        '$number —',
-                        context.tr('无此音轨', 'Audio track unavailable'),
-                      ),
-                      (_, _, _, true) => (
-                        context.nouveau.accentHighlight,
-                        context.nouveau.accentInk,
-                        context.nouveau.accentStroke,
-                        '$number',
-                        context.tr('已选', 'Selected'),
-                      ),
-                      _ => (
-                        scheme.surfaceContainer,
-                        scheme.onSurface,
-                        context.nouveau.hairline,
-                        '$number',
-                        context.tr('未选', 'Not selected'),
-                      ),
-                    };
-                    return PrismPress(
-                      onTap: _busy || isDone
-                          ? null
-                          : task != null
-                          ? () => _cancel([task.id])
-                          : !canSelect
-                          ? null
-                          : () => setState(() {
-                              if (!_selected.add(number)) {
-                                _selected.remove(number);
-                              }
-                            }),
-                      selected: selected,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        decoration: BoxDecoration(
-                          color: background,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: border, width: 0.9),
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            label,
-                            semanticsLabel: context.tr(
-                              '第 $number 集，$state',
-                              'Episode $number, $state',
-                            ),
-                            style: textTheme.labelMedium?.copyWith(
-                              color: foreground,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+              Expanded(
+                child: PrismSectionHeader(
+                  title: context.tr('离线缓存选集', 'Download episodes'),
+                  icon: Icons.download_rounded,
                 ),
               ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: NouveauVineButton(
-                  onPressed: _busy || selection.isEmpty
-                      ? null
-                      : () => _startSelected(selection),
-                  icon: Icons.download_for_offline_rounded,
-                  label: _busy
-                      ? context.tr('处理中…', 'Working…')
-                      : selection.isEmpty
-                      ? context.tr('请选择集数', 'Select episodes')
-                      : context.tr(
-                          '开始缓存（${selection.length} 集）',
-                          'Download ${selection.length} ${selection.length == 1 ? 'episode' : 'episodes'}',
-                        ),
+              if (hasGroup && !manageOnly)
+                IconButton(
+                  tooltip: context.tr('管理缓存', 'Manage downloads'),
+                  onPressed: _busy ? null : _manage,
+                  icon: const Icon(Icons.folder_open_rounded),
+                ),
+            ],
+          ),
+          if (title.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: type.titleSmall,
+              ),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              if (!_mainland)
+                BgmTabs<AudioTrack>(
+                  options: const {AudioTrack.sub: 'SUB', AudioTrack.dub: 'DUB'},
+                  selected: _audio,
+                  onSelect: _setAudio,
+                ),
+              Text(
+                summary,
+                style: type.bodySmall?.copyWith(
+                  color: palette.scheme.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-        );
-      },
+          if (focus != null) ...[
+            const SizedBox(height: 12),
+            _taskPanel(focus),
+          ] else if (widget.current != null && anchor != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              context.tr('正在播放 · 第 $anchor 集', 'Now playing · Episode $anchor'),
+              style: type.labelMedium?.copyWith(color: palette.accentInk),
+            ),
+          ],
+          if (!_episodes.any(_supports) && _tasks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                context.tr(
+                  '该音轨暂无可缓存的剧集',
+                  'No episodes available for this audio track.',
+                ),
+              ),
+            )
+          else ...[
+            if (_available.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (quickStart) ...[
+                    if (_available.contains(anchor))
+                      choice(
+                        context.tr('仅第 $anchor 集', 'Only ep. $anchor'),
+                        Icons.filter_center_focus_rounded,
+                        () => _select([anchor]),
+                      ),
+                    if (_available.any((n) => n < anchor) &&
+                        _available.any((n) => n > anchor))
+                      choice(
+                        context.tr('从第 $anchor 集起', 'From ep. $anchor'),
+                        Icons.playlist_add_rounded,
+                        () => _select(_available.where((n) => n >= anchor)),
+                      ),
+                  ],
+                  choice(
+                    allSelected
+                        ? context.tr('取消全选', 'Deselect all')
+                        : context.tr('全选未缓存', 'Select all available'),
+                    allSelected
+                        ? Icons.deselect_rounded
+                        : Icons.done_all_rounded,
+                    () => _select(allSelected ? const [] : _available),
+                  ),
+                ],
+              ),
+            ],
+            if (_ranges.length > 1) ...[
+              const SizedBox(height: 12),
+              BgmTabs<int>(
+                options: _ranges,
+                selected: _page,
+                onSelect: (value) => setState(() => _page = value),
+              ),
+            ],
+            const SizedBox(height: 12),
+            GridView.builder(
+              primary: false,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: page.length,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 99 * scale.clamp(1.0, 2.0),
+                mainAxisExtent: 34 + 16 * scale,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+              ),
+              itemBuilder: (context, index) => _episodeTile(page[index]),
+            ),
+          ],
+        ],
+      ),
     );
   }
+
+  Widget _taskPanel(DownloadTaskRecord task) {
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final type = Theme.of(context).textTheme;
+    final n = task.episodeNumber;
+    final protected = task.id == widget.playingTaskId?.call();
+    final accent = task.status == DownloadStatus.failed
+        ? scheme.error
+        : palette.accentInk;
+    final audio = _mainland ? '' : ' · ${task.audio.name.toUpperCase()}';
+    final heading = context.tr('第 $n 集$audio', 'Episode $n$audio');
+    final actions = [
+      for (final action in DownloadAction.values)
+        if (action.allows(task) &&
+            (action != DownloadAction.remove ||
+                !task.isActive && !task.isPaused))
+          action,
+    ];
+    return DecoratedBox(
+      key: _taskPanelKey,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.accentStroke),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(_downloadIcon(task), size: 20, color: accent),
+                const SizedBox(width: 8),
+                Expanded(child: Text(heading, style: type.titleSmall)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _live(task, (item) {
+              final size = !item.isCompleted && item.bytesDownloaded > 0
+                  ? ' · ${item.formattedSize}'
+                  : '';
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${downloadStatusLine(context, item)}$size',
+                    style: type.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (item.isActive || item.isPaused) ...[
+                    const SizedBox(height: 10),
+                    LinearProgressIndicator(
+                      value:
+                          item.status == DownloadStatus.resolving &&
+                              !MediaQuery.disableAnimationsOf(context)
+                          ? null
+                          : downloadFraction(item),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ],
+                ],
+              );
+            }),
+            const SizedBox(height: 8),
+            if (protected)
+              Text(
+                context.tr('正在离线播放本集', 'Playing this episode offline'),
+                style: type.labelMedium?.copyWith(color: accent),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final action in actions)
+                    NouveauTheaterRoutePill(
+                      icon: action.icon,
+                      iconColor: action == DownloadAction.remove
+                          ? scheme.error
+                          : palette.accentInk,
+                      label: action.label(context, false),
+                      onTap: _busy ? null : () => _act(action, task),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _live(
+    DownloadTaskRecord task,
+    Widget Function(DownloadTaskRecord) build,
+  ) {
+    if (task.status != DownloadStatus.downloading) return build(task);
+    final downloads = widget.controller.downloads;
+    return ListenableBuilder(
+      listenable: downloads,
+      builder: (_, _) => build(
+        downloads.taskFor(
+              _slug,
+              task.episodeNumber,
+              task.audio,
+              watchUrl: task.watchUrl,
+            ) ??
+            task,
+      ),
+    );
+  }
+
+  Widget _episodeTile(EpisodeItem episode) {
+    final number = episode.number;
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final record = _tasks[number];
+    final selectable = _available.contains(number);
+    final selected = _selected.contains(number);
+    final enabled = selectable || record != null;
+    final anchor = _anchor == number;
+
+    Widget tile(DownloadTaskRecord? task) {
+      final color = selected
+          ? scheme.onPrimary
+          : task?.status == DownloadStatus.failed
+          ? scheme.error
+          : task != null || anchor
+          ? palette.accentInk
+          : enabled
+          ? scheme.onSurface
+          : scheme.onSurfaceVariant;
+      final background = selected
+          ? scheme.primary
+          : task != null
+          ? palette.accentFill
+          : scheme.surfaceContainerLow;
+      final border = selected
+          ? scheme.primary
+          : _focus == number || anchor
+          ? palette.accentStroke
+          : palette.hairline;
+      final icon = selected
+          ? Icons.check_rounded
+          : task != null
+          ? _downloadIcon(task)
+          : !enabled
+          ? Icons.remove_rounded
+          : anchor
+          ? Icons.play_arrow_rounded
+          : null;
+      final state = selected
+          ? context.tr('已选', 'Selected')
+          : task != null
+          ? downloadStatusLine(context, task)
+          : selectable
+          ? context.tr('未选', 'Not selected')
+          : context.tr('无此音轨', 'Audio track unavailable');
+      return PrismPress(
+        key: ValueKey('download-episode-$number'),
+        selected: selected,
+        borderRadius: BorderRadius.circular(14),
+        onTap: _busy || !enabled ? null : () => _toggle(number),
+        child: Semantics(
+          label: context.tr('第 $number 集，$state', 'Episode $number, $state'),
+          excludeSemantics: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: border),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(icon, size: 15, color: color),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          '$number',
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (task != null &&
+                    (task.status == DownloadStatus.downloading ||
+                        task.isPaused))
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 6,
+                    child: LinearProgressIndicator(
+                      value: downloadFraction(task),
+                      minHeight: 3,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return record == null ? tile(null) : _live(record, tile);
+  }
 }
+
+IconData _downloadIcon(DownloadTaskRecord task) => switch (task.status) {
+  DownloadStatus.completed => Icons.offline_pin_rounded,
+  DownloadStatus.downloading => Icons.downloading_rounded,
+  DownloadStatus.resolving => Icons.travel_explore_rounded,
+  DownloadStatus.queued => Icons.schedule_rounded,
+  DownloadStatus.paused => Icons.pause_circle_outline_rounded,
+  DownloadStatus.failed => Icons.error_outline_rounded,
+  DownloadStatus.canceled => Icons.refresh_rounded,
+};

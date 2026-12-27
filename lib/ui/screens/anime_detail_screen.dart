@@ -3,6 +3,9 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/ui/bangumi/detail.dart';
+import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -39,6 +42,8 @@ class AnimeDetailScreen extends StatefulWidget {
 }
 
 class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
+  late final int? _native = bangumiIdFromUrl(widget.infoUrl);
+  bool get _bangumi => widget.controller.useBangumi;
   AnimeDetail? _detail;
   AniListMediaInfo? _anilistMedia;
   Future<void>? _aniListLookup;
@@ -51,6 +56,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   @override
   void initState() {
     super.initState();
+    if (_native != null) return;
     _accountEpoch = widget.controller.aniListSession.epoch;
     widget.controller.aniListSession.addListener(_sessionChanged);
     _loadDetail();
@@ -68,7 +74,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
   @override
   void dispose() {
-    widget.controller.aniListSession.removeListener(_sessionChanged);
+    if (_native == null) {
+      widget.controller.aniListSession.removeListener(_sessionChanged);
+    }
     super.dispose();
   }
 
@@ -97,6 +105,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   }
 
   void _loadAniListInfo(AnimeDetail detail) {
+    if (_bangumi) return;
     _aniListError = null;
     _matching = true;
     _aniListLookup = _fetchAniListInfo(detail);
@@ -104,7 +113,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
   Future<void> _fetchAniListInfo(AnimeDetail detail) async {
     final epoch = _accountEpoch;
-    bool current() => mounted && epoch == _accountEpoch && detail == _detail;
+    bool current() =>
+        mounted && !_bangumi && epoch == _accountEpoch && detail == _detail;
     try {
       final token = widget.controller.anilistToken;
       final query = aniListSourceQuery(
@@ -230,6 +240,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   }
 
   Future<void> _openShare(AnimeDetail? detail, String title) async {
+    if (_bangumi) {
+      final id = widget.controller.bangumiSubjectFor(_effectiveSlug);
+      await ShioriShare.showShareSheet(
+        context,
+        title: title,
+        primaryUrl: id == null ? widget.infoUrl : 'https://bgm.tv/subject/$id',
+        score: detail?.score,
+        season: detail?.season,
+      );
+      return;
+    }
     final alUrl = (detail?.anilistUrl.isNotEmpty ?? false)
         ? detail!.anilistUrl
         : (_anilistMedia?.siteUrl ?? '');
@@ -316,6 +337,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_native case final int id) {
+      return BangumiDetailScreen(
+        controller: widget.controller,
+        id: id,
+        initial: bangumiBookmark(id, widget.initialItem),
+      );
+    }
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
@@ -502,7 +530,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                     ),
                   ],
-                  if (_anilistMedia?.characters.isNotEmpty == true)
+                  if (!_bangumi && _anilistMedia?.characters.isNotEmpty == true)
                     SliverToBoxAdapter(
                       child: AniListCastSection(
                         controller: widget.controller,
@@ -512,7 +540,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                     )
                   else if (_matching && detail != null)
                     SliverToBoxAdapter(child: AniListCastSkeleton(inset: hPad))
-                  else if (_aniListError != null && detail != null)
+                  else if (!_bangumi && _aniListError != null && detail != null)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(hPad, 18, hPad, 0),
@@ -578,7 +606,18 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                       ),
                     ),
-                  if (detail != null)
+                  if (detail != null && _bangumi)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: hPad),
+                        child: BangumiSourcePanel(
+                          controller: widget.controller,
+                          detail: detail,
+                          slug: slug,
+                        ),
+                      ),
+                    )
+                  else if (detail != null)
                     SliverToBoxAdapter(
                       child: AniListSourceRecommendations(
                         controller: widget.controller,
@@ -684,7 +723,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   ? (context.isChinese
                         ? '离线缓存 ($cachedCount)'
                         : 'Downloads ($cachedCount)')
-                  : context.tr('离线缓存', 'Download');
+                  : context.tr('选集缓存', 'Download episodes');
 
               return NouveauTheaterRoutePill(
                 icon: activeCount > 0
@@ -700,13 +739,23 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               );
             },
           ),
-        NouveauTheaterRoutePill(
-          label: alLabel,
-          icon: ShioriIcons.anilist,
-          highlighted: entry != null,
-          iconColor: scheme.primary,
-          onTap: () => _openAniListAction(progress),
-        ),
+        if (_bangumi && detail != null)
+          NouveauTheaterRoutePill(
+            label: widget.controller.bangumiSubjectFor(detail.slug) == null
+                ? context.tr('关联 Bangumi', 'Link Bangumi')
+                : 'Bangumi',
+            icon: Icons.live_tv_rounded,
+            iconColor: scheme.primary,
+            onTap: () => openBangumiMatch(context, widget.controller, detail),
+          )
+        else if (!_bangumi)
+          NouveauTheaterRoutePill(
+            label: alLabel,
+            icon: ShioriIcons.anilist,
+            highlighted: entry != null,
+            iconColor: scheme.primary,
+            onTap: () => _openAniListAction(progress),
+          ),
         NouveauTheaterRoutePill(
           icon: Icons.share_rounded,
           iconColor: scheme.primary,

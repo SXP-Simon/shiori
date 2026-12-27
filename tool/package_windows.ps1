@@ -12,11 +12,20 @@ if (![IO.Directory]::Exists($root) -or [IO.Path]::GetExtension($target) -ine '.z
     throw 'Specify a bundle directory and a ZIP destination outside it.'
 }
 
+# Reject links before touching the Flutter release copy. Both Windows workflows
+# package this directory, and the hashes below must reflect the filtered assets.
+$link = Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1
+if ($link) { throw "Linked path: $($link.FullName)" }
+$assets = Join-Path $root 'data/flutter_assets'
+if (Test-Path -LiteralPath $assets -PathType Container) {
+    & dart (Join-Path $PSScriptRoot 'android/filter_assets.dart') $assets
+    if ($LASTEXITCODE) { throw "Asset filtering failed with exit code $LASTEXITCODE." }
+}
+
 $files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
 $directories = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($item in Get-ChildItem -LiteralPath $root -Recurse -Force) {
     $name = [IO.Path]::GetRelativePath($root, $item.FullName).Replace('\', '/')
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked path: $name" }
     if ($item.PSIsContainer) {
         [void]$directories.Add("$name/")
     } else {

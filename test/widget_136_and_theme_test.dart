@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -426,6 +427,59 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'app and system theme changes never blend light ink with light paper',
+    (tester) async {
+      final controller = await _buildTestController(tester);
+      addTearDown(controller.dispose);
+      final dispatcher = tester.platformDispatcher;
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      dispatcher.platformBrightnessTestValue = Brightness.dark;
+      await tester.pumpWidget(ShioriApp(controller: controller));
+
+      Future<void> check(Brightness brightness) async {
+        final ink = brightness == Brightness.light
+            ? Brightness.dark
+            : Brightness.light;
+        final palette = NouveauPalette.of(controller.palette, brightness);
+        for (final ms in [0, 80, 200, 280]) {
+          await tester.pump(Duration(milliseconds: ms));
+          final host = tester.element(find.byType(Scaffold).first);
+          expect(host.nouveau.scheme.surface, palette.scheme.surface);
+          expect(
+            Theme.of(host).colorScheme.onSurface,
+            palette.scheme.onSurface,
+          );
+          expect(SystemChrome.latestStyle!.statusBarIconBrightness, ink);
+          expect(
+            SystemChrome.latestStyle!.systemNavigationBarIconBrightness,
+            ink,
+          );
+        }
+      }
+
+      await check(Brightness.dark);
+      await controller.setThemeMode(ThemeMode.light);
+      await check(Brightness.light);
+      dispatcher.platformBrightnessTestValue = Brightness.light;
+      await controller.setThemeMode(ThemeMode.dark);
+      await check(Brightness.dark);
+      await controller.setThemeMode(ThemeMode.system);
+      await check(Brightness.light);
+      dispatcher.platformBrightnessTestValue = Brightness.dark;
+      await check(Brightness.dark);
+      await controller.setPalette(BotanicalPalette.azure);
+      await tester.pump();
+      expect(
+        tester
+            .widget<MaterialApp>(find.byType(MaterialApp))
+            .themeAnimationDuration,
+        NouveauMotion.organic,
+      );
+      await tester.pump(NouveauMotion.organic);
     },
   );
 

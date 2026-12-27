@@ -85,6 +85,13 @@ Future<void> _dock(WidgetTester tester, String label) async {
 
 Future<void> _tap(WidgetTester tester, String label) async {
   final target = find.text(label);
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      target,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+  }
   await Scrollable.ensureVisible(tester.element(target), alignment: .5);
   await tester.pumpAndSettle();
   await tester.tap(target);
@@ -119,6 +126,11 @@ void main() {
       expect(context().appLanguage, AppLanguage.en);
       expect(MaterialLocalizations.of(context()).backButtonTooltip, 'Back');
       await _dock(tester, 'Settings');
+      await tester.scrollUntilVisible(
+        find.text('Appearance'),
+        180,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Appearance'), findsOneWidget);
       expect(find.text('Language'), findsOneWidget);
       await _tap(tester, 'Playback & downloads');
@@ -127,9 +139,14 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await _tap(tester, '简体中文');
-      expect(find.text('偏好设置'), findsOneWidget);
       expect(find.text('界面语言'), findsOneWidget);
       expect(find.text('青瓷森林'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('偏好设置'),
+        -180,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('偏好设置'), findsOneWidget);
       expect(app.appLanguage, AppLanguage.zh);
       expect(context().isChinese, isTrue);
       expect(MaterialLocalizations.of(context()).backButtonTooltip, '返回');
@@ -144,8 +161,13 @@ void main() {
       expect(restored.preferredAudio, AudioTrack.dub);
 
       await _tap(tester, 'English');
-      expect(find.text('Preferences'), findsOneWidget);
       expect(find.text('Celadon'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Preferences'),
+        -180,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Preferences'), findsOneWidget);
       expect(app.store.loadAppLanguage(), AppLanguage.en);
       expect(app.titleLanguage, TitleLanguage.jp);
       expect(app.preferredAudio, AudioTrack.dub);

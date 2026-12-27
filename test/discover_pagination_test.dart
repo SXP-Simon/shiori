@@ -62,6 +62,21 @@ void main() {
     expect(source.requests, [(initial, 1)]);
   }
 
+  testWidgets('opening and closing image search preserves the text query', (
+    tester,
+  ) async {
+    await mount(tester, initial: 'lighthouse');
+    source.pending.single.complete([_Card(1)]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search by image'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose an anime screenshot'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('lighthouse'), findsOneWidget);
+    expect(source.requests, [('lighthouse', 1)]);
+  });
+
   int resultCount(WidgetTester tester) => tester
       .widget<SliverGrid>(find.byType(SliverGrid))
       .delegate

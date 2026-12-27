@@ -19,6 +19,7 @@ class AnimeCardItem {
     this.rank,
     this.directWatchUrl = '',
     this.ref = '',
+    this.bangumiType,
   });
 
   final String slug;
@@ -34,6 +35,7 @@ class AnimeCardItem {
   final int? rank;
   final String directWatchUrl;
   final String ref;
+  final int? bangumiType;
 
   String titleFor(TitleLanguage lang) =>
       lang == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
@@ -54,6 +56,7 @@ class AnimeCardItem {
     'rank': rank,
     'directWatchUrl': directWatchUrl,
     'ref': ref,
+    if (bangumiType != null) 'bangumiType': bangumiType,
   };
 
   factory AnimeCardItem.fromJson(Map<String, dynamic> json) => AnimeCardItem(
@@ -74,6 +77,7 @@ class AnimeCardItem {
     rank: json['rank'] is int ? json['rank'] as int : null,
     directWatchUrl: (json['directWatchUrl'] ?? '').toString(),
     ref: (json['ref'] ?? '').toString(),
+    bangumiType: json['bangumiType'] is int ? json['bangumiType'] as int : null,
   );
 }
 
@@ -351,12 +355,21 @@ class SubtitleItem {
     required this.lang,
     required this.url,
     this.vttData,
+    this.prefetched,
   });
 
   final String label;
   final String lang;
   final String url;
   final String? vttData;
+
+  /// In-flight per episode. Opening video must not wait for a caption server.
+  final Future<String?>? prefetched;
+
+  // A completed prefetch is also authoritative when the server refused it.
+  // Each mirror shares that result. A manual retry gets a fresh copy.
+  Future<String?> loadVtt(Future<String?> Function(String) fetch) =>
+      vttData != null ? Future.value(vttData) : prefetched ?? fetch(url);
 
   SubtitleItem copyWith({String? vttData}) => SubtitleItem(
     label: label,
@@ -385,6 +398,27 @@ class HlsStreamSource {
   final List<SubtitleItem> subtitles;
   final double? durationSeconds;
 
+  /// Only the exact signed URL or an origin announced by this same source.
+  bool hasPlaylist(String url) =>
+      url == m3u8Url ||
+      altOrigins.asMap().keys.any((i) => alternateUrl(i) == url);
+
+  HlsStreamSource withPlaylist(String url, {List<SubtitleItem>? captions}) {
+    final origin = Uri.parse(url).origin;
+    final previous = Uri.parse(m3u8Url).origin;
+    return HlsStreamSource(
+      id: id,
+      name: name,
+      m3u8Url: url,
+      altOrigins: previous == origin
+          ? altOrigins
+          : [previous, ...altOrigins.where((item) => item != origin)],
+      headers: headers,
+      subtitles: captions ?? subtitles,
+      durationSeconds: durationSeconds,
+    );
+  }
+
   /// Returns an alternate URL if an alternate proxy host is available.
   String? alternateUrl(int altIndex) {
     if (altIndex < 0 || altIndex >= altOrigins.length) return null;
@@ -411,6 +445,8 @@ class WatchSession {
     this.nextWatchUrl = '',
     this.nativeSources = const [],
     this.embedUrls = const {},
+    this.pendingEmbeds,
+    this.pendingUpdate,
   });
 
   final String animeSlug;
@@ -425,6 +461,13 @@ class WatchSession {
   final String nextWatchUrl;
   final List<HlsStreamSource> nativeSources;
   final Map<String, String> embedUrls;
+
+  /// A trusted web mirror is ready while the main player is still resolving.
+  /// Replace the whole snapshot on each update to retain late native tracks.
+  final Future<WatchSession>? pendingUpdate;
+
+  /// Late web mirrors after native discovery has settled.
+  final Future<Map<String, String>>? pendingEmbeds;
 
   String titleFor(TitleLanguage language) =>
       language == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;

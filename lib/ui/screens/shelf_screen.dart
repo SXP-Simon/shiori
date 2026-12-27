@@ -6,16 +6,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
-import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/ui/screens/anilist_screen.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/settings_subpages.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
-import 'package:shiori/ui/widgets/anilist_icon.dart';
-import 'package:shiori/ui/widgets/download_batch_sheet.dart';
+import 'package:shiori/ui/widgets/download_library.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -182,15 +180,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         child: switch (index) {
                           0 => _buildBookmarksPane(context),
                           1 => _buildHistoryPane(context),
-                          _ => ListenableBuilder(
-                            listenable:
-                                _pane == 2 &&
-                                    TickerMode.valuesOf(context).enabled
-                                ? widget.controller.downloads
-                                : const AlwaysStoppedAnimation(0),
-                            builder: (context, _) =>
-                                _buildDownloadsPane(context),
-                          ),
+                          _ => DownloadLibrary(controller: widget.controller),
                         },
                       )
                     else
@@ -314,150 +304,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
     );
   }
 
-  Widget _buildDownloadsPane(BuildContext context) {
-    final downloads = widget.controller.downloads;
-    final tasks = downloads.allTasks;
-    if (tasks.isEmpty) {
-      return NouveauCrestEmptyState(
-        title: context.tr('暂无离线缓存', 'No downloads yet'),
-        subtitle: context.tr(
-          '在番剧详情页或播放控制台点击「离线缓存」即可下载剧集',
-          'Download episodes from a show’s page or the player.',
-        ),
-        bottomPadding: 112,
-      );
-    }
-
-    final complete = downloads.completedCount;
-    final size = downloads.formattedTotalSize;
-    final scheme = context.nouveau.scheme;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 860),
-        child: CustomScrollView(
-          key: const PageStorageKey('shelf.offline'),
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 6, 22, 10),
-                child: PrismSectionHeader(
-                  title: context.tr('已缓存与下载队列', 'Downloads'),
-                  icon: Icons.download_for_offline_rounded,
-                  badge: context.tr(
-                    '$complete 集 · $size',
-                    '$complete ${complete == 1 ? 'episode' : 'episodes'} · $size',
-                  ),
-                ),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: _downloadGroup(context, tasks),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () =>
-                        confirmRemoveDownloads(context, widget.controller),
-                    icon: Icon(
-                      Icons.delete_sweep_rounded,
-                      size: 18,
-                      color: scheme.error,
-                    ),
-                    label: Text(
-                      context.tr('清空全部离线缓存', 'Remove all downloads'),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.labelMedium?.copyWith(color: scheme.error),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Match PrismGroupedCard without laying out every episode and its poster.
-  Widget _downloadGroup(BuildContext context, List<DownloadTaskRecord> tasks) {
-    final palette = context.nouveau;
-    return DecoratedSliver(
-      decoration: BoxDecoration(
-        color: palette.scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.hairline),
-        boxShadow: [
-          BoxShadow(
-            color: palette.shadowColor,
-            blurRadius: 14,
-            spreadRadius: -4,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      sliver: SliverPadding(
-        padding: const EdgeInsets.all(1),
-        sliver: SliverList.separated(
-          itemCount: tasks.length,
-          separatorBuilder: (_, _) => Divider(
-            height: 1,
-            thickness: .8,
-            indent: 58,
-            endIndent: 16,
-            color: palette.hairline,
-          ),
-          itemBuilder: (_, index) => _downloadRow(context, tasks[index]),
-        ),
-      ),
-    );
-  }
-
-  Widget _downloadRow(BuildContext context, DownloadTaskRecord task) {
-    final controller = widget.controller;
-    return _DownloadTaskRow(
-      key: ValueKey(task.id),
-      task: task,
-      title: task.titleFor(controller.titleLanguage),
-      onPlay: task.isCompleted
-          ? () => _openTheater(
-              WatchProgress(
-                slug: task.animeSlug,
-                infoUrl: task.infoUrl,
-                enTitle: task.enTitle,
-                jpTitle: task.jpTitle,
-                posterUrl: task.posterUrl,
-                backdropUrl: task.backdropUrl,
-                episodeNumber: task.episodeNumber,
-                episodeWatchUrl: task.watchUrl,
-                positionSeconds: 0,
-                durationSeconds: 0,
-                audio: task.audio,
-                updatedAtMs: task.updatedAtMs,
-              ),
-            )
-          : null,
-      onCancel: task.isActive
-          ? () => controller.downloads.cancelTask(task.id)
-          : null,
-      onRetry:
-          task.status == DownloadStatus.failed ||
-              task.status == DownloadStatus.canceled
-          ? () => controller.downloads.retryTask(task.id)
-          : null,
-      onDelete: () => confirmRemoveDownloads(context, controller, task: task),
-    );
-  }
-
   Widget _buildAtelierPane(BuildContext context) {
     final controller = widget.controller;
     final scheme = Theme.of(context).colorScheme;
-    final user = controller.anilistUser;
 
     return Center(
       child: ConstrainedBox(
@@ -483,6 +332,135 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   );
                 },
               ),
+            ),
+            const SizedBox(height: 20),
+            ServicesCard(
+              controller: controller,
+              onOpenRuleSheet: _openRuleSheet,
+            ),
+            const SizedBox(height: 20),
+            PrismGroupedCard(
+              header: PrismSectionHeader(
+                title: context.tr('播放与连接', 'Playback & system'),
+                icon: Icons.tune_rounded,
+              ),
+              children: [
+                ListenableBuilder(
+                  listenable: controller.downloads.libraryChanges,
+                  builder: (context, _) {
+                    final cachedCount = controller.downloads.completedCount;
+                    final activeCount = controller.downloads.activeCount;
+                    final subtitle = controller.isMainland
+                        ? (activeCount > 0
+                              ? context.tr(
+                                  '缓存中 $activeCount 集',
+                                  '$activeCount downloading',
+                                )
+                              : cachedCount > 0
+                              ? context.tr(
+                                  '已缓存 $cachedCount 集',
+                                  '$cachedCount downloaded',
+                                )
+                              : context.tr(
+                                  '离线缓存与存储空间管理',
+                                  'Offline cache and storage',
+                                ))
+                        : [
+                            controller.preferredAudio.name.toUpperCase(),
+                            controller.titleLanguage == TitleLanguage.en
+                                ? 'EN'
+                                : context.tr('日本語', 'Romaji'),
+                            if (activeCount > 0)
+                              context.tr(
+                                '缓存中 $activeCount 集',
+                                '$activeCount downloading',
+                              )
+                            else if (cachedCount > 0)
+                              context.tr(
+                                '已缓存 $cachedCount 集',
+                                '$cachedCount downloaded',
+                              ),
+                          ].join(' · ');
+                    return PrismListRow(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PlaybackStorageSettingsScreen(
+                            controller: controller,
+                          ),
+                        ),
+                      ),
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.play_circle_outline_rounded,
+                      ),
+                      title: context.tr('播放与缓存', 'Playback & downloads'),
+                      subtitle: subtitle,
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                      ),
+                    );
+                  },
+                ),
+                PrismListRow(
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.network_check_rounded,
+                  ),
+                  title: context.tr('连接与诊断', 'Connections'),
+                  subtitle: controller.network.address.isEmpty
+                      ? context.tr(
+                          '检测服务可用性，配置 HTTP 代理',
+                          'Check availability or set an HTTP proxy',
+                        )
+                      : context.tr(
+                          '已为 ${controller.network.services.length} 项服务设置代理',
+                          'Proxy for ${controller.network.services.length} services',
+                        ),
+                  onTap: () => openConnections(context, controller),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                ),
+                ListenableBuilder(
+                  listenable: controller.updates,
+                  builder: (context, _) {
+                    return PrismListRow(
+                      keepTrailingInline: true,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              AppUpdatesSettingsScreen(controller: controller),
+                        ),
+                      ),
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.system_update_rounded,
+                      ),
+                      title: context.tr('版本与更新', 'App updates'),
+                      subtitle: controller.updates.hasAvailableUpdate
+                          ? context.tr(
+                              '发现新版本 ${controller.updates.release!.tagName}',
+                              '${controller.updates.release!.tagName} is available',
+                            )
+                          : context.tr(
+                              '检查更新日志与安装包校验',
+                              'Release notes and installer verification',
+                            ),
+                      trailing: controller.updates.hasAvailableUpdate
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                NouveauFactPill(
+                                  label: context.tr('新版本', 'Update'),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                ),
+                              ],
+                            )
+                          : const Icon(Icons.chevron_right_rounded, size: 18),
+                    );
+                  },
+                ),
+              ],
             ),
             const SizedBox(height: 20),
             PrismGroupedCard(
@@ -549,155 +527,6 @@ class _ShelfScreenState extends State<ShelfScreen> {
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            PrismGroupedCard(
-              header: PrismSectionHeader(
-                title: context.tr('功能与生态', 'Features & services'),
-                icon: Icons.tune_rounded,
-              ),
-              children: [
-                ListenableBuilder(
-                  listenable: controller.downloads.libraryChanges,
-                  builder: (context, _) {
-                    final cachedCount = controller.downloads.completedCount;
-                    final activeCount = controller.downloads.activeCount;
-                    return PrismListRow(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => PlaybackStorageSettingsScreen(
-                            controller: controller,
-                          ),
-                        ),
-                      ),
-                      leading: const PrismGlyphBadge(
-                        icon: Icons.play_circle_outline_rounded,
-                      ),
-                      title: context.tr('播放与缓存', 'Playback & downloads'),
-                      subtitle: [
-                        controller.preferredAudio.name.toUpperCase(),
-                        controller.titleLanguage == TitleLanguage.en
-                            ? 'EN'
-                            : context.tr('日本語', 'Romaji'),
-                        if (activeCount > 0)
-                          context.tr(
-                            '缓存中 $activeCount 集',
-                            '$activeCount downloading',
-                          )
-                        else if (cachedCount > 0)
-                          context.tr(
-                            '已缓存 $cachedCount 集',
-                            '$cachedCount downloaded',
-                          ),
-                      ].join(' · '),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                      ),
-                    );
-                  },
-                ),
-                PrismListRow(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AniListScreen(controller: controller),
-                    ),
-                  ),
-                  leading: user != null && user.avatarUrl.isNotEmpty
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: SizedBox(
-                            width: 38,
-                            height: 38,
-                            child: NouveauNetworkImage(
-                              url: user.avatarUrl,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        )
-                      : const AniListGlyphBadge(),
-                  title: context.tr('AniList 生态', 'AniList account'),
-                  subtitle: user != null
-                      ? context.tr(
-                          '${user.name} · ${user.animeCount} 部 · ${user.episodesWatched} 集',
-                          '${user.name} · ${user.animeCount} ${user.animeCount == 1 ? 'title' : 'titles'} · ${user.episodesWatched} ${user.episodesWatched == 1 ? 'episode' : 'episodes'}',
-                        )
-                      : context.tr(
-                          '追番列表、公开动态与热播发现',
-                          'Lists, activity and trending anime',
-                        ),
-                  trailing: controller.isAniListAuthenticated
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            NouveauFactPill(
-                              label: context.tr('已授权', 'Connected'),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.chevron_right_rounded, size: 18),
-                          ],
-                        )
-                      : const Icon(Icons.chevron_right_rounded, size: 18),
-                ),
-                PrismListRow(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => RuleSourcesSettingsScreen(
-                        controller: controller,
-                        onOpenRuleSheet: _openRuleSheet,
-                      ),
-                    ),
-                  ),
-                  leading: const PrismGlyphBadge(icon: Icons.extension_rounded),
-                  title: context.tr('规则源管理', 'Source rules'),
-                  subtitle: context.tr(
-                    '${controller.activeRule?.name ?? '默认规则'} · 共 ${controller.rules.length} 条',
-                    '${controller.activeRule?.name ?? 'Default'} · ${controller.rules.length} ${controller.rules.length == 1 ? 'rule' : 'rules'}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-                ),
-                ListenableBuilder(
-                  listenable: controller.updates,
-                  builder: (context, _) {
-                    return PrismListRow(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              AppUpdatesSettingsScreen(controller: controller),
-                        ),
-                      ),
-                      leading: const PrismGlyphBadge(
-                        icon: Icons.system_update_rounded,
-                      ),
-                      title: context.tr('版本与更新', 'App updates'),
-                      subtitle: controller.updates.hasAvailableUpdate
-                          ? context.tr(
-                              '发现新版本 ${controller.updates.release!.tagName}',
-                              '${controller.updates.release!.tagName} is available',
-                            )
-                          : context.tr(
-                              '检查更新日志与安装包校验',
-                              'Release notes and installer verification',
-                            ),
-                      trailing: controller.updates.hasAvailableUpdate
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                NouveauFactPill(
-                                  label: context.tr('新版本', 'Update'),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 18,
-                                ),
-                              ],
-                            )
-                          : const Icon(Icons.chevron_right_rounded, size: 18),
-                    );
-                  },
                 ),
               ],
             ),
@@ -981,171 +810,6 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           ],
         ],
       ),
-    );
-  }
-}
-
-class _DownloadTaskRow extends StatelessWidget {
-  const _DownloadTaskRow({
-    super.key,
-    required this.task,
-    required this.title,
-    this.onPlay,
-    this.onCancel,
-    this.onRetry,
-    required this.onDelete,
-  });
-
-  final DownloadTaskRecord task;
-  final String title;
-  final VoidCallback? onPlay;
-  final VoidCallback? onCancel;
-  final VoidCallback? onRetry;
-  final VoidCallback onDelete;
-
-  /// Older builds persisted error text in Chinese. Translate it at display
-  /// time so changing the UI language also updates interrupted downloads.
-  String _failureReason(BuildContext context) {
-    final message = task.errorMessage.trim();
-    // Exceptions can contain a signed media URL or a local path. Only show
-    // known user-facing reasons, including records saved by older versions.
-    return switch (message) {
-      '' => '',
-      '应用退出导致中断，可点击重试' => context.tr(
-        message,
-        'Interrupted when Shiori closed. Retry to resume.',
-      ),
-      '本地播放列表已丢失，可点击重试' => context.tr(
-        message,
-        'Playlist missing. Retry to restore it.',
-      ),
-      '该集暂无可缓存的原生 HLS 直连流' || 'No source available' => context.tr(
-        '该集暂无可缓存的原生 HLS 直连流',
-        'No downloadable stream for this episode.',
-      ),
-      '无法拉取该集的 HLS 播放列表' => context.tr(message, 'Could not load the playlist.'),
-      'HLS 列表未包含视频分片' => context.tr(
-        message,
-        'The playlist contains no video segments.',
-      ),
-      'Invalid HLS playlist' => context.tr(
-        'HLS 播放列表无效',
-        'Invalid HLS playlist.',
-      ),
-      _
-          when message.contains('离线缓存根目录不能是链接') ||
-              message.contains('离线缓存路径不是普通目录') =>
-        context.tr('离线缓存目录不可用', 'Download folder unavailable.'),
-      _
-          when message.startsWith('FileSystemException') ||
-              message.startsWith('PathAccessException') =>
-        context.tr('请检查存储空间和访问权限', 'Check storage space and permissions.'),
-      _
-          when message.startsWith('DioException') ||
-              message.startsWith('SocketException') ||
-              message.startsWith('Download failed:') =>
-        context.tr(
-          '无法从播放源下载，请稍后重试',
-          'Could not download from this source. Try again later.',
-        ),
-      _ => context.tr('请稍后重试', 'Try again later.'),
-    };
-  }
-
-  String _statusLine(BuildContext context) {
-    final label = 'EP ${task.episodeNumber} · ${task.audio.name.toUpperCase()}';
-    switch (task.status) {
-      case DownloadStatus.queued:
-        return '$label · ${context.tr('排队中', 'Queued')}';
-      case DownloadStatus.resolving:
-        return '$label · ${context.tr('解析播放源…', 'Finding stream…')}';
-      case DownloadStatus.downloading:
-        final pct = (task.progress * 100).round();
-        return '$label · $pct% (${task.downloadedSegments}/${task.totalSegments})';
-      case DownloadStatus.completed:
-        return '$label · ${context.tr('已缓存', 'Downloaded')} · ${task.formattedSize}';
-      case DownloadStatus.failed:
-        final reason = _failureReason(context);
-        final failed = context.tr('下载失败', 'Download failed');
-        return '$label · $failed${reason.isEmpty ? '' : ' · $reason'}';
-      case DownloadStatus.canceled:
-        return '$label · ${context.tr('已取消', 'Canceled')}';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PrismListRow(
-          onTap: onPlay,
-          leading: SizedBox(
-            width: 36,
-            height: 48,
-            child: NouveauNetworkImage(
-              url: task.posterUrl,
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-          title: title,
-          subtitle: _statusLine(context),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (onPlay != null)
-                IconButton(
-                  tooltip: context.tr('离线播放', 'Play offline'),
-                  onPressed: onPlay,
-                  icon: Icon(
-                    Icons.play_circle_filled_rounded,
-                    color: scheme.primary,
-                    size: 22,
-                  ),
-                ),
-              if (onCancel != null)
-                IconButton(
-                  tooltip: context.tr('取消下载', 'Cancel download'),
-                  onPressed: onCancel,
-                  icon: const Icon(Icons.stop_circle_outlined, size: 20),
-                ),
-              if (onRetry != null)
-                IconButton(
-                  tooltip: context.tr('重试下载', 'Retry download'),
-                  onPressed: onRetry,
-                  icon: Icon(
-                    Icons.refresh_rounded,
-                    color: scheme.primary,
-                    size: 20,
-                  ),
-                ),
-              IconButton(
-                tooltip: context.tr('删除缓存', 'Remove download'),
-                onPressed: onDelete,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: scheme.error,
-                  size: 20,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (task.isActive)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: task.status == DownloadStatus.downloading
-                    ? task.progress.clamp(0.0, 1.0)
-                    : null,
-                minHeight: 3,
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

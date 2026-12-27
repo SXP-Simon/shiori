@@ -6,6 +6,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 
@@ -82,10 +83,10 @@ class ShioriShare {
     }
     try {
       // Explicit browser actions should not re-enter Shiori through Android's
-      // handler for AniList content links. OAuth still uses the external app.
+      // handler for content links. OAuth still uses the external app.
       final browser =
           defaultTargetPlatform == TargetPlatform.android &&
-          AniListLink.parse(rawUrl) != null;
+          (AniListLink.parse(rawUrl) != null || isBangumiOrigin(uri));
       return await launchUrl(
         uri,
         mode: browser

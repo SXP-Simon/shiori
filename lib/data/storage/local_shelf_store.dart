@@ -4,7 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
+import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/data/storage/anilist_account.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
@@ -13,6 +15,9 @@ import 'package:shiori/models/anime_models.dart';
 /// Persistent local store backed by [SharedPreferences] for bookmarks,
 /// watch progress, cached home feed, custom KazumiRules, and user settings.
 class LocalShelfStore {
+  static const _kMode = 'shiori_viewing_mode_v1';
+  static const _kLinks = 'shiori_bangumi_matches_v1';
+  static const _kNetwork = 'shiori_network_v1';
   static const String _kBookmarks = 'shiori_bookmarks_v1';
   static const String _kProgress = 'shiori_progress_v1';
   static const String _kCachedHome = 'shiori_cached_home_v1';
@@ -98,6 +103,66 @@ class LocalShelfStore {
   T? _read<T>(String key) {
     final value = _store.get(key);
     return value is T ? value : null;
+  }
+
+  (ViewingMode, TrackingService) loadMode() {
+    final values = _read<List>(_kMode);
+    return (
+      values?.firstOrNull == ViewingMode.mainland.name
+          ? ViewingMode.mainland
+          : ViewingMode.english,
+      values?.elementAtOrNull(1) == TrackingService.bangumi.name
+          ? TrackingService.bangumi
+          : TrackingService.aniList,
+    );
+  }
+
+  Future<void> saveMode(ViewingMode mode, TrackingService tracker) async {
+    if (!await _store.setStringList(_kMode, [mode.name, tracker.name])) {
+      throw LocalizedStateError('无法保存追番模式', 'Could not save the viewing mode.');
+    }
+  }
+
+  void restoreNetwork(WatchNetwork network) {
+    final values =
+        _read<List>(_kNetwork)?.whereType<String>().toList() ??
+        const <String>[];
+    network.configure(values.firstOrNull ?? '', {
+      for (final service in NetworkService.values)
+        if (values.skip(1).contains(service.name)) service,
+    });
+  }
+
+  Future<void> saveNetwork(String address, Set<NetworkService> services) async {
+    if (!await _store.setStringList(_kNetwork, [
+      address,
+      for (final service in services) service.name,
+    ])) {
+      throw LocalizedStateError(
+        '无法保存连接设置',
+        'Could not save the connection settings.',
+      );
+    }
+  }
+
+  Map<String, int> loadBangumiLinks() {
+    try {
+      final raw =
+          jsonDecode(_read<String>(_kLinks) ?? '{}') as Map<String, dynamic>;
+      return {
+        for (final e in raw.entries)
+          if (e.key.isNotEmpty && e.value is int && e.value > 0)
+            e.key: e.value as int,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveBangumiLinks(Map<String, int> links) async {
+    if (!await _store.setString(_kLinks, jsonEncode(links))) {
+      throw LocalizedStateError('无法保存番剧关联', 'Could not save the match.');
+    }
   }
 
   List<AnimeCardItem> loadBookmarks() {
@@ -287,7 +352,19 @@ class LocalShelfStore {
   }
 
   Future<void> saveDownloads(List<DownloadTaskRecord> records) async {
-    await _store.setString(_kDownloads, DownloadTaskRecord.encodeList(records));
+    final encoded = DownloadTaskRecord.encodeList(records);
+    try {
+      if (await _store.setString(_kDownloads, encoded)) return;
+    } on Exception {
+      // Platforms can either report a failed write or throw.
+    }
+    // The preferences plugin updates its cache before the platform confirms
+    // the write. Avoid restoring the unsaved queue from that cache.
+    await _store.reload();
+    throw LocalizedStateError(
+      '无法保存离线任务，请检查设备存储空间',
+      'Could not save downloads. Check the available storage.',
+    );
   }
 
   String loadAniListToken() => _account.token;

@@ -25,7 +25,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 - **Android 7.0 及以上**　大多数手机选 `arm64-v8a.apk`，32 位 ARM 设备选 `armeabi-v7a.apk`，64 位 x86 设备和模拟器选 `x86_64.apk`。不确定时选 `universal.apk`。打开 APK，按系统提示允许浏览器或文件管理器安装应用。升级可直接覆盖旧版。`.apk.gz` 供应用内更新使用。
 - **Windows x64**　退出旧版，将 `windows-x64.zip` 完整解压到新文件夹，运行其中的 `shiori.exe`。请保留同目录的 DLL 和 `data` 文件夹。
-- **Linux x64**　使用兼容的 Ubuntu 或 Debian 桌面系统，下载 `linux-x64.deb`。在下载目录运行 `sudo apt install ./Shiori-v0.0.5-linux-x64.deb`，文件名以实际下载为准。安装包在 Ubuntu 24.04 构建，APT 会安装 GTK 3、`libgles2` 和 `libmpv2` 等依赖。保存 AniList 登录信息需要解锁系统密钥环，例如 GNOME Keyring。
+- **Linux x64**　使用兼容的 Ubuntu 或 Debian 桌面系统，下载 `linux-x64.deb`。在下载目录运行 `sudo apt install ./Shiori-v0.0.5-linux-x64.deb`，文件名以实际下载为准。安装包在 Ubuntu 24.04 构建，APT 会安装 GTK 3、`libgles2` 和 `libmpv2` 等依赖。保存 AniList 或 Bangumi 登录信息需要解锁系统密钥环，例如 GNOME Keyring。
 - **macOS**　Apple 芯片（macOS 11 及以上）选 `macos-arm64.zip`，Intel（10.15 及以上）选 `macos-x64.zip`。退出旧版，解压后将 `Shiori.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」选择「仍要打开」（若有此选项）。升级后，系统可能要求重新授权访问应用数据。
 - **iOS 与 iPadOS 13 及以上**　下载 `ios-unsigned.ipa`，按照 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签一次。指南包含 AltStore Classic、Xcode 和 xtool 的操作步骤。
 
@@ -46,12 +46,39 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 </details>
 
+## 选择追番模式
+
+点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式**。切换后保留已有书签、播放历史和缓存。两种模式均可在 [Bangumi 预发布版](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.3) 中体验。
+
+| 模式 | 发现与播放 | 进度 |
+| --- | --- | --- |
+| 英配动漫 | 沿用 9anime 目录，选择原声或英语配音 | 默认 AniList，也可改用 Bangumi。切换到 Bangumi 后，在番剧页确认对应季度 |
+| 大陆追番 | 从 Bangumi 放送表、探索或离线番库选番，聚合已启用的片源 | 直接保存在本机，需要跨设备同步时再连接 Bangumi |
+
+使用大陆追番模式时，打开 **设置 → 追番与生态 → 聚合片源**，浏览 KazumiRules 或 Animeko 订阅源。核对域名后，只启用你信任且有权使用的站点。切集会优先尝试本次观看中播通的线路。查找、连接、换源和缓冲时，画面中央会显示对应的图标。
+
+[查看片源、收藏同步、推荐与网络设置指南](docs/bangumi.zh-CN.md)
+
+<details>
+<summary>查看大陆追番 / Bangumi 模式的中文界面（珊瑚玫瑰）</summary>
+
+截图中的节目单用于演示界面，实际放送和推荐内容会随日期更新。
+
+![珊瑚玫瑰主题下大陆追番 / Bangumi 模式的桌面端首页](docs/preview/bangumi-desktop-rose-zh.png)
+
+| 首页 | 每周放送表 | 偏好设置 |
+| :---: | :---: | :---: |
+| ![大陆追番模式下的手机端首页](docs/preview/bangumi-home-rose-zh.png) | ![Bangumi 每周放送表界面](docs/preview/bangumi-calendar-rose-zh.png) | ![大陆追番模式、Bangumi 生态与聚合片源设置](docs/preview/bangumi-settings-rose-zh.png) |
+
+</details>
+
 ## 在 Shiori 看番
 
 - **找到想看的番剧**　放送表可以切换东京时间和本地时间。也可以搜索片名，按题材、类型和音轨筛选。
-- **接着上次看**　把番剧收藏进书签匣，从观看历史继续播放。Shiori 会分别记住每部番剧手动选择的播放线路。
-- **离线观看**　在番剧详情页选择集数和音轨，支持下载的剧集可以在 **书签匣 → 离线缓存** 里管理。
-- **播放控制**　在 **播放线路** 中选择可用线路。原生播放器支持直连 HLS 流、离线缓存，以及拖动进度条、0.5× 至 2× 倍速、全屏、下一集、字幕轨道和样式设置。触控布局下可滑动或双击跳转，长按以 2× 播放。控制栏会随窗口宽度调整，页面及图片加载时会显示占位。
+- **以图搜番**　在搜索框左侧点图片图标，选择截图或输入公开图片直链。确认预览后点 **开始识别**，Shiori 才会将处理后的图片发送给 [trace.moe](https://trace.moe/)。点候选画面对照原图，也可以打开对应的 Bangumi 或 AniList 条目。
+- **接着上次看**　把番剧收藏进书签匣，从观看历史继续播放。点线路旁的图钉，可以为这部番固定优先播放的线路。
+- **离线观看**　在详情页点 **选集缓存** 可批量选择剧集。在播放器里点 **缓存本集** 会预选当前集和音轨。到 **书签匣 → 离线缓存** 按番剧播放、暂停下载、继续或重试。
+- **播放控制**　在 **播放线路** 中选择可用线路。原生播放器支持直连 HLS 流、离线缓存，以及拖动进度条、0.5× 至 2× 倍速、全屏、下一集、字幕轨道和样式设置。触控布局下可滑动或双击跳转，长按以 2× 播放。控制栏会随窗口宽度调整，页面和图片加载时会显示流光占位。
 - **视频截图与小窗**　在原生播放器中点相机按钮，可以预览、保存或分享 PNG，可选择原画或带字幕版本。Android 8 及以上设备在系统支持且允许时会显示 **小窗播放** 按钮。
 - **外观与片源**　四套配色均支持浅色、深色和跟随系统。规则源管理支持导入和测试兼容 `KazumiRules` 的规则。
 
@@ -103,11 +130,12 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 改动 AniList 请求时，请运行[接口兼容性测试](tool/anilist/README.md)。模拟请求可在本地对照官方 GraphQL 类型和枚举校验，公开读取单独验证。
 
-使用 Flutter 3.44.8 和目标平台的开发工具。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
+Linux 桌面版使用 Flutter 3.47.9，其中包含 [X11 窗口缩放修复](https://github.com/flutter/flutter/pull/187626)。其他平台使用 Flutter 3.44.8。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
 
 若要复现 CI 构建的 Android 版本，请先[构建三种架构的播放器](tool/android/README.md#android-播放器构建)并设置 Gradle 环境变量。使用 media_kit 默认播放器时，构建产物将缺少 Shiori 的 Android EGL 和 HLS 补丁。
 
 ```sh
+# Android、Windows、macOS 和 iOS，使用 Flutter 3.44.8
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
@@ -115,18 +143,26 @@ flutter test --no-pub
 # Android，按架构分别生成可独立安装的 APK
 flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
-# Windows
-flutter build windows --release --no-pub
+# Windows，构建后使用 PowerShell 7 打包
+flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
+pwsh -File tool/package_windows.ps1 -Bundle build/windows/x64/runner/Release -Destination Shiori-windows-x64.zip
 
-# Linux，构建后将生成的目录打包
-flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
+# 在 macOS 上打包 Apple 平台
 tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
-tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
-
-# 在 macOS 上按上例设置 tag 后打包 Apple 平台
 tool/macos/package.sh "$tag" dist
 tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
+
+构建 Linux 桌面版时，请用 `tool/linux/pub_get.sh` 获取依赖。它会临时套用 Flutter 3.47.9 所需的五个依赖版本，校验后恢复共享锁文件。后续命令请保留 `--no-pub`。切换 SDK 后请重新获取依赖。Linux 窗口检查还需要 `xvfb`、`xauth`、`x11-utils`、`xdotool` 和 `dbus`。
+
+```sh
+tool/linux/pub_get.sh
+flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
+tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
+```
+
+在 Windows 上请保留 `--dart-define=TreeShakeIcons=true`，让 Flutter 3.44.8 仅打包应用实际使用的图标。打包脚本会在归档前从 Windows 构建目录和 Linux 打包临时目录中移除 media_kit 仅供 Web 使用的 HLS 脚本，并同步更新资源清单。
 
 去掉 `--split-per-abi` 可构建通用 APK。请保留每次构建对应的符号文件。签名、播放器源码和 Release 工作流输入组合见 [Android 构建说明](tool/android/README.md)。
 

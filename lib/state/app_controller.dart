@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
@@ -8,7 +9,14 @@ import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/core/rules/xpath_rule_engine.dart';
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
+import 'package:shiori/data/downloads/subscription_download.dart';
+import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/data/title_index.dart';
+import 'package:shiori/services/watch_network.dart';
+import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/storage/anilist_account.dart';
@@ -20,6 +28,9 @@ import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/state/anilist_session.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+export 'package:shiori/data/bangumi_bridge.dart'
+    show ViewingMode, TrackingService;
+
 class AppController extends ChangeNotifier {
   AppController({
     NineAnimeClient? client,
@@ -27,29 +38,68 @@ class AppController extends ChangeNotifier {
     XPathRuleEngine? ruleEngine,
     LocalShelfStore? store,
     AniListClient? anilist,
+    BangumiSession? bangumi,
+    TitleIndex? titleIndex,
+    PublicCatalogCache? catalogCache,
+    SourceLibrary? sources,
+    WatchNetwork? network,
     HlsDownloadManager? downloads,
     UpdateController? updates,
   }) : client = client ?? NineAnimeClient(),
-       resolver = resolver ?? StreamResolver(),
        ruleEngine = ruleEngine ?? XPathRuleEngine(),
        store = store ?? LocalShelfStore(),
+       _ownsDownloads = downloads == null,
+       sources = sources ?? SourceLibrary(),
+       network = network ?? WatchNetwork(),
+       bangumi = bangumi ?? BangumiSession(),
        anilist = anilist ?? AniListClient() {
+    this.resolver =
+        resolver ??
+        StreamResolver.forPlayback(
+          onStreamHosts: this.network.registerNineAnimeHosts,
+        );
+    catalog = BangumiCatalog(
+      this.bangumi.client,
+      index: titleIndex,
+      cache: catalogCache,
+    );
     this.anilist.onUnauthorized = _verifyAniListSession;
     // Progress is local to download and update controls. Rebuilding the entire
     // app for each segment also interrupts work on unrelated screens.
     this.downloads =
         downloads ??
-        HlsDownloadManager(resolver: this.resolver, store: this.store);
+        HlsDownloadManager(
+          resolver: resolver ?? this.resolver.forDownloads(),
+          store: this.store,
+          subscriptions: SubscriptionDownload(this.sources, this.network),
+        );
     this.updates = updates ?? UpdateController();
   }
 
   final NineAnimeClient client;
-  final StreamResolver resolver;
+  late final StreamResolver resolver;
   final XPathRuleEngine ruleEngine;
   final LocalShelfStore store;
   final AniListClient anilist;
+  final BangumiSession bangumi;
+  final SourceLibrary sources;
+  final WatchNetwork network;
+  late final BangumiCatalog catalog;
+  ViewingMode _viewingMode = ViewingMode.english;
+  TrackingService _englishTracker = TrackingService.aniList;
+  Map<String, int> _bangumiLinks = {};
+  late Future<void> _bindings = Future.value();
+  bool _disposed = false;
+
+  ViewingMode get viewingMode => _viewingMode;
+  TrackingService get englishTracker => _englishTracker;
+  bool get isMainland => _viewingMode == ViewingMode.mainland;
+  bool get useBangumi =>
+      isMainland || _englishTracker == TrackingService.bangumi;
+
   late final aniListSession = AniListSession(anilist);
   late final HlsDownloadManager downloads;
+  final bool _ownsDownloads;
   late final UpdateController updates;
 
   BotanicalPalette _palette = BotanicalPalette.defaultPalette;
@@ -128,16 +178,25 @@ class AppController extends ChangeNotifier {
     if (anilist.onUnauthorized == _verifyAniListSession) {
       anilist.onUnauthorized = null;
     }
+    _disposed = true;
+    if (_ownsDownloads) downloads.dispose();
+    sources.dispose();
+    catalog.dispose();
+    bangumi.dispose();
     updates.dispose();
     _accountRequest++;
     aniListSession.dispose();
     super.dispose();
   }
 
-  Future<void> bootstrap({bool fetchRemote = true}) async {
+  Future<void> bootstrap({
+    bool fetchRemote = true,
+    VoidCallback? onAppearanceRestored,
+  }) async {
     final builtIn = _builtInRule();
     await store.init();
 
+    final appearance = (_palette, _themeMode, _appLanguage);
     final pIdx = store.loadPaletteIndex();
     // A persisted zero is an explicit choice of Celadon.
     _palette =
@@ -148,7 +207,17 @@ class AppController extends ChangeNotifier {
     if (tIdx >= 0 && tIdx < ThemeMode.values.length) {
       _themeMode = ThemeMode.values[tIdx];
     }
+    final (mode, tracker) = store.loadMode();
+    _viewingMode = mode;
+    _englishTracker = tracker;
+    store.restoreNetwork(network);
+    _bangumiLinks = store.loadBangumiLinks();
     _appLanguage = store.loadAppLanguage();
+    // Update the launch surface without notifying library observers until
+    // the sources, accounts and downloads have also been restored.
+    if (appearance != (_palette, _themeMode, _appLanguage)) {
+      onAppearanceRestored?.call();
+    }
     _titleLanguage = store.loadTitleLanguage();
     _preferredAudio = store.loadPreferredAudio();
 
@@ -167,12 +236,16 @@ class AppController extends ChangeNotifier {
     _anilistAutoSync = store.loadAniListAutoSync();
     _anilistPublicUpdates = store.loadAniListPublicUpdates();
     _homeFeed = store.loadCachedHome();
-    await downloads.loadPersisted();
 
     _rules
       ..clear()
       ..add(await builtIn)
       ..addAll(store.loadCustomRules());
+    await Future.wait([
+      bangumi.bootstrap(fetchRemote: false),
+      sources.restore(legacyRules: _rules),
+      downloads.loadPersisted(),
+    ]);
     notifyListeners();
 
     if (fetchRemote) {
@@ -208,12 +281,27 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshHome() async {
+    if (useBangumi &&
+        bangumi.authenticated &&
+        bangumi.autoSync &&
+        !bangumi.syncing) {
+      unawaited(
+        bangumi.syncIfNeeded().catchError((Object _) {
+          /* Account page shows sync errors. */
+        }),
+      );
+    }
+    if (isMainland) {
+      if (!_appLanguage.isChinese) unawaited(catalog.prepareTitles());
+      return catalog.refresh();
+    }
     if (_homeLoading) return;
     _homeLoading = true;
     _homeError = null;
     notifyListeners();
     try {
       final feed = await client.fetchHome();
+      if (_disposed) return;
       // A challenge page or an incomplete response can parse as an empty feed.
       // Preserve the last usable home both in memory and on disk.
       if (feed.isEmpty) {
@@ -227,7 +315,7 @@ class AppController extends ChangeNotifier {
       _homeError = e.toString();
     } finally {
       _homeLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -248,6 +336,7 @@ class AppController extends ChangeNotifier {
   Future<void> setAppLanguage(AppLanguage value) async {
     if (_appLanguage == value) return;
     _appLanguage = value;
+    if (isMainland && !value.isChinese) unawaited(catalog.prepareTitles());
     notifyListeners();
     await store.saveAppLanguage(value);
   }
@@ -274,6 +363,173 @@ class AppController extends ChangeNotifier {
     _preferredSources[cleanSlug] = cleanKey;
     notifyListeners();
     await store.savePreferredSources(_preferredSources);
+  }
+
+  Future<void> clearPreferredSource(String slug) async {
+    if (_preferredSources.remove(slug.trim()) == null) return;
+    notifyListeners();
+    await store.savePreferredSources(_preferredSources);
+  }
+
+  Future<void> setViewingMode(
+    ViewingMode mode, {
+    TrackingService? tracker,
+  }) async {
+    final next = tracker ?? _englishTracker;
+    if (mode == _viewingMode && next == _englishTracker) return;
+    await store.saveMode(mode, next);
+    if (_disposed) return;
+    final changed = mode != _viewingMode;
+    _viewingMode = mode;
+    _englishTracker = next;
+    notifyListeners();
+    if (changed) {
+      unawaited(refreshHome());
+    } else if (useBangumi &&
+        bangumi.autoSync &&
+        bangumi.authenticated &&
+        !bangumi.syncing) {
+      unawaited(bangumi.syncIfNeeded().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> setNetwork(String address, Set<NetworkService> services) async {
+    final parsed = WatchNetwork.parse(address);
+    if (parsed == null) {
+      throw LocalizedArgumentError(
+        '请检查代理地址和端口',
+        'Check the proxy host and port.',
+      );
+    }
+    await store.saveNetwork(parsed, services);
+    if (_disposed) return;
+    network.configure(parsed, services);
+    notifyListeners();
+  }
+
+  int? bangumiSubjectFor(String slug) =>
+      bangumiIdFromSlug(slug) ?? _bangumiLinks[slug];
+
+  List<String> linkedEnglishShows(int id) => [
+    for (final entry in _bangumiLinks.entries)
+      if (entry.value == id &&
+          RegExp(r'^[A-Za-z0-9_-]{1,255}$').hasMatch(entry.key))
+        'https://9anime.ms/info/${entry.key}',
+  ];
+
+  Future<void> linkBangumi(String slug, int? id) {
+    final task = _bindings.then((_) async {
+      if (_disposed ||
+          slug.isEmpty ||
+          bangumiIdFromSlug(slug) != null ||
+          (id != null && id <= 0)) {
+        return;
+      }
+      final next = Map.of(_bangumiLinks);
+      if (id == null) {
+        next.remove(slug);
+      } else {
+        next[slug] = id;
+      }
+      await store.saveBangumiLinks(next);
+      if (_disposed) return;
+      _bangumiLinks = next;
+      notifyListeners();
+    });
+    _bindings = task.catchError((Object _) {});
+    return task;
+  }
+
+  Future<AnimeDetail> resolvePlaybackDetail(String infoUrl) async {
+    final id = bangumiIdFromUrl(infoUrl);
+    if (id == null) {
+      if (Uri.tryParse(infoUrl)?.isScheme('shiori') == true) {
+        throw LocalizedStateError('无效的剧集链接', 'Invalid episode link.');
+      }
+      return client.fetchDetail(infoUrl);
+    }
+    final slug = bangumiSlug(id);
+    final watch = bangumiWatch(infoUrl);
+    final progress = progressFor(slug);
+    final savedNumbers = <int>{
+      ...downloads.cachedEpisodesFor(slug, AudioTrack.sub),
+      if (watch != null) watch.number,
+      if (progress != null &&
+          bangumiWatch(progress.episodeWatchUrl)?.subject == id)
+        progress.episodeNumber,
+    };
+    // Resuming with a saved title and an episode number does not depend
+    // on the metadata server. Missing episode IDs remain local-only.
+    final cached = await catalog.cached(id);
+    var subject = cached?.subject ?? bangumi.entry(id)?.subject;
+    if (subject == null && progress != null && savedNumbers.isNotEmpty) {
+      subject = BangumiSubject(
+        id: id,
+        name: progress.jpTitle,
+        nameCn: progress.enTitle,
+        coverUrl: progress.posterUrl,
+      );
+    }
+    if (subject == null && savedNumbers.isNotEmpty) {
+      subject = (await catalog.index.find(bangumi: id))?.subject;
+    }
+    if (subject != null && subject.type == 2 && savedNumbers.isNotEmpty) {
+      return subject.playback(
+        cached?.episodes ?? const [],
+        sourceNumbers: savedNumbers,
+      );
+    }
+    final saved = cached != null && cached.episodes.isNotEmpty
+        ? cached
+        : await catalog.playbackInfo(id);
+    subject =
+        saved?.subject ??
+        subject ??
+        (await catalog.index.find(bangumi: id))?.subject;
+    if (subject == null || subject.type != 2) {
+      throw LocalizedStateError('番剧资料暂不可用', 'Title details are unavailable.');
+    }
+    return subject.playback(
+      saved?.episodes ?? const [],
+      sourceNumbers: savedNumbers,
+    );
+  }
+
+  /// Metadata matching is read-only. External sources must be linked by the
+  /// viewer before a playback checkpoint can update a Bangumi collection.
+  Future<bool> markBangumiPlayed(
+    String slug,
+    int episodeNumber,
+    String watchUrl,
+  ) async {
+    final id = bangumiSubjectFor(slug);
+    if (id == null ||
+        episodeNumber < 1 ||
+        (!useBangumi && bangumiIdFromSlug(slug) == null)) {
+      return false;
+    }
+    if (bangumiIdFromSlug(slug) != null &&
+        bangumiWatch(watchUrl)?.subject != id) {
+      return false;
+    }
+    final epoch = bangumi.epoch;
+    final episode = await catalog.exactEpisode(id, episodeNumber, watchUrl);
+    final subject =
+        catalog.memory(id)?.subject ??
+        bangumi.entry(id)?.subject ??
+        (await catalog.cached(id))?.subject;
+    if (_disposed ||
+        id != bangumiSubjectFor(slug) ||
+        epoch != bangumi.epoch ||
+        episode == null ||
+        subject == null ||
+        subject.type != 2 ||
+        (!useBangumi && bangumiIdFromSlug(slug) == null)) {
+      return false;
+    }
+    await bangumi.markWatched(subject, episode);
+    return epoch == bangumi.epoch &&
+        bangumi.episodeState(episode.id) == BangumiEpisodeState.watched;
   }
 
   Future<void> setAniListClientId(String clientId) async {
@@ -778,6 +1034,7 @@ class AppController extends ChangeNotifier {
     } else {
       _rules.add(rule);
     }
+    sources.updateLegacyRules(_rules);
     notifyListeners();
     await store.saveCustomRules(_rules);
   }
@@ -787,6 +1044,7 @@ class AppController extends ChangeNotifier {
     if (_activeRuleIndex >= _rules.length) {
       _activeRuleIndex = 0;
     }
+    sources.updateLegacyRules(_rules);
     notifyListeners();
     await store.saveCustomRules(_rules);
   }

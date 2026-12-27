@@ -25,7 +25,7 @@ Open the [latest stable release](https://github.com/SXP-Simon/shiori/releases/la
 
 - **Android 7.0 or later** — Choose `arm64-v8a.apk` for most phones, `armeabi-v7a.apk` for 32-bit ARM devices or `x86_64.apk` for 64-bit x86 devices and emulators. Choose `universal.apk` if unsure. Open the APK and allow installs from your browser or file manager if prompted. You can install over an earlier release. The app uses `.apk.gz` files for in-app updates.
 - **Windows x64** — Quit Shiori, extract all of `windows-x64.zip` to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it.
-- **Linux x64** — On a compatible Ubuntu or Debian desktop, download `linux-x64.deb`. In your download directory, run `sudo apt install ./Shiori-v0.0.5-linux-x64.deb` with the file name you downloaded. The package is built on Ubuntu 24.04. APT installs dependencies such as GTK 3, `libgles2` and `libmpv2`. Saving your AniList sign-in requires an unlocked system keyring such as GNOME Keyring.
+- **Linux x64** — On a compatible Ubuntu or Debian desktop, download `linux-x64.deb`. In your download directory, run `sudo apt install ./Shiori-v0.0.5-linux-x64.deb` with the file name you downloaded. The package is built on Ubuntu 24.04. APT installs dependencies such as GTK 3, `libgles2` and `libmpv2`. Saving your AniList or Bangumi sign-in requires an unlocked system keyring such as GNOME Keyring.
 - **macOS** — Choose `macos-arm64.zip` for Apple silicon (macOS 11+) or `macos-x64.zip` for Intel (10.15+). Quit Shiori, unzip the archive and move `Shiori.app` to Applications. These builds use ad hoc signatures and have no Apple notarization. If macOS blocks the first launch, verify the source and checksum before choosing **System Settings → Privacy & Security → Open Anyway**, if available. After an upgrade, macOS may ask for access to existing app data.
 - **iOS and iPadOS 13 or later** — Download `ios-unsigned.ipa` and follow the [iOS installation guide](docs/ios.md) to sign and install it with your Apple Account. Free signing usually needs renewal every seven days. The guide covers AltStore Classic, Xcode and xtool.
 
@@ -46,12 +46,39 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 
 </details>
 
+## Choose a viewing mode
+
+Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads. Both modes are available in the [Bangumi preview](https://github.com/SXP-Simon/shiori/releases/tag/v0.0.6-pre.3).
+
+| Mode | Find and play | Track |
+| --- | --- | --- |
+| English catalog | Browse 9anime and choose original or dubbed audio | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
+| Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
+
+For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
+
+[Learn about sources, sync, recommendations and network settings](docs/bangumi.md)
+
+<details>
+<summary>Mainland / Bangumi mode in Simplified Chinese (Coral Rose)</summary>
+
+These sample lineups illustrate the layout. Today's schedule and recommendations change over time.
+
+![Shiori on desktop in Mainland / Bangumi mode with Simplified Chinese UI and Coral Rose theme](docs/preview/bangumi-desktop-rose-zh.png)
+
+| Home | Airing calendar | Settings |
+| :---: | :---: | :---: |
+| ![Mainland mode home in Simplified Chinese](docs/preview/bangumi-home-rose-zh.png) | ![Bangumi weekly airing schedule in Simplified Chinese](docs/preview/bangumi-calendar-rose-zh.png) | ![Preferences showing Mainland mode, Bangumi and aggregated sources](docs/preview/bangumi-settings-rose-zh.png) |
+
+</details>
+
 ## Watching in Shiori
 
 - **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
-- **Keep your place.** Save shows to your library and resume from your watch history. Shiori remembers the playback source you chose for each series.
-- **Watch offline.** Select episodes and an audio track on the series page. Manage supported downloads under **Library → Offline**.
-- **Control playback.** Choose a route under **Playback source**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections display placeholders while they load.
+- **Search by image.** Tap the image icon in the search bar and choose a screenshot or paste a public image link. Shiori sends the processed image to [trace.moe](https://trace.moe/) only when you tap **Find matches**. Tap a frame to compare it with your screenshot, or open a match in Bangumi or AniList.
+- **Keep your place.** Save shows to your library and resume from your watch history. Tap the pin beside an available source to prefer it for that series.
+- **Watch offline.** Choose **Download episodes** on a show’s page to queue several episodes. In the player, **Download** preselects the current episode and audio. Open **Library → Offline** to play saved episodes or pause, resume and retry downloads by show.
+- **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touch layouts, drag or double-tap to seek and hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
 - **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
 
@@ -103,11 +130,12 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 
 When changing AniList requests, run the [API compatibility checks](tool/anilist/README.md). Validate mock operations against the official GraphQL schema locally and check public reads separately.
 
-Use Flutter 3.44.8 and the toolchain for your target. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
+Build the Linux desktop app with Flutter 3.47.9 for its [X11 window resize fix](https://github.com/flutter/flutter/pull/187626). Use Flutter 3.44.8 on the other platforms. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
 
 For CI-equivalent Android packages, [build the three Android players](tool/android/README.md#android-播放器构建) and set the Gradle environment variables first. A build with the default media_kit player omits Shiori’s Android EGL and HLS patches.
 
 ```sh
+# Android, Windows, macOS and iOS with Flutter 3.44.8
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
@@ -115,18 +143,26 @@ flutter test --no-pub
 # Android, one standalone APK per ABI
 flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
-# Windows
-flutter build windows --release --no-pub
+# Windows, then package the generated bundle with PowerShell 7
+flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
+pwsh -File tool/package_windows.ps1 -Bundle build/windows/x64/runner/Release -Destination Shiori-windows-x64.zip
 
-# Linux, then package the generated bundle
-flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
+# Apple builds on macOS
 tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
-tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
-
-# On macOS, set tag as above before packaging the Apple builds
 tool/macos/package.sh "$tag" dist
 tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
+
+For Linux desktop, run `tool/linux/pub_get.sh` in place of `flutter pub get`. It applies the five pins required by Flutter 3.47.9, checks the lock and restores the shared file. Keep `--no-pub` on subsequent commands. Run the dependency step again when changing SDKs. The Linux window check uses `xvfb`, `xauth`, `x11-utils`, `xdotool` and `dbus`.
+
+```sh
+tool/linux/pub_get.sh
+flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
+tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
+```
+
+On Windows, keep `--dart-define=TreeShakeIcons=true` so Flutter 3.44.8 includes just the icons used by the app. The packaging scripts remove media_kit’s web-only HLS script from the Windows release bundle and the Linux staging copy, updating each asset manifest before archiving.
 
 Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
 

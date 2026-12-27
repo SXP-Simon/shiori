@@ -1,7 +1,7 @@
 name: shiori
-description: Shiori (栞) — Art Nouveau third-party cross-platform client for 9anime.ms.
+description: Shiori (栞) — Local-first anime watching and tracking with Bangumi and AniList.
 publish_to: 'none'
-version: 0.0.5+8
+version: 0.0.6-pre.3+11
 
 environment:
   sdk: ^3.10.0
@@ -13,6 +13,13 @@ dependencies:
     sdk: flutter
   crypto: ^3.0.6
   dio: ^5.7.0
+  # Use the official file_selector implementations where they return paths.
+  # Android streams the selected document with a byte limit before Dart.
+  file_selector_platform_interface: ^2.7.0
+  file_selector_ios: ^0.5.3
+  file_selector_linux: ^0.9.4
+  file_selector_macos: ^0.9.5
+  file_selector_windows: ^0.9.3
   html: ^0.15.5
   intl: ^0.20.2
   markdown: ^7.3.1
@@ -38,11 +45,12 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: a36c38731498e71ca35668391a95f8a2ddda0ee2
+      ref: e76d0e1accecce2d4d3bdd4fd26f4414abd6b2b1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  archive: ^4.8.0
   flutter_lints: ^6.0.0
   standard_message_codec: ^0.0.1+4
 
@@ -53,6 +61,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/rules/9anime_ms.json
+    - assets/catalog/bangumi.tsv.gz
   fonts:
     - family: ShioriIcons
       fonts:

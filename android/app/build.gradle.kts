@@ -146,10 +146,18 @@ val supportsPackedRelocations = (android.defaultConfig.minSdk ?: 1) >= 23
 tasks.withType<Copy>().configureEach {
     if (name == "copyFlutterAssetsRelease") {
         inputs.file(filterAssets)
+        inputs.file(zipalign)
         doLast {
             val assets = destinationDir.resolve("flutter_assets")
             releaseTools.processes.exec {
-                commandLine(dart, filterAssets, assets)
+                commandLine(
+                    dart,
+                    filterAssets,
+                    assets,
+                    "--omit-display-italic",
+                    "--zipalign",
+                    zipalign.get().asFile,
+                )
             }
         }
     }

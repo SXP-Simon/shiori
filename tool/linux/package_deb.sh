@@ -45,6 +45,12 @@ install -d "$app" "$pkg/DEBIAN" "$pkg/usr/bin" \
   "$pkg/usr/share/applications" "$pkg/usr/share/doc/shiori" \
   "$pkg/usr/share/icons/hicolor/256x256/apps"
 cp -a "$bundle/." "$app/"
+# cp -a preserves links. Keep the filter's writes inside this staging copy.
+if [[ -n $(find "$app/data" -type l -print -quit) ]]; then
+  echo "Unexpected link in the Flutter data directory." >&2
+  exit 1
+fi
+dart "$repo/tool/android/filter_assets.dart" "$app/data/flutter_assets"
 ln -s ../lib/shiori/shiori "$pkg/usr/bin/shiori"
 install -m 644 "$repo/linux/resources/$desktop_id.desktop" "$pkg/usr/share/applications/"
 install -m 644 "$repo/linux/resources/$desktop_id.png" "$pkg/usr/share/icons/hicolor/256x256/apps/"

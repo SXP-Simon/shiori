@@ -85,7 +85,8 @@ class AppDelegate: FlutterAppDelegate {
 
   override func application(_ application: NSApplication, open urls: [URL]) {
     for url in urls {
-      guard url.scheme?.lowercased() == "shiori", url.host?.lowercased() == "anilist",
+      guard url.scheme?.lowercased() == "shiori",
+        let host = url.host?.lowercased(), host == "anilist" || host == "bangumi",
         url.user == nil, url.password == nil, url.port == nil
       else {
         super.application(application, open: [url])

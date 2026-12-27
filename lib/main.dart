@@ -1,11 +1,14 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show HttpOverrides, Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
@@ -13,14 +16,23 @@ import 'package:shiori/ui/widgets/startup_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 void main(List<String> arguments) {
+  final network = WatchNetwork();
+  HttpOverrides.global = network;
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 << 20;
   unawaited(_configureSystemBars());
   final link = arguments
-      .where((arg) => AniListLink.parse(arg) != null)
+      .where(
+        (arg) =>
+            BangumiLink.parse(arg) != null || AniListLink.parse(arg) != null,
+      )
       .firstOrNull;
   runApp(
-    ShioriApp(controller: AppController(), initialLink: link, initialize: true),
+    ShioriApp(
+      controller: AppController(network: network),
+      initialLink: link,
+      initialize: true,
+    ),
   );
 }
 
@@ -54,8 +66,10 @@ class ShioriApp extends StatefulWidget {
 }
 
 class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
+  final _navigator = GlobalKey<NavigatorState>();
   final _phase = ValueNotifier(_StartupPhase.loading);
   BotanicalPalette? _palette;
+  Brightness? _brightness;
   bool _restored = false;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
@@ -89,7 +103,12 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     _phase.value = _StartupPhase.loading;
     final controller = widget.controller;
     try {
-      await controller.bootstrap(fetchRemote: false);
+      await controller.bootstrap(
+        fetchRemote: false,
+        onAppearanceRestored: () {
+          if (mounted) setState(() {});
+        },
+      );
     } catch (_) {
       if (mounted) _phase.value = _StartupPhase.failed;
       return;
@@ -110,6 +129,25 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     RouteInformation routeInformation,
   ) async {
     final uri = routeInformation.uri;
+    // /character/:id and /user/:id are valid on both sites. Preserve the
+    // original authority until the route has been assigned to its tracker.
+    if (isBangumiOrigin(uri)) {
+      final raw = uri.toString();
+      if (BangumiLink.parse(raw) != null) {
+        void open() {
+          if (mounted) _navigator.currentState?.pushNamed<void>(raw);
+        }
+
+        if (_navigator.currentState != null) {
+          open();
+        } else {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            open();
+          });
+        }
+      }
+      return true;
+    }
     return (uri.hasScheme || uri.hasAuthority) && !isAniListOrigin(uri);
   }
 
@@ -152,11 +190,21 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           _lightTheme = buildNouveauTheme(controller.palette, Brightness.light);
           _darkTheme = buildNouveauTheme(controller.palette, Brightness.dark);
         }
-        // Restore a saved palette directly, without animating through the
-        // first-run accent. Later theme changes keep their usual transition.
-        final restoring = widget.initialize && !_restored;
+        // Interpolating paper and ink through the same grey makes text vanish
+        // halfway through a day/night change. Only animate within one mode.
+        final brightness = switch (controller.themeMode) {
+          ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+          ThemeMode.light => Brightness.light,
+          ThemeMode.dark => Brightness.dark,
+        };
+        final animate =
+            _brightness == brightness &&
+            !(widget.initialize && !_restored) &&
+            !MediaQuery.disableAnimationsOf(context);
+        _brightness = brightness;
         if (_phase.value == _StartupPhase.ready) _restored = true;
         return MaterialApp(
+          navigatorKey: _navigator,
           title: 'Shiori',
           locale: controller.appLanguage.locale,
           supportedLocales: AppLanguage.supportedLocales,
@@ -165,20 +213,13 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           theme: _lightTheme,
           darkTheme: _darkTheme,
           themeMode: controller.themeMode,
-          themeAnimationDuration: restoring
-              ? Duration.zero
-              : NouveauMotion.organic,
+          themeAnimationDuration: animate
+              ? NouveauMotion.organic
+              : Duration.zero,
           themeAnimationCurve: NouveauMotion.ease,
           builder: (context, child) {
-            final dark = Theme.of(context).brightness == Brightness.dark;
-            final bars = dark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark;
             return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: bars.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: Colors.transparent,
-              ),
+              value: nouveauSystemBars(Theme.of(context).brightness),
               child: child!,
             );
           },
@@ -188,12 +229,18 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           // for subsequent Android intents. Keep Home below the first link.
           onGenerateInitialRoutes: (name) {
             final link = AniListLink.parse(name, relative: true);
+            final bgm = BangumiLink.parse(name, relative: true);
             return [
               MaterialPageRoute<void>(
                 settings: const RouteSettings(name: '/'),
                 builder: home,
               ),
-              if (link != null)
+              if (bgm != null)
+                MaterialPageRoute<void>(
+                  settings: RouteSettings(name: name),
+                  builder: _page((_) => bangumiPage(controller, bgm)),
+                )
+              else if (link != null)
                 MaterialPageRoute<void>(
                   settings: RouteSettings(name: name),
                   builder: _page((_) => aniListLinkPage(controller, link)),
@@ -201,6 +248,13 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
             ];
           },
           onGenerateRoute: (settings) {
+            final bgm = BangumiLink.parse(settings.name ?? '', relative: true);
+            if (bgm != null) {
+              return MaterialPageRoute<void>(
+                settings: settings,
+                builder: _page((_) => bangumiPage(controller, bgm)),
+              );
+            }
             final link = AniListLink.parse(settings.name ?? '', relative: true);
             return MaterialPageRoute<void>(
               settings: settings,

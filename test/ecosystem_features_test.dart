@@ -231,7 +231,7 @@ https://cdn.example.com/hls/high/part2.ts
       );
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.text('离线缓存'), findsOneWidget);
+      expect(find.text('选集缓存'), findsOneWidget);
       expect(find.text('分享'), findsOneWidget);
 
       await tester.scrollUntilVisible(

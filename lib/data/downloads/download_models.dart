@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/models/anime_models.dart';
 
 enum DownloadStatus {
@@ -9,6 +10,7 @@ enum DownloadStatus {
   completed,
   failed,
   canceled,
+  paused,
 }
 
 class CachedSubtitle {
@@ -42,6 +44,7 @@ class DownloadTaskRecord {
     required this.infoUrl,
     required this.enTitle,
     required this.jpTitle,
+    this.sourceAliases = const [],
     required this.posterUrl,
     this.backdropUrl = '',
     required this.episodeNumber,
@@ -49,6 +52,7 @@ class DownloadTaskRecord {
     required this.watchUrl,
     required this.audio,
     required this.status,
+    this.fromSubscription = false,
     this.progress = 0,
     this.downloadedSegments = 0,
     this.totalSegments = 0,
@@ -69,6 +73,10 @@ class DownloadTaskRecord {
   final String infoUrl;
   final String enTitle;
   final String jpTitle;
+
+  /// The same ordered, public title variants used for automatic playback.
+  /// Older downloads have only the two display titles.
+  final List<String> sourceAliases;
   final String posterUrl;
   final String backdropUrl;
   final int episodeNumber;
@@ -76,6 +84,10 @@ class DownloadTaskRecord {
   final String watchUrl;
   final AudioTrack audio;
   final DownloadStatus status;
+
+  /// Keep in-stream track selection available for subscription downloads in
+  /// either catalogue, even when the site has since been removed.
+  final bool fromSubscription;
   final double progress;
   final int downloadedSegments;
   final int totalSegments;
@@ -92,8 +104,12 @@ class DownloadTaskRecord {
       status == DownloadStatus.resolving ||
       status == DownloadStatus.downloading;
 
+  bool get isPaused => status == DownloadStatus.paused;
+
   bool get isCompleted =>
       status == DownloadStatus.completed && localPlaylistPath.isNotEmpty;
+
+  bool matchesWatchUrl(String? url) => compatibleEpisodeUrls(watchUrl, url);
 
   String titleFor(TitleLanguage lang) =>
       lang == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
@@ -109,6 +125,7 @@ class DownloadTaskRecord {
 
   DownloadTaskRecord copyWith({
     DownloadStatus? status,
+    bool? fromSubscription,
     double? progress,
     int? downloadedSegments,
     int? totalSegments,
@@ -124,6 +141,7 @@ class DownloadTaskRecord {
     infoUrl: infoUrl,
     enTitle: enTitle,
     jpTitle: jpTitle,
+    sourceAliases: sourceAliases,
     posterUrl: posterUrl,
     backdropUrl: backdropUrl,
     episodeNumber: episodeNumber,
@@ -131,6 +149,7 @@ class DownloadTaskRecord {
     watchUrl: watchUrl,
     audio: audio,
     status: status ?? this.status,
+    fromSubscription: fromSubscription ?? this.fromSubscription,
     progress: progress ?? this.progress,
     downloadedSegments: downloadedSegments ?? this.downloadedSegments,
     totalSegments: totalSegments ?? this.totalSegments,
@@ -149,6 +168,7 @@ class DownloadTaskRecord {
     'infoUrl': infoUrl,
     'enTitle': enTitle,
     'jpTitle': jpTitle,
+    if (sourceAliases.isNotEmpty) 'sourceAliases': sourceAliases,
     'posterUrl': posterUrl,
     'backdropUrl': backdropUrl,
     'episodeNumber': episodeNumber,
@@ -156,6 +176,7 @@ class DownloadTaskRecord {
     'watchUrl': watchUrl,
     'audio': audio.name,
     'status': status.name,
+    if (fromSubscription) 'fromSubscription': true,
     'progress': progress,
     'downloadedSegments': downloadedSegments,
     'totalSegments': totalSegments,
@@ -175,6 +196,7 @@ class DownloadTaskRecord {
       orElse: () => DownloadStatus.failed,
     );
     final rawSubs = json['subtitles'];
+    final aliases = json['sourceAliases'];
     final subs = rawSubs is List
         ? rawSubs
               .whereType<Map>()
@@ -188,6 +210,9 @@ class DownloadTaskRecord {
       infoUrl: (json['infoUrl'] ?? '').toString(),
       enTitle: (json['enTitle'] ?? '').toString(),
       jpTitle: (json['jpTitle'] ?? '').toString(),
+      sourceAliases: aliases is List
+          ? List.unmodifiable(aliases.whereType<String>().take(5))
+          : const [],
       posterUrl: (json['posterUrl'] ?? '').toString(),
       backdropUrl: (json['backdropUrl'] ?? '').toString(),
       episodeNumber: (json['episodeNumber'] is int)
@@ -197,6 +222,7 @@ class DownloadTaskRecord {
       watchUrl: (json['watchUrl'] ?? '').toString(),
       audio: json['audio'] == 'dub' ? AudioTrack.dub : AudioTrack.sub,
       status: parsedStatus,
+      fromSubscription: json['fromSubscription'] == true,
       progress: (json['progress'] is num)
           ? (json['progress'] as num).toDouble()
           : 0,

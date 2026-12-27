@@ -328,7 +328,10 @@ class AniListFavouriteButton extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
                 color: selected
-                    ? scheme.errorContainer.withValues(alpha: .55)
+                    ? Color.alphaBlend(
+                        color.withValues(alpha: .12),
+                        scheme.surface,
+                      )
                     : scheme.surfaceContainerHigh,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(
@@ -349,9 +352,7 @@ class AniListFavouriteButton extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: selected
-                            ? scheme.onErrorContainer
-                            : scheme.onSurface,
+                        color: selected ? color : scheme.onSurface,
                       ),
                     ),
                   ),

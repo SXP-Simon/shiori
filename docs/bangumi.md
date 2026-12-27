@@ -1,0 +1,132 @@
+# Tracking with Bangumi in Shiori
+
+[简体中文](bangumi.zh-CN.md) · [Back to the guide](../README.md)
+
+## Choose a catalog
+
+Tap **Shiori ▾** on Home or in the desktop sidebar, or open **Settings → Watching & ecosystem → Viewing mode**.
+
+- **English catalog** keeps the 9anime feed, search and choice of original or dubbed audio. Use AniList by default or choose Bangumi. On the series page, select **Link to Bangumi** and compare the season and episode order before confirming. You can change or remove a match.
+- **Mainland** uses the Bangumi catalog, schedule and collection. Keep a list on this device without signing in. Choose **Add playback sources** to set up playback, then **Use this mode**. Browsing, tracking and playback of saved episodes work without subscriptions.
+
+Switching preserves accounts, bookmarks, watch history, downloads and your tracker choice for the English catalog. Cross-references help you find a title. Switching trackers never copies a collection between services.
+
+## Find a title
+
+When Bangumi is your tracker, open **Settings → Watching & ecosystem → Bangumi**. Bangumi provides title details, episode numbers and community recommendations. The bundled `bangumi-data` index helps match titles and lists official services. Playback comes from your downloads or a separate source.
+
+- Swipe the featured poster on Home or use the arrows on wide screens. Tap the poster for details, or the bookmark icon to save the title on this device. Shiori uses Bangumi's cover artwork and shows today's schedule when trending picks are unavailable.
+- Open **Up next** from **Watching** on Home or **Bangumi → Library**. It starts with shows and episodes already on this device. **Check this page** looks up at most ten shows on Bangumi. Private shows require a separate opt-in each visit. The count includes unmarked main episodes with a known broadcast date before today in Japan. Today's schedule appears separately. This view does not schedule background alerts.
+- Check the weekly schedule in Japan time and filter by your collection. Tap the clock to compare Beijing and Japan times when the local schedule agrees with the weekday. The listed broadcast date can differ from a source’s availability.
+- Open **Bangumi → Explore** to search by title, number (for example `#400602`), tag, year or rating. Browse anime, books, music, games, live action, characters, people and users. Enter `@username` to visit a profile. Numeric IDs work for people without a username.
+- Paste public links on `bgm.tv`, `bangumi.tv` or `chii.in` for titles, episodes, people, characters, profiles, groups, topics, blogs and indexes. On Android you can also share a link with Shiori. Links containing credentials are excluded from search.
+- Use **Episodes** for specials, episode details, discussions and individual or bulk progress edits. **Fans also liked** uses Bangumi’s community picks. If there are no matches, Shiori looks for two shared public tags first, then tries one if needed. Tap the arrow beside **Also tagged** to explore with the same filters. Related works such as sequels, prequels and adaptations appear separately.
+- Open **Episode discussion** in the player or on an episode page. When a season is available, use the arrows to browse discussions or tap the episode number for main episodes and specials. Tap **In player** to return to the current episode's discussion. This leaves playback and watch marks unchanged.
+- Choose **Edit history** under **More details** for a title, character or person, or on an episode page. Tap an edit for its archived name, description and wiki text. Some edits to related items have only a summary.
+- In **For you**, select up to three shows you are watching or have finished. Tap **Find recommendations** to look up public suggestions by title ID or tag. Shiori ranks matches locally and excludes titles already loaded in your collection. If there are no suggestions left, Shiori can look up the selected title’s public tags to find more. Ratings below 6 are excluded from the selection. Private account entries require a separate opt-in each visit. Personal ratings, comments and the full list are never sent with recommendation requests.
+- Official service links come from a local index. Availability depends on region and viewing rights. Choose **Find English sources** to look up the same season in the English catalog.
+
+### Search by image
+
+In either catalog, tap the image icon at the left of the anime search bar. On narrow screens, clear the text first if you see a clear button instead. Choose a JPG, PNG or still WebP screenshot up to 12 MB and about 16 megapixels. Keep the original aspect ratio and avoid large captions or watermarks. You can ask the service to trim black borders.
+
+- Selecting a file prepares a local preview. For an image link, **Load preview** contacts the image host. Use a direct, public HTTPS link that needs no login or redirect. If the host is unreachable, try a local file.
+- Check the preview for private details. Only **Find matches** sends the re-encoded image to [trace.moe](https://trace.moe/). Shiori omits the original link, file name, photo metadata and tracker accounts. The service limits requests, so retries are manual.
+- Matches can be wrong, especially below 90% similarity. Tap a thumbnail to compare frames before the preview expires. **Bangumi** checks the bundled index first and searches by title if the IDs are inconclusive. **AniList** opens the entry. The English catalog also offers **Find streams**. Searching never starts playback or changes your collection or watch history.
+
+## Add trusted sources
+
+1. Open **Settings → Watching & ecosystem → Playback sources**. The list starts empty. Both modes share it. In the English catalog, subscriptions are available for original audio (SUB) only. Switch from DUB to SUB manually to use them.
+2. Choose **Browse KazumiRules** for [Predidit/KazumiRules](https://github.com/Predidit/KazumiRules). **Browse via jsDelivr** opens a mirror that may lag behind. **Browse Animeko sources** reads the [animeko-subs](https://github.com/creamycake-anime/animeko-subs) feed at `sub.creamycake.org/v1/css1.json`. Shiori searches enabled sites from your device without an Animeko account or central playback server.
+3. Alternatively, **Paste URL or JSON** accepts a public HTTPS catalog, a GitHub repository with an `index.json`, a single rule, an array of rules or a compatible Animeko `mediaSources` export. **Choose existing rules** copies your custom rules when available. Never paste passwords, tokens, cookies or private links.
+4. Review each domain, select only trusted sites you have permission to use and tap **Add and enable**. Updates that introduce a new domain require separate confirmation. Tap an enabled site to reorder it, remove it or **Check search and episodes**. You can disable a site with its switch.
+5. Select a search result and tap **Check link** to try the first available episode. This checks static link resolution only. A site can change or restrict access, and finding a link does not guarantee playback.
+
+Shiori reads common Kazumi XPath, API and hybrid rules and a subset of Animeko `web-selector` (CSS or JSONPath) and `json-api` rules. It skips unsupported rules. Subscription playback does not handle torrents, DRM, XML DASH manifests, sign-in or verification challenges.
+
+### What enabling a source allows
+
+Shiori reads rules as data and first looks for links in public HTTPS responses. Enabled sites can receive title searches and episode requests, even when another site ends up playing the episode. Sites and media hosts can see your network address. Shiori does not send your Bangumi or AniList tokens to them.
+
+Playing from an enabled source may **run the site's JavaScript** on Android, iOS or macOS. If the static check finds no usable link on an eligible episode page, Shiori can open that page on a reviewed domain in a hidden system WebView for up to **8 seconds**. It looks for media links without clicking or pressing play. It restricts navigation away from the page, rejects device permission requests and closes the page on cancellation or timeout. Access denials, rate limits and detected verification challenges do not trigger this step.
+
+The page may request third-party resources and use existing first-party cookies in the app’s WebView. Android disables third-party cookies for this view. Apple platforms follow WebKit policy. Closing the page leaves shared cookies intact. Subscription playback on Windows and Linux uses static resolution only. The same applies to `json-api` rules, **Check link** and offline downloads on every platform. A stream found through a dynamic page may be unavailable for download.
+
+### Automatic selection
+
+- On the title page, **Check episodes** looks up episode numbers from enabled sources. For a different title or split season, use **Match title** there or **Playback sources → Match titles** in the player. Check the season and numbering before tapping **Use this title**. Only exact matches to main episodes can sync automatically.
+- Open **Playback sources** and tap a row to switch or retry immediately. Tap the pin (**Prefer for this title**) to save a preference when available. **Clear preference** removes the pin. **Recheck sources** clears temporary failures and restarts selection at your current position, keeping the pin.
+- Shiori tries the local download first, then your pinned source, the last source that worked in this session for the same title and audio, then other available options. About five seconds of advancing playback confirms a source. Pauses, buffering and seek jumps do not count. If A and B fail and C plays, Shiori can try C first next time without changing your subscription order. See [Animeko #3645](https://github.com/open-ani/animeko/issues/3645).
+- Choosing the next episode and **Autoplay next episode** share this memory. Mainland mode stops at a gap in the episode list. Pick a later episode manually. A stable network interface change can let failed sources retry on the next episode or audio switch. If a Wi-Fi or proxy change goes unnoticed, use **Recheck sources**.
+- Both modes check for video and playback progress. Once the player opens, a native stream gets about 6 seconds without new data, an alternate address 5 seconds, and an observable web player 8 seconds. During playback, a stall with no new data gets about 8 seconds. A growing buffer can extend the wait to about 12 seconds without playback progress. Searching, resolving and connecting take additional time. A timeout skips that resource for this episode only. The timer stops while paused or in the background.
+- Shiori tries to resume the same episode at the same time when changing sources. Intro lengths can differ. A timestamp past or very close to the new ending can cause a restart. Other episodes keep their own progress.
+- In the 9anime AniSrc web player on Android, tap the original fullscreen button at the bottom right of the video to enter or leave fullscreen. You can also press Back to leave fullscreen. Choose **Use direct HLS** to return to Shiori’s player controls.
+
+### Native player controls
+
+Tap the video to show the controls. On supported phones, drag horizontally to seek, swipe vertically on the left for brightness or on the right for volume, and hold to play at 2×. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
+
+Use **Take screenshot** to preview, save or share a PNG. When a subtitle is active, choose **Original** or **With subtitles**. Text already burned into the video remains in both.
+
+### Download episodes
+
+Choose **Download episodes** on the show's page. Pick episodes across ranges or **Select all available**. The English catalog saves SUB and DUB separately. Check your selection after changing audio. In the player, **Download** preselects the current episode. Where applicable, shortcuts select just that episode or all available episodes from there onward. Confirm to queue the selection. Saved, queued, active and paused episodes are skipped.
+
+Tap an existing task for progress and controls. **Library → Offline** groups downloads by show and lists episodes directly if there is only one show. Tap the play icon to watch, or open a group to manage several episodes. While Shiori is running, resuming can reuse complete segments from unencrypted on-demand HLS if the source and playlist still match. After restarting the app or changing the source or playlist, downloads may start over.
+
+## Local records and optional sync
+
+Open **Bangumi → Account** to connect a [personal token](https://next.bgm.tv/demo/access-token). Shiori sends it only to `api.bgm.tv` and uses the system credential store. Linux needs an unlocked keyring. Keep your token out of search, subscriptions, screenshots and bug reports.
+
+- Edit collection status, ratings, tags, short reviews and privacy. Guest entries are separate from each account. **Import local titles** skips existing cloud entries and imports privately by default.
+- Episode changes sync by Bangumi episode ID. Once playback is confirmed and progress reaches 80%, a matched main episode can be marked watched automatically. Signed-in playback updates only existing collection entries. Mark specials, conflicting numbers and unmatched episodes manually. If an older cloud title was unavailable offline, you may need to mark it manually after reconnecting.
+- Resume times, playback preferences, bookmarks and downloads stay on this device. The detail page suggests the next episode at 95% progress. Local playback history remains visible across account changes.
+- Offline edits and changes made with auto-sync paused stay on this device. Choose **Sync now** to retry. Review local and remote values before resolving a conflict. If a token expires, reconnect the same account. Clearing its cache on disconnect also discards pending changes.
+- `write:collection` covers collection, episode, person and index favorites. Use `write:indices` to create and edit your own public indexes or add, reorder and remove entries. Review changes before saving and avoid editing the same index on two devices at once. If a request was interrupted and the result is unknown, check the official site first. Use the site to clear an existing index description.
+- Open **Bangumi → Account → Public groups** or paste a link like `bgm.tv/group/dev` in Explore. Tap an avatar for a profile’s public timeline, collection, favorites, indexes, blog posts, friends and groups. You can also read episode comments, discussions and public replies. To avoid showing outdated or private activity, timeline collection and progress events must match the latest 60 public entries.
+- Use the website for profile edits, friend management, posting replies, notifications, removing people and characters from favorites and removing a title from your remote list. Some community pages depend on anonymous access to Bangumi’s web API and may change.
+
+## Working with a limited connection
+
+Open **Settings → Playback & system → Connections**. Tap one service or **Test all**. Checks make anonymous public requests only when you ask. Catalog checks cover the directory itself. Test individual sites under **Playback sources**.
+
+| Check | Public request |
+| --- | --- |
+| Bangumi API | Title details at `api.bgm.tv` |
+| Recommendations | Community recommendations at `next.bgm.tv` |
+| Animeko catalog | Subscription list at `sub.creamycake.org` |
+| Kazumi catalog | KazumiRules index at `raw.githubusercontent.com` |
+| AniList | Title query at `graphql.anilist.co` |
+| 9anime | Home page at `9anime.ms` |
+
+- If `api.bgm.tv` times out or has an outage, Shiori can read compatible public schedules, searches, titles, episodes, cast and related works anonymously from `next.bgm.tv`. After a successful switch it prefers that endpoint for one minute. If the web profile service is down, basic profile details may still be available without public counts. Access denials, rate limits and certificate errors do not trigger a switch. Account sync, writes and filters without an equivalent use `api.bgm.tv`.
+- **Offline catalog** searches indexed Simplified Chinese, Traditional Chinese, Japanese and English titles. Shiori also caches some public details and episode lists. Aliases and recent schedule changes may be missing. The index contains no video.
+- Subscription downloads support eligible on-demand HLS and separate WebVTT subtitles. Live streams and some multi-track or byte-range playlists cannot be saved in full. Downloaded episodes still play after you disable a source. For online subscription playback, a temporary service passes checked media requests to the player over the device’s loopback address, inaccessible from the local network.
+- To use a trusted HTTP CONNECT proxy, enter `host:port` without credentials, choose Bangumi, AniList or 9anime (including native playback and downloads), then tap **Test without saving**. Clear the address to restore defaults. Certificate checks stay enabled. The proxy can see destination domains. Browsers, web players and third-party subscriptions use their own network settings. Shiori includes no public proxy and cannot guarantee access from a particular network.
+
+## Data and reproducibility
+
+The bundled offline index is derived from [bangumi-data](https://github.com/bangumi-data/bangumi-data) under CC BY 4.0. See [NOTICES](../NOTICES) for credit and modifications. Building the app and opening it for the first time require no separate catalog download. Maintainers can verify the snapshot with Python 3.11 or later.
+
+```sh
+python3 tool/bangumi/build_index.py --verify
+```
+
+The gzipped TSV stores one field per line. Each column represents one title, in the original order. When refreshing the snapshot, install Zopfli and run `python3 tool/bangumi/build_index.py --zopfli` to reproduce the compact file in this repository. Omitting the flag uses Python’s gzip encoder. Both produce identical uncompressed data. App builds and verification do not need Zopfli.
+
+The script verifies the pinned npm archive digest and reads only the data file. Omit `--verify` to regenerate the index, or use `--archive FILE` with a local copy of the pinned package.
+
+The Bangumi tests use fixtures by default. A full `flutter test` also runs the existing [9anime integration tests](../test/engine_live_test.dart), which need a working connection. To check just the Bangumi integration offline and compare locally generated HLS frames with FFmpeg installed, run the following from the project root.
+
+```sh
+flutter test test/bgm_*_test.dart test/bangumi_*_test.dart test/theater_aggregation_test.dart
+flutter test --dart-define=SHIORI_HLS_FFMPEG=true test/subscription_download_test.dart
+```
+
+The optional checks below read public data without a token. They report service reachability, validate Bangumi responses, and check the public KazumiRules directory. Directory checks parse rules without starting a video.
+
+```sh
+flutter test -r expanded test/bgm_connectivity_check.dart
+SHIORI_BANGUMI_PUBLIC_READS=1 flutter test test/bangumi_client_test.dart
+flutter test --dart-define=SHIORI_RULE_INDEX=https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json test/sources/directory_live_check.dart
+```

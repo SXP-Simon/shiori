@@ -41,7 +41,7 @@ for arch in arm64 x86_64; do
   bundle="$scratch/$arch/Shiori.app"
   mkdir -p "$scratch/$arch"
   ditto --arch "$arch" "$app" "$bundle"
-  ditto -c -k --sequesterRsrc --keepParent "$bundle" "$scratch/$name"
+  ditto -c -k --zlibCompressionLevel 9 --sequesterRsrc --keepParent "$bundle" "$scratch/$name"
   ditto -x -k "$scratch/$name" "$scratch/unpacked-$arch"
 
   check="$scratch/unpacked-$arch/Shiori.app"
@@ -50,6 +50,13 @@ for arch in arm64 x86_64; do
   test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")" = io.shiori.nouveau.shiori
   test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")" = "${version%%-*}"
   codesign --verify --deep --strict "$check"
+  # A loopback listener needs both App Sandbox networking entitlements.
+  # Recent codesign displays DER entitlements as text unless XML is requested.
+  codesign -d --entitlements - --xml "$check" > "$scratch/entitlements.plist"
+  for permission in client server; do
+    value=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.network.$permission" "$scratch/entitlements.plist")
+    test "$value" = true
+  done
   test -s "$check/Contents/Resources/PLAYER-LICENSES.txt"
   test -s "$check/Contents/Resources/README.md"
   for binary in "$check/Contents/MacOS/Shiori" "$frameworks/App.framework/App" \

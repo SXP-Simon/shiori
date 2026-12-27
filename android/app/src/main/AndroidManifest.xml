@@ -66,7 +66,32 @@
                 <data android:path="/forum/new" />
                 <data android:path="/forum/search" />
             </intent-filter>
-            <intent-filter android:label="@string/open_anilist">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="shiori" android:host="bangumi" />
+            </intent-filter>
+            <!-- Opt-in only. Keep these hosts separate from AniList and its OAuth routes. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="bgm.tv" />
+                <data android:host="bangumi.tv" />
+                <data android:host="chii.in" />
+                <data android:pathPrefix="/subject/" />
+                <data android:pathPrefix="/person/" />
+                <data android:pathPrefix="/character/" />
+                <data android:pathPrefix="/ep/" />
+                <data android:pathPrefix="/blog/" />
+                <data android:pathPrefix="/group/" />
+                <data android:pathPrefix="/index/" />
+                <data android:pathPrefix="/user/" />
+            </intent-filter>
+            <intent-filter android:label="@string/open_content_link">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />

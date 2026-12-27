@@ -241,9 +241,17 @@ Future<void> showAniListImage(
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black87,
-    builder: (_) => privateSession == null
-        ? content
-        : aniListPrivateOverlay(privateSession, epoch!, content),
+    // The gallery insets its controls. Its dark backdrop reaches both bars.
+    useSafeArea: false,
+    builder: (context) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: nouveauSystemBars(Brightness.dark),
+      child: Theme(
+        data: buildNouveauTheme(context.nouveauKind, Brightness.dark),
+        child: privateSession == null
+            ? content
+            : aniListPrivateOverlay(privateSession, epoch!, content),
+      ),
+    ),
   );
 }
 
@@ -382,14 +390,23 @@ class _GalleryState extends State<_Gallery> {
                     left: 20,
                     right: 20,
                     child: IgnorePointer(
-                      child: Text(
-                        label,
-                        maxLines: 2,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          shadows: [Shadow(blurRadius: 8)],
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .64),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Text(
+                            label,
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                         ),
                       ),
                     ),

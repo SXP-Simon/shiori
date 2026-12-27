@@ -3077,3 +3077,15 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Shiori offline title index
+
+Source: bangumi-data 0.3.242, by the bangumi-data contributors
+https://github.com/bangumi-data/bangumi-data
+https://www.npmjs.com/package/bangumi-data/v/0.3.242
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Shiori selects unambiguous identifiers, localized titles, premiere date, format,
+recent broadcast dates and selected platform IDs. These fields are normalized,
+grouped by column and compressed. Shiori is independent of the original project.

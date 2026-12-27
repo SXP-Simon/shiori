@@ -690,6 +690,340 @@ void main() {
     },
   );
 
+  group('Download picker', () {
+    late Directory cache;
+    late LocalShelfStore store;
+    late _Resolver resolver;
+    late HlsDownloadManager downloads;
+    late AppController controller;
+
+    setUp(() async {
+      cache = await _temporaryCache();
+      store = LocalShelfStore();
+      await store.init();
+      // Block the first resolution, keeping the real queue and storage
+      // observable without contacting a source or downloading media.
+      resolver = _Resolver();
+      downloads = HlsDownloadManager(
+        store: store,
+        resolver: resolver,
+        rootDirProvider: () async => cache,
+      );
+      controller = AppController(
+        store: store,
+        resolver: resolver,
+        downloads: downloads,
+      );
+      addTearDown(downloads.dispose);
+      addTearDown(controller.dispose);
+    });
+
+    Finder tile(int n) => find.byKey(ValueKey('download-episode-$n'));
+    bool selected(WidgetTester tester, int n) =>
+        tester.widget<PrismPress>(tile(n)).selected == true;
+
+    Future<void> open(
+      WidgetTester tester, {
+      int? current,
+      AudioTrack? audio,
+      List<int>? numbers,
+      Size size = const Size(390, 844),
+      double scale = 1,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // Gaps in this reverse-ordered catalogue put the 24-item page
+      // boundaries at 1–29, 31–59 and 61–72.
+      final order =
+          numbers ??
+          [
+            for (var i = 72; i >= 1; i--)
+              if (i % 5 != 0) i,
+          ];
+      final detail = AnimeDetail(
+        slug: 'fixture',
+        infoUrl: 'info',
+        enTitle: 'A long series to download on a small screen',
+        jpTitle: '',
+        posterUrl: '',
+        episodes: [
+          for (final n in order)
+            EpisodeItem(
+              number: n,
+              title: 'Episode $n',
+              watchUrl: 'play-$n',
+              hasDub: n != 69,
+            ),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.defaultPalette,
+            Brightness.dark,
+          ),
+          locale: AppLanguage.en.locale,
+          supportedLocales: AppLanguage.supportedLocales,
+          localizationsDelegates: AppLanguage.localizationsDelegates,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: const Scaffold(),
+        ),
+      );
+      unawaited(
+        showEpisodeDownloadSheet(
+          tester.element(find.byType(Scaffold)),
+          controller: controller,
+          detail: detail,
+          currentEpisode: current == null
+              ? null
+              : EpisodeItem(
+                  number: current,
+                  title: 'Now playing',
+                  watchUrl: 'current-$current',
+                  hasDub: true,
+                ),
+          currentAudio: audio,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'Only current uses the player URL and audio without changing preferences',
+      (tester) async {
+        await open(tester, current: 68, audio: AudioTrack.dub);
+        for (final range in ['1–29', '31–59', '61–72']) {
+          expect(find.text(range), findsOneWidget);
+        }
+        expect(tile(59), findsNothing);
+        expect(tile(70), findsNothing);
+        expect(selected(tester, 68), isTrue);
+        expect(tester.widget<PrismPress>(tile(69)).onTap, isNull);
+        await _tap(tester, tile(71));
+        expect(find.text('Download 2 episodes'), findsOneWidget);
+        await _tap(tester, find.text('Only ep. 68'));
+        expect(selected(tester, 68), isTrue);
+        expect(selected(tester, 71), isFalse);
+        await _tap(tester, find.text('Download 1 episode'));
+        final saved = store.loadDownloads().single;
+        expect(saved.id, 'fixture|68|dub');
+        expect(saved.watchUrl, 'current-68');
+        expect(controller.preferredAudio, AudioTrack.sub);
+        expect(resolver.requests, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'From current skips missing, unavailable, saved, paused and active tracks',
+      (tester) async {
+        const dub = AudioTrack.dub;
+        await tester.runAsync(() async {
+          final playlist = await File.fromUri(
+            cache.uri.resolve('fixture_ep59_dub/index.m3u8'),
+          ).create(recursive: true);
+          await store.saveDownloads([
+            _task(
+              59,
+              audio: dub,
+              dir: playlist.parent.path,
+              playlist: playlist.path,
+            ),
+            _task(61, audio: dub).copyWith(
+              status: DownloadStatus.paused,
+              progress: .5,
+              downloadedSegments: 2,
+              totalSegments: 4,
+            ),
+          ]);
+          await downloads.loadPersisted();
+          await _enqueue(downloads, 62, dub);
+          await _enqueue(downloads, 63, dub);
+        });
+        await open(tester, current: 58, audio: dub);
+        expect(find.textContaining('1 saved'), findsOneWidget);
+        await _tap(tester, find.text('From ep. 58'));
+        expect(selected(tester, 58), isTrue);
+        expect(selected(tester, 59), isFalse);
+        await _tap(tester, find.text('61–72'));
+        for (final n in [61, 62, 63, 69]) {
+          expect(selected(tester, n), isFalse);
+        }
+        for (final n in [64, 66, 67, 68, 71, 72]) {
+          expect(selected(tester, n), isTrue);
+        }
+        await _tap(tester, find.text('Download 7 episodes'));
+        final saved = {
+          for (final item in store.loadDownloads()) item.episodeNumber: item,
+        };
+        expect(
+          saved.keys,
+          unorderedEquals([58, 59, 61, 62, 63, 64, 66, 67, 68, 71, 72]),
+        );
+        expect(saved.values.map((task) => task.audio), everyElement(dub));
+        expect(saved[59]!.isCompleted, isTrue);
+        expect(saved[61]!.isPaused, isTrue);
+        expect(saved[61]!.progress, .5);
+        expect(saved[62]!.watchUrl, 'new-62');
+        expect(saved[63]!.watchUrl, 'new-63');
+        expect(resolver.requests, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'Selection spans ranges but switching audio clears earlier choices',
+      (tester) async {
+        await open(tester);
+        await _tap(tester, tile(1));
+        await _tap(tester, find.text('31–59'));
+        await _tap(tester, tile(39));
+        await _tap(tester, find.text('61–72'));
+        await _tap(tester, tile(69));
+        expect(find.text('Download 3 episodes'), findsOneWidget);
+        await _tap(tester, find.text('DUB'));
+        expect(find.text('Select episodes'), findsOneWidget);
+        expect(selected(tester, 69), isFalse);
+        await _tap(tester, tile(68));
+        await _tap(tester, find.text('1–29'));
+        expect(selected(tester, 1), isFalse);
+        await _tap(tester, tile(3));
+        await _tap(tester, find.text('31–59'));
+        expect(selected(tester, 39), isFalse);
+        await _tap(tester, tile(58));
+        await _tap(tester, find.text('61–72'));
+        expect(selected(tester, 68), isTrue);
+        await _tap(tester, find.text('Download 3 episodes'));
+        expect(
+          store.loadDownloads().map((task) => task.id),
+          unorderedEquals([
+            'fixture|3|dub',
+            'fixture|58|dub',
+            'fixture|68|dub',
+          ]),
+        );
+      },
+    );
+
+    testWidgets(
+      'An episode queued while selecting drops out without losing other choices',
+      (tester) async {
+        await _enqueue(downloads, 1);
+        await open(tester, current: 68, audio: AudioTrack.dub);
+        await _tap(tester, tile(72));
+        expect(find.text('Download 2 episodes'), findsOneWidget);
+        await _enqueue(downloads, 68, AudioTrack.dub);
+        await tester.pumpAndSettle();
+        expect(selected(tester, 68), isFalse);
+        expect(selected(tester, 72), isTrue);
+        await _tap(tester, find.text('Download 1 episode'));
+        expect(
+          store.loadDownloads().map((task) => task.watchUrl),
+          unorderedEquals(['new-1', 'new-68', 'play-72']),
+        );
+      },
+    );
+
+    testWidgets(
+      'Tapping a queued episode at the bottom reveals pause, resume and cancel',
+      (tester) async {
+        await _enqueue(downloads, 1);
+        final queued = await _enqueue(downloads, 58);
+        await open(tester, current: 57, size: const Size(320, 568), scale: 1.5);
+        final body = find
+            .descendant(
+              of: find.byType(NouveauGlassBottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final scroll = tester.state<ScrollableState>(body).position;
+        final footer = find.text('Download 1 episode');
+        final origin = tester.getCenter(footer);
+        expect(scroll.maxScrollExtent, greaterThan(0));
+        scroll.jumpTo(scroll.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(footer), origin);
+        expect(tile(58).hitTestable(), findsOneWidget);
+        await tester.tap(tile(58));
+        await tester.pumpAndSettle();
+        // Using ensureVisible here would hide an off-screen task panel.
+        final pause = find.text('Pause download');
+        expect(pause.hitTestable(), findsOneWidget);
+        await tester.tap(pause);
+        await tester.pumpAndSettle();
+        DownloadStatus storedStatus() => store
+            .loadDownloads()
+            .singleWhere((task) => task.id == queued.id)
+            .status;
+        expect(storedStatus(), DownloadStatus.paused);
+        await _tap(tester, find.text('Resume download'));
+        expect(storedStatus(), DownloadStatus.queued);
+        await _tap(tester, find.text('Cancel download'));
+        expect(find.text('Cancel download?'), findsOneWidget);
+        await _tap(tester, find.text('Keep task'));
+        expect(storedStatus(), DownloadStatus.queued);
+        await _tap(tester, find.text('Cancel download'));
+        await _tap(tester, find.widgetWithText(TextButton, 'Cancel download'));
+        expect(storedStatus(), DownloadStatus.canceled);
+        expect(
+          downloads.taskFor('fixture', 1, AudioTrack.sub)!.isActive,
+          isTrue,
+        );
+        expect(find.text('Retry download'), findsOneWidget);
+        await _tap(tester, find.text('Retry download'));
+        expect(storedStatus(), DownloadStatus.queued);
+      },
+    );
+
+    testWidgets(
+      'Only the distinct range choices appear when one episode remains',
+      (tester) async {
+        await store.saveDownloads([
+          _task(11).copyWith(status: DownloadStatus.paused),
+        ]);
+        await downloads.loadPersisted();
+        await open(tester, current: 11, numbers: [11, 12]);
+        expect(find.text('From ep. 11'), findsNothing);
+        expect(find.text('Only ep. 11'), findsNothing);
+        await _tap(tester, find.text('Select all available'));
+        expect(selected(tester, 11), isFalse);
+        expect(selected(tester, 12), isTrue);
+        await _tap(tester, find.text('Download 1 episode'));
+        expect(
+          downloads.taskFor('fixture', 11, AudioTrack.sub)!.isPaused,
+          isTrue,
+        );
+        expect(
+          downloads.taskFor('fixture', 12, AudioTrack.sub)!.isActive,
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets('Short landscape windows can still reach the download action', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        current: 6,
+        numbers: List.generate(12, (i) => i + 1),
+        size: const Size(468, 184),
+      );
+      final button = find.text('Download 1 episode');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(store.loadDownloads().single.episodeNumber, 6);
+      expect(find.byType(NouveauGlassBottomSheet), findsNothing);
+    });
+  });
+
   for (final language in AppLanguage.values) {
     final tr = language.tr;
     testWidgets(

@@ -86,6 +86,9 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_default_size(window, 1280, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  // Keep the existing Skia path. The new Linux default adds substantial
+  // first-frame latency and memory usage on software OpenGL displays.
+  fl_dart_project_set_enable_impeller(project, FALSE);
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_arguments);
   g_clear_pointer(&self->dart_arguments, g_strfreev);
 
@@ -119,7 +122,9 @@ static int my_application_command_line(GApplication* application,
 
   for (gchar** arg = args + 1; *arg; ++arg) {
     constexpr gchar kUriPrefix[] = "shiori://anilist/";
-    if (g_ascii_strncasecmp(*arg, kUriPrefix, sizeof(kUriPrefix) - 1) != 0 ||
+    constexpr gchar kBangumi[] = "shiori://bangumi/";
+    if ((g_ascii_strncasecmp(*arg, kUriPrefix, sizeof(kUriPrefix) - 1) != 0 &&
+         g_ascii_strncasecmp(*arg, kBangumi, sizeof(kBangumi) - 1) != 0) ||
         std::strlen(*arg) > 2048 ||
         !g_utf8_validate(*arg, -1, nullptr)) {
       continue;

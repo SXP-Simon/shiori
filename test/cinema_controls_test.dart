@@ -7,10 +7,12 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/models/anime_models.dart' show EpisodeItem;
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
+import 'package:shiori/ui/player/player_overlays.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class _Player extends PlatformPlayer {
@@ -83,6 +85,7 @@ void main() {
             seek: seeks.add,
             capture: (_) => captures++,
             float: (_) => floated++,
+            onToggleInfo: () {},
           ),
         );
         Widget page(double width) => MaterialApp(
@@ -107,6 +110,11 @@ void main() {
         await tester.pump();
         final captions = find.text('Shiori · 字幕 · テスト');
         expect(captions, findsOneWidget);
+        // The info shortcut's Focus must not claim the cue for the entire video.
+        expect(
+          tester.getSemantics(captions).rect.size,
+          tester.getSize(captions),
+        );
         expect(
           tester.widget<Text>(captions).style!.fontSize,
           greaterThanOrEqualTo(15),
@@ -158,7 +166,7 @@ void main() {
             );
             expect(videoRect.contains(tester.getCenter(button)), isTrue);
           }
-          expect(find.text('+85s').hitTestable(), findsOneWidget);
+          expect(find.text('85').hitTestable(), findsOneWidget);
           expect(find.text('1.75×').hitTestable(), findsOneWidget);
           expect(
             tester.getBottomLeft(captions).dy,
@@ -338,4 +346,542 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('seekbar colors follow active palette instead of cinemaGold', (
+    tester,
+  ) async {
+    final backend = _Player();
+    final controller = _Video(Player(platformPlayer: backend));
+    final mode = ValueNotifier(CinemaMode.inline);
+    final style = ValueNotifier(const NouveauCaptionStyle());
+    final title = ValueNotifier('Frieren');
+    addTearDown(backend.dispose);
+    addTearDown(controller.notifier.dispose);
+    addTearDown(mode.dispose);
+    addTearDown(style.dispose);
+    addTearDown(title.dispose);
+
+    Widget buildWith(BotanicalPalette palette) => MaterialApp(
+      theme: buildNouveauTheme(palette, Brightness.dark),
+      home: Scaffold(
+        body: SizedBox(
+          width: 640,
+          height: 360,
+          child: Video(
+            controller: controller,
+            wakelock: false,
+            subtitleViewConfiguration: const SubtitleViewConfiguration(
+              visible: false,
+            ),
+            controls: (state) => CinemaControls(
+              video: state,
+              player: controller.player,
+              window: mode,
+              style: style,
+              title: title,
+              speed: const SizedBox.shrink(),
+              subtitles: const SizedBox.shrink(),
+              next: const SizedBox.shrink(),
+              seek: (_) {},
+              capture: (_) {},
+              float: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final celadonAccent = NouveauPalette.of(
+      BotanicalPalette.celadon,
+      Brightness.dark,
+    ).cinemaAccent;
+    final azureAccent = NouveauPalette.of(
+      BotanicalPalette.azure,
+      Brightness.dark,
+    ).cinemaAccent;
+    expect(celadonAccent, isNot(equals(azureAccent)));
+
+    final mobileThemeFinder = find.descendant(
+      of: find.byType(CinemaControls),
+      matching: find.byType(MaterialVideoControlsTheme),
+    );
+    final desktopThemeFinder = find.descendant(
+      of: find.byType(CinemaControls),
+      matching: find.byType(MaterialDesktopVideoControlsTheme),
+    );
+
+    await tester.pumpWidget(buildWith(BotanicalPalette.celadon));
+    await tester.pump();
+    final mobileCeladon = tester.widget<MaterialVideoControlsTheme>(
+      mobileThemeFinder.first,
+    );
+    final desktopCeladon = tester.widget<MaterialDesktopVideoControlsTheme>(
+      desktopThemeFinder.first,
+    );
+    expect(mobileCeladon.normal.seekBarPositionColor, celadonAccent);
+    expect(desktopCeladon.normal.seekBarPositionColor, celadonAccent);
+    expect(
+      tester
+          .widget<MaterialVideoControlsTheme>(mobileThemeFinder.last)
+          .normal
+          .seekBarPositionColor,
+      celadonAccent,
+    );
+    expect(
+      tester
+          .widget<MaterialDesktopVideoControlsTheme>(desktopThemeFinder.last)
+          .normal
+          .seekBarPositionColor,
+      celadonAccent,
+    );
+    expect(
+      mobileCeladon.normal.seekBarPositionColor,
+      isNot(equals(NouveauColors.cinemaGold)),
+    );
+
+    await tester.pumpWidget(buildWith(BotanicalPalette.azure));
+    await tester.pumpAndSettle();
+    final mobileAzure = tester.widget<MaterialVideoControlsTheme>(
+      mobileThemeFinder.first,
+    );
+    final desktopAzure = tester.widget<MaterialDesktopVideoControlsTheme>(
+      desktopThemeFinder.first,
+    );
+    expect(mobileAzure.normal.seekBarPositionColor, azureAccent);
+    expect(desktopAzure.normal.seekBarPositionColor, azureAccent);
+    expect(
+      tester
+          .widget<MaterialVideoControlsTheme>(mobileThemeFinder.last)
+          .normal
+          .seekBarPositionColor,
+      azureAccent,
+    );
+    expect(
+      tester
+          .widget<MaterialDesktopVideoControlsTheme>(desktopThemeFinder.last)
+          .normal
+          .seekBarPositionColor,
+      azureAccent,
+    );
+    expect(
+      desktopAzure.normal.seekBarPositionColor,
+      isNot(equals(NouveauColors.cinemaGold)),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'top bar shows title, subtitle, clock, episodes button, and active more dot',
+    (tester) async {
+      final backend = _Player();
+      final controller = _Video(Player(platformPlayer: backend));
+      final mode = ValueNotifier(CinemaMode.inline);
+      final style = ValueNotifier(const NouveauCaptionStyle());
+      final title = ValueNotifier('葬送的芙莉莲');
+      final subtitle = ValueNotifier('08 · 葬送的芙莉莲');
+      final moreActive = ValueNotifier(true);
+      addTearDown(backend.dispose);
+      addTearDown(controller.notifier.dispose);
+      addTearDown(mode.dispose);
+      addTearDown(style.dispose);
+      addTearDown(title.dispose);
+      addTearDown(subtitle.dispose);
+      addTearDown(moreActive.dispose);
+      var episodesOpened = 0;
+      var moreOpened = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.celadon,
+            Brightness.dark,
+          ).copyWith(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 640,
+                height: 360,
+                child: Video(
+                  controller: controller,
+                  wakelock: false,
+                  subtitleViewConfiguration: const SubtitleViewConfiguration(
+                    visible: false,
+                  ),
+                  controls: (state) => CinemaControls(
+                    video: state,
+                    player: controller.player,
+                    window: mode,
+                    style: style,
+                    title: title,
+                    subtitle: subtitle,
+                    clockText: '21:45',
+                    speed: const SizedBox.shrink(),
+                    subtitles: const SizedBox.shrink(),
+                    next: const SizedBox.shrink(),
+                    seek: (_) {},
+                    capture: (_) {},
+                    float: (_) {},
+                    onEpisodes: (_) => episodesOpened++,
+                    onMore: (_) => moreOpened++,
+                    moreActive: moreActive,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(find.byType(Video)));
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('葬送的芙莉莲'), findsOneWidget);
+      expect(find.text('08 · 葬送的芙莉莲'), findsOneWidget);
+      expect(find.text('21:45'), findsOneWidget);
+      expect(find.byType(NouveauCinemaEpisodesButton), findsOneWidget);
+      final moreButton = tester.widget<NouveauCinemaMoreButton>(
+        find.byType(NouveauCinemaMoreButton),
+      );
+      expect(moreButton.active, isTrue);
+
+      await tester.tap(find.byType(NouveauCinemaEpisodesButton));
+      await tester.tap(find.byType(NouveauCinemaMoreButton));
+      expect((episodesOpened, moreOpened), (1, 1));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('CinemaDeviceControls clamps sudden jumps and exposes dimmer', (
+    tester,
+  ) async {
+    final backend = _Player();
+    final player = Player(platformPlayer: backend);
+    final controls = CinemaDeviceControls(usePlatformChannel: false);
+    addTearDown(backend.dispose);
+    addTearDown(controls.dispose);
+
+    expect(controls.brightness, 1.0);
+    expect(controls.volume, 1.0);
+    final initialDim = controls.visualDimOpacity;
+    expect(initialDim, 0.0);
+
+    controls.applyBrightnessTarget(0.0);
+    expect(controls.brightness, closeTo(0.955, 1e-6));
+    expect(controls.activeKind, CinemaGestureKind.brightness);
+    expect(controls.visualDimOpacity, greaterThan(initialDim));
+
+    controls.applyVolumeTarget(0.0, player);
+    expect(controls.volume, closeTo(0.955, 1e-6));
+    expect(controls.activeKind, CinemaGestureKind.volume);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(controls.activeKind, isNull);
+  });
+
+  testWidgets(
+    'vertical swipe gestures adjust brightness on left and volume on right',
+    (tester) async {
+      final backend = _Player();
+      final controller = _Video(Player(platformPlayer: backend));
+      final mode = ValueNotifier(CinemaMode.inline);
+      final style = ValueNotifier(const NouveauCaptionStyle());
+      final title = ValueNotifier('Gesture Test');
+      final deviceControls = CinemaDeviceControls(usePlatformChannel: false);
+      addTearDown(backend.dispose);
+      addTearDown(controller.notifier.dispose);
+      addTearDown(mode.dispose);
+      addTearDown(style.dispose);
+      addTearDown(title.dispose);
+      addTearDown(deviceControls.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.azure,
+            Brightness.dark,
+          ).copyWith(platform: TargetPlatform.android),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 640,
+                height: 360,
+                child: Video(
+                  controller: controller,
+                  wakelock: false,
+                  subtitleViewConfiguration: const SubtitleViewConfiguration(
+                    visible: false,
+                  ),
+                  controls: (state) => CinemaControls(
+                    video: state,
+                    player: controller.player,
+                    window: mode,
+                    style: style,
+                    title: title,
+                    speed: const SizedBox.shrink(),
+                    subtitles: const SizedBox.shrink(),
+                    next: const SizedBox.shrink(),
+                    seek: (_) {},
+                    capture: (_) {},
+                    float: (_) {},
+                    deviceControls: deviceControls,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.timedDragFrom(
+        const Offset(120, 120),
+        const Offset(0, 140),
+        const Duration(milliseconds: 240),
+      );
+      await tester.pump();
+      expect(deviceControls.brightness, lessThan(1.0));
+      expect(find.byType(NouveauCinemaGestureHud), findsOneWidget);
+      expect(find.text('Brightness'), findsOneWidget);
+
+      await tester.timedDragFrom(
+        const Offset(520, 120),
+        const Offset(0, 140),
+        const Duration(milliseconds: 240),
+      );
+      await tester.pump();
+      expect(deviceControls.volume, lessThan(1.0));
+      expect(find.byType(NouveauCinemaGestureHud), findsOneWidget);
+      expect(find.text('Volume'), findsOneWidget);
+
+      // Let the gesture HUD timer settle.
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(NouveauCinemaGestureHud), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('player info overlay renders live stream stats and closes', (
+    tester,
+  ) async {
+    final backend = _Player();
+    backend.state = backend.state.copyWith(
+      width: 1920,
+      height: 1080,
+      rate: 1.25,
+      buffer: const Duration(hours: 1, minutes: 2, seconds: 25),
+      track: const Track(
+        video: VideoTrack(
+          '1',
+          'Main',
+          'jpn',
+          codec: 'hevc',
+          decoder: 'h265',
+          fps: 23.976,
+          bitrate: 4500000,
+        ),
+        audio: AudioTrack(
+          '1',
+          'AAC',
+          'jpn',
+          codec: 'aac',
+          samplerate: 48000,
+          channelscount: 2,
+          bitrate: 192000,
+        ),
+      ),
+    );
+    final controller = _Video(Player(platformPlayer: backend));
+    final mode = ValueNotifier(CinemaMode.inline);
+    final style = ValueNotifier(const NouveauCaptionStyle());
+    final title = ValueNotifier('Stats Test');
+    final showInfo = ValueNotifier(false);
+    addTearDown(backend.dispose);
+    addTearDown(controller.notifier.dispose);
+    addTearDown(mode.dispose);
+    addTearDown(style.dispose);
+    addTearDown(title.dispose);
+    addTearDown(showInfo.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.dark),
+        home: Scaffold(
+          body: SizedBox(
+            width: 640,
+            height: 360,
+            child: Video(
+              controller: controller,
+              wakelock: false,
+              subtitleViewConfiguration: const SubtitleViewConfiguration(
+                visible: false,
+              ),
+              controls: (state) => CinemaControls(
+                video: state,
+                player: controller.player,
+                window: mode,
+                style: style,
+                title: title,
+                speed: const SizedBox.shrink(),
+                subtitles: const SizedBox.shrink(),
+                next: const SizedBox.shrink(),
+                seek: (_) {},
+                capture: (_) {},
+                float: (_) {},
+                showInfo: showInfo,
+                onToggleInfo: () => showInfo.value = !showInfo.value,
+                sourceLabelBuilder: (_) => 'Girigiri · HLS',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(NouveauCinemaInfoOverlay), findsNothing);
+
+    showInfo.value = true;
+    await tester.pump();
+    expect(find.byType(NouveauCinemaInfoOverlay), findsOneWidget);
+    expect(find.textContaining('1920×1080'), findsOneWidget);
+    expect(find.textContaining('23.98 fps'), findsOneWidget);
+    expect(find.textContaining('hevc'), findsOneWidget);
+    expect(find.textContaining('4.50 Mbps'), findsOneWidget);
+    expect(find.textContaining('Girigiri · HLS'), findsOneWidget);
+    expect(find.textContaining('1.25×'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NouveauCinemaInfoOverlay),
+        matching: find.byType(IconButton),
+      ),
+    );
+    await tester.pump();
+    expect(showInfo.value, isFalse);
+    expect(find.byType(NouveauCinemaInfoOverlay), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'showCinemaEpisodesSheet groups >30 episodes into range chips and selects',
+    (tester) async {
+      final episodes = [
+        for (var i = 1; i <= 36; i++)
+          EpisodeItem(
+            number: i,
+            title: 'Episode $i',
+            watchUrl: 'https://example.com/ep/$i',
+          ),
+      ];
+      String? selectedUrl;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showCinemaEpisodesSheet(
+                  context,
+                  episodes: episodes,
+                  currentEpisode: 8,
+                  watchedEpisodes: const {1, 2, 7},
+                  onSelect: (url) => selectedUrl = url,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('1–30'), findsOneWidget);
+      expect(find.text('31–36'), findsOneWidget);
+
+      await tester.tap(find.text('31–36'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('32'));
+      await tester.pumpAndSettle();
+      expect(selectedUrl, 'https://example.com/ep/32');
+      expect(find.text('31–36'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'showCinemaMoreSheet toggles info, aspect ratio, and sleep timer presets/custom',
+    (tester) async {
+      final sleepTimer = ValueNotifier(const SleepTimerState());
+      final showInfo = ValueNotifier(false);
+      final videoFit = ValueNotifier(BoxFit.contain);
+      addTearDown(sleepTimer.dispose);
+      addTearDown(showInfo.dispose);
+      addTearDown(videoFit.dispose);
+      final picked = <(SleepTimerMode, Duration?)>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(BotanicalPalette.azure, Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => showCinemaMoreSheet(
+                  context,
+                  sleepTimer: sleepTimer,
+                  onSelectSleepTimer: (mode, {customDuration}) {
+                    picked.add((mode, customDuration));
+                    sleepTimer.value = SleepTimerState(
+                      mode: mode,
+                      remaining: customDuration ?? mode.presetDuration,
+                    );
+                  },
+                  showInfo: showInfo,
+                  onShowInfoChanged: (value) => showInfo.value = value,
+                  videoFit: videoFit,
+                  onVideoFitChanged: (fit) => videoFit.value = fit,
+                ),
+                child: const Text('More'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Player info'));
+      await tester.pumpAndSettle();
+      expect(showInfo.value, isTrue);
+
+      await tester.tap(find.text('Crop'));
+      await tester.pumpAndSettle();
+      expect(videoFit.value, BoxFit.cover);
+
+      await tester.tap(find.text('Sleep timer'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('15 min'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('After ep'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Custom'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '42');
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+
+      expect(picked, const [
+        (SleepTimerMode.minutes15, null),
+        (SleepTimerMode.afterEpisode, null),
+        (SleepTimerMode.custom, Duration(minutes: 42)),
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

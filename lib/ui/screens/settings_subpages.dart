@@ -6,7 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
-import 'package:shiori/ui/widgets/download_batch_sheet.dart';
+import 'package:shiori/ui/widgets/download_actions.dart';
 
 /// Dedicated sub-page for playback defaults & offline storage management.
 class PlaybackStorageSettingsScreen extends StatelessWidget {
@@ -41,58 +41,81 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
                 children: [
-                  PrismGroupedCard(
-                    header: PrismSectionHeader(
-                      title: context.tr('语言与音轨', 'Titles & audio'),
-                      icon: Icons.play_circle_outline_rounded,
+                  if (controller.isMainland)
+                    PrismGroupedCard(
+                      header: PrismSectionHeader(
+                        title: context.tr('大陆追番播放', 'Mainland playback'),
+                        icon: Icons.play_circle_outline_rounded,
+                      ),
+                      children: [
+                        PrismListRow(
+                          leading: const PrismGlyphBadge(
+                            icon: Icons.subtitles_outlined,
+                          ),
+                          title: context.tr(
+                            '音轨、字幕与番名',
+                            'Audio, captions & titles',
+                          ),
+                          subtitle: context.tr(
+                            '原声与中文字幕由所选聚合片源决定，番名跟随 Bangumi 中文优先显示',
+                            'Audio, subtitles and titles follow Bangumi and your subscribed sources',
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    PrismGroupedCard(
+                      header: PrismSectionHeader(
+                        title: context.tr('语言与音轨', 'Titles & audio'),
+                        icon: Icons.play_circle_outline_rounded,
+                      ),
+                      children: [
+                        PrismListRow(
+                          leading: const PrismGlyphBadge(
+                            icon: Icons.headphones_rounded,
+                          ),
+                          title: context.tr('默认音轨', 'Default audio'),
+                          subtitle: context.tr(
+                            '优先加载原声字幕或英语配音',
+                            'Subtitled or dubbed in English',
+                          ),
+                          trailing: PrismSegmentedPill<AudioTrack>(
+                            compact: true,
+                            selected: controller.preferredAudio,
+                            onChanged: controller.setPreferredAudio,
+                            options: const [
+                              PillOption(value: AudioTrack.sub, label: 'SUB'),
+                              PillOption(value: AudioTrack.dub, label: 'DUB'),
+                            ],
+                          ),
+                        ),
+                        PrismListRow(
+                          leading: const PrismGlyphBadge(
+                            icon: Icons.translate_rounded,
+                          ),
+                          title: context.tr('标题语言', 'Title language'),
+                          subtitle: context.tr(
+                            '英文译名 / 日语罗马音',
+                            'English or romanized Japanese',
+                          ),
+                          trailing: PrismSegmentedPill<TitleLanguage>(
+                            compact: true,
+                            selected: controller.titleLanguage,
+                            onChanged: controller.setTitleLanguage,
+                            options: [
+                              const PillOption(
+                                value: TitleLanguage.en,
+                                label: 'EN',
+                              ),
+                              PillOption(
+                                value: TitleLanguage.jp,
+                                label: context.tr('日本語', 'Romaji'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    children: [
-                      PrismListRow(
-                        leading: const PrismGlyphBadge(
-                          icon: Icons.headphones_rounded,
-                        ),
-                        title: context.tr('默认音轨', 'Default audio'),
-                        subtitle: context.tr(
-                          '优先加载原声字幕或英语配音',
-                          'Subtitled or dubbed in English',
-                        ),
-                        trailing: PrismSegmentedPill<AudioTrack>(
-                          compact: true,
-                          selected: controller.preferredAudio,
-                          onChanged: controller.setPreferredAudio,
-                          options: const [
-                            PillOption(value: AudioTrack.sub, label: 'SUB'),
-                            PillOption(value: AudioTrack.dub, label: 'DUB'),
-                          ],
-                        ),
-                      ),
-                      PrismListRow(
-                        leading: const PrismGlyphBadge(
-                          icon: Icons.translate_rounded,
-                        ),
-                        title: context.tr('标题语言', 'Title language'),
-                        subtitle: context.tr(
-                          '英文译名 / 日语罗马音',
-                          'English or romanized Japanese',
-                        ),
-                        trailing: PrismSegmentedPill<TitleLanguage>(
-                          compact: true,
-                          selected: controller.titleLanguage,
-                          onChanged: controller.setTitleLanguage,
-                          options: [
-                            const PillOption(
-                              value: TitleLanguage.en,
-                              label: 'EN',
-                            ),
-                            PillOption(
-                              value: TitleLanguage.jp,
-                              label: context.tr('日本語', 'Romaji'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
                   const SizedBox(height: 20),
                   PrismGroupedCard(
                     header: PrismSectionHeader(

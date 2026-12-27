@@ -9,10 +9,33 @@ import 'package:html/dom.dart';
 ///   - `[@attr='val']`, `[@attr="val"]`
 ///   - `[@attr]`
 ///   - `[contains(@attr,'val')]`, `[contains(@attr,"val")]`
+///   - `[starts-with(@attr,'val')]`
 ///   - 1-based positional index `[1]`, `[2]`, etc.
 /// - Optional trailing `/text()` or `/@attr` steps
 class TinyXPath {
   const TinyXPath._();
+
+  /// Subscriptions must not silently widen a query by dropping unsupported
+  /// predicates. Existing, manually edited rules retain their legacy behavior.
+  static bool supports(String xpath) {
+    final value = xpath.trim();
+    if (value.isEmpty || value.length > 600 || value.endsWith('/')) {
+      return false;
+    }
+    try {
+      final parsed = _parseXPath(value, strict: true);
+      return value == '.' ||
+          RegExp(r'^\./(?:text\(\)|@[\w:-]+)$').hasMatch(value) ||
+          parsed.steps.isNotEmpty &&
+              parsed.steps.length <= 20 &&
+              parsed.steps
+                      .where((step) => step.axis == _Axis.descendant)
+                      .length <=
+                  4;
+    } on FormatException {
+      return false;
+    }
+  }
 
   /// Queries all matching [Element]s under [root] for the given [xpath].
   static List<Element> queryElements(Node root, String xpath) {
@@ -159,7 +182,7 @@ class TinyXPath {
     return list;
   }
 
-  static _ParsedXPath _parseXPath(String input) {
+  static _ParsedXPath _parseXPath(String input, {bool strict = false}) {
     var expr = input.trim();
     String? trailingAttr;
 
@@ -208,6 +231,10 @@ class TinyXPath {
         i++;
       }
       final tag = expr.substring(tagStart, i).trim();
+      if (strict &&
+          !RegExp(r'^(?:[a-zA-Z][a-zA-Z0-9_-]*|\.|\*)$').hasMatch(tag)) {
+        throw const FormatException('Unsupported XPath step');
+      }
 
       // Read zero or more predicates `[...]`
       final predicates = <_Predicate>[];
@@ -231,8 +258,16 @@ class TinyXPath {
           }
           i++;
         }
-        final predRaw = expr.substring(predStart, i - 1).trim();
+        if (depth != 0 && strict) {
+          throw const FormatException('Unclosed XPath predicate');
+        }
+        final predRaw = expr
+            .substring(predStart, depth == 0 ? i - 1 : i)
+            .trim();
         final parsedPred = _parsePredicate(predRaw);
+        if (strict && (parsedPred == null || predicates.length >= 4)) {
+          throw const FormatException('Unsupported XPath predicate');
+        }
         if (parsedPred != null) {
           predicates.add(parsedPred);
         }
@@ -265,14 +300,15 @@ class TinyXPath {
       return _PositionPredicate(index);
     }
 
-    // contains(@attr, 'val') or contains(@attr, "val")
+    // contains(@attr, 'val') or starts-with(@attr, "val")
     final containsMatch = RegExp(
-      r'''^contains\(\s*@([A-Za-z0-9_:\-]+)\s*,\s*(['"])(.*?)\2\s*\)$''',
+      r'''^(?:contains|starts-with)\(\s*@([A-Za-z0-9_:\-]+)\s*,\s*(['"])(.*?)\2\s*\)$''',
     ).firstMatch(raw);
     if (containsMatch != null) {
       return _AttrContainsPredicate(
         containsMatch.group(1)!,
         containsMatch.group(3)!,
+        prefix: raw.startsWith('starts-with'),
       );
     }
 
@@ -348,14 +384,19 @@ class _AttrEqualsPredicate extends _Predicate {
 }
 
 class _AttrContainsPredicate extends _Predicate {
-  const _AttrContainsPredicate(this.attr, this.substring);
+  const _AttrContainsPredicate(
+    this.attr,
+    this.substring, {
+    required this.prefix,
+  });
   final String attr;
   final String substring;
+  final bool prefix;
 
   @override
   bool matches(Element element) {
     final actual = element.attributes[attr];
     if (actual == null) return false;
-    return actual.contains(substring);
+    return prefix ? actual.startsWith(substring) : actual.contains(substring);
   }
 }
