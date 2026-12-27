@@ -20,8 +20,7 @@ import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
-import 'package:shiori/data/sources/source_http.dart'
-    show publicSourceUri, sourceFailure;
+import 'package:shiori/data/sources/source_http.dart' show sourceFailure;
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -34,6 +33,7 @@ import 'package:shiori/services/player/playback_session.dart';
 import 'package:shiori/services/player/series_sources.dart';
 import 'package:shiori/services/player/subscription_probe.dart';
 import 'package:shiori/services/player/video_frame.dart';
+import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
@@ -150,14 +150,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     1.75,
     2.0,
   ];
-  static const List<String> _allowedHosts = [
-    '9anime.ms',
-    'anisrc.com',
-    'megaplay.buzz',
-    'tryembed.site',
-    'maplerivet.work',
-    'quietharbor.live',
-  ];
 
   static const String _snifferScript = r'''
 (function() {
@@ -269,57 +261,53 @@ class _TheaterScreenState extends State<TheaterScreen> {
   injectCompactStyle();
   document.addEventListener('DOMContentLoaded', injectCompactStyle);
 
-  function report(url) {
+  // Check both earlier and later requests. Never override fetch, XHR or
+  // media property setters on a page that owns its playback controls.
+  var last = '';
+  function report(raw) {
     try {
-      if (!url || typeof url !== 'string') return;
-      var lower = url.toLowerCase();
-      if (lower.indexOf('.mpd') !== -1 || /\.(png|jpe?g|gif|webp|svg|ico|css|js|woff2?)(\?|#|$)/.test(lower)) {
-        return;
-      }
-      if (lower.indexOf('.m3u8') !== -1 || lower.indexOf('m3u8') !== -1 || /\.mp4(\?|#|$)/.test(lower)) {
-        if (window.ShioriSniffer && window.ShioriSniffer.postMessage) {
-          window.ShioriSniffer.postMessage(url);
-        }
-      }
+      if (!raw || raw.length > 4096 || /[\\\x00-\x20\x7f]/.test(raw)) return;
+      var u = new URL(raw, document.baseURI);
+      if (u.protocol !== 'https:' || u.username || u.password || u.port) return;
+      var direct = /(?:\.m3u8|\.mp4|\/m3u8(?:\/[^./]*)?)$/i.test(u.pathname);
+      var playlist = !/\.[^/]*$/.test(u.pathname) &&
+        /[?&](?:format|type)=m3u8(?:&|$)/i.test(u.search);
+      if (!direct && !playlist) return;
+      u.hash = '';
+      if (last === u.href || !window.ShioriSniffer) return;
+      window.ShioriSniffer.postMessage(u.href);
+      last = u.href;
     } catch (_) {}
   }
-  try {
-    var origFetch = window.fetch;
-    if (origFetch) {
-      window.fetch = function() {
-        try {
-          var arg = arguments[0];
-          var url = typeof arg === 'string' ? arg : (arg && arg.url);
-          report(url);
-        } catch (_) {}
-        return origFetch.apply(this, arguments);
-      };
+  function scan(node) {
+    if (node.matches && node.matches('video, video source')) {
+      report(node.getAttribute('src') || node.currentSrc);
     }
-  } catch (_) {}
-  try {
-    var origOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(method, url) {
-      report(url);
-      return origOpen.apply(this, arguments);
-    };
-  } catch (_) {}
-  try {
-    var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
-    if (desc && desc.set) {
-      Object.defineProperty(HTMLMediaElement.prototype, 'src', {
-        configurable: true,
-        get: desc.get,
-        set: function(v) {
-          report(v);
-          return desc.set.call(this, v);
-        }
+    if (node.querySelectorAll) {
+      node.querySelectorAll('video, video source').forEach(function(el) {
+        report(el.getAttribute('src') || el.currentSrc);
       });
     }
-  } catch (_) {}
-  try {
-    document.querySelectorAll('video, source').forEach(function(el) {
-      report(el.src || el.getAttribute('src'));
+  }
+  function resources(items) {
+    items.forEach(function(item) {
+      if (item.responseStatus >= 400) return;
+      if (/^(video|fetch|xmlhttprequest)$/.test(item.initiatorType)) report(item.name);
     });
+  }
+  scan(document);
+  try {
+    new MutationObserver(function(changes) {
+      changes.forEach(function(change) {
+        if (change.type === 'attributes') scan(change.target);
+        else change.addedNodes.forEach(scan);
+      });
+    }).observe(document, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ['src']
+    });
+    resources(performance.getEntriesByType('resource'));
+    new PerformanceObserver(function(entries) { resources(entries.getEntries()); })
+      .observe({entryTypes: ['resource']});
   } catch (_) {}
 })();
 ''';
@@ -1844,9 +1832,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         case _PlaybackMode.sniffer:
         case _PlaybackMode.webView:
           final url = option.embedUrl!;
-          if (!_supportsWebPlayer ||
-              !_isAllowedHost(url) ||
-              Uri.tryParse(url)?.isScheme('https') != true) {
+          if (!_supportsWebPlayer || !WatchNetwork.allowsPlayerPage(url)) {
             _fail(generation, SourceIssue.blocked);
             return;
           }
@@ -2270,23 +2256,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _advance();
   }
 
-  bool _isAllowedHost(String url) {
-    if (url.startsWith('about:') || url.startsWith('data:')) return true;
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        uri.userInfo.isNotEmpty ||
-        !(uri.isScheme('https') || uri.isScheme('http'))) {
-      return false;
-    }
-    final host = uri.host.toLowerCase();
-    for (final allowed in _allowedHosts) {
-      if (host == allowed || host.endsWith('.$allowed')) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   Future<void> _openWebView(
     String url,
     int generation, {
@@ -2317,13 +2286,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       'ShioriSniffer',
       onMessageReceived: (message) {
         if (!_isCurrentMedia(generation)) return;
-        final String candidate;
-        try {
-          candidate = publicSourceUri(message.message.trim()).toString();
-        } on SourceFailure {
-          return;
-        }
-        if (_sniffedM3u8 == candidate) return;
+        final candidate = StreamResolver.webMediaUrl(message.message);
+        if (candidate == null || _sniffedM3u8 == candidate) return;
         setState(() => _sniffedM3u8 = candidate);
         _cancelProbeTimer();
         if (autoSwitchOnSniff &&
@@ -2351,7 +2315,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
             _fail(generation, playbackFailure(error.description));
           }
         },
-        onNavigationRequest: (request) => _isAllowedHost(request.url)
+        onNavigationRequest: (request) =>
+            request.url == 'about:blank' ||
+                _isCurrentMedia(generation) &&
+                    WatchNetwork.allowsPlayerPage(request.url)
             ? NavigationDecision.navigate
             : NavigationDecision.prevent,
         onPageStarted: (_) => injectSniffer(loading: true),

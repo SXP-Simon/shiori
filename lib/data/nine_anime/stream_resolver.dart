@@ -81,6 +81,27 @@ class StreamResolver {
     throw lastError ?? StateError('Request failed for $url');
   }
 
+  /// Recheck page messages in Dart. An analytics URL mentioning a playlist
+  /// in a parameter, or an individual transport packet, is not a stream.
+  static String? webMediaUrl(String raw) {
+    try {
+      final uri = publicSourceUri(raw.trim());
+      final direct = RegExp(
+        r'(?:\.m3u8|\.mp4|/m3u8(?:/[^./]*)?)$',
+        caseSensitive: false,
+      ).hasMatch(uri.path);
+      final playlist =
+          !RegExp(r'\.[^/]*$').hasMatch(uri.path) &&
+          RegExp(
+            r'(?:^|&)(?:format|type)=m3u8(?:&|$)',
+            caseSensitive: false,
+          ).hasMatch(uri.query);
+      return direct || playlist ? uri.toString() : null;
+    } on SourceFailure {
+      return null;
+    }
+  }
+
   // Validate before registering hosts. Passing just the host first would lose
   // scheme, port and credentials. Register before the first subtitle request.
   String? _streamUrl(String raw, Uri base) {

@@ -62,6 +62,20 @@ class WatchNetwork extends HttpOverrides {
   };
   final _dynamicNineAnimeHosts = <String>{};
 
+  static bool _knownPlayer(String host) => _knownNineAnimeHosts.any(
+    (name) => host == name || host.endsWith('.$name'),
+  );
+
+  /// Only known player sites can run a visible embed. Discovering a media
+  /// hostname for CONNECT must not turn it into a trusted navigation target.
+  static bool allowsPlayerPage(String raw) {
+    try {
+      return _knownPlayer(publicSourceUri(raw).host);
+    } on SourceFailure {
+      return false;
+    }
+  }
+
   /// Discovery is scoped to this network and the exact observed HTTPS host.
   /// Long sessions can rotate CDN addresses without exhausting the cache.
   void registerNineAnimeHosts(Iterable<String> hosts) {
@@ -77,11 +91,7 @@ class WatchNetwork extends HttpOverrides {
       } on SourceFailure {
         continue;
       }
-      if (_knownNineAnimeHosts.any(
-        (name) => host == name || host.endsWith('.$name'),
-      )) {
-        continue;
-      }
+      if (_knownPlayer(host)) continue;
       _dynamicNineAnimeHosts.remove(host);
       _dynamicNineAnimeHosts.add(host);
       if (_dynamicNineAnimeHosts.length > 32) {
@@ -99,8 +109,7 @@ class WatchNetwork extends HttpOverrides {
       return NetworkService.bangumi;
     }
     if (under('anilist.co') || under('anili.st')) return NetworkService.aniList;
-    if (_knownNineAnimeHosts.any(under) ||
-        _dynamicNineAnimeHosts.contains(url.host)) {
+    if (_knownPlayer(url.host) || _dynamicNineAnimeHosts.contains(url.host)) {
       return NetworkService.nineAnime;
     }
     return null;

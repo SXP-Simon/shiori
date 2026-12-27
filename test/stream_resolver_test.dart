@@ -93,6 +93,58 @@ class _Servers {
 }
 
 void main() {
+  test('only known HTTPS player sites can host an embed', () {
+    final network = _network()..registerNineAnimeHosts(['cdn.example.org']);
+    expect(network.routed(Uri.parse('https://cdn.example.org/foo')), isTrue);
+    for (final url in [
+      'https://embed.anisrc.com/watch',
+      'https://9anime.ms:443/one',
+      'https://MEGAPLAY.BUZZ/watch',
+    ]) {
+      expect(WatchNetwork.allowsPlayerPage(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://cdn.example.org/watch',
+      'http://anisrc.com/watch',
+      'https://anisrc.com:8888/embed',
+      'https://user@anisrc.com/embed',
+      'https://anisrc.com.other.example/watch',
+      'https://fakeanisrc.com/watch',
+      'data:text/html,hello',
+      'about:blank',
+    ]) {
+      expect(WatchNetwork.allowsPlayerPage(url), isFalse, reason: url);
+    }
+  });
+
+  test('embedded media keeps signed URLs and ignores incidental matches', () {
+    const host = 'https://cdn.example.org';
+    for (final path in [
+      '/x/stream.m3u8?sig=a%2Bb&sig=c%2Fd',
+      '/file.MP4',
+      '/m3u8',
+      '/video/m3u8/abc_123',
+      '/play?token=x&format=m3u8',
+    ]) {
+      final url = '$host$path';
+      expect(StreamResolver.webMediaUrl('$url#fragment'), url);
+    }
+    for (final url in [
+      '$host/track?target=video.m3u8',
+      '$host/m3u8-parser.js',
+      '$host/list.m3u8.ts',
+      '$host/a.m3u8.js',
+      '$host/m3u8/seg-001.ts',
+      '$host/video.mpd?format=m3u8',
+      'http://cdn.example.org/watch.mp4',
+      'https://127.0.0.1/list.m3u8',
+      'https://user@cdn.example.org/stream.mp4',
+      'data:text/plain,stream.mp4',
+    ]) {
+      expect(StreamResolver.webMediaUrl(url), isNull, reason: url);
+    }
+  });
+
   test('a refused caption is not automatically requested again', () async {
     final servers = _Servers()..rejectCaptions = 429;
     final session = await servers.open();
