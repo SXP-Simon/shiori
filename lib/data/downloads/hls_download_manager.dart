@@ -148,10 +148,12 @@ class HlsDownloadManager extends ChangeNotifier {
   DownloadTaskRecord? taskFor(
     String slug,
     int episodeNumber,
-    AudioTrack audio,
-  ) {
+    AudioTrack audio, {
+    String? watchUrl,
+  }) {
     final id = DownloadTaskRecord.taskId(slug, episodeNumber, audio);
-    return _tasks[id];
+    final task = _tasks[id];
+    return task != null && task.matchesWatchUrl(watchUrl) ? task : null;
   }
 
   DownloadTaskRecord? completedTaskFor({
@@ -160,13 +162,19 @@ class HlsDownloadManager extends ChangeNotifier {
     required AudioTrack audio,
     String? watchUrl,
   }) {
-    final exact = taskFor(slug, episodeNumber, audio);
+    final exact = taskFor(slug, episodeNumber, audio, watchUrl: watchUrl);
     if (exact != null && _isPlaylistReady(exact)) {
       return exact;
     }
-    if (watchUrl != null && watchUrl.isNotEmpty) {
+    if (watchUrl != null &&
+        watchUrl.isNotEmpty &&
+        (episodeNumber <= 0 || slug.trim().isEmpty)) {
       for (final t in _tasks.values) {
-        if (t.watchUrl == watchUrl && t.audio == audio && _isPlaylistReady(t)) {
+        if (t.watchUrl == watchUrl &&
+            (slug.trim().isEmpty || t.animeSlug == slug.trim()) &&
+            (episodeNumber <= 0 || t.episodeNumber == episodeNumber) &&
+            t.audio == audio &&
+            _isPlaylistReady(t)) {
           return t;
         }
       }
@@ -174,11 +182,17 @@ class HlsDownloadManager extends ChangeNotifier {
     return null;
   }
 
-  bool isEpisodeCached(String slug, int episodeNumber, AudioTrack audio) =>
+  bool isEpisodeCached(
+    String slug,
+    int episodeNumber,
+    AudioTrack audio, {
+    String? watchUrl,
+  }) =>
       completedTaskFor(
         slug: slug,
         episodeNumber: episodeNumber,
         audio: audio,
+        watchUrl: watchUrl,
       ) !=
       null;
 
@@ -373,6 +387,7 @@ class HlsDownloadManager extends ChangeNotifier {
     required String infoUrl,
     required String enTitle,
     required String jpTitle,
+    List<String> sourceAliases = const [],
     required String posterUrl,
     String backdropUrl = '',
     required EpisodeItem episode,
@@ -382,18 +397,42 @@ class HlsDownloadManager extends ChangeNotifier {
     final id = DownloadTaskRecord.taskId(animeSlug, episode.number, audio);
     final deletion = _deletions[id];
     if (deletion != null) await deletion;
-    final existing = _tasks[id];
-    if (existing != null && (existing.isActive || _isPlaylistReady(existing))) {
+    var existing = _tasks[id];
+    // The queue key is a position, so a newly requested chapter may need
+    // that same slot while its previous occupant is still resolving.
+    if (existing != null &&
+        existing.isActive &&
+        !existing.matchesWatchUrl(episode.watchUrl)) {
+      await cancelTask(id);
+      final removing = _deletions[id];
+      if (removing != null) await removing;
+      existing = _tasks[id];
+    }
+    if (existing != null &&
+        (existing.isActive ||
+            existing.matchesWatchUrl(episode.watchUrl) &&
+                _isPlaylistReady(existing))) {
       return existing;
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;
+    final aliases = sourceAliases
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty && value.length <= 180)
+        .toSet()
+        .take(5)
+        .toList();
     final record = DownloadTaskRecord(
       id: id,
       animeSlug: animeSlug,
       infoUrl: infoUrl,
       enTitle: enTitle,
       jpTitle: jpTitle,
+      sourceAliases:
+          audio == AudioTrack.dub ||
+              listEquals(aliases, ({enTitle, jpTitle}..remove('')).toList())
+          ? const []
+          : List.unmodifiable(aliases),
       posterUrl: posterUrl,
       backdropUrl: backdropUrl,
       episodeNumber: episode.number,
@@ -434,6 +473,7 @@ class HlsDownloadManager extends ChangeNotifier {
       infoUrl: existing.infoUrl,
       enTitle: existing.enTitle,
       jpTitle: existing.jpTitle,
+      sourceAliases: existing.sourceAliases,
       posterUrl: existing.posterUrl,
       backdropUrl: existing.backdropUrl,
       episode: EpisodeItem(
@@ -574,7 +614,15 @@ class HlsDownloadManager extends ChangeNotifier {
           ),
           cancel.whenCancel.then<WatchSession?>((_) => null),
         ]);
-        return result?.nativeSources ?? const [];
+        // A site can redirect a missing episode to the first episode. Do not
+        // cache its video under the requested episode or soundtrack.
+        if (result == null ||
+            result.episodeNumber != task.episodeNumber ||
+            result.lang != task.audio ||
+            result.animeSlug != task.animeSlug) {
+          return const [];
+        }
+        return result.nativeSources;
       } catch (_) {
         if (_subscriptions?.supports(task) != true) rethrow;
       }
@@ -753,6 +801,7 @@ class HlsDownloadManager extends ChangeNotifier {
     _writers[initial.id] ??= Completer<void>();
     var current = initial.copyWith(
       status: DownloadStatus.downloading,
+      fromSubscription: sourceId != null,
       localDirPath: taskDir.path,
       totalSegments: parsed.segments.length,
       downloadedSegments: 0,
@@ -783,6 +832,7 @@ class HlsDownloadManager extends ChangeNotifier {
         aux.remoteUrl,
         dest,
         mediaClient: subscriptionClient,
+        isKey: aux.localName.startsWith('key_'),
         headers: headers,
         cancelToken: cancelToken,
       );
@@ -943,6 +993,7 @@ class HlsDownloadManager extends ChangeNotifier {
     String url,
     String savePath, {
     Dio? mediaClient,
+    bool isKey = false,
     required Map<String, String> headers,
     required CancelToken cancelToken,
   }) async {
@@ -950,6 +1001,17 @@ class HlsDownloadManager extends ChangeNotifier {
     for (var attempt = 0; attempt < 3; attempt++) {
       if (cancelToken.isCancelled) return 0;
       try {
+        if (isKey && mediaClient != null) {
+          final data = await SubscriptionDownload.mediaKey(
+            mediaClient,
+            url,
+            headers,
+            cancelToken,
+          );
+          if (cancelToken.isCancelled) return 0;
+          await File(savePath).writeAsBytes(data);
+          return data.length;
+        }
         Future<Response<dynamic>> download(String target) =>
             (mediaClient ?? _dio).download(
               target,

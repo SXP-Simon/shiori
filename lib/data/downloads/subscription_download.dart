@@ -11,6 +11,7 @@ import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/subscribed_playlist.dart';
 import 'package:shiori/services/watch_network.dart';
 
 /// Independent of the viewing session. Retry searches for this episode again
@@ -59,16 +60,16 @@ class SubscriptionDownload {
   ) async* {
     if (!supports(task)) return;
     final revision = library.revision;
-    final titles = {task.enTitle, task.jpTitle}..remove('');
+    // An alias may be the only season marker. Dropping it on retry can turn a
+    // rejected first-season search result into an automatic match.
+    final titles = task.sourceAliases.isNotEmpty
+        ? task.sourceAliases
+        : [task.enTitle, task.jpTitle];
     final attempted = <(String, String?, String?)>{};
     final clock = Stopwatch()..start();
     await for (final batch
         in library
-            .search(
-              titles.toList(),
-              subjectKey: task.animeSlug,
-              cancelToken: token,
-            )
+            .search(titles, subjectKey: task.animeSlug, cancelToken: token)
             .timeout(
               const Duration(seconds: 24),
               onTimeout: (sink) => sink.close(),
@@ -213,12 +214,13 @@ class SubscriptionDownload {
     throw const SourceFailure(SourceIssue.blocked);
   }
 
-  /// VOD playlists are small text. Do not buffer a video on a mislabeled URL.
-  static Future<({Uri uri, String body})> playlist(
+  /// A mislabeled playlist or key must not buffer a whole movie.
+  static Future<({Uri uri, Uint8List data})> _readBounded(
     Dio client,
     String url,
     Map<String, String> headers,
     CancelToken token,
+    int limit,
   ) async {
     final res = await sameOrigin(
       url,
@@ -228,19 +230,56 @@ class SubscriptionDownload {
         options: Options(headers: headers, responseType: ResponseType.stream),
       ),
     );
+    final response = res.response;
+    final type = response.headers.value('content-type')?.toLowerCase() ?? '';
+    if (type.contains('text/html') || type.contains('application/json')) {
+      await response.data!.stream.listen(null).cancel();
+      throw const SourceFailure(SourceIssue.invalid);
+    }
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in res.response.data!.stream) {
+    await for (final chunk in response.data!.stream) {
       if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
-      if (bytes.length + chunk.length > PublicSourceReader.maxBytes) {
+      if (bytes.length + chunk.length > limit) {
         throw const SourceFailure(SourceIssue.invalid);
       }
       bytes.add(chunk);
     }
-    final body = utf8.decode(bytes.takeBytes()).trim();
-    if (!RegExp(r'^#EXTM3U\r?\n').hasMatch(body) ||
-        body.contains(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'))) {
-      throw const SourceFailure(SourceIssue.invalid);
-    }
+    return (uri: res.uri, data: bytes.takeBytes());
+  }
+
+  static Future<Uint8List> mediaKey(
+    Dio client,
+    String url,
+    Map<String, String> headers,
+    CancelToken token,
+  ) async {
+    final data = (await _readBounded(client, url, headers, token, 16)).data;
+    if (data.length != 16) throw const SourceFailure(SourceIssue.invalid);
+    return data;
+  }
+
+  static Future<({Uri uri, String body})> playlist(
+    Dio client,
+    String url,
+    Map<String, String> headers,
+    CancelToken token,
+  ) async {
+    final res = await _readBounded(
+      client,
+      url,
+      headers,
+      token,
+      PublicSourceReader.maxBytes,
+    );
+    // Apply exactly the player's HLS grammar (including key formats) before
+    // the offline-only checks. No unknown remote directives survive on disk.
+    final parsed = rewriteSubscribedPlaylist(
+      res.data,
+      res.uri,
+      (remote, _, {required encrypted}) => remote.toString(),
+    );
+    if (parsed.live) throw const SourceFailure(SourceIssue.unsupported);
+    final body = utf8.decode(parsed.bytes);
     // A video-only rendition must not silently lose its separate audio or
     // subtitle playlist. Try another approved site instead.
     int lines = 0;

@@ -39,6 +39,7 @@ String _single(String segment) =>
 
 class _Legacy extends StreamResolver {
   int lookups = 0, tracks = 0;
+  int episode = 1;
   bool serve = false;
 
   @override
@@ -54,8 +55,8 @@ class _Legacy extends StreamResolver {
       watchUrl: watchUrl,
       enTitle: testName,
       jpTitle: '',
-      episodeNumber: 1,
-      episodeTitle: 'EP 1',
+      episodeNumber: episode,
+      episodeTitle: 'EP $episode',
       lang: lang,
       nativeSources: const [
         HlsStreamSource(
@@ -224,10 +225,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  // Opt-in decoder integration. Both video and individual fragments are
-  // generated locally. FFmpeg only has the file protocol during verification.
+  // Opt-in decoder integration. All fixtures are generated locally and
+  // network protocols are disabled during verification.
   if (const bool.fromEnvironment('SHIORI_HLS_FFMPEG')) {
-    for (final format in ['mpegts', 'fmp4']) {
+    for (final format in ['mpegts', 'fmp4', 'encrypted-mpegts']) {
       test(
         'offline H.264 $format decodes every generated frame unchanged',
         () async {
@@ -236,6 +237,15 @@ void main() {
             lab.root.uri.resolve('generated/'),
           ).create();
           const name = 'master.m3u8';
+          final encrypted = format == 'encrypted-mpegts';
+          if (encrypted) {
+            await File.fromUri(
+              origin.uri.resolve('fixture.key'),
+            ).writeAsBytes(List.generate(16, (index) => index));
+            await File.fromUri(
+              origin.uri.resolve('keyinfo'),
+            ).writeAsString('fixture.key\nfixture.key\n');
+          }
           final made = await Process.run('ffmpeg', [
             '-loglevel',
             'error',
@@ -265,7 +275,8 @@ void main() {
             '-hls_playlist_type',
             'vod',
             '-hls_segment_type',
-            format,
+            encrypted ? 'mpegts' : format,
+            if (encrypted) ...['-hls_key_info_file', 'keyinfo'],
             name,
           ], workingDirectory: origin.path);
           expect(made.exitCode, 0, reason: made.stderr.toString());
@@ -274,7 +285,8 @@ void main() {
               '-loglevel',
               'error',
               '-protocol_whitelist',
-              'file',
+              encrypted ? 'file,crypto' : 'file',
+              if (encrypted) ...['-allowed_extensions', 'key,bin,ts,m3u8'],
               '-threads',
               '1',
               '-i',
@@ -395,12 +407,196 @@ void main() {
         audio: AudioTrack.sub,
       );
       expect(restored?.localPlaylistPath, index.path);
+      expect(restored?.fromSubscription, isTrue);
       expect(offline.cachedEpisodesFor('bgm:12', AudioTrack.sub), {1});
       expect(lab.legacy.lookups, 0);
       await offline.deleteTask(done.id);
       expect(index.existsSync(), isFalse);
     },
   );
+
+  test(
+    'a new Bangumi chapter ID cannot borrow the previous chapter’s files',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      final old = await lab.finish(await lab.enqueue());
+      expect(old.isCompleted, isTrue);
+      const slug = 'bgm:12', audio = AudioTrack.sub;
+      final different = bangumiWatchUrl(12, 200, 1);
+      expect(lab.manager.taskFor(slug, 1, audio, watchUrl: different), isNull);
+      expect(
+        lab.manager.isEpisodeCached(slug, 1, audio, watchUrl: different),
+        isFalse,
+      );
+      expect(
+        lab.manager.completedTaskFor(
+          slug: slug,
+          episodeNumber: 1,
+          audio: audio,
+          watchUrl: different,
+        ),
+        isNull,
+      );
+      expect(
+        lab.manager.completedTaskFor(
+          slug: 'bgm:99',
+          episodeNumber: 0,
+          audio: audio,
+          watchUrl: old.watchUrl,
+        ),
+        isNull,
+      );
+      expect(
+        lab.manager.isEpisodeCached(
+          slug,
+          1,
+          audio,
+          watchUrl: bangumiWatchUrl(12, 0, 1),
+        ),
+        isTrue,
+      );
+      final fresh = await lab.finish(await lab.enqueue(url: different));
+      expect(fresh.watchUrl, different);
+      expect(fresh.isCompleted, isTrue);
+      expect(
+        lab.manager.isEpisodeCached(slug, 1, audio, watchUrl: old.watchUrl),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'replacing an active chapter cancels only the obsolete request',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      final started = Completer<CancelToken>();
+      lab.site.reply = (req, token) async {
+        started.complete(token);
+        await token.whenCancel;
+        throw const SourceFailure(SourceIssue.cancelled);
+      };
+      await lab.enqueue();
+      final obsolete = await started.future.timeout(const Duration(seconds: 5));
+      await lab.enqueue();
+      expect(obsolete.isCancelled, isFalse);
+      lab.site.reply = _siteReply;
+      final updated = bangumiWatchUrl(12, 200, 1);
+      final current = await lab.enqueue(url: updated);
+      expect(current.watchUrl, updated);
+      final done = await lab.finish(current);
+      expect(obsolete.isCancelled, isTrue);
+      expect(done.isCompleted, isTrue);
+      expect(done.watchUrl, updated);
+      expect(lab.manager.completedCount, 1);
+    },
+  );
+
+  test(
+    'wrong legacy episode cannot become a Dub cache or displace a matching Sub fallback',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      lab.legacy
+        ..serve = true
+        ..episode = 2;
+      const url = 'https://legacy.example/watch/1';
+      final dub = await lab.finish(
+        await lab.enqueue(slug: 'english', url: url, audio: AudioTrack.dub),
+      );
+      expect(dub.status, DownloadStatus.failed);
+      expect(lab.site.requests, isEmpty);
+      final sub = await lab.finish(
+        await lab.enqueue(slug: 'english', url: url),
+      );
+      expect(sub.isCompleted, isTrue);
+      expect(sub.fromSubscription, isTrue);
+      expect(lab.legacyAdapter.requests, isEmpty);
+    },
+  );
+
+  test(
+    'download and restored retry use the same season aliases as playback',
+    () async {
+      final lab = _Lab();
+      await lab.open();
+      var listed = '星路';
+      lab.site.reply = (request, cancel) => request.uri.path == '/search'
+          ? searchHtml(title: listed)
+          : _siteReply(request, cancel);
+      const detail = AnimeDetail(
+        slug: 'bgm:12',
+        infoUrl: 'https://bgm.tv/subject/12',
+        enTitle: '星路',
+        jpTitle: '星の路',
+        altTitle: 'Star Road Season 2',
+        posterUrl: '',
+      );
+      final first = await lab.manager.enqueueEpisode(
+        animeSlug: detail.slug,
+        infoUrl: detail.infoUrl,
+        enTitle: detail.enTitle,
+        jpTitle: detail.jpTitle,
+        sourceAliases: sourceTitles(detail),
+        posterUrl: detail.posterUrl,
+        episode: EpisodeItem(
+          number: 1,
+          title: 'EP 1',
+          watchUrl: bangumiWatchUrl(12, 100, 1),
+        ),
+        audio: AudioTrack.sub,
+      );
+      final failed = await lab.finish(first);
+      expect(failed.status, DownloadStatus.failed);
+      expect(failed.sourceAliases, sourceTitles(detail));
+      expect(lab.subscriptions.requests, isEmpty);
+      expect(lab.site.requests.map((r) => r.uri.path), everyElement('/search'));
+
+      listed = detail.altTitle;
+      await lab.manager.loadPersisted();
+      await lab.manager.retryTask(first.id);
+      final done = await lab.finish(first);
+      expect(done.status, DownloadStatus.completed);
+      expect(done.sourceAliases, sourceTitles(detail));
+      expect(done.fromSubscription, isTrue);
+    },
+  );
+
+  for (final length in [15, 16, 17]) {
+    test(
+      'offline HLS validates a $length byte media key before starting segments',
+      () async {
+        final lab = _Lab();
+        const playlist =
+            '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="media.key"\n'
+            '#EXTINF:4,\npart.ts\n#EXT-X-ENDLIST\n';
+        await lab.open(
+          reply: (uri, _) => switch (uri.path) {
+            '/hls/master.m3u8' => ResponseBody.fromString(playlist, 200),
+            '/hls/media.key' => ResponseBody.fromBytes(Uint8List(length), 200),
+            '/hls/part.ts' => ResponseBody.fromBytes(Uint8List(32), 200),
+            _ => ResponseBody.fromString('', 404),
+          },
+        );
+        final row = await lab.finish(await lab.enqueue());
+        expect(row.isCompleted, length == 16);
+        expect(lab.subscriptions.requests.map((r) => r.uri.path), [
+          '/hls/master.m3u8',
+          '/hls/media.key',
+          if (length == 16) '/hls/part.ts',
+        ]);
+        if (length == 16) {
+          final index = File(row.localPlaylistPath);
+          expect(await index.readAsString(), contains('URI="key_0.bin"'));
+          expect(
+            await File.fromUri(index.uri.resolve('key_0.bin')).length(),
+            16,
+          );
+        }
+      },
+    );
+  }
 
   test(
     'private URLs, mixed DNS, unsupported tags, redirects and live media fail before writing segments',
@@ -411,6 +607,11 @@ void main() {
         _single('file:///local/home.ts'),
         _single('http://edge.example/unsafe.ts'),
         _single('ok.ts').replaceFirst('#EXT-X-ENDLIST', ''),
+        _single('ok.ts').replaceFirst('#EXTINF:4,', '#EXTINF:bad,'),
+        _single('ok.ts').replaceFirst(
+          '#EXTINF:4,',
+          '#EXT-X-KEY:METHOD=AES-128,KEYFORMAT="vendor",URI="drm.key"\n#EXTINF:4,',
+        ),
         _single(
           'ok.ts',
         ).replaceFirst('#EXTINF:4,', '#EXTINF:4,\n#EXT-X-BYTERANGE:128'),
@@ -644,6 +845,7 @@ void main() {
         await lab.enqueue(slug: 'bgm_12', url: url),
       );
       expect(english.status, DownloadStatus.completed);
+      expect(english.fromSubscription, isFalse);
       expect(lab.site.requests, isEmpty);
       final mainland = await lab.finish(await lab.enqueue());
       expect(mainland.status, DownloadStatus.completed);
@@ -661,6 +863,7 @@ void main() {
         await lab.enqueue(slug: 'another', url: '$url?ep=1'),
       );
       expect(fallback.status, DownloadStatus.completed);
+      expect(fallback.fromSubscription, isTrue);
     },
   );
 }
