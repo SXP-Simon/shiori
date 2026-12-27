@@ -899,7 +899,7 @@ class HlsDownloadManager extends ChangeNotifier {
             sub.vttData ??
             (sourceId == null
                 ? await Future.any<String?>([
-                    _resolver.fetchSubtitleVtt(sub.url),
+                    sub.loadVtt(_resolver.fetchSubtitleVtt),
                     cancelToken.whenCancel.then<String?>((_) => null),
                   ])
                 : await _subscriptions!.library.subtitle(

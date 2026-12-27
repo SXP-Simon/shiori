@@ -1411,6 +1411,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
           unawaited(_loadDetailIfMissing());
         }
         unawaited(_loadAniListRecommendations());
+        final mirrors = session.pendingEmbeds;
+        if (_supportsWebPlayer && !_webUnavailable && mirrors != null) {
+          // Start native video now. A later web mirror can still be selected
+          // manually or after a failure, never over a new episode or track.
+          _refreshSubscriptions();
+          final embeds = await mirrors;
+          if (!mounted || token != _resolveToken) return;
+          _legacyOptions = _buildServerOptions(session, embeds: embeds);
+        }
       }
     } catch (error) {
       if (!mounted || token != _resolveToken) return;
@@ -1551,13 +1560,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
       enabled: _isEnabled,
       stillSearching: (line) {
         final id = subscriptionId(line);
-        if (id == null) return _legacyPending;
+        if (id == null) {
+          return _legacyPending &&
+              (_legacyOptions.isEmpty || line == 'ion' || line == 'torch');
+        }
         return _waitingSubscriptions &&
             widget.controller.sources.isEnabled(id) &&
             (_awaitingDetail || _series.waitingFor(id));
       },
       awaitDefault:
-          _legacyPending ||
+          (_legacyPending && _legacyOptions.isEmpty) ||
           (_waitingSubscriptions &&
               _options.every((option) => option.embedUrl != null)),
     );
@@ -1626,7 +1638,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool get _supportsWebPlayer =>
       Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
-  List<_ServerOption> _buildServerOptions(WatchSession session) {
+  List<_ServerOption> _buildServerOptions(
+    WatchSession session, {
+    Map<String, String>? embeds,
+  }) {
+    final urls = embeds ?? session.embedUrls;
     final out = <_ServerOption>[];
 
     for (var i = 0; i < session.nativeSources.length; i++) {
@@ -1647,10 +1663,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (_supportsWebPlayer) {
       // Prioritize Web fallback ahead of WebView sniffers (Ion / Torch)
       final webUrl =
-          session.embedUrls['main'] ??
-          session.embedUrls['backup'] ??
-          session.embedUrls['second'] ??
-          session.watchUrl;
+          urls['main'] ??
+          urls['backup'] ??
+          urls['second'] ??
+          // The generic watch page defaults to SUB, even in a DUB session.
+          (session.lang == AudioTrack.sub ? session.watchUrl : '');
       if (webUrl.isNotEmpty) {
         out.add(
           _ServerOption(
@@ -1663,7 +1680,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         );
       }
 
-      final backupUrl = session.embedUrls['backup'];
+      final backupUrl = urls['backup'];
       if (backupUrl != null && backupUrl.isNotEmpty) {
         out.add(
           _ServerOption(
@@ -1676,7 +1693,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         );
       }
 
-      final secondUrl = session.embedUrls['second'];
+      final secondUrl = urls['second'];
       if (secondUrl != null && secondUrl.isNotEmpty) {
         out.add(
           _ServerOption(
@@ -2092,7 +2109,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
             cancelToken: token,
           );
         } else if (_selected?.local == false) {
-          vtt = await widget.controller.resolver.fetchSubtitleVtt(target.url);
+          vtt = await target.loadVtt(
+            widget.controller.resolver.fetchSubtitleVtt,
+          );
         }
       } catch (_) {
         vtt = null;

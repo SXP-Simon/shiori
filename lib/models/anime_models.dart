@@ -355,12 +355,19 @@ class SubtitleItem {
     required this.lang,
     required this.url,
     this.vttData,
+    this.prefetched,
   });
 
   final String label;
   final String lang;
   final String url;
   final String? vttData;
+
+  /// In-flight per episode. Opening video must not wait for a caption server.
+  final Future<String?>? prefetched;
+
+  Future<String?> loadVtt(Future<String?> Function(String) fetch) async =>
+      vttData ?? await prefetched ?? await fetch(url);
 
   SubtitleItem copyWith({String? vttData}) => SubtitleItem(
     label: label,
@@ -415,6 +422,7 @@ class WatchSession {
     this.nextWatchUrl = '',
     this.nativeSources = const [],
     this.embedUrls = const {},
+    this.pendingEmbeds,
   });
 
   final String animeSlug;
@@ -429,6 +437,9 @@ class WatchSession {
   final String nextWatchUrl;
   final List<HlsStreamSource> nativeSources;
   final Map<String, String> embedUrls;
+
+  /// Late web mirrors supplement a session that already has native video.
+  final Future<Map<String, String>>? pendingEmbeds;
 
   String titleFor(TitleLanguage language) =>
       language == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;

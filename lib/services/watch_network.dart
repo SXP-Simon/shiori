@@ -5,6 +5,9 @@ import 'dart:typed_data';
 
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
+import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
+
 enum NetworkService { bangumi, aniList, nineAnime }
 
 /// A user-configured CONNECT proxy. No hosted relay or credential field.
@@ -57,35 +60,37 @@ class WatchNetwork extends HttpOverrides {
     'megaplay.buzz',
     'tryembed.site',
   };
-  static final Set<String> _dynamicNineAnimeHosts = <String>{};
+  final _dynamicNineAnimeHosts = <String>{};
 
-  /// Records verified public HTTPS hosts discovered from 9anime/anisrc stream
-  /// configs so subtitle fetches and downloads honor the user's proxy toggle.
+  /// Discovery is scoped to this network and the exact observed HTTPS host.
+  /// Long sessions can rotate CDN addresses without exhausting the cache.
   void registerNineAnimeHosts(Iterable<String> hosts) {
     for (final raw in hosts) {
-      if (_dynamicNineAnimeHosts.length >= 32) break;
-      final trimmed = raw.trim();
-      final host =
-          (trimmed.contains('://')
-                  ? (Uri.tryParse(trimmed)?.host ?? '')
-                  : trimmed)
-              .toLowerCase();
-      if (host.isEmpty ||
-          host.length > 253 ||
-          !host.contains('.') ||
-          !RegExp(r'^[a-z0-9.-]+$').hasMatch(host) ||
-          RegExp(
-            r'\.(?:local|internal|localhost|lan|home|arpa|onion)$',
-          ).hasMatch(host)) {
+      final value = raw.trim();
+      final String host;
+      try {
+        final uri = publicSourceUri(
+          value.contains('://') ? value : 'https://$value',
+        );
+        host = uri.host;
+        if (!value.contains('://') && host != value.toLowerCase()) continue;
+      } on SourceFailure {
         continue;
       }
-      if (!_knownNineAnimeHosts.contains(host)) {
-        _dynamicNineAnimeHosts.add(host);
+      if (_knownNineAnimeHosts.any(
+        (name) => host == name || host.endsWith('.$name'),
+      )) {
+        continue;
+      }
+      _dynamicNineAnimeHosts.remove(host);
+      _dynamicNineAnimeHosts.add(host);
+      if (_dynamicNineAnimeHosts.length > 32) {
+        _dynamicNineAnimeHosts.remove(_dynamicNineAnimeHosts.first);
       }
     }
   }
 
-  static NetworkService? service(Uri url) {
+  NetworkService? service(Uri url) {
     if (!url.isScheme('https') || url.port != 443 || url.userInfo.isNotEmpty) {
       return null;
     }
@@ -94,7 +99,8 @@ class WatchNetwork extends HttpOverrides {
       return NetworkService.bangumi;
     }
     if (under('anilist.co') || under('anili.st')) return NetworkService.aniList;
-    if (_knownNineAnimeHosts.any(under) || _dynamicNineAnimeHosts.any(under)) {
+    if (_knownNineAnimeHosts.any(under) ||
+        _dynamicNineAnimeHosts.contains(url.host)) {
       return NetworkService.nineAnime;
     }
     return null;

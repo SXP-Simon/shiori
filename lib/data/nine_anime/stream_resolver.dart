@@ -4,7 +4,10 @@ import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:shiori/data/nine_anime/nine_anime_parser.dart';
+import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
+import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/media_tracks.dart' show primaryCaption;
 
 /// 3-tier video stream resolver for 9anime.ms:
 /// 1. Parses `data-ix-watch` on the watch page & builds `/embed/reel/...` URLs
@@ -78,31 +81,16 @@ class StreamResolver {
     throw lastError ?? StateError('Request failed for $url');
   }
 
-  void _reportHosts(
-    Map<String, String> embedUrls,
-    List<HlsStreamSource> sources,
-  ) {
-    final cb = onStreamHosts;
-    if (cb == null) return;
-    final hosts = <String>{};
-    void addUrl(String raw) {
-      final host = Uri.tryParse(raw)?.host.toLowerCase() ?? '';
-      if (host.isNotEmpty) hosts.add(host);
+  // Validate before registering hosts. Passing just the host first would lose
+  // scheme, port and credentials. Register before the first subtitle request.
+  String? _streamUrl(String raw, Uri base) {
+    try {
+      final url = publicSourceUri(raw, base: base);
+      onStreamHosts?.call([url.host]);
+      return url.toString();
+    } on SourceFailure {
+      return null;
     }
-
-    for (final url in embedUrls.values) {
-      addUrl(url);
-    }
-    for (final src in sources) {
-      addUrl(src.m3u8Url);
-      for (final alt in src.altOrigins) {
-        addUrl(alt);
-      }
-      for (final sub in src.subtitles) {
-        addUrl(sub.url);
-      }
-    }
-    if (hosts.isNotEmpty) cb(hosts);
   }
 
   Future<WatchSession> resolveWatch(
@@ -192,43 +180,45 @@ class StreamResolver {
     final langKey = lang == AudioTrack.dub ? 'dub' : 'sub';
     final reelUrls = _buildReelUrls(watchOpts, langKey: langKey, ep: epNum);
 
-    // Resolve embed URLs in parallel, isolating per-mirror errors
+    // Resolve every mirror concurrently. An optional web mirror may take two
+    // network timeouts, longer than the entire player's startup deadline.
     final embedUrls = <String, String>{};
-    final mirrorEntries = reelUrls.entries.toList();
-    final resolvedEmbeds = await Future.wait<MapEntry<String, String>?>(
-      mirrorEntries.map((entry) async {
-        try {
-          final embedUrl = await _resolveReelToEmbed(
-            entry.value,
-            referer: resolvedWatchUrl,
-          );
-          if (embedUrl != null && embedUrl.isNotEmpty) {
-            return MapEntry(entry.key, embedUrl);
-          }
-        } catch (_) {
-          // Ignore individual mirror failures so playback isn't blocked.
-        }
-        return null;
-      }),
-    );
-
-    for (final entry in resolvedEmbeds) {
-      if (entry != null) {
-        embedUrls[entry.key] = entry.value;
-      }
-    }
-
-    // Extract native HLS streams from `main` (anisrc.com)
-    List<HlsStreamSource> nativeSources = const [];
-    final mainEmbedUrl = embedUrls['main'];
-    if (mainEmbedUrl != null && mainEmbedUrl.isNotEmpty) {
+    Future<void> loadMirror(String key) async {
+      final reel = reelUrls[key];
+      if (reel == null) return;
       try {
-        nativeSources = await _extractAnisrcSources(mainEmbedUrl);
+        final embed = await _resolveReelToEmbed(
+          reel,
+          referer: resolvedWatchUrl,
+        );
+        if (embed != null) embedUrls[key] = embed;
       } catch (_) {
-        // Keep embedUrls intact for WebView fallback.
+        // A missing mirror must not remove other playback choices.
       }
     }
-    _reportHosts(embedUrls, nativeSources);
+
+    final main = loadMirror('main');
+    var backupsReady = false;
+    final backups =
+        Future.wait([
+          for (final key in reelUrls.keys)
+            if (key != 'main') loadMirror(key),
+        ]).then((_) {
+          backupsReady = true;
+          return Map<String, String>.unmodifiable(embedUrls);
+        });
+
+    await main;
+    List<HlsStreamSource> nativeSources = const [];
+    final mainEmbed = embedUrls['main'];
+    if (mainEmbed != null) {
+      try {
+        nativeSources = await _extractAnisrcSources(mainEmbed);
+      } catch (_) {
+        // Keep the embed available for web playback.
+      }
+    }
+    if (nativeSources.isEmpty && mainEmbed == null) await backups;
 
     return WatchSession(
       animeSlug: effectiveSlug,
@@ -242,7 +232,8 @@ class StreamResolver {
       prevWatchUrl: prevWatchUrl,
       nextWatchUrl: nextWatchUrl,
       nativeSources: nativeSources,
-      embedUrls: embedUrls,
+      embedUrls: Map.unmodifiable(embedUrls),
+      pendingEmbeds: backupsReady ? null : backups,
     );
   }
 
@@ -354,7 +345,7 @@ class StreamResolver {
         RegExp(r"""f\.src\s*=\s*'([^']+)'""").firstMatch(body);
     if (match == null) return null;
     final raw = match.group(1)!.replaceAll(r'\/', '/');
-    return _unescapeHtml(raw);
+    return _streamUrl(_unescapeHtml(raw), response.realUri);
   }
 
   Future<List<HlsStreamSource>> _extractAnisrcSources(
@@ -377,12 +368,14 @@ class StreamResolver {
     if (decodedJson is! Map) return const [];
     final cfg = Map<String, dynamic>.from(decodedJson);
 
+    final base = response.realUri;
     // Top-level alt[] fallback origins
     final altOrigins = <String>[];
     if (cfg['alt'] is List) {
       for (final a in cfg['alt'] as List) {
-        final s = a.toString().trim();
-        if (s.isNotEmpty) altOrigins.add(s);
+        if (a is! String) continue;
+        final origin = _streamUrl(a.trim(), base);
+        if (origin != null) altOrigins.add(origin);
       }
     }
 
@@ -395,14 +388,14 @@ class StreamResolver {
     Future<String?> fetchCachedVtt(String url) =>
         vttCache.putIfAbsent(url, () => fetchSubtitleVtt(url));
 
-    final pending = <Future<HlsStreamSource?>>[];
+    final sources = <HlsStreamSource>[];
     for (var idx = 0; idx < rawSources.length; idx++) {
       final raw = rawSources[idx];
       if (raw is! Map) continue;
       final map = Map<String, dynamic>.from(raw);
 
-      final m3u8Url = _extractSourceUrl(map);
-      if (m3u8Url.isEmpty) continue;
+      final m3u8Url = _streamUrl(_extractSourceUrl(map), base);
+      if (m3u8Url == null) continue;
 
       final id = (map['id'] ?? 'src_$idx').toString();
       final name = (map['name'] ?? 'Server ${idx + 1}').toString();
@@ -413,10 +406,10 @@ class StreamResolver {
         for (final subRaw in map['subtitles'] as List) {
           if (subRaw is! Map) continue;
           final subMap = Map<String, dynamic>.from(subRaw);
-          final subUrl = (subMap['url'] ?? subMap['file'] ?? '')
-              .toString()
-              .trim();
-          if (subUrl.isEmpty) continue;
+          final rawUrl = subMap['url'] ?? subMap['file'];
+          if (rawUrl is! String) continue;
+          final subUrl = _streamUrl(rawUrl.trim(), base);
+          if (subUrl == null) continue;
           final label = (subMap['label'] ?? subMap['lang'] ?? 'Subtitles')
               .toString()
               .trim();
@@ -429,48 +422,33 @@ class StreamResolver {
         }
       }
 
-      pending.add(() async {
-        final prefetchedSubtitles = await _prefetchPrimarySubtitle(
-          subtitles,
-          fetchCachedVtt,
-        );
-        return HlsStreamSource(
+      // Share a single non-blocking prefetch per URL for this episode.
+      // Limit eager work from large configurations. Other tracks stay on demand.
+      if (subtitles.isNotEmpty) {
+        final index = primaryCaption(subtitles, chinese: false);
+        final item = subtitles[index];
+        if (vttCache.length < 3 || vttCache.containsKey(item.url)) {
+          subtitles[index] = SubtitleItem(
+            label: item.label,
+            lang: item.lang,
+            url: item.url,
+            prefetched: fetchCachedVtt(item.url),
+          );
+        }
+      }
+      sources.add(
+        HlsStreamSource(
           id: id,
           name: name,
           m3u8Url: m3u8Url,
           altOrigins: altOrigins,
           headers: _anisrcHeaders,
-          subtitles: prefetchedSubtitles,
+          subtitles: subtitles,
           durationSeconds: duration,
-        );
-      }());
+        ),
+      );
     }
-
-    final resolved = await Future.wait(pending);
-    return resolved.whereType<HlsStreamSource>().toList(growable: false);
-  }
-
-  Future<List<SubtitleItem>> _prefetchPrimarySubtitle(
-    List<SubtitleItem> subtitles,
-    Future<String?> Function(String url) loader,
-  ) async {
-    if (subtitles.isEmpty) return subtitles;
-
-    var targetIdx = subtitles.indexWhere((s) {
-      final l = '${s.label} ${s.lang}'.toLowerCase();
-      return l.contains('english') ||
-          l == 'en' ||
-          l.startsWith('en-') ||
-          l.startsWith('en ');
-    });
-    if (targetIdx < 0) targetIdx = 0;
-
-    final vttData = await loader(subtitles[targetIdx].url);
-    if (vttData == null) return subtitles;
-
-    final updated = List<SubtitleItem>.of(subtitles);
-    updated[targetIdx] = updated[targetIdx].copyWith(vttData: vttData);
-    return updated;
+    return sources;
   }
 
   static String _extractSourceUrl(Map<String, dynamic> map) {
