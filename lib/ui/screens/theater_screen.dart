@@ -23,7 +23,6 @@ import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/sources/source_http.dart'
     show publicSourceUri, sourceFailure;
 import 'package:shiori/data/sources/source_library.dart';
-import 'package:shiori/data/sources/source_search.dart' show isMediaUri;
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/cinema_host.dart';
@@ -33,6 +32,7 @@ import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/services/player/playback_proxy.dart';
 import 'package:shiori/services/player/playback_session.dart';
 import 'package:shiori/services/player/series_sources.dart';
+import 'package:shiori/services/player/subscription_probe.dart';
 import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -364,7 +364,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   WebViewController? _webController;
   WebViewController? _bgSnifferController;
-  Completer<HlsStreamSource?>? _bgSnifferCompleter;
   GlobalKey _webViewGlobalKey = GlobalKey();
   Widget? _webCustomFullscreenView;
   OnHideCustomWidgetCallback? _webCustomHideCallback;
@@ -598,7 +597,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _priorityTimer?.cancel();
     _webClock?.cancel();
     _errorTimer?.cancel();
-    _clearBgSniffer(notify: false);
     _releaseSubscription();
     _nextSubtitleRequest();
     _aniListMatch.clear();
@@ -646,21 +644,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _probeTimer = null;
   }
 
-  void _clearBgSniffer({bool notify = true}) {
-    final completer = _bgSnifferCompleter;
-    _bgSnifferCompleter = null;
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(null);
-    }
-    final previous = _bgSnifferController;
-    if (previous == null) return;
-    _bgSnifferController = null;
-    unawaited(
-      previous.loadRequest(Uri.parse('about:blank')).catchError((_) {}),
-    );
-    if (notify && mounted) setState(() {});
-  }
-
   void _releaseSubscription() {
     final token = _resolvingRoad;
     _resolvingRoad = null;
@@ -690,7 +673,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int _beginMediaChange() {
     final generation = ++_mediaGeneration;
     _webTransition.cancel();
-    _clearBgSniffer();
+    _bgSnifferController = null;
     _releaseSubscription();
     _nativeGeneration = null;
     _openingGeneration = null;
@@ -1788,34 +1771,23 @@ class _TheaterScreenState extends State<TheaterScreen> {
           );
         case _PlaybackMode.subscription:
           final token = _resolvingRoad = CancelToken();
-          HlsStreamSource media;
-          try {
-            media = await widget.controller.sources.resolve(
-              option.road!,
-              _currentEpisodeNumber,
-              cancelToken: token,
-            );
-          } on SourceFailure catch (error) {
-            if (error.issue != SourceIssue.unsupported ||
-                token.isCancelled ||
-                !_isCurrentMedia(generation)) {
-              rethrow;
-            }
-            final pageUri = widget.controller.sources.pageFor(
-              option.road!,
-              _currentEpisodeNumber,
-            );
-            final sniffed = pageUri == null
-                ? null
-                : await _sniffSubscriptionMedia(
-                    option.road!,
-                    pageUri,
-                    generation,
-                    token,
-                  );
-            if (sniffed == null) rethrow;
-            media = sniffed;
-          }
+          final media = await widget.controller.sources.resolveForPlayback(
+            option.road!,
+            _currentEpisodeNumber,
+            cancelToken: token,
+            inspectPage: _supportsWebPlayer && !_webUnavailable
+                ? (page, agent, cancel) => probeSubscriptionPage(
+                    page,
+                    agent,
+                    cancel,
+                    onView: (view) {
+                      if (_isCurrentMedia(generation)) {
+                        setState(() => _bgSnifferController = view);
+                      }
+                    },
+                  )
+                : null,
+          );
           if (!_isCurrentMedia(generation) ||
               !_isEnabled(option) ||
               !_selection.isCurrent(attempt)) {
@@ -2536,161 +2508,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } catch (_) {
       if (!_isCurrentMedia(generation)) return;
       _fail(generation, SourceIssue.unavailable);
-    }
-  }
-
-  static const String _muteGuardScript = r'''
-(function() {
-  if (window.__shioriMuteGuard) return;
-  window.__shioriMuteGuard = true;
-  function silence() {
-    document.querySelectorAll('video,audio').forEach(function(m) {
-      try { m.muted = true; m.volume = 0; m.pause(); } catch (_) {}
-    });
-  }
-  silence();
-  try {
-    new MutationObserver(silence).observe(
-      document.documentElement || document,
-      { childList: true, subtree: true }
-    );
-  } catch (_) {}
-})();
-''';
-
-  Future<HlsStreamSource?> _sniffSubscriptionMedia(
-    SourceRoad road,
-    Uri pageUri,
-    int generation,
-    CancelToken token,
-  ) async {
-    if (!_supportsWebPlayer ||
-        _webUnavailable ||
-        token.isCancelled ||
-        !_isCurrentMedia(generation)) {
-      return null;
-    }
-    _clearBgSniffer();
-    final WebViewController controller;
-    try {
-      controller = Platform.isIOS || Platform.isMacOS
-          ? WebViewController.fromPlatformCreationParams(
-              WebKitWebViewControllerCreationParams(
-                allowsInlineMediaPlayback: true,
-                mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
-              ),
-            )
-          : WebViewController();
-      try {
-        await WebViewCookieManager().clearCookies();
-      } catch (_) {}
-      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await controller.setUserAgent(StreamResolver.mobileUserAgent);
-      final platform = controller.platform;
-      if (platform is AndroidWebViewController) {
-        try {
-          await platform.setMediaPlaybackRequiresUserGesture(false);
-        } catch (_) {}
-      }
-    } catch (error) {
-      if (error is MissingPluginException ||
-          error is UnsupportedError ||
-          error is PlatformException &&
-              error.code.toLowerCase().contains('webview')) {
-        _webUnavailable = true;
-      }
-      return null;
-    }
-    if (token.isCancelled || !_isCurrentMedia(generation)) return null;
-
-    final completer = _bgSnifferCompleter = Completer<HlsStreamSource?>();
-    try {
-      await controller.addJavaScriptChannel(
-        'ShioriSniffer',
-        onMessageReceived: (message) {
-          if (completer.isCompleted ||
-              token.isCancelled ||
-              !_isCurrentMedia(generation)) {
-            return;
-          }
-          final Uri mediaUri;
-          try {
-            mediaUri = publicSourceUri(message.message.trim());
-          } on SourceFailure {
-            return;
-          }
-          if (!isMediaUri(mediaUri) ||
-              mediaUri.path.toLowerCase().endsWith('.mpd')) {
-            return;
-          }
-          completer.complete(
-            HlsStreamSource(
-              id: road.id,
-              name: '${road.sourceName} · ${road.name}',
-              m3u8Url: mediaUri.toString(),
-              headers: {
-                'User-Agent': StreamResolver.mobileUserAgent,
-                'Referer': '${pageUri.origin}/',
-              },
-            ),
-          );
-        },
-      );
-      void inject(String _) {
-        if (token.isCancelled || !_isCurrentMedia(generation)) return;
-        unawaited(
-          controller
-              .runJavaScript('$_snifferScript\n$_muteGuardScript')
-              .catchError((_) {}),
-        );
-      }
-
-      await controller.setNavigationDelegate(
-        NavigationDelegate(
-          onNavigationRequest: (request) {
-            try {
-              publicSourceUri(request.url);
-              return NavigationDecision.navigate;
-            } on SourceFailure {
-              return NavigationDecision.prevent;
-            }
-          },
-          onPageStarted: inject,
-          onPageFinished: inject,
-        ),
-      );
-      if (token.isCancelled || !_isCurrentMedia(generation) || !mounted) {
-        return null;
-      }
-      setState(() => _bgSnifferController = controller);
-      await controller.loadRequest(
-        pageUri,
-        headers: {
-          'User-Agent': StreamResolver.mobileUserAgent,
-          'Referer': '${pageUri.origin}/',
-        },
-      );
-      return await Future.any<HlsStreamSource?>([
-        completer.future,
-        token.whenCancel.then((_) => null),
-        Future<HlsStreamSource?>.delayed(
-          const Duration(seconds: 8),
-          () => null,
-        ),
-      ]);
-    } catch (error) {
-      if (error is MissingPluginException ||
-          error is UnsupportedError ||
-          error is PlatformException &&
-              error.code.toLowerCase().contains('webview')) {
-        _webUnavailable = true;
-      }
-      return null;
-    } finally {
-      if (identical(_bgSnifferCompleter, completer) ||
-          identical(_bgSnifferController, controller)) {
-        _clearBgSniffer();
-      }
     }
   }
 
@@ -3577,10 +3394,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
               top: 0,
               width: 1,
               height: 1,
-              child: IgnorePointer(
-                child: Opacity(
-                  opacity: 0.01,
-                  child: WebViewWidget(controller: sniffer),
+              child: ExcludeSemantics(
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.01,
+                      child: WebViewWidget(controller: sniffer),
+                    ),
+                  ),
                 ),
               ),
             ),

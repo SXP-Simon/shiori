@@ -424,12 +424,11 @@ class SourceLibrary extends ChangeNotifier {
   }
 
   Uri? pageFor(SourceRoad road, int episode) {
-    if (!isEnabled(road.sourceId)) return null;
-    final entry = _active(road.sourceId);
-    if (entry.format == SourceFormat.jsonApi) return null;
     final raw = road.episodes[episode];
-    if (raw == null) return null;
+    if (_closed || raw == null || !isEnabled(road.sourceId)) return null;
     try {
+      final entry = _active(road.sourceId);
+      if (entry.format == SourceFormat.jsonApi) return null;
       final uri = publicSourceUri(raw);
       if (isMediaUri(uri) || !entry.domains.contains(uri.host)) {
         return null;
@@ -479,6 +478,45 @@ class SourceLibrary extends ChangeNotifier {
       }, sourceId: sourceId);
     } on SourceFailure {
       return null;
+    }
+  }
+
+  /// Only interactive playback opts into a dynamic page. Keep this second
+  /// attempt in the same cancellation scope as other work for this source.
+  Future<HlsStreamSource> resolveForPlayback(
+    SourceRoad road,
+    int episode, {
+    CancelToken? cancelToken,
+    Future<String?> Function(Uri page, String agent, CancelToken cancel)?
+    inspectPage,
+  }) async {
+    try {
+      return await resolve(road, episode, cancelToken: cancelToken);
+    } on SourceFailure catch (error) {
+      if (inspectPage == null || error.issue != SourceIssue.unsupported) {
+        rethrow;
+      }
+      final page = pageFor(road, episode);
+      if (page == null) rethrow;
+      final entry = _active(road.sourceId);
+      if (!entry.isWebPage || entry.data['useNativePlayer'] == false) rethrow;
+      return _run(cancelToken, resolveBudget, (token) async {
+        final raw = await inspectPage(page, entry.agent, token);
+        if (token.isCancelled || !isEnabled(entry.id)) throw _cancelled;
+        if (raw == null || raw.isEmpty) throw unsupportedRule;
+        final uri = publicSourceUri(raw, base: page);
+        if (!isMediaUri(uri) ||
+            RegExp(r'\.(?:mpd|ts)$', caseSensitive: false).hasMatch(uri.path)) {
+          throw unsupportedRule;
+        }
+        await _reader.checkMedia(uri, token);
+        return HlsStreamSource(
+          id: road.id,
+          name: '${entry.name} · ${road.name}',
+          m3u8Url: uri.toString(),
+          headers: {'User-Agent': entry.agent, 'Referer': '${page.origin}/'},
+        );
+      }, sourceId: entry.id);
     }
   }
 
