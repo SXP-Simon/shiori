@@ -77,11 +77,30 @@ abstract class _AniListTransport {
   DateTime? _retryAt;
   final _pending = <(String, String, String), Future<AniListJson>>{};
 
+  final _writes = <Object>{};
+
+  /// Guard the entire read-check-write sequence, across overlapping routes.
+  /// Replaying a queued write could silently undo a newer decision.
+  Future<T> _guardWrite<T>(Object key, Future<T> Function() action) async {
+    if (!_writes.add(key)) {
+      throw LocalizedStateError(
+        '正在保存另一项修改，请稍后再试',
+        'Another change is being saved. Please try again shortly.',
+      );
+    }
+    try {
+      return await action();
+    } finally {
+      _writes.remove(key);
+    }
+  }
+
   Future<AniListJson> _query(
     String query, {
     AniListJson? variables,
     String? token,
     bool readOnly = true,
+    bool fresh = false,
   }) async {
     _checkAllowance();
     final auth = token?.trim() ?? '';
@@ -108,6 +127,9 @@ abstract class _AniListTransport {
         _pending.removeWhere((key, _) => key.$2 == auth);
       }
     }
+    // A write preflight must observe the state *after* the user chose to
+    // save. An older read already in flight may have taken a stale snapshot.
+    if (fresh) return _send(query, variables, auth);
     final key = (query, auth, jsonEncode(variables));
     final pending = _pending[key];
     if (pending != null) return pending;
@@ -342,6 +364,7 @@ class AniListClient extends _AniListTransport
       query,
       variables: {'id': item.mediaId},
       token: token,
+      fresh: true,
     );
     final media = AniListMediaInfo.fromGraphQl(_node(data['Media']));
     if (media.isAdult ||
@@ -375,6 +398,7 @@ class AniListClient extends _AniListTransport
       ''',
       token: token,
       variables: {'id': mediaId},
+      fresh: true,
     );
     final row = _node(data['Media']);
     final entry = row['mediaListEntry'];
@@ -437,6 +461,7 @@ class AniListClient extends _AniListTransport
         }
       ''',
       token: token,
+      fresh: verify != null || checkingNew,
       variables: verify != null
           ? {'entry': verify.id}
           : checkingNew
@@ -474,6 +499,17 @@ class AniListClient extends _AniListTransport
           value is List && value.isEmpty ||
           value is Map && value.values.every((item) => item is T);
       final latest = AniListMediaListEntry.fromGraphQl(row);
+      // Never submit a private draft into a record made public elsewhere.
+      // Likewise, publishing an entry must not expose a newer unseen note.
+      if (draft != null &&
+          verify.isPrivate &&
+          (row['private'] != true ||
+              !draft.isPrivate && latest.notes != verify.notes)) {
+        throw LocalizedStateError(
+          '记录的隐私或笔记已变更，请刷新后重新确认',
+          'Privacy or notes changed. Refresh and review this entry first.',
+        );
+      }
       if (row['userId'] != userId ||
           latest.id != verify.id ||
           latest.mediaId != verify.mediaId ||
@@ -541,7 +577,7 @@ class AniListClient extends _AniListTransport
     AniListDate? completedAt,
     bool? hiddenFromStatusLists,
     List<String>? customLists,
-    List<double>? advancedScores,
+    Map<String, double>? advancedScores,
   }) async {
     // Omitted fields must not reset edits made elsewhere. Empty lists, false,
     // zero and FuzzyDateInput with three nulls are intentional changes.
@@ -574,7 +610,7 @@ class AniListClient extends _AniListTransport
         (progress != null && progress < 0) ||
         (progressVolumes != null && progressVolumes < 0) ||
         (repeat != null && (repeat < 0 || repeat > 1000)) ||
-        (advancedScores?.any((s) => !s.isFinite || s < 0 || s > 100) ??
+        (advancedScores?.values.any((s) => !s.isFinite || s < 0 || s > 100) ??
             false)) {
       throw LocalizedArgumentError('请检查列表记录', 'Check your list entry');
     }
@@ -597,7 +633,6 @@ class AniListClient extends _AniListTransport
       );
     }
     add('score', 'Float', viewerScore, variable: 'viewerScore');
-    add('private', 'Boolean', isPrivate);
     add('notes', 'String', notes);
     add('repeat', 'Int', repeat);
     add('priority', 'Int', priority);
@@ -605,8 +640,13 @@ class AniListClient extends _AniListTransport
     add('completedAt', 'FuzzyDateInput', date(completedAt));
     add('hiddenFromStatusLists', 'Boolean', hiddenFromStatusLists);
     add('customLists', '[String]', customLists);
-    add('advancedScores', '[Float]', advancedScores);
-    if (original != null && variables.length == 1) return original;
+    add('advancedScores', '[Float]', advancedScores?.values.toList());
+    if (original != null &&
+        variables.length == 1 &&
+        (isPrivate == null || original.isPrivate == isPrivate)) {
+      return original;
+    }
+    add('private', 'Boolean', isPrivate);
     final data = await _query(
       '''
         mutation (${definitions.join(',')}) {
@@ -616,20 +656,46 @@ class AniListClient extends _AniListTransport
       token: token,
       variables: variables,
     );
-    final saved = AniListMediaListEntry.fromGraphQl(
-      _node(data['SaveMediaListEntry'], (
-        'AniList 同步失败',
-        'Could not sync with AniList',
-      )),
-    );
-    if (isPrivate != null && saved.isPrivate != isPrivate) {
+    final receipt = _node(data['SaveMediaListEntry'], (
+      'AniList 同步失败',
+      'Could not sync with AniList',
+    ));
+    final saved = AniListMediaListEntry.fromGraphQl(receipt);
+    if (isPrivate != null && receipt['private'] != isPrivate) {
       throw LocalizedStateError(
         '未能确认记录的可见性，请刷新列表后核对',
         'Could not confirm visibility. Refresh your list to check this entry.',
       );
     }
+    // An HTTP success can still contain the old entry. Check the fields
+    // we requested before closing the editor or updating the session.
+    bool changedDate(AniListDate? sent, AniListDate actual) =>
+        sent != null &&
+        (sent.year, sent.month, sent.day) !=
+            (actual.year, actual.month, actual.day);
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
+        status != null && receipt['status'] != status.apiValue ||
+        progress != null && receipt['progress'] != progress ||
+        progressVolumes != null &&
+            receipt['progressVolumes'] != progressVolumes ||
+        repeat != null && receipt['repeat'] != repeat ||
+        priority != null && receipt['priority'] != priority ||
+        notes != null && saved.notes != notes ||
+        viewerScore != null && saved.viewerScore != viewerScore ||
+        score != null && saved.score != (variables['score'] as int) / 10 ||
+        changedDate(startedAt, saved.startedAt) ||
+        changedDate(completedAt, saved.completedAt) ||
+        hiddenFromStatusLists != null &&
+            receipt['hiddenFromStatusLists'] != hiddenFromStatusLists ||
+        customLists != null &&
+            (!receipt.containsKey('customLists') ||
+                saved.customLists.length != customLists.length ||
+                !saved.customLists.containsAll(customLists)) ||
+        advancedScores != null &&
+            advancedScores.entries.any(
+              (e) => saved.advancedScores[e.key] != e.value,
+            ) ||
         (entryId != null && saved.id != entryId)) {
       throw LocalizedStateError(
         '请刷新列表并核对记录',

@@ -667,15 +667,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     try {
       _checkAccount();
       final native = _scale != AniListScoreScale.normalized;
-      if (_score != _initialScore &&
-          native &&
-          widget.controller.anilistUser?.scoreFormat != _scale.format) {
-        throw LocalizedStateError(
-          '评分制已变更，请重新打开',
-          'Scoring changed. Reopen the editor.',
-        );
-      }
       final saved = await widget.controller.saveAniListDraft(
+        scoreFormat: _scale.format,
         media: widget.media,
         original: _entry,
         draft: AniListMediaListEntry(

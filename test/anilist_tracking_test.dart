@@ -101,6 +101,7 @@ class _Library {
                 ...?entry,
                 'mediaId': 11,
                 ...vars,
+                if (vars['score'] case int score) 'score': score / 10,
                 'id': 101,
                 'updatedAt': 115,
                 if (vars['customLists'] case List groups)
@@ -327,6 +328,7 @@ void main() {
       );
       await started.future;
       final edit = app.saveAniListDraft(
+        scoreFormat: null,
         media: media,
         original: original,
         draft: AniListMediaListEntry.fromGraphQl({..._record, 'notes': 'new'}),
@@ -349,10 +351,11 @@ void main() {
       expect((await playing)?.progress, 18);
       expect((await edit)?.progress, 18);
       expect(await quick, isNull);
-      expect(writes.last, {'entryId': 101, 'notes': 'new'});
+      expect(writes.last, {'entryId': 101, 'private': true, 'notes': 'new'});
       expect(app.aniListSession.entry(media)?.progress, 18);
       await expectLater(
         app.saveAniListDraft(
+          scoreFormat: null,
           media: media,
           original: original,
           draft: AniListMediaListEntry.fromGraphQl({
@@ -416,7 +419,11 @@ void main() {
       expect(c.reads, 0);
       await _tap(t, find.byTooltip('Increase volumes'));
       await _tap(t, find.text('Save & sync'));
-      expect(c.saved.single, {'entryId': 101, 'progressVolumes': 3});
+      expect(c.saved.single, {
+        'entryId': 101,
+        'private': true,
+        'progressVolumes': 3,
+      });
       expect(c.reads, 0);
       expect(find.textContaining('3 / 3 vol'), findsOneWidget);
       expect(find.textContaining('14 / 18 ch'), findsOneWidget);
@@ -458,7 +465,7 @@ void main() {
     },
   );
 
-  testWidgets('Lists, date clearing and priorities save only changed fields', (
+  testWidgets('Lists, date clearing and priorities keep the entry private', (
     t,
   ) async {
     final c = _Library();
@@ -479,6 +486,7 @@ void main() {
     await _tap(t, find.text('Save & sync'));
     expect(c.saved.single, {
       'entryId': 101,
+      'private': true,
       'priority': 4,
       'hiddenFromStatusLists': true,
       'customLists': ['Weekend'],
@@ -519,6 +527,7 @@ void main() {
       await _tap(t, find.text('Save & sync'));
       expect(c.saved.single, {
         'entryId': 101,
+        'private': true,
         'customLists': ['Book club', 'Travel'],
       });
     },
@@ -620,6 +629,7 @@ void main() {
       await _tap(t, find.text('Save & sync'));
       expect(c.saved.single, {
         'entryId': 101,
+        'private': true,
         'startedAt': {'year': 2024, 'month': 2, 'day': 29},
       });
     },
@@ -639,6 +649,7 @@ void main() {
       await _tap(t, find.text('Save & sync'));
       expect(c.saved.single, {
         'entryId': 101,
+        'private': true,
         'customLists': <String>[],
         'hiddenFromStatusLists': false,
       });
@@ -661,8 +672,33 @@ void main() {
       await _tap(t, find.text('Save & sync'));
       expect(c.saved.single, {
         'entryId': 101,
+        'private': true,
         'advancedScores': [9.4, 8.5],
       });
+    },
+  );
+
+  testWidgets(
+    'An advanced-only edit retains the scale shown before a viewer refresh',
+    (t) async {
+      final c = _Library(entry: null);
+      await c.open(t);
+      await _tap(t, _details());
+      final plot = find.descendant(
+        of: find.widgetWithText(AniListTrackingScore, 'Plot'),
+        matching: find.byType(Slider),
+      );
+      expect(t.widget<Slider>(plot).max, 10);
+      t.widget<Slider>(plot).onChanged!(9);
+      await t.pumpAndSettle();
+      c.viewer['mediaListOptions']['scoreFormat'] = 'POINT_100';
+      final refresh = c.app.refreshAniListProfile();
+      await t.pumpAndSettle();
+      await refresh;
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved, isEmpty);
+      expect(find.textContaining('Scoring changed'), findsOneWidget);
+      expect(t.widget<Slider>(plot).value, 9);
     },
   );
 
@@ -674,7 +710,11 @@ void main() {
       await _tap(t, _details());
       await _tap(t, find.textContaining('Use average'));
       await _tap(t, find.text('Save & sync'));
-      expect(c.saved.single, {'entryId': 101, 'viewerScore': 8});
+      expect(c.saved.single, {
+        'entryId': 101,
+        'private': true,
+        'viewerScore': 8,
+      });
     },
   );
 
@@ -730,6 +770,7 @@ void main() {
       await _tap(t, find.text('Save & sync'));
       expect(c.saved.single, {
         'entryId': 101,
+        'private': true,
         if (format == null) 'score': 83 else 'viewerScore': value,
       });
     });
@@ -746,7 +787,11 @@ void main() {
       await t.enterText(_notes(), '  New\n  ');
       await t.pumpAndSettle();
       await _tap(t, find.text('Save & sync'));
-      expect(c.saved.single, {'entryId': 101, 'notes': '  New\n  '});
+      expect(c.saved.single, {
+        'entryId': 101,
+        'private': true,
+        'notes': '  New\n  ',
+      });
       expect(c.reads, 0);
     },
   );
@@ -834,6 +879,7 @@ void main() {
       await _tap(t, find.text('Save & sync'));
       expect(c.saved.single, {
         'entryId': 101,
+        'private': true,
         'repeat': 999,
         'customLists': ['Book club', label],
       });

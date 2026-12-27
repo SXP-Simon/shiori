@@ -254,6 +254,145 @@ void main() {
   );
 
   test(
+    'A save cannot reuse an older editor read after a website edit',
+    () async {
+      final a = _Account();
+      final api = a.api;
+      final started = Completer<void>();
+      final stale = Completer<AniListJson>();
+      final old = a.viewer;
+      final draft = AniListPreferenceDraft(AniListPreferences.fromGraphQl(old))
+        ..set(_Key.about, 'My draft')
+        ..setFlag(_Key.notificationOptions, 'ACTIVITY_LIKE', true);
+      api.respond = (query, variables) {
+        if (query.contains('ViewerPreferences') && !started.isCompleted) {
+          started.complete();
+          return stale.future;
+        }
+        return a.respond(query, variables);
+      };
+      final opening = api.client.fetchPreferences(token: 'test', viewerId: 18);
+      await started.future;
+      a.bio = 'Edited on the website';
+      final saving = api.client.savePreferences(
+        token: 'test',
+        draft: draft,
+        isActive: () => true,
+      );
+      stale.complete({'Viewer': old});
+      await expectLater(saving, throwsA(isA<AniListPreferenceConflict>()));
+      expect((await opening).values[_Key.about], _bio);
+      expect(api.calls, hasLength(2));
+      expect(a.bio, 'Edited on the website');
+      expect(a.mutations, isEmpty);
+    },
+  );
+
+  test(
+    'Two editors cannot replace each other’s notification or activity arrays',
+    () async {
+      final a = _Account();
+      final api = a.api;
+      final base = AniListPreferences.fromGraphQl(a.viewer);
+      final first = AniListPreferenceDraft(base)
+        ..setFlag(_Key.notificationOptions, 'ACTIVITY_REPLY', false)
+        ..setFlag(_Key.disabledListActivity, 'PLANNING', true);
+      final second = AniListPreferenceDraft(base)
+        ..setFlag(_Key.notificationOptions, 'ACTIVITY_LIKE', true)
+        ..setFlag(_Key.disabledListActivity, 'DROPPED', false);
+      final started = Completer<void>();
+      final release = Completer<void>();
+      api.respond = (query, variables) async {
+        if (query.contains('mutation EditViewer') && !started.isCompleted) {
+          started.complete();
+          await release.future;
+        }
+        return a.respond(query, variables);
+      };
+      Future<AniListPreferences> save(AniListPreferenceDraft draft) => api
+          .client
+          .savePreferences(token: 'test', draft: draft, isActive: () => true);
+      final saving = save(first);
+      await started.future;
+      await expectLater(save(second), throwsStateError);
+      expect(api.calls, hasLength(2));
+      release.complete();
+      expect(first.appliedTo(await saving), isTrue);
+      expect(a.mutations, hasLength(1));
+      final confirmed = await save(second);
+      expect(first.appliedTo(confirmed), isTrue);
+      expect(second.appliedTo(confirmed), isTrue);
+      expect(a.mutations, hasLength(2));
+    },
+  );
+
+  test(
+    'A custom list preflight also protects other UpdateUser operations',
+    () async {
+      final a = _Account();
+      final api = a.api;
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final names = ['Autumn'];
+      api.respond = (query, variables) async {
+        final create = query.contains('mutation AddCustomList');
+        if (!create && !query.contains('query ListSettings')) {
+          return a.respond(query, variables);
+        }
+        if (!started.isCompleted) {
+          started.complete();
+          await release.future;
+        }
+        if (create) {
+          names.add(
+            (variables['options']['customLists'] as List).last as String,
+          );
+        }
+        return {
+          create ? 'UpdateUser' : 'Viewer': {
+            'id': 18,
+            'mediaListOptions': {
+              'animeList': {'customLists': names.toList()},
+            },
+          },
+        };
+      };
+      var submissions = 0;
+      Future<String> create(String name) => api.client.createCustomList(
+        token: 'test',
+        viewerId: 18,
+        kind: AniListKind.anime,
+        name: name,
+        isActive: () => true,
+        onSubmit: () => submissions++,
+      );
+      final pending = create('Friday');
+      await started.future;
+      final blocked = expectLater(create('Saturday'), throwsStateError);
+      final edit = api.client.savePreferences(
+        token: 'new token for the same account',
+        draft: AniListPreferenceDraft(AniListPreferences.fromGraphQl(a.viewer))
+          ..set(_Key.about, 'Draft'),
+        isActive: () => true,
+      );
+      final blockedEdit = expectLater(edit, throwsStateError);
+      release.complete();
+      await Future.wait([blocked, blockedEdit]);
+      expect(await pending, 'Friday');
+      expect(a.mutations, isEmpty);
+      expect(api.calls, hasLength(2));
+      expect(submissions, 1);
+      expect(await create('Saturday'), 'Saturday');
+      expect(api.variables['options']['customLists'], [
+        'Autumn',
+        'Friday',
+        'Saturday',
+      ]);
+      expect(submissions, 2);
+    },
+  );
+
+  test(
     'No authenticated write can follow an account switch, mismatch or ambiguous response',
     () async {
       final a = _Account();

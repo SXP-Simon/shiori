@@ -35,6 +35,7 @@ mixin _PreferenceQueries on _AniListTransport {
   Future<AniListPreferences> fetchPreferences({
     required String token,
     required int viewerId,
+    bool fresh = false,
   }) async {
     if (token.trim().isEmpty || viewerId <= 0) {
       throw AniListAuthorizationError();
@@ -42,6 +43,7 @@ mixin _PreferenceQueries on _AniListTransport {
     final data = await _query(
       'query ViewerPreferences { Viewer { $_viewerPreferenceFields } }',
       token: token,
+      fresh: fresh,
     );
     return _preferences(data['Viewer'], viewerId);
   }
@@ -58,30 +60,39 @@ mixin _PreferenceQueries on _AniListTransport {
       throw AniListAuthorizationError();
     }
     if (!draft.changed) return draft.base;
-    final latest = await fetchPreferences(token: token, viewerId: viewerId);
-    if (!isActive()) throw AniListAuthorizationError();
-    final variables = draft.variablesFor(latest);
-    if (variables.isEmpty) return latest;
+    // UpdateUser replaces entire option arrays. Another editor must not
+    // preflight against a snapshot from before this write completes.
+    return _guardWrite(('preferences', viewerId), () async {
+      final latest = await fetchPreferences(
+        token: token,
+        viewerId: viewerId,
+        fresh: true,
+      );
+      if (!isActive()) throw AniListAuthorizationError();
+      final variables = draft.variablesFor(latest);
+      if (variables.isEmpty) return latest;
 
-    // Build from enum literals, never from the draft text. Omitted fields,
-    // including list options and privacy, must not be reset to null.
-    final fields = AniListPreference.values.where(
-      (k) => variables.containsKey(k.name),
-    );
-    final declarations = fields
-        .map((k) => '\$${k.name}: ${k.inputType}!')
-        .join(', ');
-    final inputs = fields.map((k) => '${k.name}: \$${k.name}').join(', ');
-    final result = await _query(
-      '''
+      // Build from enum literals, never from the draft text. Omitted fields,
+      // including list options and privacy, must not be reset to null.
+      final fields = AniListPreference.values.where(
+        (k) => variables.containsKey(k.name),
+      );
+      final declarations = fields
+          .map((k) => '\$${k.name}: ${k.inputType}!')
+          .join(', ');
+      final inputs = fields.map((k) => '${k.name}: \$${k.name}').join(', ');
+      final result = await _query(
+        '''
       mutation EditViewer($declarations) {
         UpdateUser($inputs) { $_viewerPreferenceFields }
       }
       ''',
-      variables: variables,
-      token: token,
-    );
-    return _preferences(result['UpdateUser'], viewerId);
+        variables: variables,
+        token: token,
+      );
+      if (!isActive()) throw AniListAuthorizationError();
+      return _preferences(result['UpdateUser'], viewerId);
+    });
   }
 
   Future<String> createCustomList({
@@ -101,9 +112,11 @@ mixin _PreferenceQueries on _AniListTransport {
     if (viewerId <= 0 || token.trim().isEmpty || !isActive()) {
       throw AniListAuthorizationError();
     }
-    final value = name.trim();
-    final key = kind == AniListKind.anime ? 'animeList' : 'mangaList';
-    final data = await _query('''
+    return _guardWrite(('preferences', viewerId), () async {
+      final value = name.trim();
+      final key = kind == AniListKind.anime ? 'animeList' : 'mangaList';
+      final data = await _query(
+        '''
       query ListSettings {
         Viewer {
           id mediaListOptions {
@@ -111,67 +124,71 @@ mixin _PreferenceQueries on _AniListTransport {
           }
         }
       }
-      ''', token: token);
-    AniListJson readSettings(Object? data) {
-      final viewer = _node(data);
-      if (viewer['id'] != viewerId || !isActive()) {
-        throw AniListAuthorizationError();
+      ''',
+        token: token,
+        fresh: true,
+      );
+      AniListJson readSettings(Object? data) {
+        final viewer = _node(data);
+        if (viewer['id'] != viewerId || !isActive()) {
+          throw AniListAuthorizationError();
+        }
+        return _node(_node(viewer['mediaListOptions'])[key]);
       }
-      return _node(_node(viewer['mediaListOptions'])[key]);
-    }
 
-    final before = readSettings(data['Viewer']);
-    final existing = before['customLists'];
-    if (!before.containsKey('customLists') ||
-        existing != null &&
-            (existing is! List || existing.any((e) => e is! String))) {
-      throw LocalizedStateError(
-        '未能读取原有分组',
-        'Could not read your existing lists.',
-      );
-    }
-    final names = (existing as List?)?.cast<String>() ?? const <String>[];
-    if (alreadySubmitted && names.contains(value)) return value;
-    if (names.any((e) => e.trim().toLowerCase() == value.toLowerCase())) {
-      throw LocalizedArgumentError(
-        '已有同名分组',
-        'A list with this name already exists.',
-      );
-    }
+      final before = readSettings(data['Viewer']);
+      final existing = before['customLists'];
+      if (!before.containsKey('customLists') ||
+          existing != null &&
+              (existing is! List || existing.any((e) => e is! String))) {
+        throw LocalizedStateError(
+          '未能读取原有分组',
+          'Could not read your existing lists.',
+        );
+      }
+      final names = (existing as List?)?.cast<String>() ?? const <String>[];
+      if (alreadySubmitted && names.contains(value)) return value;
+      if (names.any((e) => e.trim().toLowerCase() == value.toLowerCase())) {
+        throw LocalizedArgumentError(
+          '已有同名分组',
+          'A list with this name already exists.',
+        );
+      }
 
-    onSubmit?.call();
-    final result = await _query(
-      '''
+      onSubmit?.call();
+      final result = await _query(
+        '''
       mutation AddCustomList(\$options: MediaListOptionsInput!) {
         UpdateUser(${key}Options: \$options) {
           id mediaListOptions { $key { customLists } }
         }
       }
       ''',
-      token: token,
-      variables: {
-        'options': {
-          for (final field in [
-            'advancedScoring',
-            'advancedScoringEnabled',
-            'sectionOrder',
-            'splitCompletedSectionByFormat',
-          ])
-            field: ?before[field],
-          'customLists': [...names, value],
+        token: token,
+        variables: {
+          'options': {
+            for (final field in [
+              'advancedScoring',
+              'advancedScoringEnabled',
+              'sectionOrder',
+              'splitCompletedSectionByFormat',
+            ])
+              field: ?before[field],
+            'customLists': [...names, value],
+          },
         },
-      },
-    );
-    final actual = readSettings(result['UpdateUser'])['customLists'];
-    if (actual is! List ||
-        !actual.contains(value) ||
-        !names.every(actual.contains)) {
-      throw LocalizedStateError(
-        '未能确认最新分组，请刷新列表',
-        'Could not confirm the new list. Refresh your lists.',
       );
-    }
-    return value;
+      final actual = readSettings(result['UpdateUser'])['customLists'];
+      if (actual is! List ||
+          !actual.contains(value) ||
+          !names.every(actual.contains)) {
+        throw LocalizedStateError(
+          '未能确认最新分组，请刷新列表',
+          'Could not confirm the new list. Refresh your lists.',
+        );
+      }
+      return value;
+    });
   }
 
   Future<void> removeFollower({

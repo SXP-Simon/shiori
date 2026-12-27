@@ -85,16 +85,18 @@ class _Reader {
   Future<AniListMediaListEntry?> edit(
     AniListJson changes, {
     bool creating = false,
+    AniListJson initial = _row,
   }) {
     final media = AniListMediaInfo.fromGraphQl({
       ..._series,
-      'mediaListEntry': creating ? null : _row,
+      'mediaListEntry': creating ? null : initial,
     });
     final draft = AniListMediaListEntry.fromGraphQl({
-      if (!creating) ..._row else ...{'mediaId': 22, 'id': 0},
+      if (!creating) ...initial else ...{'mediaId': 22, 'id': 0},
       ...changes,
     });
     return app.saveAniListDraft(
+      scoreFormat: 'POINT_5',
       media: media,
       original: media.mediaListEntry,
       draft: draft,
@@ -237,6 +239,128 @@ void main() {
       expect(c.written.single, {'entryId': 90, 'priority': 8});
       expect(c.online!['private'], isTrue);
       expect(c.online!['notes'], 'elsewhere');
+    },
+  );
+
+  test(
+    'A private editor refuses a published entry and never shares unseen notes',
+    () async {
+      final c = _Reader();
+      await c.boot();
+      final private = {..._row, 'private': true};
+      for (final current in [false, null]) {
+        c.online = {..._row, 'private': current};
+        await expectLater(
+          c.edit({'notes': 'personal'}, initial: private),
+          throwsStateError,
+        );
+      }
+      c.online = {...private, 'notes': 'new sensitive text'};
+      await expectLater(
+        c.edit({'private': false}, initial: private),
+        throwsStateError,
+      );
+      expect(c.written, isEmpty);
+      c.online = private;
+      final saved = await c.edit({'notes': 'personal'}, initial: private);
+      expect(c.written.single, {
+        'entryId': 90,
+        'private': true,
+        'notes': 'personal',
+      });
+      expect(saved?.isPrivate, isTrue);
+    },
+  );
+
+  test(
+    'Publication is explicit and an unchanged private draft makes no write',
+    () async {
+      final c = _Reader();
+      await c.boot();
+      final private = {..._row, 'private': true};
+      c.online = private;
+      await c.edit({}, initial: private);
+      expect(c.written, isEmpty);
+      await c.edit({'private': false}, initial: private);
+      expect(c.written.single, {'entryId': 90, 'private': false});
+    },
+  );
+
+  test(
+    'Rejected or stale fields in a mutation receipt never count as a sync',
+    () async {
+      final c = _Reader();
+      await c.boot();
+      final respond = c.f.respond;
+      c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
+          ? {'SaveMediaListEntry': _row}
+          : respond(query, vars);
+      await expectLater(c.auto(), throwsStateError);
+      await expectLater(c.increment(), throwsStateError);
+      for (final change in <AniListJson>[
+        {'progress': 8},
+        {'notes': 'revised'},
+        {'priority': 12},
+        {'viewerScore': 4},
+        {'repeat': 2},
+        {
+          'customLists': {'May': true},
+        },
+        {'hiddenFromStatusLists': true},
+        {
+          'startedAt': {'year': 2025},
+        },
+        {
+          'completedAt': {'year': 2025},
+        },
+      ]) {
+        await expectLater(c.edit(change), throwsStateError);
+      }
+      expect(
+        c.f.calls.where(
+          (e) => e.data['query'].toString().contains('SaveMediaListEntry'),
+        ),
+        hasLength(11),
+      );
+    },
+  );
+
+  test(
+    'A fresh preflight never joins an earlier suspended entry check',
+    () async {
+      final c = _Reader();
+      await c.boot();
+      final before = AniListMediaListEntry.fromGraphQl(_row);
+      final gate = Completer<AniListJson>();
+      final started = Completer<void>();
+      final respond = c.f.respond;
+      c.f.respond = (q, v) {
+        if (!started.isCompleted && q.contains('CheckSavedEntry')) {
+          started.complete();
+          return gate.future;
+        }
+        return respond(q, v);
+      };
+      final first = c.app.anilist.fetchEntryOptions(
+        token: 'sample',
+        userId: 13,
+        kind: AniListKind.anime,
+        verify: before,
+        draft: before,
+        loadSettings: false,
+      );
+      await started.future;
+      c.online = {..._row, 'notes': 'updated'};
+      await expectLater(
+        c.edit({'notes': 'new'}).timeout(const Duration(seconds: 2)),
+        throwsStateError,
+      );
+      gate.complete({
+        'Viewer': {'id': 13},
+        'MediaList': _row,
+      });
+      await first;
+      expect(c.written, isEmpty);
     },
   );
 

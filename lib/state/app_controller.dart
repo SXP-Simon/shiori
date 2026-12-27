@@ -571,6 +571,7 @@ class AppController extends ChangeNotifier {
     required AniListMediaInfo media,
     required AniListMediaListEntry? original,
     required AniListMediaListEntry draft,
+    required String? scoreFormat,
   }) => aniListSession.editEntry(media.id, () async {
     final epoch = aniListSession.epoch;
     if (!isAniListAuthenticated) return null;
@@ -608,11 +609,13 @@ class AppController extends ChangeNotifier {
         draft.hiddenFromStatusLists !=
         (original?.hiddenFromStatusLists ?? false);
     final nativeChanged = draft.viewerScore != original?.viewerScore;
-    final format = anilistUser?.scoreFormat;
-    if ((nativeChanged || ratingsChanged) && format == null) {
+    // Use the scale shown when the editor opened. Refreshing the viewer
+    // during an edit must not turn 9/10 into 9/100, even in the write queue.
+    if ((nativeChanged || ratingsChanged) &&
+        (scoreFormat == null || scoreFormat != anilistUser?.scoreFormat)) {
       throw LocalizedStateError(
-        '请刷新账号以确认评分制',
-        'Refresh your account to verify scoring.',
+        '评分制已变更，请刷新账号后重新打开',
+        'Scoring changed. Refresh your account and reopen the editor.',
       );
     }
     final confirmed = await anilist.fetchEntryOptions(
@@ -621,7 +624,7 @@ class AppController extends ChangeNotifier {
       kind: media.kind,
       verify: original,
       draft: draft,
-      scoreFormat: ratingsChanged || nativeChanged ? format : null,
+      scoreFormat: ratingsChanged || nativeChanged ? scoreFormat : null,
       loadSettings: groupsChanged || hiddenChanged || ratingsChanged,
       checkAdvanced: ratingsChanged,
     );
@@ -653,9 +656,12 @@ class AppController extends ChangeNotifier {
       viewerScore: draft.viewerScore == original?.viewerScore
           ? null
           : draft.viewerScore,
-      isPrivate: draft.isPrivate == (original?.isPrivate ?? false)
-          ? null
-          : draft.isPrivate,
+      // Keep every edit to a private entry private even if its visibility
+      // changes between the check and the write. Only an explicit switch
+      // from private to public may send false.
+      isPrivate: draft.isPrivate || original?.isPrivate == true
+          ? draft.isPrivate
+          : null,
       notes: draft.notes == (original?.notes ?? '') ? null : draft.notes,
       repeat: draft.repeat == (original?.repeat ?? 0) ? null : draft.repeat,
       priority: draft.priority == (original?.priority ?? 0)
@@ -665,9 +671,7 @@ class AppController extends ChangeNotifier {
       completedAt: changedDate(original?.completedAt, draft.completedAt),
       hiddenFromStatusLists: hiddenChanged ? draft.hiddenFromStatusLists : null,
       customLists: groupsChanged ? draft.customLists.toList() : null,
-      advancedScores: ratingsChanged
-          ? draft.advancedScores.values.toList()
-          : null,
+      advancedScores: ratingsChanged ? draft.advancedScores : null,
     );
     if (epoch != aniListSession.epoch) return null;
     if (identical(saved, original)) return aniListSession.entry(media);
