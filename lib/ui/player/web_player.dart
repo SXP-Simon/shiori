@@ -72,6 +72,31 @@ const rememberWebPlayback = r'''
 })();
 ''';
 
+/// A native-to-Web handoff can arrive before the site inserts its player.
+/// Seek its own VOD once when metadata is ready, without forcing play or
+/// reapplying the seek after a user scrub, resize or another load event.
+String resumeWebPlayback(Duration position) =>
+    '''
+(function() {
+  if (window !== window.top || location.protocol !== 'https:' ||
+      !(location.hostname === 'anisrc.com' || location.hostname.endsWith('.anisrc.com')) ||
+      window.__shioriResume) return;
+  var at = ${position.inMilliseconds} / 1000;
+  if (at < 1) return;
+  window.__shioriResume = true;
+  function restore() {
+    var video = document.querySelector('#vp video');
+    if (!video || video.readyState < 1 || !Number.isFinite(video.duration) ||
+        video.duration <= 0) return;
+    document.removeEventListener('loadedmetadata', restore, true);
+    if (video.seeking || at + 4 >= video.duration || video.currentTime > 3) return;
+    try { video.currentTime = at; } catch (_) {}
+  }
+  document.addEventListener('loadedmetadata', restore, true);
+  restore();
+})();
+''';
+
 /// Sample the visible document only. Neither an iframe's existence nor a
 /// URL seen by the sniffer is sufficient to recommend it for another episode.
 const webVideoProbe = r'''

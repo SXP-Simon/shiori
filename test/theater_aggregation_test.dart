@@ -59,6 +59,9 @@ class _Backend extends Fake implements NativePlayer {
   bool startPlaying = true;
   final properties = <String, String>{};
   final seeks = <Duration>[];
+  final starts = <Duration?>[];
+  bool ignoreStart = false;
+  Duration length = const Duration(seconds: 100);
   final subtitles = <SubtitleTrack>[];
   final audio = <native.AudioTrack>[];
 
@@ -72,11 +75,12 @@ class _Backend extends Fake implements NativePlayer {
     bool synchronized = true,
   }) async {
     opened.add((playable as Media).uri);
+    starts.add(playable.start);
     requestHeaders.add(playable.httpHeaders);
     if (opening != null) await opening!.future;
     state = state.copyWith(
-      position: Duration.zero,
-      duration: const Duration(seconds: 100),
+      position: ignoreStart ? Duration.zero : playable.start ?? Duration.zero,
+      duration: length,
       width: video ? 1280 : 0,
       height: video ? 720 : 0,
       playing: play && startPlaying,
@@ -530,8 +534,9 @@ class _Theater {
   }
 
   Future<void> confirm() async {
+    final start = backend.state.position;
     for (var i = 0; i <= 11; i++) {
-      backend.tick(Duration(milliseconds: 500 * i));
+      backend.tick(start + Duration(milliseconds: 500 * i));
       await tester.pump(const Duration(milliseconds: 500));
     }
   }
@@ -721,7 +726,7 @@ void main() {
     await app.tap('Resume');
     expect(app.library.attempts, ['A1', 'B1']);
     expect(app.backend.state.playing, isTrue);
-    expect(app.backend.seeks.last, const Duration(seconds: 5));
+    expect(app.backend.starts.last, const Duration(milliseconds: 5500));
   });
 
   testWidgets(
@@ -872,13 +877,15 @@ void main() {
     app.backend._events.error('failed to load video');
     await app.drain();
     expect(app.backend.opened.last, contains('alt-1.example.org'));
-    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(seconds: 5));
     await app.drain();
     expect(app.backend.opened.last, contains('alt-2.example.org'));
-    expect(app.backend.seeks, const [
-      Duration(seconds: 5),
-      Duration(seconds: 5),
+    expect(app.backend.starts, const [
+      null,
+      Duration(milliseconds: 5500),
+      Duration(milliseconds: 5500),
     ]);
+    expect(app.backend.seeks, isEmpty);
   });
 
   testWidgets('SUB waits for a progressing Server 15 but leaves a frozen one', (
@@ -889,21 +896,22 @@ void main() {
     await app.show(english: true, audio: AudioTrack.sub);
     expect(app.backend.opened.single, endsWith('sub-15.m3u8'));
     app.backend.buffer(true);
-    await tester.pump(const Duration(seconds: 14));
+    await tester.pump(const Duration(seconds: 4));
     app.backend.state = app.backend.state.copyWith(
       buffer: const Duration(seconds: 4),
     );
-    await tester.pump(const Duration(seconds: 12));
+    await tester.pump(const Duration(seconds: 5));
     expect(app.backend.opened, hasLength(1));
     app.backend.buffer(false);
     await app.confirm();
     expect(app.backend.opened, hasLength(1));
     // Freeze after a real start, including a previously confirmed line.
     app.backend.buffer(true);
-    await tester.pump(const Duration(seconds: 28));
+    await tester.pump(const Duration(seconds: 9));
     await app.drain();
     expect(app.backend.opened.last, endsWith('sub-16.m3u8'));
-    expect(app.backend.seeks.single, const Duration(seconds: 5));
+    expect(app.backend.starts.last, const Duration(milliseconds: 5500));
+    expect(app.backend.seeks, isEmpty);
     expect(app.resolver.requests, [AudioTrack.sub]);
   });
 
@@ -936,7 +944,7 @@ void main() {
     await app.show();
     expect(find.byType(NouveauCinemaLoadingOverlay), findsOneWidget);
     app.backend.startPlaying = true;
-    await tester.pump(const Duration(seconds: 23));
+    await tester.pump(const Duration(seconds: 6));
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1']);
   });
@@ -946,7 +954,7 @@ void main() {
   ) async {
     final app = _Theater(tester);
     await app.show();
-    for (var i = 0; i < 11; i++) {
+    for (var i = 0; i < 3; i++) {
       app.backend.buffer(i.isEven);
       await tester.pump(const Duration(seconds: 2));
     }
@@ -965,7 +973,7 @@ void main() {
       app.backend.tick(Duration(milliseconds: i * 500));
       await tester.pump(const Duration(milliseconds: 500));
     }
-    await tester.pump(const Duration(seconds: 28));
+    await tester.pump(const Duration(seconds: 9));
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1']);
   });
@@ -984,9 +992,9 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump(const Duration(minutes: 2));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump(const Duration(seconds: 12));
+    await tester.pump(const Duration(seconds: 5));
     expect(app.library.attempts, ['A1']);
-    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(seconds: 5));
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1']);
   });
@@ -1002,7 +1010,8 @@ void main() {
       app.backend.video = false;
       app.backend._events.error('failed to load video');
       await app.drain();
-      expect(app.backend.seeks.single, const Duration(seconds: 42));
+      expect(app.backend.starts.last, const Duration(seconds: 42));
+      expect(app.backend.seeks, isEmpty);
       app.backend.video = true;
       app.backend.state = app.backend.state.copyWith(width: 1280, height: 720);
       app.backend.tick(const Duration(seconds: 4));
@@ -1010,7 +1019,8 @@ void main() {
       app.backend._events.error('failed to load video');
       await app.drain();
       expect(app.library.attempts, ['A1', 'B1', 'C1']);
-      expect(app.backend.seeks.last, const Duration(seconds: 42));
+      expect(app.backend.starts.last, const Duration(seconds: 42));
+      expect(app.backend.seeks, const [Duration(seconds: 42)]);
     },
   );
 
@@ -1085,7 +1095,7 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 2));
       app.backend.buffer(true);
-      await tester.pump(const Duration(seconds: 22));
+      await tester.pump(const Duration(seconds: 6));
       await app.backend.seek(const Duration(seconds: 23));
       app.backend.state = app.backend.state.copyWith(
         buffer: const Duration(seconds: 26),
@@ -1093,10 +1103,10 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await app.drain();
       expect(app.library.attempts, ['A1']);
-      await tester.pump(const Duration(seconds: 25));
+      await tester.pump(const Duration(seconds: 5));
       await app.drain();
       expect(app.library.attempts, ['A1', 'B1']);
-      expect(app.backend.seeks.last, const Duration(seconds: 23));
+      expect(app.backend.starts.last, const Duration(seconds: 23));
     },
   );
 
@@ -1145,6 +1155,124 @@ void main() {
     app.backend.buffer(false);
     await app.drain();
     expect(status, findsNothing);
+  });
+
+  testWidgets('only the current episode inherits a precise manual handoff', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    const point = Duration(milliseconds: 42513);
+    app.backend.tick(point);
+    await app.drain();
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    expect(app.backend.starts, const [null, point]);
+    expect(app.backend.state.position, point);
+    app.backend._events.duration(app.backend.length);
+    await app.confirm();
+    expect(app.backend.seeks, isEmpty);
+    await app.tap('Next episode');
+    expect(app.backend.starts.last, isNull);
+    expect(app.backend.state.position, Duration.zero);
+    expect(app.backend.seeks, isEmpty);
+  });
+
+  testWidgets('a player ignoring the start offset gets just one correction', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend.ignoreStart = true;
+    const point = Duration(milliseconds: 19137);
+    app.backend.tick(point);
+    await app.drain();
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    expect(app.backend.starts.last, point);
+    app.backend.tick(Duration.zero);
+    await app.drain();
+    expect(app.backend.seeks, isEmpty);
+    app.backend.tick(const Duration(milliseconds: 350));
+    await app.drain();
+    app.backend._events.duration(app.backend.length);
+    await app.confirm();
+    expect(app.backend.seeks, const [point]);
+    expect(app.backend.state.position, greaterThan(point));
+  });
+
+  testWidgets(
+    'a shorter replacement cannot skip straight to the next episode',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      app.backend.tick(const Duration(seconds: 40));
+      await app.drain();
+      app.backend.length = const Duration(seconds: 20);
+      (await app.sources()).items[1].onPlay!();
+      await app.drain();
+      app.backend._events.complete();
+      await app.drain();
+      expect(app.backend.seeks, isEmpty);
+      expect(app.backend.starts, const [null, Duration(seconds: 40), null]);
+      expect(app.backend.opened.last, app.backend.opened[1]);
+      expect(app.library.attempts, ['A1', 'B1']);
+      expect(app.backend.opened.last, endsWith('B1.m3u8'));
+      expect(app.controller.synced, isEmpty);
+    },
+  );
+
+  testWidgets('a timestamp before duration cannot sync the clamped end', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend.tick(const Duration(milliseconds: 42500));
+    await app.drain();
+    app.backend.length = Duration.zero;
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    app.backend.tick(const Duration(milliseconds: 42500));
+    await tester.pump();
+    app.backend.length = const Duration(seconds: 44);
+    app.backend._events.duration(app.backend.length);
+    app.backend._events.complete();
+    await app.drain();
+    expect(app.backend.starts, const [
+      null,
+      Duration(milliseconds: 42500),
+      null,
+    ]);
+    expect(app.backend.state.position, Duration.zero);
+    expect(app.backend.state.playing, isTrue);
+    expect(app.library.attempts, ['A1', 'B1']);
+    expect(app.controller.synced, isEmpty);
+    expect(app.backend.seeks, isEmpty);
+  });
+
+  testWidgets('a late timeline cannot reopen a canceled handoff', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend.tick(const Duration(seconds: 42));
+    await app.drain();
+    app.backend.length = Duration.zero;
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    await app.openDetails();
+    app.backend._events.duration(const Duration(seconds: 18));
+    await app.drain();
+    expect(app.backend.starts, const [null, Duration(seconds: 42)]);
+    expect(app.backend.state.playing, isFalse);
+    expect(app.controller.synced, isEmpty);
+    await app.returnToTheater();
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('manual switching shows the new line and remains actionable', (
@@ -1618,11 +1746,11 @@ void main() {
       app.backend.buffer(true);
       await app.backend.play();
       await tester.pump();
-      await tester.pump(const Duration(seconds: 13));
+      await tester.pump(const Duration(seconds: 4));
       expect(app.library.attempts, ['A1']);
       app.backend.buffer(false);
       await tester.pump();
-      await tester.pump(const Duration(seconds: 13));
+      await tester.pump(const Duration(seconds: 4));
       await app.drain();
       expect(app.library.attempts, ['A1', 'B1']);
       app.backend._events.error('temporary warning');
@@ -1636,7 +1764,7 @@ void main() {
       expect(app.library.attempts, ['A1', 'B1', 'C1']);
       expect(app.library.requests.single.$1, 'bgm:42');
       expect(app.library.requests.single.$2, contains('Test series'));
-      expect(app.backend.seeks.last, const Duration(seconds: 35));
+      expect(app.backend.starts.last, const Duration(seconds: 35));
       expect(tester.takeException(), isNull);
     },
   );
@@ -1663,7 +1791,7 @@ void main() {
       await app.drain();
       expect(app.resolver.requests, [AudioTrack.dub, AudioTrack.sub]);
       expect(app.library.attempts, ['A1']);
-      expect(app.backend.seeks.last, const Duration(seconds: 86));
+      expect(app.backend.starts.last, const Duration(seconds: 86));
       expect(tester.takeException(), isNull);
     },
   );
@@ -1782,6 +1910,29 @@ void main() {
     },
   );
 
+  testWidgets('a new source keeps the selected caption in a reordered list', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    app.library.sides['A1'] = sidecars;
+    app.library.sides['B1'] = sidecars.reversed.toList();
+    await app.show();
+    expect(app.library.captions.single.$2, sidecars.first.url);
+    await tester.tap(find.byType(CinemaControls).first);
+    await app.drain();
+    final menu = tester.widget<NouveauCinemaSubtitlePopupButton>(
+      find.byType(NouveauCinemaSubtitlePopupButton, skipOffstage: false).first,
+    );
+    menu.onSelected(1);
+    await app.drain();
+    expect(app.library.captions.last.$2, sidecars.last.url);
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    expect(app.library.captions.last.$1, 'B');
+    expect(app.library.captions.last.$2, sidecars.last.url);
+    await app.confirm();
+  });
+
   testWidgets(
     'audio tracks use one full-width dark menu in the light player sheet',
     (tester) async {
@@ -1862,6 +2013,18 @@ void main() {
       );
       await app.drain();
       expect(app.backend.audio.single.id, '2');
+      (await app.sources()).items[1].onPlay!();
+      await app.drain();
+      app.backend.deliver(
+        const Tracks(
+          audio: [
+            native.AudioTrack('5', 'English Dub', 'eng'),
+            native.AudioTrack('2', 'Original', 'ja'),
+          ],
+        ),
+      );
+      await app.drain();
+      expect(app.backend.audio.map((e) => e.id), ['2', '5']);
       await app.tap('Next episode');
       expect(app.backend.state.track.subtitle.id, 'auto');
       expect(find.text('Audio tracks'), findsNothing);

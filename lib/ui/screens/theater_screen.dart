@@ -52,6 +52,10 @@ import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 enum _PauseReason { navigation, sleepTimer }
 
+// Only same-episode handoffs have a known, previously playing timeline.
+// Restored history still waits for the new media to report its duration.
+typedef _ResumeTarget = ({Duration position, bool direct});
+
 enum _PlaybackMode { localFile, nativeHls, subscription, sniffer, webView }
 
 /// Reorders playback options so the anime's remembered [preferredKey] is tried
@@ -326,6 +330,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int _sidecarCount = 0;
   List<native.AudioTrack> _mediaAudio = const [];
   List<SubtitleTrack> _mediaText = const [];
+  TrackHint? _audioChoice;
+  TrackHint? _captionChoice;
   late final Player _player;
   VideoController? _videoController;
   final List<StreamSubscription<Object?>> _subs = [];
@@ -426,8 +432,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
   List<SubtitleItem> _availableSubtitles = const [];
   int _selectedSubtitleIndex = -1;
   int _altOriginIndex = 0;
-  int? _pendingSeekSeconds;
-  int? _startingPosition;
+  _ResumeTarget? _pendingResume;
+  Completer<bool>? _startCheck;
+  bool _openedAtTarget = false;
+  bool _resumeSeekSent = false;
   CancelToken? _preparingNative;
 
   Timer? _saveTimer;
@@ -483,7 +491,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (Platform.isMacOS && provided == null) {
       unawaited(_initializeMacOSVideo());
     } else {
-      _resolveAndPlay(preservePositionSeconds: null);
+      _resolveAndPlay(preservePosition: null);
     }
     if (_detail != null) {
       _loadAniListRecommendations();
@@ -557,7 +565,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _pausePlayback(_PauseReason reason) async {
     _persistProgressNow();
-    final pending = _resolving || _openingGeneration != null;
+    final pending =
+        _resolving || _openingGeneration != null || _startCheck != null;
     // The source editor restarts pending selection on return. Leaving for
     // details or reaching the sleep deadline requires an explicit play.
     final sleeping = reason == _PauseReason.sleepTimer;
@@ -674,6 +683,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _finishStartCheck(false);
     _preparingNative?.cancel();
     _resolveToken++;
     _mediaGeneration++;
@@ -781,7 +791,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   int _beginMediaChange() {
     final generation = ++_mediaGeneration;
-    _startingPosition = null;
+    _finishStartCheck(false);
+    _openedAtTarget = _resumeSeekSent = false;
     _preparingNative?.cancel();
     _preparingNative = null;
     _webTransition.cancel();
@@ -883,6 +894,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   bool get _atEnd =>
+      _pendingResume == null &&
       _selection.active?.motion.started == true &&
       _duration > Duration.zero &&
       _position + const Duration(seconds: 2) >= _duration;
@@ -934,10 +946,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _player.stream.position.listen((pos) {
         if (!_liveNative || !_hasFrame) return;
         if (pos > _position) _gatewayIssue = null;
-        if (_startingPosition != null &&
-            pos.inSeconds >= _startingPosition! - 2) {
-          _startingPosition = null;
-        }
+        _observeResume(pos);
         final started = _position == Duration.zero && pos > Duration.zero;
         _position = pos;
         if (started) _sourceRevision.value++;
@@ -1016,13 +1025,46 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onDuration(Duration duration) {
     if (!_liveNative) return;
     _duration = duration;
-    final target = _pendingSeekSeconds;
-    if (duration.inSeconds <= 0 || target == null) return;
-    _pendingSeekSeconds = null;
-    if (target > 2 && target < duration.inSeconds - 4) {
-      _startingPosition = target;
-      _selection.active?.motion.interrupt();
-      unawaited(_player.seek(Duration(seconds: target)).catchError((_) {}));
+    final target = _pendingResume;
+    if (duration.inSeconds <= 0 || target == null || _resumeSeekSent) return;
+    if (target.position + const Duration(seconds: 4) >= duration) {
+      if (_startCheck != null) {
+        _finishStartCheck(false);
+      } else {
+        _pendingResume = null;
+      }
+    } else if (!_openedAtTarget) {
+      _seekForResume(target.position);
+    } else {
+      _finishStartCheck(true);
+    }
+  }
+
+  void _finishStartCheck(bool valid) {
+    _startCheck?.complete(valid);
+    _startCheck = null;
+  }
+
+  void _seekForResume(Duration target) {
+    _resumeSeekSent = true;
+    _selection.active?.motion.interrupt();
+    unawaited(_player.seek(target).catchError((_) {}));
+  }
+
+  void _observeResume(Duration position) {
+    final target = _pendingResume;
+    // mpv can report the clamped timestamp *before* reporting duration.
+    if (target == null || _startCheck != null) return;
+    if (position + const Duration(milliseconds: 750) >= target.position) {
+      _pendingResume = null;
+    } else if (_openedAtTarget &&
+        !_resumeSeekSent &&
+        !_player.state.buffering &&
+        position >= const Duration(milliseconds: 200) &&
+        _duration > target.position + const Duration(seconds: 4)) {
+      // A backend can ignore Media.start. Correct once on actual playback,
+      // never on its initial zero timestamp or each duration notification.
+      _seekForResume(target.position);
     }
   }
 
@@ -1041,11 +1083,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
       buffering: buffering,
       rate: rate,
     );
+    // Live sources without duration must not wait for VOD metadata.
+    if (attempt.motion.started) _finishStartCheck(true);
     if (confirmed) {
-      _startingPosition = null;
       // Web and live streams may never emit a finite native duration. After
       // sustained playback the new clock supersedes the old resume target.
-      _pendingSeekSeconds = null;
+      _pendingResume = null;
       _sourceChanged();
     }
   }
@@ -1148,6 +1191,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _maybeAutoSync() {
     if (!mounted ||
+        _pendingResume != null ||
         _resolving ||
         _awaitingDetail ||
         _resolveError != null ||
@@ -1311,7 +1355,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (_webViewActive ||
         _resolving ||
         _resolveError != null ||
-        _startingPosition != null) {
+        _pendingResume != null) {
       return;
     }
     final slug = _effectiveSlug;
@@ -1395,10 +1439,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
     return '';
   }
 
-  int? _resumePosition() {
-    if (_startingPosition != null) return _startingPosition;
-    if (_pendingSeekSeconds != null) return _pendingSeekSeconds;
-    if (_position.inSeconds > 2) return _position.inSeconds;
+  _ResumeTarget? _resumePosition() {
+    if (_pendingResume != null) return _pendingResume;
+    if (_position > Duration.zero) {
+      // Keep subsecond precision across all mirrors. A genuine restart near
+      // zero must not resurrect an older point from watch history.
+      if (_position < const Duration(seconds: 1)) return null;
+      return (
+        position: _position,
+        direct: _duration > _position + const Duration(seconds: 4),
+      );
+    }
     final previous =
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
     if (previous == null ||
@@ -1407,11 +1458,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
         previous.positionSeconds <= 5) {
       return null;
     }
-    return previous.positionSeconds;
+    return (
+      position: Duration(seconds: previous.positionSeconds),
+      direct: false,
+    );
   }
 
   Future<void> _resolveAndPlay({
-    int? preservePositionSeconds,
+    _ResumeTarget? preservePosition,
     bool recheck = false,
     bool resume = false,
   }) async {
@@ -1444,7 +1498,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sniffedM3u8 = null;
     _position = Duration.zero;
     _duration = Duration.zero;
-    _pendingSeekSeconds = preservePositionSeconds;
+    _pendingResume = preservePosition;
     _syncControlNotifiers();
     _sourceChanged();
 
@@ -1582,7 +1636,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final current = _selected?.road;
     if (current != null &&
         (_resolving || !library.isEnabled(current.sourceId))) {
-      _pendingSeekSeconds = _resumePosition();
+      _pendingResume = _resumePosition();
       _selection.cancel(allowRetry: true);
       _beginMediaChange();
       _resolving = true;
@@ -1758,10 +1812,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _retrySources() {
     unawaited(
-      _resolveAndPlay(
-        preservePositionSeconds: _resumePosition(),
-        recheck: true,
-      ),
+      _resolveAndPlay(preservePosition: _resumePosition(), recheck: true),
     );
   }
 
@@ -1881,7 +1932,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _switchingLine = switching;
     if (manual) _allowPlayback();
     final generation = _beginMediaChange();
-    _pendingSeekSeconds = resume;
+    _pendingResume = resume;
     _position = Duration.zero;
     _duration = Duration.zero;
     _altOriginIndex = 0;
@@ -1899,11 +1950,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         case _PlaybackMode.localFile:
           await _openLocalCachedTask(option.cachedTask!, generation);
         case _PlaybackMode.nativeHls:
-          await _openNativeSource(
-            option.source!,
-            generation,
-            probeTimeout: const Duration(seconds: 10),
-          );
+          await _openNativeSource(option.source!, generation);
         case _PlaybackMode.subscription:
           final token = _resolvingRoad = CancelToken();
           final media = await widget.controller.sources.resolveForPlayback(
@@ -1957,7 +2004,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
               subtitles: media.subtitles,
             ),
             generation,
-            probeTimeout: const Duration(seconds: 12),
           );
         case _PlaybackMode.sniffer:
         case _PlaybackMode.webView:
@@ -2027,7 +2073,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     HlsStreamSource source,
     int generation, {
     String? overrideUrl,
-    required Duration probeTimeout,
+    Duration probeTimeout = PlaybackWatchdog.initialWait,
   }) async {
     if (!_isCurrentMedia(generation)) return;
     var url = overrideUrl ?? source.m3u8Url;
@@ -2059,7 +2105,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<bool> _openNativeMedia(
     Media media,
     int generation, {
-    Duration timeout = const Duration(seconds: 12),
+    Duration timeout = PlaybackWatchdog.initialWait,
   }) async {
     if (!_isCurrentMedia(generation)) return false;
     final option = _selected;
@@ -2097,8 +2143,22 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return false;
     }
     _openingGeneration = generation;
+    final target = _pendingResume;
+    final seconds = option.source?.durationSeconds;
+    if (target != null &&
+        target.direct &&
+        (seconds == null ||
+            seconds <= 0 ||
+            target.position.inMilliseconds + 4000 < seconds * 1000)) {
+      // mpv applies this in on_load, before presenting the first frame.
+      // Keep the same headers and decoder, without first seeking from zero.
+      _openedAtTarget = true;
+    }
     await _player
-        .open(media, play: true)
+        .open(
+          _openedAtTarget ? media.copyWith(start: target!.position) : media,
+          play: true,
+        )
         .then((_) async {
           // A slow backend can finish even after a previous stop or timeout.
           // Do not interfere if the user has since chosen another stream.
@@ -2108,7 +2168,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
             await _player.stop().catchError((_) {});
           }
         })
-        .timeout(const Duration(seconds: 14));
+        .timeout(const Duration(seconds: 8));
     if (!current()) return false;
     _nativeGeneration = generation;
     _openingGeneration = null;
@@ -2117,10 +2177,28 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _webFullscreen = false;
     _resolveError = null;
     _resolving = false;
-    _onDuration(_player.state.duration);
+    final check = _openedAtTarget ? _startCheck = Completer<bool>() : null;
     _watchNative(generation, timeout);
+    _onDuration(_player.state.duration);
     _sourceChanged();
     await _player.setRate(_playbackRate);
+    if (check != null && !await check.future) {
+      if (!current() || _autoplayPaused || _editingSources) return false;
+      // Seeking from a clamped EOF can strand HLS even after play(). Open
+      // the same authorized URI once without an offset. Keep the gateway,
+      // subtitles and request headers, and don't resolve or credit a new line.
+      _pendingResume = null;
+      _openedAtTarget = false;
+      _position = _duration = Duration.zero;
+      _resolving = true;
+      _nativeGeneration = null;
+      _errorTimer?.cancel();
+      _errorTimer = null;
+      _cancelProbeTimer();
+      _selection.active?.motion.restart();
+      _sourceChanged();
+      return _openNativeMedia(media, generation, timeout: timeout);
+    }
     return current();
   }
 
@@ -2145,6 +2223,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final audio = mediaAudioTracks(tracks);
     if (!listEquals(audio, _mediaAudio)) {
       _mediaAudio = audio;
+      final choice = _audioChoice;
+      if (choice != null && audio.length > 1) {
+        final index = matchingTrack(
+          audio.map((t) => (language: t.language, title: t.title)),
+          choice,
+        );
+        if (index >= 0 && audio[index].id != _player.state.track.audio.id) {
+          unawaited(_player.setAudioTrack(audio[index]).catchError((_) {}));
+        }
+      }
       _sourceChanged();
     }
     final sidecars = _availableSubtitles.take(_sidecarCount);
@@ -2194,6 +2282,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _choosePrimaryCaption() async {
     if (_subtitlesEnabled && _availableSubtitles.isNotEmpty) {
+      final choice = _captionChoice;
+      if (choice != null) {
+        final index = matchingTrack(
+          _availableSubtitles.map((t) => (language: t.lang, title: t.label)),
+          choice,
+        );
+        if (index >= 0) return _selectSubtitleTrack(index);
+      }
       final index = primaryCaption(
         _availableSubtitles,
         chinese: _usesLibraryMedia && context.isChinese,
@@ -2329,7 +2425,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
           if (track == null) return;
           try {
             await _player.setAudioTrack(track);
-            if (_isCurrentMedia(generation)) _sourceChanged();
+            if (_isCurrentMedia(generation)) {
+              _audioChoice = id == 'auto'
+                  ? null
+                  : (language: track.language, title: track.title);
+              _sourceChanged();
+            }
           } catch (_) {
             if (mounted && _isCurrentMedia(generation)) {
               _notice(context.tr('切换音轨失败', 'Could not switch audio tracks.'));
@@ -2374,7 +2475,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   // target, separate from the clock and startup deadline of the new stream.
   int _replaceStream() {
     _persistProgressNow();
-    _pendingSeekSeconds = _resumePosition();
+    _pendingResume = _resumePosition();
     _position = Duration.zero;
     _duration = Duration.zero;
     _selection.active?.motion.restart();
@@ -2407,7 +2508,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
             src,
             next,
             overrideUrl: altUrl,
-            probeTimeout: const Duration(seconds: 8),
+            probeTimeout: PlaybackWatchdog.alternateWait,
           );
         } catch (error) {
           if (!_isCurrentMedia(next)) return;
@@ -2429,7 +2530,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final active = _selection.active;
     if (active == null) return;
     _persistProgressNow();
-    _pendingSeekSeconds = _resumePosition();
+    _pendingResume = _resumePosition();
     final episode = _currentEpisodeNumber;
     final sameRequest = refused == null
         ? const <_ServerOption>[]
@@ -2514,7 +2615,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
                   syncWebFullscreen(_webFullscreen) +
                   _snifferScript
             : _snifferScript;
-        unawaited(controller.runJavaScript(script).catchError((_) {}));
+        final target = _pendingResume;
+        final restore = target == null
+            ? ''
+            : resumeWebPlayback(target.position);
+        unawaited(
+          controller.runJavaScript(restore + script).catchError((_) {}),
+        );
       }
     }
 
@@ -2574,7 +2681,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
             'User-Agent': StreamResolver.mobileUserAgent,
           },
         )
-        .timeout(const Duration(seconds: 12));
+        .timeout(PlaybackWatchdog.webWait);
 
     if (!_isCurrentMedia(generation) ||
         !await _webTransition.waitUntilInline() ||
@@ -2607,7 +2714,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _webClock?.cancel();
     final probe = _probe = PlaybackWatchdog(
       now: _selection.elapsed,
-      startup: Duration(seconds: sniff ? 12 : 20),
+      startup: sniff ? PlaybackWatchdog.initialWait : PlaybackWatchdog.webWait,
     );
     bool current() =>
         _isCurrentMedia(generation) &&
@@ -2619,7 +2726,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         return;
       }
       // Slow analytics, ads or nested frames must not cover usable controls.
-      if (_webPageLoading && timer.tick >= 12) {
+      if (_webPageLoading && timer.tick >= PlaybackWatchdog.webWait.inSeconds) {
         _webPageLoading = false;
         _sourceChanged();
       }
@@ -2658,6 +2765,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _sourceChanged();
         }
         if (sample.hasFrame) {
+          if (!sample.seeking) _observeResume(sample.position);
           _position = sample.position;
           _duration = sample.duration;
           _observeMotion(
@@ -2732,11 +2840,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _allowPlayback();
     final generation = _replaceStream();
     try {
-      await _openNativeSource(
-        sniffedSource,
-        generation,
-        probeTimeout: const Duration(seconds: 10),
-      );
+      await _openNativeSource(sniffedSource, generation);
     } catch (error) {
       if (!_isCurrentMedia(generation)) return;
       _fail(generation, playbackFailure(error.toString()));
@@ -2869,13 +2973,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _switchAudio(AudioTrack track) {
     if (_subscriptionOnly || track == _currentAudio) return;
+    _audioChoice = null;
     final resumePos = _resumePosition();
     _persistProgressNow();
     _selection.cancel();
     if (track == AudioTrack.dub && _series.pending) _series.clear();
     setState(() => _currentAudio = track);
     widget.controller.setPreferredAudio(track);
-    _resolveAndPlay(preservePositionSeconds: resumePos);
+    _resolveAndPlay(preservePosition: resumePos);
   }
 
   void _switchEpisode(String watchUrl) {
@@ -2888,11 +2993,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (_detail == null) _aniListMatch.clear();
       _localEpisodeNumber = null;
       _currentWatchUrl = watchUrl;
-      _pendingSeekSeconds = null;
+      _pendingResume = null;
+      _audioChoice = _captionChoice = null;
       _nextSyncAttempt = null;
       _bangumiMisses.clear();
     });
-    _resolveAndPlay(preservePositionSeconds: null);
+    _resolveAndPlay(preservePosition: null);
   }
 
   void _seekBy(int deltaSeconds) {
@@ -3181,7 +3287,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (!mounted || token != _resolveToken) return;
     if (_online && _libraryRevision != revision) {
       if (match != null && _selected?.road != null) {
-        _pendingSeekSeconds = _resumePosition();
+        _pendingResume = _resumePosition();
         _selection.cancel(allowRetry: true);
         _beginMediaChange();
       }
@@ -3365,7 +3471,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 .toList(),
             activeIndex: activeIndex,
             onSelected: (index) {
-              if (_isCurrentMedia(generation)) _selectSubtitleTrack(index);
+              if (!_isCurrentMedia(generation)) return;
+              _captionChoice = index >= 0 && index < _availableSubtitles.length
+                  ? (
+                      language: _availableSubtitles[index].lang,
+                      title: _availableSubtitles[index].label,
+                    )
+                  : null;
+              _selectSubtitleTrack(index);
             },
             onStyle: () => _editCaptions(host),
           ),
@@ -3594,7 +3707,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
             foregroundColor: scheme.onPrimaryContainer,
           ),
           onPressed: () => _resolveAndPlay(
-            preservePositionSeconds: _resumePosition(),
+            preservePosition: _resumePosition(),
             resume: true,
           ),
           icon: const Icon(Icons.play_arrow_rounded),
@@ -3616,7 +3729,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
           (_nativePlaying || !_nativeHasPlayed) &&
           !_autoplayPaused &&
           !_player.state.completed &&
-          (!_hasFrame ||
+          (_startCheck != null ||
+              !_hasFrame ||
               _player.state.buffering ||
               (_position == Duration.zero &&
                   !_selection.active!.motion.started))) {

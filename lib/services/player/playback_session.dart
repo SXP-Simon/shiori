@@ -26,7 +26,7 @@ class PlaybackAttempt {
 class PlaybackWatchdog {
   PlaybackWatchdog({
     required Duration now,
-    required this.startup,
+    this.startup = initialWait,
     bool hasVideo = false,
     Duration buffer = Duration.zero,
   }) : _lastPlayback = now,
@@ -35,9 +35,13 @@ class PlaybackWatchdog {
        _seenVideo = hasVideo;
 
   final Duration startup;
-  static const _bufferWait = Duration(seconds: 20);
-  static const _rebufferWait = Duration(seconds: 25);
-  static const _limit = Duration(seconds: 40);
+  // A spinner is not progress. Grant extra time only for a new frame or
+  // growing buffered media, and never keep a dead decoder alive indefinitely.
+  static const initialWait = Duration(seconds: 6);
+  static const alternateWait = Duration(seconds: 5);
+  static const webWait = Duration(seconds: 8);
+  static const _rebufferWait = Duration(seconds: 8);
+  static const _limit = Duration(seconds: 12);
   static const _step = Duration(milliseconds: 200);
   Duration _lastPlayback;
   Duration _lastData;
@@ -45,7 +49,6 @@ class PlaybackWatchdog {
   Duration _position = Duration.zero;
   bool _seenVideo;
   bool _suspended = false;
-  bool _waitingForBuffer = false;
 
   void suspend() => _suspended = true;
 
@@ -63,7 +66,6 @@ class PlaybackWatchdog {
       _position = position;
       _buffer = buffer;
       _lastPlayback = _lastData = now;
-      _waitingForBuffer = false;
     }
     // A moving audio-only clock cannot establish a successful video route.
     // Allow a fresh deadline after seeking back, not for timestamp jitter.
@@ -74,7 +76,6 @@ class PlaybackWatchdog {
       _lastPlayback = _lastData = now;
       _position = position;
       _buffer = buffer;
-      _waitingForBuffer = false;
     }
     if (hasVideo && !_seenVideo) {
       _seenVideo = true;
@@ -84,14 +85,7 @@ class PlaybackWatchdog {
       _buffer = buffer;
       _lastData = now;
     }
-    // Flipping the buffering flag must neither restart the deadline nor
-    // trigger an immediate switch on the way out of a short rebuffer.
-    _waitingForBuffer |= buffering || !playing || _lastData > _lastPlayback;
-    final grace = started
-        ? _rebufferWait
-        : _waitingForBuffer
-        ? _bufferWait
-        : startup;
+    final grace = started ? _rebufferWait : startup;
     return now - _lastPlayback >= _limit || now - _lastData >= grace;
   }
 }

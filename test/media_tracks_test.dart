@@ -4,6 +4,24 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/media_tracks.dart';
 
 void main() {
+  test('handoff maps track language and edition, never track ID', () {
+    const commentary = (language: 'eng', title: 'Commentary');
+    const japanese = (language: 'jpn', title: null);
+    const alternate = (language: 'en', title: 'Alternate');
+    const original = (language: 'en', title: 'English');
+    expect(matchingTrack([japanese, commentary, original], original), 2);
+    expect(matchingTrack([japanese, alternate], commentary), 1);
+    expect(matchingTrack([alternate, original], commentary), -1);
+    expect(matchingTrack([japanese], original), -1);
+    expect(
+      matchingTrack(
+        [(language: 'zh-Hant', title: 'Chinese')],
+        (language: 'zh-Hans', title: 'Chinese'),
+      ),
+      -1,
+    );
+  });
+
   test(
     'only numeric, unique and selectable demuxer tracks enter the player menu',
     () {

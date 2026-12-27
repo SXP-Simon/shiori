@@ -6,7 +6,7 @@ void main() {
   Duration seconds(int n) => Duration(seconds: n);
   late PlaybackWatchdog probe;
   setUp(() {
-    probe = PlaybackWatchdog(now: Duration.zero, startup: seconds(10));
+    probe = PlaybackWatchdog(now: Duration.zero);
   });
   bool check(
     int time, {
@@ -26,42 +26,42 @@ void main() {
   );
 
   test('a URL and an audio clock alone never extend startup', () {
-    expect(check(9, position: 9), isFalse);
-    expect(check(10, position: 10), isTrue);
+    expect(check(5, position: 5), isFalse);
+    expect(check(6, position: 6), isTrue);
   });
 
   test('buffer growth without frames has one hard limit', () {
-    for (var i = 1; i < 40; i++) {
+    for (var i = 1; i < 12; i++) {
       expect(check(i, buffer: i, buffering: true), isFalse);
     }
-    expect(check(40, buffer: 40, buffering: true), isTrue);
+    expect(check(12, buffer: 12, buffering: true), isTrue);
   });
 
   test('a flapping buffer cannot keep buying another grace period', () {
-    for (var i = 1; i < 22; i++) {
+    for (var i = 1; i < 8; i++) {
       expect(check(i, buffer: i.isEven ? 3 : 0, buffering: i.isOdd), isFalse);
     }
-    expect(check(22, buffer: 2, buffering: false), isTrue);
+    expect(check(8, buffer: 2, buffering: false), isTrue);
   });
 
   test('a late first frame and then steady video recover naturally', () {
-    expect(check(9, buffering: true), isFalse);
-    expect(check(18, buffer: 3), isFalse);
-    expect(check(32, video: true, buffer: 3), isFalse);
+    expect(check(4, buffering: true), isFalse);
+    expect(check(5, buffer: 3), isFalse);
+    expect(check(10, video: true, buffer: 3), isFalse);
     for (var i = 1; i < 55; i++) {
-      expect(check(32 + i, video: true, position: i, started: true), isFalse);
+      expect(check(10 + i, video: true, position: i, started: true), isFalse);
     }
-    expect(check(110, video: true, position: 54, started: true), isFalse);
-    expect(check(111, video: true, position: 54, started: true), isTrue);
+    expect(check(71, video: true, position: 54, started: true), isFalse);
+    expect(check(72, video: true, position: 54, started: true), isTrue);
   });
 
   test('a pause and a backwards seek both retain a recovery window', () {
     expect(check(1, video: true, position: 90), isFalse);
     probe.suspend();
     expect(check(900, video: true, position: 90, started: true), isFalse);
-    expect(check(921, video: true, position: 20, started: true), isFalse);
-    expect(check(945, video: true, position: 20, started: true), isFalse);
-    expect(check(946, video: true, position: 20, started: true), isTrue);
+    expect(check(907, video: true, position: 20, started: true), isFalse);
+    expect(check(914, video: true, position: 20, started: true), isFalse);
+    expect(check(915, video: true, position: 20, started: true), isTrue);
   });
 
   test('missing WebView metadata cannot suppress startup timeout', () {

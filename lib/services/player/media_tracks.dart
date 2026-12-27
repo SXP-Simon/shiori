@@ -43,6 +43,31 @@ String mediaLanguage(String? code) {
   return raw != 'und' && _language.hasMatch(raw) ? raw : '';
 }
 
+/// An explicit choice can survive a source change within the episode. Track
+/// IDs, URLs and indices belong to one file, not to a language or edition.
+typedef TrackHint = ({String? language, String? title});
+
+int matchingTrack(Iterable<TrackHint> choices, TrackHint selected) {
+  String title(String? value) => (value ?? '').trim().toLowerCase();
+  String language(String? value) => switch (mediaLanguage(value)) {
+    'jpn' => 'ja',
+    'eng' => 'en',
+    'chi' || 'zho' => 'zh',
+    final code => code.replaceAll('_', '-'),
+  };
+
+  final code = language(selected.language);
+  final name = title(selected.title);
+  final matches = <int>[];
+  for (final (i, choice) in choices.indexed) {
+    if (code.isNotEmpty && language(choice.language) != code) continue;
+    if (name.isNotEmpty && name == title(choice.title)) return i;
+    if (code.isNotEmpty) matches.add(i);
+  }
+  // E.g. don't guess between commentary and original dialogue.
+  return matches.length == 1 ? matches.single : -1;
+}
+
 String mediaTrackLabel(String id, String? title, String? language) {
   final text = (title ?? '').replaceAll(_invisible, ' ').trim();
   if (text.isNotEmpty &&
