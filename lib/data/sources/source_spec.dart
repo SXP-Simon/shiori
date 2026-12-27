@@ -44,6 +44,7 @@ class SourceEntry {
   SourceEntry._({
     required this.slot,
     required this.id,
+    String? revision,
     required this.name,
     required this.version,
     required this.base,
@@ -52,10 +53,14 @@ class SourceEntry {
     required this.format,
     required this.directory,
     required this.enabled,
-  });
+  }) : revision = revision ?? id;
 
   final String slot;
   final String id;
+
+  /// Canonical digest for comparing imports, even when an old match uses a
+  /// pre-normalization ID for the same rule.
+  final String revision;
   final String name;
   final String version;
   final Uri base;
@@ -72,9 +77,12 @@ class SourceEntry {
   bool get apiChapters => data['chapterMode'] == 'api';
   bool get isWebPage => data['useWebview'] != false;
 
-  SourceEntry withEnabled(bool next) => SourceEntry._(
+  SourceEntry withEnabled(bool next) => _copy(id, next);
+
+  SourceEntry _copy(String id, bool enabled) => SourceEntry._(
     slot: slot,
     id: id,
+    revision: revision,
     name: name,
     version: version,
     base: base,
@@ -82,10 +90,11 @@ class SourceEntry {
     data: data,
     format: format,
     directory: directory,
-    enabled: next,
+    enabled: enabled,
   );
 
   JsonMap toStorage() => {
+    if (id != revision) 'legacyId': id,
     'rule': switch (format) {
       SourceFormat.animeko => {
         'factoryId': 'web-selector',
@@ -211,14 +220,31 @@ class SourceEntry {
     );
   }
 
-  factory SourceEntry.restore(JsonMap json) {
+  factory SourceEntry.restore(JsonMap json, {Set<String> boundIds = const {}}) {
     final location = json['directory'];
     final rule = asMap(json['rule']);
-    return SourceEntry.parse(
+    final entry = SourceEntry.parse(
       rule,
       directory: location == null ? null : publicSourceUri(field(location)),
       enabled: json['enabled'] == true,
     );
+    // Older imports used the API Referer for the ID until the first reload.
+    // Accept that ID only if re-computing it from this exact rule agrees.
+    final saved = json['legacyId'];
+    if (entry.format != SourceFormat.jsonApi ||
+        entry.referer.isNotEmpty ||
+        saved == null && (boundIds.isEmpty || boundIds.contains(entry.id))) {
+      return entry;
+    }
+    final config = asMap(asMap(rule['arguments'])['searchConfig']);
+    final header = _parseHeaderLines(config['headers'])['referer'];
+    if (header == null) return entry;
+    final oldId = sourceDigest([
+      entry.slot,
+      {...entry.data, 'referer': header},
+    ]);
+    final retain = saved == null ? boundIds.contains(oldId) : saved == oldId;
+    return retain ? entry._copy(oldId, entry.enabled) : entry;
   }
 }
 
@@ -859,7 +885,7 @@ JsonMap _jsonApi(JsonMap raw) {
     'useNativePlayer': true,
     'userAgent': field(config['userAgent']),
     'origin': baseHeaders['origin'] ?? '',
-    'referer': field(play['referer'], baseHeaders['referer'] ?? ''),
+    'referer': playOut['referer'],
     'interval': interval,
     'search': searchOut,
     'subject': subjectOut,

@@ -144,7 +144,8 @@ class _SourceReviewState extends State<_SourceReview> {
             .toList() ??
         const <SourceEntry>[];
     bool installed(SourceEntry e) =>
-        stored[e.slot]?.id == e.id && stored[e.slot]?.directory == e.directory;
+        stored[e.slot]?.revision == e.revision &&
+        stored[e.slot]?.directory == e.directory;
     bool newHost(SourceEntry e) =>
         stored[e.slot]?.domains.containsAll(e.domains) == false;
     final eligible = rows
@@ -279,7 +280,7 @@ class _SourceReviewState extends State<_SourceReview> {
                                     '域名已变更，请单独确认',
                                     'New host. Review separately.',
                                   )
-                                else if (stored[e.slot]?.id == e.id)
+                                else if (stored[e.slot]?.revision == e.revision)
                                   context.tr('切换订阅地址', 'Switch mirror')
                                 else if (stored.containsKey(e.slot))
                                   context.tr('更新', 'Update'),

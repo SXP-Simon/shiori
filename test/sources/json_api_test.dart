@@ -100,6 +100,18 @@ void main() {
     expect(media.m3u8Url, right['url']);
   });
 
+  test('an exact channel beats an earlier case-insensitive match', () async {
+    const exact = {'channel': 'North', 'url': 'https://cdn.example/exact.m3u8'};
+    final reader = _site({
+      'candidates': [right, exact],
+    });
+    final library = await installed(reader, _rule());
+    addTearDown(library.dispose);
+    final road = (await library.search([testName]).single).roads.single;
+    expect((await library.resolve(road, 1)).m3u8Url, exact['url']);
+    expect(reader.played.single.toString(), exact['url']);
+  });
+
   test(
     'explicit fallback skips unusable candidates and prefers matching lines',
     () async {
@@ -194,6 +206,110 @@ void main() {
       );
     },
   );
+
+  const catalog = 'https://shows.example/catalog/';
+  Map<String, dynamic> catalogRule() {
+    final rule = _rule();
+    rule['arguments']['searchConfig']['headers'] = 'Referer: $catalog';
+    return rule;
+  }
+
+  test('a catalog-only referer keeps manual matches across restarts', () async {
+    final library = await installed(_site({}), catalogRule());
+    addTearDown(library.dispose);
+    final id = library.entries.single.id;
+    final hit = (await library.lookup(id, testName)).single;
+    await library.match('bgm:12', testName, hit);
+    final reader = _site({
+      'candidates': [right],
+    });
+    final restored = SourceLibrary(reader: reader);
+    addTearDown(restored.dispose);
+    await restored.restore();
+    expect(restored.entries.single.id, id);
+    expect(restored.matchFor(id, 'bgm:12'), testName);
+    final result = await restored.search([
+      'Other',
+    ], subjectKey: 'bgm:12').single;
+    final media = await restored.resolve(result.roads.single, 1);
+    expect(
+      reader.requests.every((r) => r.headers['referer'] == catalog),
+      isTrue,
+    );
+    expect(media.headers['Referer'], 'https://shows.example/');
+  });
+
+  for (final original in [true, false]) {
+    test(
+      'retain a disabled source and its pre-fix match (first import: $original)',
+      () async {
+        final entry = SourceEntry.parse(catalogRule());
+        // Earlier versions saved the same rule for both identities. A match
+        // could have been made either at import time or after restarting.
+        final id = sourceDigest([
+          entry.slot,
+          {...entry.data, 'referer': original ? catalog : ''},
+        ]);
+        final hit = SourceHit(sourceId: id, title: testName, reference: '13');
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'shiori_subscriptions_v1',
+          jsonEncode({
+            'sources': [entry.toStorage()],
+            'bindings': {
+              sourceDigest([id, 'bgm:12']): {
+                'id': id,
+                'keyword': testName,
+                'title': hit.title,
+                'item': hit.identity,
+              },
+            },
+          }),
+        );
+        final library = SourceLibrary(reader: _site({}));
+        addTearDown(library.dispose);
+        await library.restore();
+        await library.install([entry]);
+        expect(library.entries.single.id, id);
+        expect(library.entries.single.enabled, isFalse);
+        expect(library.matchFor(id, 'bgm:12'), testName);
+        await library.setEnabled(id, true);
+        final batch = await library.search([
+          'Other',
+        ], subjectKey: 'bgm:12').single;
+        expect(batch.roads.single.sourceId, id);
+        await library.clearMatch(id, 'bgm:12');
+        final restored = SourceLibrary(reader: _site({}));
+        addTearDown(restored.dispose);
+        await restored.restore();
+        expect(restored.entries.single.id, id);
+        expect(restored.entries.single.enabled, isTrue);
+        expect(restored.matchFor(id, 'bgm:12'), isNull);
+      },
+    );
+  }
+
+  test('a legacy match cannot follow a changed rule or directory', () {
+    final original = SourceEntry.parse(catalogRule());
+    final oldId = sourceDigest([
+      original.slot,
+      {...original.data, 'referer': catalog},
+    ]);
+    final changed = catalogRule();
+    changed['arguments']['searchConfig']['headers'] =
+        'Referer: https://shows.example/new/';
+    for (final other in [
+      SourceEntry.parse(changed),
+      SourceEntry.parse(
+        catalogRule(),
+        directory: Uri.parse(animekoSubsDirectory),
+      ),
+    ]) {
+      final saved = other.toStorage();
+      expect(SourceEntry.restore(saved, boundIds: {oldId}).id, other.id);
+      expect(SourceEntry.restore({...saved, 'legacyId': oldId}).id, other.id);
+    }
+  });
 
   test(
     'title text is escaped once, even inside a larger JSON string',

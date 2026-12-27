@@ -272,17 +272,21 @@ Future<HlsStreamSource> resolveJsonApiMedia(
   }
 
   Uri? chosen;
+  Uri? fallback;
   final expected = road.name.toLowerCase();
   for (final item in candidates.take(24)) {
     final uri = parseMedia(valueAt(item, videoPath));
     if (uri == null) continue;
-    if (channelPath.isEmpty ||
-        valueAt(item, channelPath).toLowerCase() == expected) {
+    final name = channelPath.isEmpty ? '' : valueAt(item, channelPath);
+    if (channelPath.isEmpty || name == road.name) {
       chosen = uri;
       break;
     }
-    if (playCfg['fallbackToFirstCandidate'] == true) chosen ??= uri;
+    // Prefer an exact channel even when an earlier label differs only by case.
+    if (name.toLowerCase() == expected) chosen ??= uri;
+    if (playCfg['fallbackToFirstCandidate'] == true) fallback ??= uri;
   }
+  chosen ??= fallback;
   if (chosen == null && channelPath.isEmpty && candidates.isEmpty) {
     chosen = parseMedia(valueAt(decoded, videoPath));
   }

@@ -80,16 +80,22 @@ class SourceLibrary extends ChangeNotifier {
       final data = asMap(jsonDecode(saved));
       final entries = <SourceEntry>[];
       final seen = <String>{};
+      final pins = data['bindings'];
+      final boundIds = <String>{
+        if (pins is JsonMap)
+          for (final pin in pins.values.take(400).whereType<JsonMap>())
+            if (pin['id'] case final String id) id,
+      };
       for (final record in (data['sources'] as List).take(maxSources)) {
         // A damaged rule must not keep the app or remaining sources offline.
         try {
-          final entry = SourceEntry.restore(asMap(record));
+          final entry = SourceEntry.restore(asMap(record), boundIds: boundIds);
           if (seen.add(entry.slot)) entries.add(entry);
         } catch (_) {}
       }
       _entries = List.unmodifiable(entries);
-      if (data['bindings'] is JsonMap) {
-        for (final entry in asMap(data['bindings']).entries.take(400)) {
+      if (pins is JsonMap) {
+        for (final entry in pins.entries.take(400)) {
           try {
             final binding = _Binding.restore(asMap(entry.value));
             if (entries.any((source) => source.id == binding.sourceId)) {
@@ -190,7 +196,8 @@ class SourceLibrary extends ChangeNotifier {
       final i = records.indexWhere((old) => old.slot == e.slot);
       if (i < 0) {
         records.add(e.withEnabled(enableNew));
-      } else {
+      } else if (records[i].revision != e.revision ||
+          records[i].directory != e.directory) {
         records[i] = e.withEnabled(records[i].enabled);
       }
     }
