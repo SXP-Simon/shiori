@@ -15,6 +15,12 @@ typedef _Page = ({List<_Media> videos, List<SubtitleItem> tracks, Uri? frame});
 
 bool _hls(Uri uri) => uri.path.toLowerCase().endsWith('.m3u8');
 
+// An MPD can introduce arbitrary nested URLs. Skip it before ranking the
+// remaining candidates, so an ordinary MP4 on the same page is still usable.
+bool _dash(Uri uri, String? mime) =>
+    uri.path.toLowerCase().endsWith('.mpd') ||
+    mime?.split(';').first.trim().toLowerCase() == 'application/dash+xml';
+
 Uri? _publicLink(String? raw, Uri base) {
   if (raw == null || raw.trim().isEmpty || raw.startsWith('#')) return null;
   try {
@@ -30,16 +36,18 @@ _Page _parsePage(SourceDocument page) {
   final videos = <_Media>[];
   final tracks = <SubtitleItem>[];
   Uri? frame;
-  void add(String? value, {bool requireFormat = false, String? mime}) {
+  void add(String? value, {bool requireFormat = false, Object? mime}) {
+    final contentType = mime is String ? mime : null;
     final url = _publicLink(value, page.uri);
     if (url == null ||
+        _dash(url, contentType) ||
         requireFormat && !isMediaUri(url) ||
         videos.length >= 24) {
       return;
     }
     videos.add((
       uri: url,
-      hls: _hls(url) || mime?.toLowerCase().contains('mpegurl') == true,
+      hls: _hls(url) || contentType?.toLowerCase().contains('mpegurl') == true,
     ));
   }
 
@@ -59,20 +67,28 @@ _Page _parsePage(SourceDocument page) {
     }
     if (data['@type'] == 'VideoObject') {
       if (data['contentUrl'] is String) {
-        add(data['contentUrl'], requireFormat: true);
+        add(
+          data['contentUrl'],
+          requireFormat: true,
+          mime: data['encodingFormat'],
+        );
       }
       return;
     }
     if (data.containsKey('@type')) return;
     for (final key in ['file', 'src', 'url', 'm3u8']) {
-      if (data[key] is String) add(data[key], requireFormat: true);
+      if (data[key] is String) {
+        add(data[key], requireFormat: true, mime: data['type']);
+      }
     }
     final sources = data['sources'];
     if (sources is List) {
       for (final item in sources.take(12)) {
         if (item is JsonMap) {
           final src = item['src'] ?? item['file'] ?? item['url'];
-          if (src is String) add(src, requireFormat: true);
+          if (src is String) {
+            add(src, requireFormat: true, mime: item['type']);
+          }
         }
       }
     }
@@ -84,7 +100,10 @@ _Page _parsePage(SourceDocument page) {
     if ('<'.allMatches(page.text).take(40001).length > 40000) throw badRule;
     final doc = html.parse(page.text);
     for (final video in doc.querySelectorAll('video').take(3)) {
-      add(video.attributes['src'] ?? video.attributes['data-src']);
+      add(
+        video.attributes['src'] ?? video.attributes['data-src'],
+        mime: video.attributes['type'],
+      );
       for (final source in video.querySelectorAll('source').take(12)) {
         add(source.attributes['src'], mime: source.attributes['type']);
       }
@@ -174,6 +193,7 @@ Future<HlsStreamSource> resolveSourceMedia(
   final seen = <Uri>{};
   for (int depth = 0; depth < 3 && seen.add(url); depth++) {
     if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
+    if (_dash(url, null)) throw unsupportedRule;
     if (isMediaUri(url)) {
       selected = (uri: url, hls: _hls(url));
       break;
@@ -189,6 +209,7 @@ Future<HlsStreamSource> resolveSourceMedia(
       token,
     );
     if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
+    if (_dash(page.uri, page.mime)) throw unsupportedRule;
     final isPlaylist =
         page.mime.contains('mpegurl') ||
         page.text.trimLeft().startsWith('#EXTM3U');

@@ -90,6 +90,42 @@ void main() {
   );
 
   test(
+    'skips XML DASH before selecting a playable file on the same page',
+    () async {
+      final (library, road, reader) = await session();
+      for (final page in [
+        '<video src="/entry.MPD?ticket=1"><source src="/movie.mp4"></video>',
+        '<video><source src="/stream" type="Application/Dash+XML; charset=utf-8"><source src="/movie.mp4"></video>',
+        '<script type="application/json" id="player">{"sources":[{"src":"/dash.mp4","type":"application/dash+xml"},{"src":"/movie.mp4"}]}</script>',
+      ]) {
+        reader.reply = (_, _) => page;
+        expect(
+          (await library.resolve(road, 1)).m3u8Url,
+          'https://a.example/movie.mp4',
+        );
+      }
+      reader.reply = (_, _) => '<video src="/only.mpd"></video>';
+      await expectLater(
+        library.resolve(road, 1),
+        rejects(SourceIssue.unsupported),
+      );
+      reader.reply = (_, _) => SourceDocument(
+        Uri.parse('https://a.example/media'),
+        '<MPD/>',
+        mime: 'application/dash+xml',
+      );
+      await expectLater(
+        library.resolve(road, 1),
+        rejects(SourceIssue.unsupported),
+      );
+      expect(
+        reader.played.map((item) => item.path),
+        everyElement('/movie.mp4'),
+      );
+    },
+  );
+
+  test(
     'explicit HTML, JSON and VideoObject declarations support direct public media',
     () async {
       final (library, road, reader) = await session();
