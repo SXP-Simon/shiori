@@ -1,11 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/hub.dart';
+import 'package:shiori/ui/screens/anilist_screen.dart';
+import 'package:shiori/ui/screens/settings_subpages.dart'
+    show RuleSourcesSettingsScreen;
 import 'package:shiori/ui/sources/source_settings.dart';
+import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 String modeName(BuildContext context, AppController app) => app.isMainland
@@ -97,66 +102,149 @@ class ViewingRow extends StatelessWidget {
 }
 
 class ServicesCard extends StatelessWidget {
-  const ServicesCard({super.key, required this.controller});
+  const ServicesCard({
+    super.key,
+    required this.controller,
+    this.onOpenRuleSheet,
+  });
   final AppController controller;
+  final void Function({KazumiRule? existing})? onOpenRuleSheet;
+
   @override
   Widget build(BuildContext context) {
     final app = controller;
     const next = Icon(Icons.chevron_right_rounded, size: 18);
     return ListenableBuilder(
-      listenable: Listenable.merge([app.sources, app.bangumi]),
-      builder: (context, _) => PrismGroupedCard(
-        header: PrismSectionHeader(
-          title: context.tr('追番与片源', 'Watching & sources'),
-          icon: Icons.local_florist_outlined,
-        ),
-        children: [
-          ViewingRow(controller: app),
-          PrismListRow(
-            leading: const PrismGlyphBadge(icon: Icons.live_tv_rounded),
-            title: 'Bangumi',
-            subtitle:
-                app.bangumi.viewer?.displayName ??
-                context.tr('本机追番 · 可选令牌同步', 'Local list · Optional token sync'),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => BangumiHub(controller: app),
+      listenable: Listenable.merge([app, app.sources, app.bangumi]),
+      builder: (context, _) {
+        final viewer = app.bangumi.viewer;
+        final user = app.anilistUser;
+        return PrismGroupedCard(
+          header: PrismSectionHeader(
+            title: context.tr('追番与生态', 'Watching & ecosystem'),
+            icon: Icons.local_florist_outlined,
+          ),
+          children: [
+            ViewingRow(controller: app),
+            if (app.useBangumi)
+              PrismListRow(
+                leading: viewer != null && viewer.avatarUrl.isNotEmpty
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: NouveauNetworkImage(
+                            url: viewer.avatarUrl,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      )
+                    : const PrismGlyphBadge(icon: Icons.live_tv_rounded),
+                title: context.tr('Bangumi 生态', 'Bangumi'),
+                subtitle: viewer != null
+                    ? context.tr(
+                        '已连接 · ${viewer.displayName}',
+                        'Connected · ${viewer.displayName}',
+                      )
+                    : context.tr(
+                        '本机追番 · 可选令牌同步',
+                        'Local list · Optional token sync',
+                      ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => BangumiHub(controller: app),
+                  ),
+                ),
+                trailing: next,
+              )
+            else
+              PrismListRow(
+                leading: user != null && user.avatarUrl.isNotEmpty
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: NouveauNetworkImage(
+                            url: user.avatarUrl,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      )
+                    : const AniListGlyphBadge(),
+                title: context.tr('AniList 生态', 'AniList account'),
+                subtitle: user != null
+                    ? [
+                        if (app.isAniListAuthenticated)
+                          context.tr('已授权', 'Connected'),
+                        context.tr(
+                          '${user.name} · ${user.animeCount} 部 · ${user.episodesWatched} 集',
+                          '${user.name} · ${user.animeCount} ${user.animeCount == 1 ? 'title' : 'titles'} · ${user.episodesWatched} ${user.episodesWatched == 1 ? 'episode' : 'episodes'}',
+                        ),
+                      ].join(' · ')
+                    : app.isAniListAuthenticated
+                    ? context.tr(
+                        '已授权 · 追番列表、公开动态与热播发现',
+                        'Connected · Lists, activity and trending anime',
+                      )
+                    : context.tr(
+                        '追番列表、公开动态与热播发现',
+                        'Lists, activity and trending anime',
+                      ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AniListScreen(controller: app),
+                  ),
+                ),
+                trailing: next,
               ),
+            if (!app.isMainland)
+              PrismListRow(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => RuleSourcesSettingsScreen(
+                      controller: app,
+                      onOpenRuleSheet: onOpenRuleSheet ?? ({existing}) {},
+                    ),
+                  ),
+                ),
+                leading: const PrismGlyphBadge(icon: Icons.extension_rounded),
+                title: context.tr('规则源管理', 'Source rules'),
+                subtitle: context.tr(
+                  '${app.activeRule?.name ?? '默认规则'} · 共 ${app.rules.length} 条',
+                  '${app.activeRule?.name ?? 'Default'} · ${app.rules.length} ${app.rules.length == 1 ? 'rule' : 'rules'}',
+                ),
+                trailing: next,
+              ),
+            PrismListRow(
+              leading: const PrismGlyphBadge(icon: Icons.dynamic_feed_rounded),
+              title: context.tr('聚合片源', 'Playback sources'),
+              subtitle: app.isMainland
+                  ? (app.sources.enabledCount == 0
+                        ? context.tr(
+                            '从 Kazumi 或 Animeko 仓库导入',
+                            'Import from Kazumi or Animeko',
+                          )
+                        : context.tr(
+                            '已启用 ${app.sources.enabledCount} 个源 · 自动选线',
+                            '${app.sources.enabledCount} enabled · Automatic selection',
+                          ))
+                  : (app.sources.enabledCount == 0
+                        ? context.tr(
+                            '可选 · 为原声剧集添加备用订阅源',
+                            'Optional · Extra sources for SUB episodes',
+                          )
+                        : context.tr(
+                            '原声备用 · 已启用 ${app.sources.enabledCount} 个源',
+                            'SUB backup · ${app.sources.enabledCount} enabled',
+                          )),
+              onTap: () => openSources(context, app),
+              trailing: next,
             ),
-            trailing: next,
-          ),
-          PrismListRow(
-            leading: const PrismGlyphBadge(icon: Icons.dynamic_feed_rounded),
-            title: context.tr('聚合片源', 'Playback sources'),
-            subtitle: app.sources.enabledCount == 0
-                ? context.tr(
-                    '从 Kazumi 或 Animeko 仓库导入',
-                    'Import from Kazumi or Animeko',
-                  )
-                : context.tr(
-                    '已启用 ${app.sources.enabledCount} 个源 · 自动选线',
-                    '${app.sources.enabledCount} enabled · Automatic selection',
-                  ),
-            onTap: () => openSources(context, app),
-            trailing: next,
-          ),
-          PrismListRow(
-            leading: const PrismGlyphBadge(icon: Icons.network_check_rounded),
-            title: context.tr('连接与诊断', 'Connections'),
-            subtitle: app.network.address.isEmpty
-                ? context.tr(
-                    '检测服务可用性，配置 HTTP 代理',
-                    'Check availability or set an HTTP proxy',
-                  )
-                : context.tr(
-                    '已为 ${app.network.services.length} 项服务设置代理',
-                    'Proxy for ${app.network.services.length} services',
-                  ),
-            onTap: () => openConnections(context, app),
-            trailing: next,
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -442,6 +530,35 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     final invalid = _changed && parsed == null;
     final noServices = _address.text.trim().isNotEmpty && _selected.isEmpty;
     final checkable = !_saving && !invalid && !noServices;
+    final orderedProbes = widget.controller.isMainland
+        ? const [
+            WatchProbe.bangumi,
+            WatchProbe.recommendations,
+            WatchProbe.animekoSubs,
+            WatchProbe.kazumiRules,
+            WatchProbe.aniList,
+            WatchProbe.nineAnime,
+          ]
+        : const [
+            WatchProbe.nineAnime,
+            WatchProbe.aniList,
+            WatchProbe.bangumi,
+            WatchProbe.recommendations,
+            WatchProbe.animekoSubs,
+            WatchProbe.kazumiRules,
+          ];
+    String probeTitle(WatchProbe p) {
+      final name = switch (p) {
+        WatchProbe.bangumi => context.tr('Bangumi API', 'Bangumi API'),
+        WatchProbe.recommendations => context.tr('推荐索引', 'Recommendations'),
+        WatchProbe.animekoSubs => context.tr('Animeko 订阅目录', 'Animeko catalog'),
+        WatchProbe.kazumiRules => context.tr('Kazumi 规则目录', 'Kazumi catalog'),
+        WatchProbe.aniList => 'AniList',
+        WatchProbe.nineAnime => '9anime',
+      };
+      return '$name · ${p.uri.host}';
+    }
+
     // A trial must never reconfigure the active account or player transports.
     final network = _changed && checkable
         ? (WatchNetwork()..configure(parsed!, _selected))
@@ -465,9 +582,9 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                     icon: Icons.network_check_rounded,
                   ),
                   children: [
-                    for (final p in WatchProbe.values)
+                    for (final p in orderedProbes)
                       PrismListRow(
-                        title: p.uri.host,
+                        title: probeTitle(p),
                         subtitle: [
                           network.routed(p.uri)
                               ? context.tr('代理', 'Proxy')

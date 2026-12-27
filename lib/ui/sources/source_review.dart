@@ -15,6 +15,7 @@ class _SourceReviewState extends State<_SourceReview> {
   final _selected = <String>{};
   CancelToken? _request;
   bool _saving = false;
+  final _filterController = TextEditingController();
   String _filter = '';
 
   @override
@@ -26,6 +27,7 @@ class _SourceReviewState extends State<_SourceReview> {
   @override
   void dispose() {
     _request?.cancel();
+    _filterController.dispose();
     super.dispose();
   }
 
@@ -180,6 +182,7 @@ class _SourceReviewState extends State<_SourceReview> {
                 ),
                 if (result.entries.length > 6)
                   TextField(
+                    controller: _filterController,
                     onChanged: (s) =>
                         setState(() => _filter = s.trim().toLowerCase()),
                     decoration: InputDecoration(
@@ -188,6 +191,16 @@ class _SourceReviewState extends State<_SourceReview> {
                         '按名称或域名筛选',
                         'Filter by name or host',
                       ),
+                      suffixIcon: _filter.isNotEmpty
+                          ? IconButton(
+                              tooltip: context.tr('清空', 'Clear'),
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _filterController.clear();
+                                setState(() => _filter = '');
+                              },
+                            )
+                          : null,
                     ),
                   ),
                 const SizedBox(height: 8),

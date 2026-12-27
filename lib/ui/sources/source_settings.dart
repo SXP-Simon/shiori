@@ -177,6 +177,7 @@ const _padding = EdgeInsets.fromLTRB(16, 8, 16, 40);
 String _kind(SourceEntry e) => switch (e.format) {
   SourceFormat.api => 'Kazumi API',
   SourceFormat.xpath => 'Kazumi XPath',
+  SourceFormat.jsonApi => 'Animeko API',
   SourceFormat.animeko =>
     e.data['subjectFormatId'] == 'json-path-indexed'
         ? 'Animeko JSONPath'
@@ -434,8 +435,18 @@ class SourceSettingsScreen extends StatelessWidget {
                   onTap: () => _review(context, kazumiCdnDirectory),
                 ),
                 PrismListRow(
+                  title: context.tr('浏览 Animeko 订阅源', 'Browse Animeko sources'),
+                  subtitle: context.tr(
+                    'creamycake-anime · T0–T4 分级片源',
+                    'creamycake-anime · T0–T4 tiered feed',
+                  ),
+                  leading: const PrismGlyphBadge(icon: Icons.layers_outlined),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _review(context, animekoSubsDirectory),
+                ),
+                PrismListRow(
                   title: context.tr('粘贴订阅链接或 JSON', 'Paste URL or JSON'),
-                  subtitle: 'Kazumi · Animeko web-selector',
+                  subtitle: 'Kazumi · Animeko web-selector / json-api',
                   leading: const PrismGlyphBadge(icon: Icons.add_link_rounded),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _paste(context),
@@ -458,8 +469,8 @@ class SourceSettingsScreen extends StatelessWidget {
             ),
             _Guide(
               context.tr(
-                '仅添加你信任且有权使用的站点。Shiori 在本机解析公开的 HTTPS 页面和媒体链接，支持 Kazumi XPath、API 和 Animeko web-selector 的部分规则。暂不支持 BT、登录、验证码或运行站点脚本。',
-                'Choose only trusted sites you may use. Shiori reads public HTTPS pages on this device. Some Kazumi XPath, API and Animeko web-selector rules work. Torrents, sign-in, verification and site scripts are unsupported.',
+                '仅添加你信任且有权使用的站点。Shiori 在本机解析公开的 HTTPS 页面和媒体链接，支持 Kazumi XPath、API 以及 Animeko web-selector / json-api 的部分规则。暂不支持 BT、登录、验证码或运行站点脚本。',
+                'Choose only trusted sites you may use. Shiori reads public HTTPS pages on this device. Some Kazumi XPath, API and Animeko web-selector / json-api rules work. Torrents, sign-in, verification and site scripts are unsupported.',
               ),
             ),
           ],

@@ -555,7 +555,7 @@ void main() {
     t,
   ) async {
     final f = _Fixture();
-    await f.setup(t, size: const Size(495, 1580));
+    await f.setup(t, size: const Size(495, 1760));
     final app = f.app;
     await t.pumpWidget(f.host(ConnectionSettings(controller: app)));
     await _frames(t);
@@ -578,7 +578,7 @@ void main() {
     // credential should change when a user tries a draft, even on failure.
     await _frames(t);
     expect(find.textContaining('Proxy · Unavailable'), findsNWidgets(2));
-    expect(find.textContaining('Default · Unavailable'), findsNWidgets(2));
+    expect(find.textContaining('Default · Unavailable'), findsNWidgets(4));
     expect(app.network.address, isEmpty);
     await _tap(t, find.text('AniList'));
     await _tap(t, find.text('9anime, native playback and downloads'));

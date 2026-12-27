@@ -51,6 +51,11 @@ Uri sourceDirectoryUri(String raw) {
       repo,
       if (path.length == 2) 'main' else ...path.skip(headRef ? 5 : 3),
     ];
+    if (parts.first.toLowerCase() == 'creamycake-anime' &&
+        repo.toLowerCase() == 'animeko-subs' &&
+        !parts.last.toLowerCase().endsWith('.json')) {
+      return Uri.parse(animekoSubsDirectory);
+    }
     return Uri.https('raw.githubusercontent.com', '').replace(
       pathSegments: [
         ...parts,

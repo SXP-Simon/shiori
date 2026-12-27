@@ -187,7 +187,15 @@ class BgmEpisodeList extends StatefulWidget {
 class _BgmEpisodeListState extends State<BgmEpisodeList> {
   int tab = 0;
   bool reverse = false;
+  final _queryController = TextEditingController();
   String query = '';
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = widget.controller;
@@ -268,12 +276,23 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                         children: [
                           if (all.length > 12)
                             TextField(
+                              controller: _queryController,
                               decoration: InputDecoration(
                                 prefixIcon: const Icon(Icons.search_rounded),
                                 hintText: context.tr(
                                   '查找集数或标题',
                                   'Find an episode',
                                 ),
+                                suffixIcon: query.isNotEmpty
+                                    ? IconButton(
+                                        tooltip: context.tr('清空', 'Clear'),
+                                        icon: const Icon(Icons.close_rounded),
+                                        onPressed: () {
+                                          _queryController.clear();
+                                          setState(() => query = '');
+                                        },
+                                      )
+                                    : null,
                               ),
                               onChanged: (v) => setState(
                                 () => query = v.trim().toLowerCase(),
@@ -404,13 +423,9 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                                         );
                                       }
                                     } else {
-                                      _mark(
-                                        context,
-                                        app,
-                                        subject,
-                                        [e],
-                                        BangumiEpisodeState.values[choice],
-                                      );
+                                      _mark(context, app, subject, [
+                                        e,
+                                      ], BangumiEpisodeState.values[choice]);
                                     }
                                   },
                                   itemBuilder: (context) => [

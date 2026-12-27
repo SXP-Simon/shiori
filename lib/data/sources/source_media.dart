@@ -30,8 +30,38 @@ Uri? _publicLink(String? raw, Uri base) {
   }
 }
 
+String? _decodeMacCmsUrl(String raw, Object? encrypt) {
+  final value = raw.trim();
+  if (value.isEmpty) return null;
+  if (encrypt == null || encrypt == 0 || encrypt == '0' || encrypt == false) {
+    return value;
+  }
+  try {
+    if (encrypt == 1 || encrypt == '1') {
+      if (!value.contains('%') && !value.startsWith('https://')) return null;
+      return Uri.decodeComponent(value).replaceAll(' ', '%20');
+    }
+    if (encrypt == 2 || encrypt == '2') {
+      // Strict Base64 check prevents arbitrary paths like "/private.m3u8" from
+      // being accepted or mis-decoded.
+      if (value.length < 16 ||
+          value.length % 4 != 0 ||
+          !RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(value)) {
+        return null;
+      }
+      final decoded = utf8.decode(base64Decode(value));
+      return Uri.decodeComponent(decoded).replaceAll(' ', '%20');
+    }
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+  return null;
+}
+
 /// Read only declarations present in the returned document. Do not run a
-/// remote script, install cookies, decrypt a URL or interact with a challenge.
+/// remote script, install cookies, or interact with a challenge.
 _Page _parsePage(SourceDocument page) {
   final videos = <_Media>[];
   List<SubtitleItem> standaloneTracks = const [];
@@ -66,9 +96,10 @@ _Page _parsePage(SourceDocument page) {
       }
       return;
     }
-    if (data is! JsonMap ||
-        data.containsKey('encrypt') &&
-            ![0, '0', false].contains(data['encrypt'])) {
+    if (data is! JsonMap) return;
+    final encrypt = data['encrypt'];
+    if (data.containsKey('encrypt') &&
+        ![0, '0', false, 1, '1', 2, '2'].contains(encrypt)) {
       return;
     }
     if (data['@type'] == 'VideoObject') {
@@ -84,7 +115,10 @@ _Page _parsePage(SourceDocument page) {
     if (data.containsKey('@type')) return;
     for (final key in ['file', 'src', 'url', 'm3u8']) {
       if (data[key] is String) {
-        add(data[key], requireFormat: true, mime: data['type']);
+        final decoded = _decodeMacCmsUrl(data[key] as String, encrypt);
+        if (decoded != null) {
+          add(decoded, requireFormat: true, mime: data['type']);
+        }
       }
     }
     final sources = data['sources'];
@@ -196,6 +230,102 @@ _Page _parsePage(SourceDocument page) {
   return (videos: videos, frame: frame);
 }
 
+String? _extractJsonApiEpisodeId(SourceEntry entry, Uri url) {
+  final raw = url.toString();
+  final template = field(
+    asMap(asMap(entry.data['subject'])['episodes'])['episodeUrlTemplate'],
+  );
+  if (template.isNotEmpty && template.contains('{id}')) {
+    final buffer = StringBuffer('^');
+    final parts = RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}');
+    var cursor = 0;
+    for (final match in parts.allMatches(template)) {
+      buffer.write(RegExp.escape(template.substring(cursor, match.start)));
+      if (match[1] == 'id') {
+        buffer.write(r'(?<id>[A-Za-z0-9_.-]{1,120})');
+      } else {
+        buffer.write(r'[^/?#]+');
+      }
+      cursor = match.end;
+    }
+    buffer.write(RegExp.escape(template.substring(cursor)));
+    buffer.write(r'$');
+    final matched = RegExp(buffer.toString()).firstMatch(raw);
+    if (matched != null) return matched.namedGroup('id');
+  }
+  final fallback = RegExp(
+    r'/__shiori_ep__/([A-Za-z0-9_.-]{1,120})$',
+  ).firstMatch(url.path);
+  return fallback?[1];
+}
+
+Future<HlsStreamSource> _resolveJsonApiMedia(
+  SourceReader reader,
+  SourceEntry entry,
+  SourceRoad road,
+  Uri initial,
+  CancelToken token, {
+  required bool hlsOnly,
+}) async {
+  final epId = _extractJsonApiEpisodeId(entry, initial);
+  if (epId == null || epId.isEmpty) throw unsupportedRule;
+  final playCfg = asMap(entry.data['play']);
+  final request = jsonApiRequest(entry, 'play', {'id': epId});
+  final doc = await reader.read(request, token);
+  if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
+  final decoded = jsonDecode(doc.text);
+  final candidates = valuesAt(decoded, playCfg['selectCandidates']);
+  final channelPath = field(playCfg['selectCandidateChannel']);
+  final videoPath = field(playCfg['selectVideoUrl'], r'$.url');
+
+  Uri? parseMedia(String raw) {
+    final cleaned = raw.trim().replaceAll(' ', '%20');
+    if (cleaned.isEmpty) return null;
+    try {
+      final uri = publicSourceUri(cleaned);
+      if (_dash(uri, null)) return null;
+      if (hlsOnly && !_hls(uri)) return null;
+      return uri;
+    } on SourceFailure {
+      return null;
+    }
+  }
+
+  Uri? exactMatch;
+  Uri? fallbackMatch;
+  for (final item in candidates.take(24)) {
+    final uri = parseMedia(valueAt(item, videoPath));
+    if (uri == null) continue;
+    final channelName = channelPath.isEmpty
+        ? ''
+        : valueAt(item, channelPath).trim();
+    if (channelName.isNotEmpty && channelName == road.name) {
+      exactMatch ??= uri;
+      break;
+    }
+    fallbackMatch ??= uri;
+  }
+  final chosen =
+      exactMatch ??
+      fallbackMatch ??
+      (decoded is JsonMap && decoded['url'] is String
+          ? parseMedia(decoded['url'] as String)
+          : null);
+  if (chosen == null) throw unsupportedRule;
+  await reader.checkMedia(chosen, token);
+  final referer = field(playCfg['referer']).isNotEmpty
+      ? field(playCfg['referer'])
+      : entry.referer.isNotEmpty
+      ? entry.referer
+      : '${entry.base.origin}/';
+  return HlsStreamSource(
+    id: road.id,
+    name: '${entry.name} · ${road.name}',
+    m3u8Url: chosen.toString(),
+    headers: {'User-Agent': entry.agent, 'Referer': referer},
+  );
+}
+
 Future<HlsStreamSource> resolveSourceMedia(
   SourceReader reader,
   SourceEntry entry,
@@ -205,6 +335,16 @@ Future<HlsStreamSource> resolveSourceMedia(
   required bool hlsOnly,
 }) async {
   if (entry.data['useNativePlayer'] == false) throw unsupportedRule;
+  if (entry.format == SourceFormat.jsonApi) {
+    return _resolveJsonApiMedia(
+      reader,
+      entry,
+      road,
+      initial,
+      token,
+      hlsOnly: hlsOnly,
+    );
+  }
   var url = initial;
   _Media? selected;
   var referer = entry.referer.isEmpty ? '${entry.base.origin}/' : entry.referer;
@@ -216,6 +356,23 @@ Future<HlsStreamSource> resolveSourceMedia(
       selected = (uri: url, hls: _hls(url), tracks: const <SubtitleItem>[]);
       break;
     }
+    for (final param in const ['url', 'v']) {
+      final rawParam = url.queryParameters[param]?.trim() ?? '';
+      if (!rawParam.startsWith('https://')) continue;
+      final embedded = _publicLink(rawParam.replaceAll(' ', '%20'), url);
+      if (embedded != null &&
+          !_dash(embedded, null) &&
+          isMediaUri(embedded) &&
+          (!hlsOnly || _hls(embedded))) {
+        selected = (
+          uri: embedded,
+          hls: _hls(embedded),
+          tracks: const <SubtitleItem>[],
+        );
+        break;
+      }
+    }
+    if (selected != null) break;
     if (!entry.domains.contains(url.host) && entry.isWebPage) {
       throw const SourceFailure(SourceIssue.blocked);
     }

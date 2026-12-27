@@ -494,4 +494,47 @@ ${++sequence}.ts
       }
     },
   );
+
+  test(
+    'strips disguised PNG header from MPEG-TS segments and serves video/mp2t',
+    () async {
+      final disguised = BytesBuilder()
+        ..add(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        ..add(Uint8List(605))
+        ..add(_ts);
+      handle = (request) {
+        final out = request.response;
+        switch (request.uri.path) {
+          case '/entry.example/disguised.m3u8':
+            out.headers.contentType = ContentType(
+              'application',
+              'vnd.apple.mpegurl',
+            );
+            out.write(
+              '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg1.png\n#EXT-X-ENDLIST\n',
+            );
+          case '/entry.example/seg1.png':
+            out.headers.contentType = ContentType('image', 'png');
+            out.add(disguised.toBytes());
+          default:
+            out.statusCode = 404;
+        }
+      };
+
+      final playlist = await open('disguised.m3u8');
+      final m3u8 = await fetch(playlist);
+      expect(m3u8.status, 200);
+      final links = _links(m3u8);
+      expect(links, hasLength(1));
+      expect(links.single.path, endsWith('.ts'));
+
+      final segment = await fetch(links.single);
+      expect(segment.status, 200);
+      expect(segment.headers.contentType?.mimeType, 'video/mp2t');
+      expect(segment.data.length, 188 * 3);
+      expect(segment.data[0], 0x47);
+      expect(segment.data[188], 0x47);
+      expect(segment.data[376], 0x47);
+    },
+  );
 }

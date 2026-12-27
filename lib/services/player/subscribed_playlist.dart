@@ -253,3 +253,59 @@ PlaylistData rewriteSubscribedPlaylist(
   if (count == 0 || next != null || master == media) throw _bad;
   return (bytes: utf8.encode(output.toString()), live: media && !ended);
 }
+
+bool _startsWithBytes(Uint8List data, List<int> prefix, [int offset = 0]) {
+  if (data.length < offset + prefix.length) return false;
+  for (var i = 0; i < prefix.length; i++) {
+    if (data[offset + i] != prefix[i]) return false;
+  }
+  return true;
+}
+
+bool _hasImageHeader(Uint8List data) =>
+    _startsWithBytes(data, const [
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a,
+    ]) || // PNG
+    _startsWithBytes(data, const [0xff, 0xd8, 0xff]) || // JPEG
+    _startsWithBytes(data, const [
+      0x47,
+      0x49,
+      0x46,
+      0x38,
+      0x37,
+      0x61,
+    ]) || // GIF87a
+    _startsWithBytes(data, const [
+      0x47,
+      0x49,
+      0x46,
+      0x38,
+      0x39,
+      0x61,
+    ]) || // GIF89a
+    _startsWithBytes(data, const [0x42, 0x4d]) || // BMP
+    (_startsWithBytes(data, const [0x52, 0x49, 0x46, 0x46]) &&
+        _startsWithBytes(data, const [0x57, 0x45, 0x42, 0x50], 8)) || // WEBP
+    _startsWithBytes(data, const [0x00, 0x00, 0x01, 0x00]); // ICO
+
+/// Returns the byte offset of an MPEG-TS stream (0 for normal TS, >0 when
+/// preceded by a fake PNG/JPG/GIF/BMP/WEBP/ICO header). Returns null when the
+/// buffer is neither plain MPEG-TS nor a known image-disguised TS segment.
+int? findDisguisedMpegTsOffset(Uint8List data) {
+  if (data.length >= 376 && data[0] == 0x47 && data[188] == 0x47) return 0;
+  if (!_hasImageHeader(data)) return null;
+  final limit = data.length - 377;
+  for (var i = 1; i <= limit; i++) {
+    if (data[i] == 0x47 && data[i + 188] == 0x47 && data[i + 376] == 0x47) {
+      return i;
+    }
+  }
+  return null;
+}

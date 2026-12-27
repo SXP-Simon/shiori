@@ -190,12 +190,15 @@ class SubscriptionDownload {
     return dio;
   }
 
-  /// Media endpoints sometimes redirect to a versioned path. Re-run the
-  /// normal request checks on each hop and never forward headers off-site.
+  /// Media endpoints sometimes redirect to a versioned path or CDN host.
+  /// Re-run public HTTPS checks on each hop and strip Referer/Origin when
+  /// leaving the initial origin.
   static Future<({Uri uri, T response})> sameOrigin<T>(
     String url,
-    Future<T> Function(String url) fetch,
-  ) async {
+    Future<T> Function(String url) fetch, {
+    bool allowCrossOrigin = false,
+    void Function()? onCrossOrigin,
+  }) async {
     var uri = publicSourceUri(url);
     final visited = <Uri>{};
     while (visited.length < 4 && visited.add(uri)) {
@@ -207,7 +210,10 @@ class SubscriptionDownload {
         final location = error.response?.headers.value('location');
         if (location == null) break;
         final next = publicSourceUri(location, base: uri);
-        if (next.origin != uri.origin) break;
+        if (next.origin != uri.origin) {
+          if (!allowCrossOrigin) break;
+          onCrossOrigin?.call();
+        }
         uri = next;
       }
     }
@@ -220,15 +226,27 @@ class SubscriptionDownload {
     String url,
     Map<String, String> headers,
     CancelToken token,
-    int limit,
-  ) async {
+    int limit, {
+    bool allowCrossOrigin = false,
+  }) async {
+    var effectiveHeaders = Map<String, String>.of(headers);
     final res = await sameOrigin(
       url,
       (url) => client.get<ResponseBody>(
         url,
         cancelToken: token,
-        options: Options(headers: headers, responseType: ResponseType.stream),
+        options: Options(
+          headers: effectiveHeaders,
+          responseType: ResponseType.stream,
+        ),
       ),
+      allowCrossOrigin: allowCrossOrigin,
+      onCrossOrigin: () {
+        effectiveHeaders = {
+          for (final e in effectiveHeaders.entries)
+            if (e.key.toLowerCase() == 'user-agent') e.key: e.value,
+        };
+      },
     );
     final response = res.response;
     final type = response.headers.value('content-type')?.toLowerCase() ?? '';
@@ -270,6 +288,7 @@ class SubscriptionDownload {
       headers,
       token,
       PublicSourceReader.maxBytes,
+      allowCrossOrigin: true,
     );
     // Apply exactly the player's HLS grammar (including key formats) before
     // the offline-only checks. No unknown remote directives survive on disk.

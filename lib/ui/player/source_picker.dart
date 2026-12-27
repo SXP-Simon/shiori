@@ -43,6 +43,7 @@ class PlayerSourcePicker extends StatelessWidget {
     this.onManage,
     this.onMatch,
     this.onOnline,
+    this.onTrySub,
     this.problems = const [],
   });
 
@@ -57,6 +58,7 @@ class PlayerSourcePicker extends StatelessWidget {
   final VoidCallback? onManage;
   final VoidCallback? onMatch;
   final VoidCallback? onOnline;
+  final VoidCallback? onTrySub;
   final List<String> problems;
 
   @override
@@ -146,6 +148,13 @@ class PlayerSourcePicker extends StatelessWidget {
                   Icons.push_pin_outlined,
                   context.tr('取消本番偏好', 'Clear preference'),
                   onClearPin!,
+                ),
+              if (onTrySub != null)
+                _action(
+                  context,
+                  Icons.subtitles_rounded,
+                  context.tr('切换至原声 SUB 试试', 'Try SUB original audio'),
+                  onTrySub!,
                 ),
             ],
           ),

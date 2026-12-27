@@ -49,6 +49,42 @@ class WatchNetwork extends HttpOverrides {
     _services = _address.isEmpty ? const {} : Set.unmodifiable(services);
   }
 
+  static const Set<String> _knownNineAnimeHosts = {
+    '9anime.ms',
+    'anisrc.com',
+    'maplerivet.work',
+    'quietharbor.live',
+    'megaplay.buzz',
+    'tryembed.site',
+  };
+  static final Set<String> _dynamicNineAnimeHosts = <String>{};
+
+  /// Records verified public HTTPS hosts discovered from 9anime/anisrc stream
+  /// configs so subtitle fetches and downloads honor the user's proxy toggle.
+  void registerNineAnimeHosts(Iterable<String> hosts) {
+    for (final raw in hosts) {
+      if (_dynamicNineAnimeHosts.length >= 32) break;
+      final trimmed = raw.trim();
+      final host =
+          (trimmed.contains('://')
+                  ? (Uri.tryParse(trimmed)?.host ?? '')
+                  : trimmed)
+              .toLowerCase();
+      if (host.isEmpty ||
+          host.length > 253 ||
+          !host.contains('.') ||
+          !RegExp(r'^[a-z0-9.-]+$').hasMatch(host) ||
+          RegExp(
+            r'\.(?:local|internal|localhost|lan|home|arpa|onion)$',
+          ).hasMatch(host)) {
+        continue;
+      }
+      if (!_knownNineAnimeHosts.contains(host)) {
+        _dynamicNineAnimeHosts.add(host);
+      }
+    }
+  }
+
   static NetworkService? service(Uri url) {
     if (!url.isScheme('https') || url.port != 443 || url.userInfo.isNotEmpty) {
       return null;
@@ -58,7 +94,7 @@ class WatchNetwork extends HttpOverrides {
       return NetworkService.bangumi;
     }
     if (under('anilist.co') || under('anili.st')) return NetworkService.aniList;
-    if (under('9anime.ms') || under('anisrc.com')) {
+    if (_knownNineAnimeHosts.any(under) || _dynamicNineAnimeHosts.any(under)) {
       return NetworkService.nineAnime;
     }
     return null;
@@ -90,6 +126,10 @@ typedef ProbeResult = ({ProbeState state, int elapsed, int? status});
 enum WatchProbe {
   bangumi('https://api.bgm.tv/v0/subjects/262897'),
   recommendations('https://next.bgm.tv/p1/subjects/262897/recs?limit=1'),
+  animekoSubs('https://sub.creamycake.org/v1/css1.json'),
+  kazumiRules(
+    'https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json',
+  ),
   aniList('https://graphql.anilist.co'),
   nineAnime('https://9anime.ms/home');
 
@@ -117,6 +157,11 @@ enum WatchProbe {
         WatchProbe.aniList => obj['data']['Media']['id'] == 1,
         WatchProbe.bangumi => obj['id'] == 262897,
         WatchProbe.recommendations => obj['data'] is List,
+        WatchProbe.animekoSubs =>
+          obj is Map &&
+              obj['mediaSources'] is List &&
+              (obj['mediaSources'] as List).isNotEmpty,
+        WatchProbe.kazumiRules => obj is List && obj.isNotEmpty,
         WatchProbe.nineAnime => false,
       };
       return valid ? ProbeState.reachable : ProbeState.invalid;

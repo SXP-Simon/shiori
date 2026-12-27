@@ -12,6 +12,7 @@ const kazumiDirectory =
     'https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json';
 const kazumiCdnDirectory =
     'https://cdn.jsdelivr.net/gh/Predidit/KazumiRules@main/index.json';
+const animekoSubsDirectory = 'https://sub.creamycake.org/v1/css1.json';
 
 const badRule = SourceFailure(SourceIssue.invalid);
 const unsupportedRule = SourceFailure(SourceIssue.unsupported);
@@ -35,7 +36,7 @@ String cleanSourceLabel(String value) {
   return clean.length > 180 ? '' : clean;
 }
 
-enum SourceFormat { xpath, api, animeko }
+enum SourceFormat { xpath, api, animeko, jsonApi }
 
 /// A reviewed, data-only rule. The local slot survives an in-place update.
 /// The playback identity is more specific and changes with the configuration.
@@ -85,38 +86,39 @@ class SourceEntry {
   );
 
   JsonMap toStorage() => {
-    'rule': format == SourceFormat.animeko
-        ? {
-            'factoryId': 'web-selector',
-            'id': data['id'],
-            'version': version,
-            'arguments': {
-              'name': name,
-              'searchConfig': {
-                'searchUrl': data['searchURL'],
-                'rawBaseUrl': base.toString(),
-                'requestInterval': data['interval'],
-                'userAgent': data['userAgent'],
-                'subjectFormatId': data['subjectFormatId'],
-                'channelFormatId': data['channelFormatId'],
-                'matchVideo': {
-                  'addHeadersToVideo': {'referer': referer},
-                },
-                field(data['subjectKey']): {
-                  'linkTemplate': data['linkTemplate'],
-                  for (final k in ['selectNames', 'selectLinks', 'selectLists'])
-                    if (data.containsKey(k)) k: data[k],
-                },
-                field(data['channelKey']): {
-                  for (final k in data.keys)
-                    if (k.startsWith('selectEpisode') ||
-                        k == 'selectChannelNames')
-                      k: data[k],
-                },
-              },
+    'rule': switch (format) {
+      SourceFormat.animeko => {
+        'factoryId': 'web-selector',
+        'id': data['id'],
+        'version': version,
+        'arguments': {
+          'name': name,
+          'searchConfig': {
+            'searchUrl': data['searchURL'],
+            'rawBaseUrl': base.toString(),
+            'requestInterval': data['interval'],
+            'userAgent': data['userAgent'],
+            'subjectFormatId': data['subjectFormatId'],
+            'channelFormatId': data['channelFormatId'],
+            'matchVideo': {
+              'addHeadersToVideo': {'referer': referer},
             },
-          }
-        : data,
+            field(data['subjectKey']): {
+              'linkTemplate': data['linkTemplate'],
+              for (final k in ['selectNames', 'selectLinks', 'selectLists'])
+                if (data.containsKey(k)) k: data[k],
+            },
+            field(data['channelKey']): {
+              for (final k in data.keys)
+                if (k.startsWith('selectEpisode') || k == 'selectChannelNames')
+                  k: data[k],
+            },
+          },
+        },
+      },
+      SourceFormat.jsonApi => data['rawRule'] as JsonMap,
+      _ => data,
+    },
     if (directory != null) 'directory': directory.toString(),
     'enabled': enabled,
   };
@@ -127,8 +129,14 @@ class SourceEntry {
     bool enabled = false,
   }) {
     if (jsonEncode(input).length > 32768) throw badRule;
-    final isAnimeko = input['factoryId'] != null;
-    final data = isAnimeko ? _selector(input) : _kazumi(input);
+    final factoryId = input['factoryId'];
+    final isJsonApi = factoryId == 'json-api';
+    final isAnimeko = factoryId != null && !isJsonApi;
+    final data = isJsonApi
+        ? _jsonApi(input)
+        : isAnimeko
+        ? _selector(input)
+        : _kazumi(input);
     final version = field(data['version'], '1');
     final name = cleanSourceLabel(field(data['name']));
     if (name.isEmpty ||
@@ -143,6 +151,15 @@ class SourceEntry {
     for (final candidate in [
       data['searchURL'],
       data['referer'],
+      data['origin'],
+      if (isJsonApi) ...[
+        asMap(asMap(data['search'])['request'])['url'],
+        asMap(data['search'])['subjectUrlTemplate'],
+        asMap(asMap(data['subject'])['request'])['url'],
+        asMap(asMap(data['subject'])['episodes'])['episodeUrlTemplate'],
+        asMap(asMap(data['play'])['request'])['url'],
+        asMap(data['play'])['referer'],
+      ],
       for (final key in ['searchApiConfig', 'chapterApiConfig']) ...[
         asMap(asMap(data[key])['request'])['url'],
         asMap(data[key])['sourceTemplate'],
@@ -152,14 +169,14 @@ class SourceEntry {
       final pattern = field(candidate);
       if (pattern.isEmpty) continue;
       // A variable is a path segment or query value, never an authority.
-      final test = publicSourceUri(
-        pattern.replaceAll(_variable, 'a'),
-        base: base,
-      );
-      final other = publicSourceUri(
-        pattern.replaceAll(_variable, 'b'),
-        base: base,
-      );
+      final normalized = isJsonApi
+          ? pattern.replaceAll(_braceVariable, 'a')
+          : pattern.replaceAll(_variable, 'a');
+      final otherNormalized = isJsonApi
+          ? pattern.replaceAll(_braceVariable, 'b')
+          : pattern.replaceAll(_variable, 'b');
+      final test = publicSourceUri(normalized, base: base);
+      final other = publicSourceUri(otherNormalized, base: base);
       if (test.host != other.host) throw badRule;
       _publicFields(test.queryParameters);
       domains.add(test.host);
@@ -182,7 +199,9 @@ class SourceEntry {
       base: base,
       domains: Set.unmodifiable(domains),
       data: _freeze(data) as JsonMap,
-      format: isAnimeko
+      format: isJsonApi
+          ? SourceFormat.jsonApi
+          : isAnimeko
           ? SourceFormat.animeko
           : data['searchMode'] == 'api' || data['chapterMode'] == 'api'
           ? SourceFormat.api
@@ -214,6 +233,7 @@ Object? _freeze(Object? value) {
 }
 
 final _variable = RegExp(r'@([A-Za-z][A-Za-z0-9_]*)');
+final _braceVariable = RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}');
 
 // A subscription describes a public search endpoint. Authentication data
 // must not be saved to preferences or replayed when another user opens it.
@@ -575,4 +595,244 @@ JsonMap _selector(JsonMap raw) {
     ...selectors,
   };
   return result;
+}
+
+Map<String, String> _parseHeaderLines(Object? raw) {
+  final text = field(raw);
+  if (text.isEmpty) return const {};
+  final out = <String, String>{};
+  for (final line in text.split(RegExp(r'\r?\n'))) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) continue;
+    final colon = trimmed.indexOf(':');
+    if (colon <= 0) throw badRule;
+    final name = trimmed.substring(0, colon).trim().toLowerCase();
+    final value = trimmed.substring(colon + 1).trim();
+    if (!validSourceHeader(value)) throw badRule;
+    if (name == 'cookie') throw unsupportedRule;
+    if (name == 'authorization') {
+      final bearer = RegExp(
+        r'^bearer\s+(.+)$',
+        caseSensitive: false,
+      ).firstMatch(value);
+      if (bearer != null && isPublicPublishableKey(bearer[1]!.trim())) {
+        continue;
+      }
+      throw unsupportedRule;
+    }
+    if (name == 'apikey') {
+      if (!isPublicPublishableKey(value)) throw unsupportedRule;
+      out['apikey'] = value;
+      continue;
+    }
+    if (!sourceHeaderNames.contains(name)) throw unsupportedRule;
+    if (name == 'referer' || name == 'origin') {
+      _publicFields(publicSourceUri(value).queryParameters);
+    }
+    if (name != 'content-type') out[name] = value;
+  }
+  return out;
+}
+
+String _encodeHeaderLines(Map<String, String> headers) =>
+    headers.entries.map((e) => '${e.key}: ${e.value}').join('\n');
+
+JsonMap _jsonApiRequest(
+  JsonMap raw, {
+  required Map<String, String> baseHeaders,
+}) {
+  final request = asMap(raw);
+  final url = field(request['url']);
+  final method = field(request['method'], 'GET').toUpperCase();
+  if (!url.startsWith('https://') || !['GET', 'POST'].contains(method)) {
+    throw badRule;
+  }
+  final headers = {...baseHeaders, ..._parseHeaderLines(request['headers'])};
+  final body = field(request['body']);
+  if (body.length > 32768) throw badRule;
+  if (body.isNotEmpty) {
+    // Validate body template is JSON once placeholders are substituted.
+    final probe = body.replaceAll(_braceVariable, '1');
+    final decoded = jsonDecode(probe);
+    _publicFields(decoded);
+  }
+  return <String, dynamic>{
+    'url': url,
+    'method': method,
+    'headers': headers,
+    'body': body,
+  };
+}
+
+/// Supports Animeko's declarative `json-api` sources without cookies, private
+/// authorization tokens, or executable scripts. Only Supabase public
+/// publishable client keys (`sb_publishable_...`) are allowed as `apikey`.
+JsonMap _jsonApi(JsonMap raw) {
+  if (raw['factoryId'] != 'json-api' ||
+      (int.tryParse(field(raw['version'], '1')) ?? 99) > 2) {
+    throw unsupportedRule;
+  }
+  final args = asMap(raw['arguments']);
+  final config = asMap(args['searchConfig']);
+  final search = asMap(config['search']);
+  final subject = asMap(config['subject']);
+  final play = asMap(config['play']);
+  if (search.isEmpty || subject.isEmpty || play.isEmpty) {
+    throw badRule;
+  }
+  final baseHeaders = _parseHeaderLines(config['headers']);
+  final searchRequest = _jsonApiRequest(
+    asMap(search['request']),
+    baseHeaders: baseHeaders,
+  );
+  final subjectRequest = _jsonApiRequest(
+    asMap(subject['request']),
+    baseHeaders: baseHeaders,
+  );
+  final playRequest = _jsonApiRequest(
+    asMap(play['request']),
+    baseHeaders: baseHeaders,
+  );
+  if (!jsonEncode(searchRequest).contains('{keyword}')) throw badRule;
+  if (!jsonEncode(subjectRequest).contains('{id}')) throw badRule;
+  if (!jsonEncode(playRequest).contains('{id}')) throw badRule;
+
+  String reqPath(JsonMap map, String key, [String fallback = '']) {
+    final value = field(map[key], fallback);
+    if (value.isNotEmpty) validatePath(value);
+    return value;
+  }
+
+  final channelFormat = field(subject['channelFormatId'], 'grouped');
+  if (channelFormat != 'grouped') throw unsupportedRule;
+  final grouped = asMap(subject['channelFormatGrouped']);
+  final episodes = asMap(subject['episodes']);
+  final typeMapping = <String, String>{};
+  for (final pair in field(episodes['typeMapping']).split(RegExp(r'\r?\n'))) {
+    final eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    typeMapping[pair.substring(0, eq).trim().toLowerCase()] = pair
+        .substring(eq + 1)
+        .trim();
+  }
+
+  final baseUrl = field(config['baseUrl']).isEmpty
+      ? publicSourceUri(
+          field(searchRequest['url']).replaceAll(_braceVariable, 'a'),
+        ).origin
+      : field(config['baseUrl']);
+  final interval = int.tryParse(field(config['requestInterval'], '1000'));
+  if (interval == null || interval > 600000 || interval < 0) throw badRule;
+  final pageSize = (int.tryParse(field(search['pageSize'], '20')) ?? 20).clamp(
+    1,
+    50,
+  );
+  final sanitizedHeaders = _encodeHeaderLines(baseHeaders);
+  final searchOut = <String, dynamic>{
+    'request': searchRequest,
+    'pageSize': pageSize,
+    'selectItems': reqPath(search, 'selectItems', r'$[*]'),
+    'selectName': reqPath(search, 'selectName', r'$.title'),
+    'selectId': reqPath(search, 'selectId', r'$.id'),
+    'subjectUrlTemplate': field(search['subjectUrlTemplate']),
+  };
+  final subjectOut = <String, dynamic>{
+    'request': subjectRequest,
+    'channelFormatId': channelFormat,
+    'channelFormatGrouped': <String, dynamic>{
+      'selectChannels': reqPath(grouped, 'selectChannels', r'$.sources[*]'),
+      'selectChannelName': reqPath(grouped, 'selectChannelName', r'$.name'),
+    },
+    'episodes': <String, dynamic>{
+      'selectEpisodes': reqPath(episodes, 'selectEpisodes', r'$.episodes[*]'),
+      'selectName': reqPath(episodes, 'selectName', r'$.title'),
+      'selectId': reqPath(episodes, 'selectId', r'$.id'),
+      'selectSort': reqPath(episodes, 'selectSort'),
+      'selectType': reqPath(episodes, 'selectType'),
+      'typeMapping': typeMapping,
+      'episodeUrlTemplate': field(episodes['episodeUrlTemplate']),
+    },
+  };
+  final playOut = <String, dynamic>{
+    'request': playRequest,
+    'selectCandidates': reqPath(play, 'selectCandidates', r'$.candidates[*]'),
+    'selectCandidateChannel': reqPath(play, 'selectCandidateChannel'),
+    'selectVideoUrl': reqPath(play, 'selectVideoUrl', r'$.url'),
+    'fallbackToFirstCandidate': play['fallbackToFirstCandidate'] == true,
+    'referer': field(play['referer']),
+  };
+  // Deterministic sanitized rule payload for storage round-tripping.
+  final sanitizedRaw = <String, dynamic>{
+    'factoryId': 'json-api',
+    'id': field(raw['id'], field(args['name'])),
+    'version': field(raw['version'], '1'),
+    'arguments': <String, dynamic>{
+      'name': field(args['name']),
+      'searchConfig': <String, dynamic>{
+        'baseUrl': baseUrl,
+        if (sanitizedHeaders.isNotEmpty) 'headers': sanitizedHeaders,
+        'userAgent': field(config['userAgent']),
+        'requestInterval': interval,
+        'search': <String, dynamic>{
+          ...searchOut,
+          'request': <String, dynamic>{
+            'url': searchRequest['url'],
+            'method': searchRequest['method'],
+            'body': searchRequest['body'],
+            if (field(asMap(search['request'])['headers']).isNotEmpty)
+              'headers': _encodeHeaderLines(
+                _parseHeaderLines(asMap(search['request'])['headers']),
+              ),
+          },
+        },
+        'subject': <String, dynamic>{
+          ...subjectOut,
+          'episodes': <String, dynamic>{
+            ...asMap(subjectOut['episodes']),
+            'typeMapping': field(episodes['typeMapping']),
+          },
+          'request': <String, dynamic>{
+            'url': subjectRequest['url'],
+            'method': subjectRequest['method'],
+            'body': subjectRequest['body'],
+            if (field(asMap(subject['request'])['headers']).isNotEmpty)
+              'headers': _encodeHeaderLines(
+                _parseHeaderLines(asMap(subject['request'])['headers']),
+              ),
+          },
+        },
+        'play': <String, dynamic>{
+          ...playOut,
+          'request': <String, dynamic>{
+            'url': playRequest['url'],
+            'method': playRequest['method'],
+            'body': playRequest['body'],
+            if (field(asMap(play['request'])['headers']).isNotEmpty)
+              'headers': _encodeHeaderLines(
+                _parseHeaderLines(asMap(play['request'])['headers']),
+              ),
+          },
+        },
+      },
+    },
+  };
+  return <String, dynamic>{
+    'factoryId': 'json-api',
+    'id': field(raw['id'], field(args['name'])),
+    'name': field(args['name']),
+    'version': field(raw['version'], '1'),
+    'baseURL': baseUrl,
+    'searchMode': 'api',
+    'chapterMode': 'api',
+    'useWebview': false,
+    'useNativePlayer': true,
+    'userAgent': field(config['userAgent']),
+    'origin': baseHeaders['origin'] ?? '',
+    'referer': field(play['referer'], baseHeaders['referer'] ?? ''),
+    'interval': interval,
+    'search': searchOut,
+    'subject': subjectOut,
+    'play': playOut,
+    'rawRule': sanitizedRaw,
+  };
 }

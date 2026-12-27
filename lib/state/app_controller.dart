@@ -46,7 +46,6 @@ class AppController extends ChangeNotifier {
     HlsDownloadManager? downloads,
     UpdateController? updates,
   }) : client = client ?? NineAnimeClient(),
-       resolver = resolver ?? StreamResolver(),
        ruleEngine = ruleEngine ?? XPathRuleEngine(),
        store = store ?? LocalShelfStore(),
        _ownsDownloads = downloads == null,
@@ -54,6 +53,9 @@ class AppController extends ChangeNotifier {
        network = network ?? WatchNetwork(),
        bangumi = bangumi ?? BangumiSession(),
        anilist = anilist ?? AniListClient() {
+    this.resolver =
+        resolver ??
+        StreamResolver(onStreamHosts: this.network.registerNineAnimeHosts);
     catalog = BangumiCatalog(
       this.bangumi.client,
       index: titleIndex,
@@ -73,7 +75,7 @@ class AppController extends ChangeNotifier {
   }
 
   final NineAnimeClient client;
-  final StreamResolver resolver;
+  late final StreamResolver resolver;
   final XPathRuleEngine ruleEngine;
   final LocalShelfStore store;
   final AniListClient anilist;

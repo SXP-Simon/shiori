@@ -13,7 +13,8 @@ import 'package:shiori/models/anime_models.dart';
 /// 3. For `main` (`anisrc.com`), extracts `data-cfg` JSON to obtain direct HLS
 ///    `.m3u8` sources, fallback `alt` proxy origins, required headers, and VTT subtitles.
 class StreamResolver {
-  StreamResolver({Dio? dio}) : _dio = dio ?? _createDefaultDio();
+  StreamResolver({Dio? dio, this.onStreamHosts})
+    : _dio = dio ?? _createDefaultDio();
 
   static const String mobileUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
@@ -26,6 +27,7 @@ class StreamResolver {
   };
 
   final Dio _dio;
+  final void Function(Iterable<String> hosts)? onStreamHosts;
 
   static Dio _createDefaultDio() {
     return Dio(
@@ -43,21 +45,78 @@ class StreamResolver {
     );
   }
 
+  Future<Response<String>> _getWithRetry(
+    String url, {
+    required Map<String, String> headers,
+    bool followRedirects = true,
+    int maxRedirects = 5,
+  }) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await _dio.get<String>(
+          url,
+          options: Options(
+            responseType: ResponseType.plain,
+            followRedirects: followRedirects,
+            maxRedirects: maxRedirects,
+            headers: headers,
+          ),
+        );
+      } on DioException catch (e) {
+        lastError = e;
+        final isTransient =
+            e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.receiveTimeout ||
+            e.type == DioExceptionType.sendTimeout ||
+            e.type == DioExceptionType.connectionError ||
+            (e.response?.statusCode != null && e.response!.statusCode! >= 500);
+        if (!isTransient || attempt == 1) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+    }
+    throw lastError ?? StateError('Request failed for $url');
+  }
+
+  void _reportHosts(
+    Map<String, String> embedUrls,
+    List<HlsStreamSource> sources,
+  ) {
+    final cb = onStreamHosts;
+    if (cb == null) return;
+    final hosts = <String>{};
+    void addUrl(String raw) {
+      final host = Uri.tryParse(raw)?.host.toLowerCase() ?? '';
+      if (host.isNotEmpty) hosts.add(host);
+    }
+
+    for (final url in embedUrls.values) {
+      addUrl(url);
+    }
+    for (final src in sources) {
+      addUrl(src.m3u8Url);
+      for (final alt in src.altOrigins) {
+        addUrl(alt);
+      }
+      for (final sub in src.subtitles) {
+        addUrl(sub.url);
+      }
+    }
+    if (hosts.isNotEmpty) cb(hosts);
+  }
+
   Future<WatchSession> resolveWatch(
     String watchUrl, {
     AudioTrack lang = AudioTrack.sub,
     String animeSlug = '',
   }) async {
     final resolvedWatchUrl = NineAnimeParser.resolveUrl(watchUrl);
-    final watchResponse = await _dio.get<String>(
+    final watchResponse = await _getWithRetry(
       resolvedWatchUrl,
-      options: Options(
-        responseType: ResponseType.plain,
-        headers: const {
-          'User-Agent': mobileUserAgent,
-          'Referer': '${NineAnimeParser.baseUrl}/',
-        },
-      ),
+      headers: const {
+        'User-Agent': mobileUserAgent,
+        'Referer': '${NineAnimeParser.baseUrl}/',
+      },
     );
     final html = watchResponse.data ?? '';
     final doc = html_parser.parse(html);
@@ -169,6 +228,7 @@ class StreamResolver {
         // Keep embedUrls intact for WebView fallback.
       }
     }
+    _reportHosts(embedUrls, nativeSources);
 
     return WatchSession(
       animeSlug: effectiveSlug,
@@ -191,13 +251,7 @@ class StreamResolver {
     final trimmed = vttUrl.trim();
     if (trimmed.isEmpty) return null;
     try {
-      final response = await _dio.get<String>(
-        trimmed,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: _anisrcHeaders,
-        ),
-      );
+      final response = await _getWithRetry(trimmed, headers: _anisrcHeaders);
       final data = response.data;
       if (data == null || data.trim().isEmpty) return null;
       return data;
@@ -290,14 +344,9 @@ class StreamResolver {
     String reelUrl, {
     required String referer,
   }) async {
-    final response = await _dio.get<String>(
+    final response = await _getWithRetry(
       reelUrl,
-      options: Options(
-        responseType: ResponseType.plain,
-        followRedirects: true,
-        maxRedirects: 5,
-        headers: {'User-Agent': mobileUserAgent, 'Referer': referer},
-      ),
+      headers: {'User-Agent': mobileUserAgent, 'Referer': referer},
     );
     final body = response.data ?? '';
     final match =
@@ -311,15 +360,12 @@ class StreamResolver {
   Future<List<HlsStreamSource>> _extractAnisrcSources(
     String anisrcEmbedUrl,
   ) async {
-    final response = await _dio.get<String>(
+    final response = await _getWithRetry(
       anisrcEmbedUrl,
-      options: Options(
-        responseType: ResponseType.plain,
-        headers: const {
-          'User-Agent': mobileUserAgent,
-          'Referer': '${NineAnimeParser.baseUrl}/',
-        },
-      ),
+      headers: const {
+        'User-Agent': mobileUserAgent,
+        'Referer': '${NineAnimeParser.baseUrl}/',
+      },
     );
     final html = response.data ?? '';
     final match =
@@ -343,7 +389,13 @@ class StreamResolver {
     final rawSources = cfg['sources'];
     if (rawSources is! List) return const [];
 
-    final sources = <HlsStreamSource>[];
+    // Share in-flight subtitle requests across mirrors so identical tracks are
+    // fetched once in parallel rather than sequentially per server.
+    final vttCache = <String, Future<String?>>{};
+    Future<String?> fetchCachedVtt(String url) =>
+        vttCache.putIfAbsent(url, () => fetchSubtitleVtt(url));
+
+    final pending = <Future<HlsStreamSource?>>[];
     for (var idx = 0; idx < rawSources.length; idx++) {
       final raw = rawSources[idx];
       if (raw is! Map) continue;
@@ -377,11 +429,12 @@ class StreamResolver {
         }
       }
 
-      // Pre-fetch the first English subtitle (or first subtitle) cleanly
-      final prefetchedSubtitles = await _prefetchPrimarySubtitle(subtitles);
-
-      sources.add(
-        HlsStreamSource(
+      pending.add(() async {
+        final prefetchedSubtitles = await _prefetchPrimarySubtitle(
+          subtitles,
+          fetchCachedVtt,
+        );
+        return HlsStreamSource(
           id: id,
           name: name,
           m3u8Url: m3u8Url,
@@ -389,15 +442,17 @@ class StreamResolver {
           headers: _anisrcHeaders,
           subtitles: prefetchedSubtitles,
           durationSeconds: duration,
-        ),
-      );
+        );
+      }());
     }
 
-    return sources;
+    final resolved = await Future.wait(pending);
+    return resolved.whereType<HlsStreamSource>().toList(growable: false);
   }
 
   Future<List<SubtitleItem>> _prefetchPrimarySubtitle(
     List<SubtitleItem> subtitles,
+    Future<String?> Function(String url) loader,
   ) async {
     if (subtitles.isEmpty) return subtitles;
 
@@ -410,7 +465,7 @@ class StreamResolver {
     });
     if (targetIdx < 0) targetIdx = 0;
 
-    final vttData = await fetchSubtitleVtt(subtitles[targetIdx].url);
+    final vttData = await loader(subtitles[targetIdx].url);
     if (vttData == null) return subtitles;
 
     final updated = List<SubtitleItem>.of(subtitles);

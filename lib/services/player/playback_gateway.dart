@@ -245,11 +245,13 @@ class _Gateway {
       _routeChars -= first.uri.toString().length;
       _cached -= _cache.remove(first)?.$2.length ?? 0;
     }
+    final rawSuffix = _suffix(key.uri);
     final suffix = switch (key.part) {
       MediaPart.key => 'key',
       MediaPart.playlist => 'm3u8',
       MediaPart.init => 'mp4',
-      _ => _suffix(key.uri),
+      MediaPart.segment when rawSuffix == 'bin' => 'ts',
+      _ => rawSuffix,
     };
     final token = Uint32List(4);
     for (var i = 0; i < token.length; i++) {
@@ -476,8 +478,11 @@ class _Gateway {
     }
 
     try {
+      final probeBytes = target.part == MediaPart.segment && !target.encrypted
+          ? 4096
+          : 384;
       final head = BytesBuilder(copy: false);
-      while (head.length < 384 && await nextForProbe()) {
+      while (head.length < probeBytes && await nextForProbe()) {
         head.add(cursor.current);
       }
       final prefix = head.takeBytes();
@@ -554,9 +559,14 @@ class _Gateway {
       }
       // Do not let a server disguise a playlist, HTML or a DASH manifest as
       // media. Nonzero byte ranges may begin inside a frame or fragment.
+      final disguisedTsOffset =
+          target.part == MediaPart.segment && !target.encrypted && offset == 0
+          ? findDisguisedMpegTsOffset(prefix)
+          : null;
       if (_isManifest(prefix) ||
           (offset == 0 &&
               !target.encrypted &&
+              disguisedTsOffset == null &&
               !_isMedia(prefix, root: target.part == MediaPart.root))) {
         throw const SourceFailure(SourceIssue.unsupported);
       }
@@ -564,10 +574,24 @@ class _Gateway {
         _opened = true;
         _rootIsFile = true;
       }
-      _binaryHeaders(out, uri, upstream.statusCode, contentRange, size);
+      final Uint8List mediaPrefix;
+      if (disguisedTsOffset != null && disguisedTsOffset > 0) {
+        mediaPrefix = Uint8List.sublistView(prefix, disguisedTsOffset);
+        _binaryHeaders(
+          out,
+          uri,
+          200,
+          null,
+          -1,
+          contentTypeOverride: 'video/mp2t',
+        );
+      } else {
+        mediaPrefix = prefix;
+        _binaryHeaders(out, uri, upstream.statusCode, contentRange, size);
+      }
       out.bufferOutput = false;
-      out.add(prefix);
-      var pending = prefix.length;
+      out.add(mediaPrefix);
+      var pending = mediaPrefix.length;
       while (await cursor.moveNext()) {
         if (_closed) return;
         out.add(cursor.current);
@@ -646,24 +670,29 @@ class _Gateway {
     Uri uri,
     int code,
     String? range,
-    int length,
-  ) {
+    int length, {
+    String? contentTypeOverride,
+  }) {
     out.statusCode = code;
     if (length >= 0) out.contentLength = length;
     if (code == 206 && range != null) {
       out.headers.set('content-range', range);
       out.headers.set('accept-ranges', 'bytes');
     }
-    out.headers.set('content-type', switch (_suffix(uri)) {
-      'mp4' || 'm4v' || 'mov' || 'm4s' => 'video/mp4',
-      'webm' => 'video/webm',
-      'mkv' => 'video/x-matroska',
-      'ts' => 'video/mp2t',
-      'aac' => 'audio/aac',
-      'mp3' => 'audio/mpeg',
-      'vtt' => 'text/vtt',
-      _ => 'application/octet-stream',
-    });
+    out.headers.set(
+      'content-type',
+      contentTypeOverride ??
+          switch (_suffix(uri)) {
+            'mp4' || 'm4v' || 'mov' || 'm4s' => 'video/mp4',
+            'webm' => 'video/webm',
+            'mkv' => 'video/x-matroska',
+            'ts' => 'video/mp2t',
+            'aac' => 'audio/aac',
+            'mp3' => 'audio/mpeg',
+            'vtt' => 'text/vtt',
+            _ => 'application/octet-stream',
+          },
+    );
   }
 
   void _manifest(HttpResponse out, Uint8List bytes, String method) {

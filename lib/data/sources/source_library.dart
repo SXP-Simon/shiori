@@ -10,6 +10,7 @@ import 'package:shiori/models/anime_models.dart';
 
 import 'source_catalog.dart';
 import 'source_http.dart';
+import 'source_matching.dart';
 import 'source_media.dart';
 import 'source_models.dart';
 import 'source_search.dart';
@@ -18,7 +19,12 @@ import 'source_spec.dart';
 export 'source_catalog.dart' show SourcePreview;
 export 'source_models.dart';
 export 'source_spec.dart'
-    show SourceEntry, SourceFormat, kazumiDirectory, kazumiCdnDirectory;
+    show
+        SourceEntry,
+        SourceFormat,
+        kazumiDirectory,
+        kazumiCdnDirectory,
+        animekoSubsDirectory;
 
 const _cancelled = SourceFailure(SourceIssue.cancelled);
 const _missing = SourceFailure(SourceIssue.missing);
@@ -293,7 +299,7 @@ class SourceLibrary extends ChangeNotifier {
     final pin = subjectKey == null
         ? null
         : _bindings[_keyFor(entry.id, subjectKey)];
-    final keywords = pin == null ? titles.take(2) : [pin.keyword];
+    final keywords = pin == null ? buildSourceQueries(titles) : [pin.keyword];
     for (final query in keywords) {
       final hits = await _lookup(entry, query, token);
       final selected = pin == null

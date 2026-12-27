@@ -102,3 +102,48 @@ List<SourceHit> matchSourceTitle(List<String> titles, List<SourceHit> hits) {
   }
   return unique.values.toList(growable: false);
 }
+
+final _decorative = RegExp(r'''[~～:：!！?？·・—‐\-/「」『』【】\[\]()]+''');
+
+/// Builds up to 3 bounded search keywords: exact aliases first, then a
+/// punctuation-stripped variant (e.g. `CLANNAD AFTER STORY`) and, for long
+/// multi-word titles, the leading keyword so strict site search boxes still
+/// return candidates for [matchSourceTitle].
+List<String> buildSourceQueries(
+  List<String> titles, {
+  bool removeSpecial = false,
+  bool firstWordOnly = false,
+}) {
+  final queries = <String>[];
+  void add(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleaned.length < 2 || queries.length >= 3) return;
+    if (!queries.any((q) => q.toLowerCase() == cleaned.toLowerCase())) {
+      queries.add(cleaned);
+    }
+  }
+
+  for (final title in titles.take(2)) {
+    final stripped = title.replaceAll(_decorative, ' ');
+    if (removeSpecial || firstWordOnly) {
+      final candidate = firstWordOnly
+          ? stripped.trim().split(RegExp(r'\s+')).first
+          : stripped;
+      add(candidate);
+    }
+    add(title);
+  }
+  for (final title in titles.take(2)) {
+    final stripped = title
+        .replaceAll(_decorative, ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (stripped != title.trim()) add(stripped);
+    final parts = stripped.split(RegExp(r'\s+'));
+    if (parts.length >= 2 && stripped.length > 4) {
+      final head = parts.first;
+      if (head.length >= 2) add(head);
+    }
+  }
+  return queries;
+}

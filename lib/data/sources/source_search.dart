@@ -110,7 +110,75 @@ SourceRequest _apiRequest(SourceEntry entry, String key, JsonMap vars) {
   return SourceRequest(url, headers: headers, postData: post);
 }
 
+String _fillBraces(
+  String template,
+  Map<String, String> values, {
+  bool encode = false,
+}) =>
+    template.replaceAllMapped(RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)\}'), (match) {
+      final key = match[1]!;
+      if (!values.containsKey(key)) throw badRule;
+      final value = values[key]!;
+      if (value == '..' || value == '.') throw badRule;
+      return encode ? Uri.encodeComponent(value) : value;
+    });
+
+String _fillJsonTemplate(String template, Map<String, String> values) {
+  var result = template;
+  for (final entry in values.entries) {
+    final token = '{${entry.key}}';
+    final quoted = '"$token"';
+    if (result.contains(quoted)) {
+      result = result.replaceAll(quoted, jsonEncode(entry.value));
+    } else if (result.contains(token)) {
+      final isNumber = RegExp(r'^\d{1,18}$').hasMatch(entry.value);
+      result = result.replaceAll(
+        token,
+        isNumber ? entry.value : jsonEncode(entry.value),
+      );
+    }
+  }
+  if (RegExp(r'\{[A-Za-z][A-Za-z0-9_]*\}').hasMatch(result)) throw badRule;
+  return result;
+}
+
+/// Builds a public HTTPS request for an Animeko `json-api` section
+/// (`search`, `subject`, or `play`) without exposing credentials.
+SourceRequest jsonApiRequest(
+  SourceEntry entry,
+  String section,
+  Map<String, String> vars,
+) {
+  final template = asMap(asMap(entry.data[section])['request']);
+  final uri = _site(
+    entry,
+    _fillBraces(field(template['url']), vars, encode: true),
+  );
+  final headers = {
+    ..._headers(entry),
+    for (final e in asMap(template['headers']).entries) e.key: field(e.value),
+  };
+  String? post;
+  if (template['method'] == 'POST') {
+    final rawBody = field(template['body']);
+    if (rawBody.isNotEmpty) {
+      headers['content-type'] = 'application/json';
+      post = _fillJsonTemplate(rawBody, vars);
+      if (post.length > 32768) throw badRule;
+    }
+  }
+  return SourceRequest(uri, headers: headers, postData: post);
+}
+
 SourceRequest _query(SourceEntry entry, String keyword) {
+  if (entry.format == SourceFormat.jsonApi) {
+    final search = asMap(entry.data['search']);
+    return jsonApiRequest(entry, 'search', {
+      'keyword': keyword,
+      'page': '1',
+      'pageSize': '${search['pageSize'] ?? 20}',
+    });
+  }
   final vars = <String, dynamic>{'keyword': keyword};
   if (entry.apiSearch) return _apiRequest(entry, 'searchApiConfig', vars);
   final url = _site(
@@ -222,7 +290,16 @@ List<SourceHit> _hits(_SearchInput input) {
     hits[ref] = SourceHit(sourceId: entry.id, title: title, reference: ref);
   }
 
-  if (entry.apiSearch) {
+  if (entry.format == SourceFormat.jsonApi) {
+    final search = asMap(data['search']);
+    final list = valuesAt(jsonDecode(raw), search['selectItems']);
+    for (final node in list.take(100)) {
+      final name = valueAt(node, search['selectName']);
+      final id = valueAt(node, search['selectId']);
+      if (id.isEmpty) continue;
+      add(name, id);
+    }
+  } else if (entry.apiSearch) {
     final config = asMap(data['searchApiConfig']);
     final list = valuesAt(jsonDecode(raw), config['listPath']);
     final template = field(config['sourceTemplate']);
@@ -321,8 +398,8 @@ class _Group {
   final _ambiguous = <int>{};
   final urls = <int, String>{};
 
-  void add(SourceEntry entry, String name, String href) {
-    final number = sourceEpisodeNumber(name);
+  void add(SourceEntry entry, String name, String href, {int? explicitNumber}) {
+    final number = explicitNumber ?? sourceEpisodeNumber(name);
     if (number == null ||
         _ambiguous.contains(number) ||
         href.isEmpty ||
@@ -350,6 +427,56 @@ class _Group {
   }
 }
 
+List<_Group> _jsonApiGroups(SourceEntry entry, SourceHit hit, String raw) {
+  final doc = jsonDecode(raw);
+  final subject = asMap(entry.data['subject']);
+  final grouped = asMap(subject['channelFormatGrouped']);
+  final epCfg = asMap(subject['episodes']);
+  final typeMapping = asMap(epCfg['typeMapping']);
+  final selectType = field(epCfg['selectType']);
+  final selectSort = field(epCfg['selectSort']);
+  final urlTemplate = field(epCfg['episodeUrlTemplate']);
+  final groups = <_Group>[];
+  for (final channel in valuesAt(doc, grouped['selectChannels']).take(32)) {
+    final group = _Group(valueAt(channel, grouped['selectChannelName']));
+    groups.add(group);
+    for (final ep in valuesAt(channel, epCfg['selectEpisodes']).take(3000)) {
+      if (selectType.isNotEmpty) {
+        final rawType = valueAt(ep, selectType).toLowerCase();
+        final mapped = field(typeMapping[rawType]);
+        if (mapped.isNotEmpty && mapped != 'MainStory') continue;
+      }
+      int? epNum;
+      if (selectSort.isNotEmpty) {
+        final parsed = double.tryParse(valueAt(ep, selectSort));
+        if (parsed != null &&
+            parsed == parsed.truncateToDouble() &&
+            parsed >= 1 &&
+            parsed < 100000) {
+          epNum = parsed.toInt();
+        } else if (parsed != null) {
+          // Skip fractional recaps / .5 specials.
+          continue;
+        }
+      }
+      final epName = valueAt(ep, epCfg['selectName']);
+      epNum ??= sourceEpisodeNumber(epName);
+      final epId = valueAt(ep, epCfg['selectId']);
+      if (epNum == null || !RegExp(r'^[a-zA-Z0-9_.-]{1,120}$').hasMatch(epId)) {
+        continue;
+      }
+      final href = urlTemplate.isNotEmpty
+          ? _fillBraces(urlTemplate, {
+              'subjectId': hit.reference,
+              'id': epId,
+            }, encode: true)
+          : 'https://${entry.base.host}/__shiori_ep__/$epId';
+      group.add(entry, epName, href, explicitNumber: epNum);
+    }
+  }
+  return groups;
+}
+
 List<_Group> _apiGroups(SourceEntry entry, SourceHit hit, String raw) {
   final doc = jsonDecode(raw);
   final config = asMap(entry.data['chapterApiConfig']);
@@ -362,16 +489,32 @@ List<_Group> _apiGroups(SourceEntry entry, SourceHit hit, String raw) {
   final groups = <_Group>[];
   void add(_Group group, int index, String label, String raw) {
     try {
-      final href = page.isEmpty
-          ? raw
-          : _apiUrl(entry, page, {
-              ...vars,
-              'episodeUrl': raw,
-              'roadIndex': groups.length - 1,
-              'roadNumber': groups.length,
-              'episodeIndex': index,
-              'episodeNumber': index + 1,
-            }).toString();
+      // Preserve direct HTTPS media URLs (e.g. .m3u8 / .mp4) returned by
+      // Kazumi API rules instead of wrapping them in an HTML player page.
+      String? directMedia;
+      final candidate = raw.trim().replaceAll(' ', '%20');
+      if (candidate.startsWith('https://')) {
+        try {
+          final uri = publicSourceUri(candidate);
+          if (isMediaUri(uri) && !uri.path.toLowerCase().endsWith('.mpd')) {
+            directMedia = uri.toString();
+          }
+        } on SourceFailure {
+          // Fall back to episodePage template below.
+        }
+      }
+      final href =
+          directMedia ??
+          (page.isEmpty
+              ? raw
+              : _apiUrl(entry, page, {
+                  ...vars,
+                  'episodeUrl': raw,
+                  'roadIndex': groups.length - 1,
+                  'roadNumber': groups.length,
+                  'episodeIndex': index,
+                  'episodeNumber': index + 1,
+                }).toString());
       group.add(entry, label, href);
     } on SourceFailure {
       // Skip individual malformed items without losing the entire playlist.
@@ -500,7 +643,9 @@ typedef _ChapterInput = (SourceEntry, SourceHit, int, String, bool, bool);
 
 List<SourceRoad> _roads(_ChapterInput input) {
   final (entry, hit, priority, raw, refresh, sameOrigin) = input;
-  final groups = entry.apiChapters
+  final groups = entry.format == SourceFormat.jsonApi
+      ? _jsonApiGroups(entry, hit, raw)
+      : entry.apiChapters
       ? _apiGroups(entry, hit, raw)
       : entry.format == SourceFormat.animeko
       ? _cssGroups(entry, _document(raw), sameOrigin)
@@ -516,7 +661,12 @@ List<SourceRoad> _roads(_ChapterInput input) {
   final seen = <String>{};
   for (final (i, group) in groups.indexed) {
     if (group.urls.isEmpty ||
-        !seen.add(sourceDigest([group.urls.values.toList()]))) {
+        !seen.add(
+          sourceDigest([
+            if (entry.format == SourceFormat.jsonApi) group.label,
+            group.urls.values.toList(),
+          ]),
+        )) {
       continue;
     }
     final key = keys[i];
@@ -570,7 +720,9 @@ Future<List<SourceRoad>> readSourceRoads(
   if (hit.sourceId != entry.id || token.isCancelled) {
     throw const SourceFailure(SourceIssue.cancelled);
   }
-  final request = entry.apiChapters
+  final request = entry.format == SourceFormat.jsonApi
+      ? jsonApiRequest(entry, 'subject', {'id': hit.reference})
+      : entry.apiChapters
       ? _apiRequest(entry, 'chapterApiConfig', {'source': hit.reference})
       : SourceRequest(_site(entry, hit.reference), headers: _headers(entry));
   final doc = await reader.read(request, token);

@@ -215,28 +215,38 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
-                      vertical: 4,
+                      vertical: 8,
                     ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: entry.id,
-                        items: [
-                          for (final site in available)
-                            DropdownMenuItem(
-                              value: site.id,
-                              child: Text(
-                                '${site.name} · ${site.base.host}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                    child: Row(
+                      children: [
+                        const PrismGlyphBadge(icon: Icons.dns_rounded),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              isExpanded: true,
+                              value: entry.id,
+                              style: Theme.of(context).textTheme.bodyLarge,
+                              borderRadius: BorderRadius.circular(16),
+                              items: [
+                                for (final site in available)
+                                  DropdownMenuItem(
+                                    value: site.id,
+                                    child: Text(
+                                      '${site.name} · ${site.base.host}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (s) => setState(() {
+                                _reset();
+                                _source = s;
+                              }),
                             ),
-                        ],
-                        onChanged: (s) => setState(() {
-                          _reset();
-                          _source = s;
-                        }),
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   if (saved != null)
@@ -275,14 +285,29 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                 decoration: InputDecoration(
                   labelText: context.tr('站点上的番名', 'Title on this site'),
                   counterText: '',
-                  suffixIcon: IconButton(
-                    tooltip: context.tr('搜索', 'Search'),
-                    icon: const Icon(Icons.search_rounded),
-                    onPressed: () => _search(entry.id),
+                  suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _query,
+                    builder: (context, value, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (value.text.isNotEmpty)
+                          IconButton(
+                            tooltip: context.tr('清空', 'Clear'),
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: _query.clear,
+                          ),
+                        IconButton(
+                          tooltip: context.tr('搜索', 'Search'),
+                          icon: const Icon(Icons.search_rounded),
+                          onPressed: () => _search(entry.id),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              if (widget.titles.length > 1)
+              if (widget.titles.length > 1) ...[
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
@@ -301,6 +326,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                       ),
                   ],
                 ),
+              ],
               const SizedBox(height: 14),
               if (hits == null && _failure != null)
                 _Guide(_error(context, _failure!))

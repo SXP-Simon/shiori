@@ -58,6 +58,11 @@ const sourceHeaderNames = {
   'origin',
 };
 
+/// Supabase public publishable client keys (`sb_publishable_...`) identify an
+/// anonymous public app endpoint and are not private user credentials.
+bool isPublicPublishableKey(String value) =>
+    RegExp(r'^sb_publishable_[A-Za-z0-9_-]{16,96}$').hasMatch(value);
+
 bool validSourceHeader(String value) =>
     value.length <= 512 && !value.contains(RegExp(r'[^\x20-\x7e]'));
 
@@ -269,7 +274,10 @@ class PublicSourceReader implements SourceReader {
     };
     for (final e in request.headers.entries) {
       final name = e.key.toLowerCase();
-      if (!sourceHeaderNames.contains(name) || !validSourceHeader(e.value)) {
+      final allowedPublishableKey =
+          name == 'apikey' && isPublicPublishableKey(e.value);
+      if ((!sourceHeaderNames.contains(name) && !allowedPublishableKey) ||
+          !validSourceHeader(e.value)) {
         throw _unsafe;
       }
       if (name == 'referer' || name == 'origin') publicSourceUri(e.value);

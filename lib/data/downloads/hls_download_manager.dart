@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,7 @@ import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/subscribed_playlist.dart';
 
 /// Pure Dart HLS offline cache & download manager.
 ///
@@ -1012,6 +1014,7 @@ class HlsDownloadManager extends ChangeNotifier {
           await File(savePath).writeAsBytes(data);
           return data.length;
         }
+        var effectiveHeaders = Map<String, String>.of(headers);
         Future<Response<dynamic>> download(String target) =>
             (mediaClient ?? _dio).download(
               target,
@@ -1020,13 +1023,23 @@ class HlsDownloadManager extends ChangeNotifier {
               // must not unlink a new attempt's segment at the same path.
               deleteOnError: false,
               cancelToken: cancelToken,
-              options: Options(headers: headers),
+              options: Options(headers: effectiveHeaders),
             );
         final response = mediaClient == null
             ? await download(url)
-            : (await SubscriptionDownload.sameOrigin(url, download)).response;
+            : (await SubscriptionDownload.sameOrigin(
+                url,
+                download,
+                allowCrossOrigin: true,
+                onCrossOrigin: () {
+                  effectiveHeaders = {
+                    for (final e in effectiveHeaders.entries)
+                      if (e.key.toLowerCase() == 'user-agent') e.key: e.value,
+                  };
+                },
+              )).response;
         // One asynchronous stat per segment. Missing files must be retried.
-        final size = await File(savePath).length();
+        var size = await File(savePath).length();
         if (mediaClient != null) {
           final type =
               response.headers.value('content-type')?.toLowerCase() ?? '';
@@ -1034,6 +1047,22 @@ class HlsDownloadManager extends ChangeNotifier {
               type.contains('text/html') ||
               type.contains('application/json')) {
             throw const SourceFailure(SourceIssue.invalid);
+          }
+          if (!isKey && savePath.toLowerCase().endsWith('.ts') && size > 376) {
+            final file = File(savePath);
+            final probe = await file
+                .openRead(0, 4096)
+                .fold<BytesBuilder>(
+                  BytesBuilder(copy: false),
+                  (b, chunk) => b..add(chunk),
+                );
+            final tsOffset = findDisguisedMpegTsOffset(probe.takeBytes());
+            if (tsOffset != null && tsOffset > 0) {
+              final allBytes = await file.readAsBytes();
+              final stripped = Uint8List.sublistView(allBytes, tsOffset);
+              await file.writeAsBytes(stripped, flush: false);
+              size = stripped.length;
+            }
           }
         }
         return size;

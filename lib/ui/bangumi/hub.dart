@@ -249,9 +249,16 @@ class _Library extends StatefulWidget {
 class _LibraryState extends State<_Library> {
   int type = 2;
   int status = 0;
+  final _filterText = TextEditingController();
   String filter = '';
   bool highScore = false;
   BangumiSession get session => widget.app.bangumi;
+  @override
+  void dispose() {
+    _filterText.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -329,6 +336,7 @@ class _LibraryState extends State<_Library> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  controller: _filterText,
                   onChanged: (v) =>
                       setState(() => filter = v.trim().toLowerCase()),
                   decoration: InputDecoration(
@@ -342,14 +350,31 @@ class _LibraryState extends State<_Library> {
                             '查找片名、标签或短评',
                             'Search titles, tags or notes',
                           ),
-                    suffixIcon: IconButton(
-                      tooltip: highScore
-                          ? context.tr('按最近更新排序', 'Sort by update time')
-                          : context.tr('按我的评分排序', 'Sort by my rating'),
-                      icon: Icon(
-                        highScore ? Icons.star_rounded : Icons.update_rounded,
-                      ),
-                      onPressed: () => setState(() => highScore = !highScore),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (filter.isNotEmpty)
+                          IconButton(
+                            tooltip: context.tr('清空', 'Clear'),
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () {
+                              _filterText.clear();
+                              setState(() => filter = '');
+                            },
+                          ),
+                        IconButton(
+                          tooltip: highScore
+                              ? context.tr('按最近更新排序', 'Sort by update time')
+                              : context.tr('按我的评分排序', 'Sort by my rating'),
+                          icon: Icon(
+                            highScore
+                                ? Icons.star_rounded
+                                : Icons.update_rounded,
+                          ),
+                          onPressed: () =>
+                              setState(() => highScore = !highScore),
+                        ),
+                      ],
                     ),
                   ),
                 ),
