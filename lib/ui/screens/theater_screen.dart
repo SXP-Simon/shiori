@@ -96,7 +96,8 @@ class TheaterScreen extends StatefulWidget {
     this.initialAudio,
   }) : _providedVideo = null,
        _gateway = PlaybackGateway.open,
-       _elapsed = null;
+       _elapsed = null,
+       _sampleNetwork = null;
 
   /// A widget test supplies an in-memory player instead of a platform texture.
   @visibleForTesting
@@ -107,6 +108,7 @@ class TheaterScreen extends StatefulWidget {
     required VideoController video,
     PlaybackLink gateway = PlaybackGateway.open,
     Duration Function()? elapsed,
+    Future<String?> Function()? sampleNetwork,
     this.infoUrl,
     this.animeDetail,
     this.aniListOrigin,
@@ -114,11 +116,13 @@ class TheaterScreen extends StatefulWidget {
     this.initialAudio,
   }) : _providedVideo = video,
        _gateway = gateway,
-       _elapsed = elapsed;
+       _elapsed = elapsed,
+       _sampleNetwork = sampleNetwork;
 
   final PlaybackLink _gateway;
 
   final Duration Function()? _elapsed;
+  final Future<String?> Function()? _sampleNetwork;
 
   final VideoController? _providedVideo;
 
@@ -363,7 +367,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   );
   _ServerOption? get _selected => _selection.active?.route as _ServerOption?;
   final _series = SeriesSources();
-  final _environment = PlaybackEnvironment();
+  late final _environment = PlaybackEnvironment(sample: widget._sampleNetwork);
   final _proxy = PlaybackProxy();
   final _sourceRevision = ValueNotifier(0);
   late final bool _subscriptionOnly;
@@ -1192,7 +1196,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _searchOnline(int token) async {
     if (!mounted || token != _resolveToken || _online) return;
     final network = _environment.changed();
-    if (_selection.hasFailures && _selection.active == null) {
+    // The network is shared by both tracks. A switch may be observed on the
+    // track that has no failures while the other still skips recovered lines.
+    if (_selection.active == null &&
+        (_series.hasConnectionFailure ||
+            _sessions.values.any((session) => session.hasFailures))) {
       final changed = await network;
       if (!mounted || token != _resolveToken) return;
       if (changed) {

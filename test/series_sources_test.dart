@@ -139,6 +139,7 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       expect(cache.pending, isFalse);
       expect(cache.error, SourceIssue.timeout);
+      expect(cache.hasConnectionFailure, isTrue);
       expect(cache.roadsFor(1).single.sourceId, 'a');
       cache.dispose();
       unawaited(bus.close());
@@ -158,6 +159,7 @@ void main() {
       );
       await tester.pump();
       expect(cache.error, SourceIssue.offline);
+      expect(cache.hasConnectionFailure, isTrue);
       cache.search(
         subject: 'b',
         titles: ['b'],
@@ -167,6 +169,7 @@ void main() {
       );
       await tester.pump();
       expect(cache.error, SourceIssue.verification);
+      expect(cache.hasConnectionFailure, isFalse);
       var called = false;
       cache.search(
         subject: 'a',

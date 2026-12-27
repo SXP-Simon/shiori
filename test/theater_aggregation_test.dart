@@ -177,6 +177,7 @@ class _Library extends SourceLibrary {
   final attempts = <String>[];
   final delays = <String, Completer<void>>{};
   final failures = <String, SourceIssue>{};
+  final searchFailures = <String, SourceIssue>{};
   final sides = <String, List<SubtitleItem>>{};
   final captions = <(String, String, CancelToken?)>[];
   Completer<String?>? delayedCaption;
@@ -216,6 +217,16 @@ class _Library extends SourceLibrary {
     requests.add((subjectKey, titles));
     var index = 0;
     for (final name in [...enabled]) {
+      final issue = searchFailures[name];
+      if (issue != null) {
+        yield SourceBatch(
+          sourceId: name,
+          sourceName: name,
+          priority: index++,
+          failure: SourceFailure(issue),
+        );
+        continue;
+      }
       yield SourceBatch(
         sourceId: name,
         sourceName: name,
@@ -364,6 +375,7 @@ class _Theater {
     double height = 850,
     double scale = 1.0,
     bool english = false,
+    Future<String?> Function()? sampleNetwork,
     AppLanguage language = AppLanguage.en,
     String? watchUrl,
     AnimeDetail? metadata,
@@ -428,6 +440,7 @@ class _Theater {
               return Uri.parse('http://127.0.0.1:12345/${source.id}.m3u8');
             },
             elapsed: () => tester.binding.clock.now().difference(start),
+            sampleNetwork: sampleNetwork,
           ),
         ),
       ),
@@ -804,6 +817,74 @@ void main() {
       expect(app.resolver.requests, [AudioTrack.dub, AudioTrack.sub]);
       expect(app.library.attempts, ['A1']);
       expect(app.backend.seeks.last, const Duration(seconds: 86));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a stable network change refreshes a partially unreachable catalog',
+    (tester) async {
+      final app = _Theater(tester);
+      var network = 'wifi';
+      app.library.searchFailures['A'] = SourceIssue.network;
+      await app.show(sampleNetwork: () async => network);
+      expect(app.library.attempts, ['B1']);
+      app.library.searchFailures.clear();
+      await app.tap('Next episode');
+      expect(app.library.attempts, ['B1', 'B2']);
+      expect(app.library.queries, 1);
+
+      network = 'cellular';
+      await app.tap('Next episode');
+      await app.drain();
+      expect(app.library.attempts, ['B1', 'B2', 'A3']);
+      expect(app.library.queries, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a stable network change alone does not retry rate-limited lookups',
+    (tester) async {
+      final app = _Theater(tester);
+      var network = 'wifi';
+      app.library.searchFailures['A'] = SourceIssue.limited;
+      await app.show(sampleNetwork: () async => network);
+      network = 'cellular';
+      await app.tap('Next episode');
+      await app.drain();
+      expect(app.library.queries, 1);
+      expect(app.library.attempts, ['B1', 'B2']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a stable network change on Dub releases temporary Sub failures',
+    (tester) async {
+      final app = _Theater(tester);
+      var network = 'wifi';
+      await app.show(english: true, sampleNetwork: () async => network);
+      app.library.failures['A1'] = SourceIssue.network;
+      await app.tap('Sub');
+      expect(app.library.attempts, ['A1', 'B1']);
+      app.library.failures.clear();
+
+      // Simply changing audio must not forget the failed line.
+      await app.tap('Dub');
+      await app.tap('Sub');
+      expect(app.library.attempts, ['A1', 'B1', 'B1']);
+      expect(app.library.queries, 1);
+
+      // Only the Dub selection observes the change of interface.
+      network = 'cellular';
+      await app.tap('Dub');
+      await app.drain();
+      expect(app.backend.opened.last, endsWith('dub.m3u8'));
+      await app.tap('Sub');
+      expect(app.library.attempts, ['A1', 'B1', 'B1', 'A1']);
+      expect(app.library.queries, 2);
+      expect(app.backend.opened.last, endsWith('A1.m3u8'));
       expect(tester.takeException(), isNull);
     },
   );

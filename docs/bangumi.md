@@ -37,7 +37,9 @@ The importer supports common Kazumi XPath, JSON API and hybrid rules, plus a sub
 
 Shiori checks local downloads first, then your explicit preferences and working routes from this viewing session. A route needs about five seconds of advancing playback to qualify. Pausing, buffering and jumps during a seek do not count. If A and B fail and C works, episode two starts with C. If C fails, Shiori can try D and use it first for episode three. Manual and automatic next-episode actions share the same memory. In Mainland mode, a gap in the episode list stops automatic playback. If you have saved episodes 2 and 9, you can still pick 9 manually.
 
-This memory belongs to the current show and audio selection. It does not edit subscription order or switches. A missing episode, rate limit, cancellation or offline device will not permanently disable a source. Manual retries remain available. See [Animeko #3645](https://github.com/open-ani/animeko/issues/3645).
+This memory belongs to the current show and audio selection. It does not edit subscription order or switches. A missing episode, rate limit, cancellation or offline device will not permanently disable a source. See [Animeko #3645](https://github.com/open-ani/animeko/issues/3645).
+
+When you change episodes or audio, a stable change of network interface lets Shiori retry previously unreachable sites and routes. It keeps the last working route and leaves ongoing playback alone. Switching Wi-Fi networks on the same interface or changing proxy servers may go undetected. In that case, open the source picker and tap **Recheck sources**.
 
 ## Local records and optional sync
 

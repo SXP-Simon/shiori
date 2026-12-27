@@ -44,6 +44,18 @@ class SeriesSources extends ChangeNotifier {
   bool get pending => _cancel != null;
   int get answered => _batches.length;
   SourceIssue? get error => _error;
+
+  /// A title search can succeed for some sites and miss others on this
+  /// network. A rate limit, challenge or missing title is not a network error.
+  bool get hasConnectionFailure =>
+      _connectionIssue(_error) ||
+      _batches.values.any((batch) => _connectionIssue(batch.failure?.issue));
+
+  static bool _connectionIssue(SourceIssue? issue) =>
+      issue == SourceIssue.network ||
+      issue == SourceIssue.offline ||
+      issue == SourceIssue.timeout;
+
   bool waitingFor(String sourceId) =>
       pending && !_batches.containsKey(sourceId);
 
