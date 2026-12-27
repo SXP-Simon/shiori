@@ -9,7 +9,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
 import 'package:shiori/ui/bangumi/common.dart';
-import 'package:shiori/ui/bangumi/community.dart';
+import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 
@@ -160,26 +160,38 @@ class BangumiSourcePanel extends StatelessWidget {
                           beforeOpen: beforeOpen,
                         ),
                         if (episode != null)
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.forum_outlined, size: 17),
-                            label: Text(
-                              context.tr(
-                                '第 $currentEpisode 话讨论',
-                                'EP $currentEpisode discussion',
+                          // The player can advance while the pause is pending.
+                          Builder(
+                            key: ValueKey((
+                              id,
+                              episode.id,
+                              currentEpisode,
+                              watchUrl,
+                            )),
+                            builder: (context) => OutlinedButton.icon(
+                              icon: const Icon(Icons.forum_outlined, size: 17),
+                              label: Text(
+                                context.tr(
+                                  '第 $currentEpisode 话讨论',
+                                  'EP $currentEpisode discussion',
+                                ),
                               ),
+                              onPressed: () async {
+                                await beforeOpen?.call();
+                                if (context.mounted &&
+                                    ModalRoute.isCurrentOf(context) != false) {
+                                  await pushBgm<void>(
+                                    context,
+                                    BgmEpisodeDiscussion(
+                                      controller: controller,
+                                      episode: episode,
+                                      record: record,
+                                      fromPlayer: true,
+                                    ),
+                                  );
+                                }
+                              },
                             ),
-                            onPressed: () async {
-                              await beforeOpen?.call();
-                              if (context.mounted) {
-                                await pushBgm<void>(
-                                  context,
-                                  BgmComments(
-                                    controller: controller,
-                                    episode: episode,
-                                  ),
-                                );
-                              }
-                            },
                           ),
                       ],
                     ),
