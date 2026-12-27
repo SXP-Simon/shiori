@@ -723,7 +723,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   ? (context.isChinese
                         ? '离线缓存 ($cachedCount)'
                         : 'Downloads ($cachedCount)')
-                  : context.tr('离线缓存', 'Download');
+                  : context.tr('选集缓存', 'Download episodes');
 
               return NouveauTheaterRoutePill(
                 icon: activeCount > 0

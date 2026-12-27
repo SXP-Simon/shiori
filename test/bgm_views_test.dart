@@ -1133,8 +1133,14 @@ void main() {
     f.sources.enabledCount = 1;
     await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
     await _frames(t);
-    await _tap(t, find.text('Download'));
-    expect(find.text('Download episodes'), findsOneWidget);
+    await _tap(t, find.text('Download episodes'));
+    expect(
+      find.descendant(
+        of: find.byType(NouveauGlassBottomSheet),
+        matching: find.text('Download episodes'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('DUB'), findsNothing);
     expect(find.text('Select all available'), findsOneWidget);
     expect(f.app.preferredAudio, AudioTrack.dub);

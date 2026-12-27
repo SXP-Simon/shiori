@@ -602,7 +602,17 @@ def check_playback(serial: str, output: Path):
             )
             if xml.startswith("<"):
                 (output / f"{stage}.xml").write_text(xml + "\n")
-                bounds = _bounds(xml, labels)
+                # Group cards open episode management on their title. Use
+                # the dedicated play control when present. Older releases
+                # expose only the original flat, tappable episode labels.
+                if stage.startswith("offline-") and (
+                    "Play offline · " in xml or "离线播放 · " in xml
+                ):
+                    bounds = _bounds(
+                        xml, [f"{prefix} · {labels[0]}" for prefix in ("Play offline", "离线播放")]
+                    )
+                else:
+                    bounds = _bounds(xml, labels)
                 ready = bounds and (not required or _bounds(xml, required))
                 if scroll and (dock := _bounds(xml, ("Settings", "设置"))):
                     # The floating dock can cover the appearance controls
@@ -716,7 +726,7 @@ def check_playback(serial: str, output: Path):
                         _check_brightness_and_back(adb, shell, output / "VP9")
                     elif not clip.hls:
                         shell("input keyevent KEYCODE_BACK")
-                    start = tap(f"offline-{clip.name}", clip.name)
+                    start = tap(f"offline-{clip.name}", clip.name, scroll="down")
                     position = 0
                 position = _watch(
                     adb,

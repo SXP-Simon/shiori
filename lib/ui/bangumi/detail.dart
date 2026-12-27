@@ -645,9 +645,12 @@ class _Actions extends StatelessWidget {
                 ? context.tr('缓存中 ($n)', 'Saving ($n)')
                 : cached > 0
                 ? context.tr('已缓存 ($cached)', 'Saved ($cached)')
-                : context.tr('离线缓存', 'Download'),
+                : context.tr('选集缓存', 'Download episodes'),
             () async {
-              if (app.sources.enabledCount == 0 && cached == 0 && n == 0) {
+              if (app.sources.enabledCount == 0 &&
+                  !app.downloads.allTasks.any(
+                    (t) => t.animeSlug == subject.slug,
+                  )) {
                 await openSources(context, app);
                 if (!context.mounted || app.sources.enabledCount == 0) return;
               }

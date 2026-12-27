@@ -362,6 +362,24 @@ class _Resolver extends StreamResolver {
 class _Downloads extends HlsDownloadManager {
   _Downloads() : super(resolver: StreamResolver(), store: LocalShelfStore());
   int? cached;
+  final batches = <(String, AudioTrack, List<String>)>[];
+
+  @override
+  Future<int> enqueueEpisodes({
+    required String animeSlug,
+    required String infoUrl,
+    required String enTitle,
+    required String jpTitle,
+    List<String> sourceAliases = const [],
+    required String posterUrl,
+    String backdropUrl = '',
+    required List<EpisodeItem> episodes,
+    required AudioTrack audio,
+  }) async {
+    batches.add((animeSlug, audio, episodes.map((e) => e.watchUrl).toList()));
+    return episodes.length;
+  }
+
   @override
   DownloadTaskRecord? completedTaskFor({
     required String slug,
@@ -558,6 +576,36 @@ class _Theater {
 }
 
 void main() {
+  for (final english in [true, false]) {
+    testWidgets(
+      'theater keeps the playing ${english ? "DUB" : "mainland"} episode selected until download confirmation',
+      (tester) async {
+        final app = _Theater(tester);
+        await app.show(english: english, audio: AudioTrack.dub);
+        if (!english) await app.tap('Next episode');
+        final opened = app.backend.opened.toList();
+        await app.tap('Download');
+        expect(app.downloads.batches, isEmpty);
+        expect(find.text('DUB'), english ? findsWidgets : findsNothing);
+        expect(
+          find.text('Now playing · Episode ${english ? 1 : 2}'),
+          findsOneWidget,
+        );
+        await app.tap('Download 1 episode');
+        final (slug, audio, urls) = app.downloads.batches.single;
+        expect(slug, english ? 'test-en' : bangumiSlug(42));
+        expect(audio, english ? AudioTrack.dub : AudioTrack.sub);
+        expect(urls, [
+          english
+              ? 'https://9anime.ms/watch/test-en/1'
+              : bangumiWatchUrl(42, 4202, 2),
+        ]);
+        expect(app.backend.opened, opened);
+        expect(find.text('Queued 1 episode.'), findsOneWidget);
+      },
+    );
+  }
+
   WatchSession latePrimary({AudioTrack audio = AudioTrack.sub}) => WatchSession(
     animeSlug: 'test-en',
     watchUrl: 'https://9anime.ms/watch/test-en/1',

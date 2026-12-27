@@ -6,7 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
-import 'package:shiori/ui/widgets/download_batch_sheet.dart';
+import 'package:shiori/ui/widgets/download_actions.dart';
 
 /// Dedicated sub-page for playback defaults & offline storage management.
 class PlaybackStorageSettingsScreen extends StatelessWidget {

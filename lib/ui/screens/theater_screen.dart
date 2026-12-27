@@ -49,6 +49,7 @@ import 'package:shiori/ui/player/web_player.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 enum _PauseReason { navigation, sleepTimer }
 
@@ -4027,66 +4028,112 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  void _downloadCurrentEpisode(int epNum, String epTitle, String showTitle) {
-    final prev =
-        widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
-    final query = _queryDetail;
-    widget.controller.downloads.enqueueEpisode(
-      animeSlug: _effectiveSlug,
-      sourceAliases: query == null ? const [] : sourceTitles(query),
-      infoUrl: _detail?.infoUrl ?? widget.infoUrl ?? prev?.infoUrl ?? '',
-      enTitle:
-          _session?.enTitle ?? _detail?.enTitle ?? prev?.enTitle ?? showTitle,
-      jpTitle:
-          _session?.jpTitle ?? _detail?.jpTitle ?? prev?.jpTitle ?? showTitle,
-      posterUrl: _detail?.posterUrl ?? prev?.posterUrl ?? '',
-      backdropUrl: _detail?.backdropUrl ?? prev?.backdropUrl ?? '',
-      episode: EpisodeItem(
-        number: epNum,
-        title: epTitle.isNotEmpty ? epTitle : 'Episode $epNum',
-        watchUrl: _currentWatchUrl,
-      ),
-      audio: _currentAudio,
+  Future<void> _downloadCurrentEpisode(
+    int epNum,
+    String epTitle,
+    String showTitle,
+  ) async {
+    final controller = widget.controller;
+    final previous =
+        controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
+    final detail =
+        _detail ??
+        AnimeDetail(
+          slug: _effectiveSlug,
+          infoUrl: _resolveInfoUrl(),
+          enTitle: _session?.enTitle ?? previous?.enTitle ?? showTitle,
+          jpTitle: _session?.jpTitle ?? previous?.jpTitle ?? showTitle,
+          posterUrl: previous?.posterUrl ?? '',
+          backdropUrl: previous?.backdropUrl ?? '',
+        );
+    final item = detail.episodes
+        .where(
+          (item) =>
+              item.number == epNum &&
+              compatibleEpisodeUrls(item.watchUrl, _currentWatchUrl),
+        )
+        .firstOrNull;
+    final current = EpisodeItem(
+      number: epNum,
+      title: epTitle.isNotEmpty ? epTitle : 'Episode $epNum',
+      watchUrl: _currentWatchUrl,
+      hasSub: _currentAudio == AudioTrack.sub || item?.hasSub == true,
+      hasDub: _currentAudio == AudioTrack.dub || item?.hasDub == true,
+    );
+    await showEpisodeDownloadSheet(
+      context,
+      controller: controller,
+      detail: detail,
+      currentEpisode: current,
+      currentAudio: _currentAudio,
+      beforeManage: _pauseForNavigation,
+      playingTaskId: () => _selected?.cachedTask?.id,
     );
   }
 
   Widget _buildDownloadPill(int epNum, String epTitle, String showTitle) {
     final downloads = widget.controller.downloads;
-    return ListenableBuilder(
-      listenable: downloads,
-      builder: (context, _) {
-        final scheme = context.nouveau.scheme;
-        final currentDownload = downloads.taskFor(
-          _effectiveSlug,
-          epNum,
-          _currentAudio,
-          watchUrl: _currentWatchUrl,
-        );
-        final cacheLabel = currentDownload == null
-            ? context.tr('缓存本集', 'Download')
-            : currentDownload.isCompleted
-            ? context.tr('已缓存', 'Downloaded')
-            : currentDownload.isActive
-            ? (context.isChinese
-                  ? '取消 ${(currentDownload.progress * 100).round()}%'
-                  : 'Cancel ${(currentDownload.progress * 100).round()}%')
-            : context.tr('重试缓存', 'Retry download');
+    DownloadTaskRecord? current() => downloads.taskFor(
+      _effectiveSlug,
+      epNum,
+      _currentAudio,
+      watchUrl: _currentWatchUrl,
+    );
 
-        return NouveauTheaterRoutePill(
-          icon: currentDownload?.isCompleted == true
-              ? Icons.offline_pin_rounded
-              : currentDownload?.isActive == true
-              ? Icons.close_rounded
-              : Icons.download_rounded,
-          iconColor: currentDownload?.isActive == true
-              ? scheme.error
-              : scheme.primary,
-          label: cacheLabel,
-          onTap: currentDownload?.isCompleted == true
-              ? null
-              : currentDownload?.isActive == true
-              ? () => downloads.cancelTask(currentDownload!.id)
-              : () => _downloadCurrentEpisode(epNum, epTitle, showTitle),
+    Widget build(BuildContext context, DownloadTaskRecord? task) {
+      final scheme = context.nouveau.scheme;
+      final pct = task != null && task.progress.isFinite
+          ? (task.progress.clamp(0.0, 1.0) * 100).floor()
+          : 0;
+      final (icon, label) = switch (task?.status) {
+        DownloadStatus.completed => (
+          Icons.offline_pin_rounded,
+          context.tr('已缓存', 'Downloaded'),
+        ),
+        DownloadStatus.queued => (
+          Icons.schedule_rounded,
+          context.tr('排队中', 'Queued'),
+        ),
+        DownloadStatus.resolving => (
+          Icons.travel_explore_rounded,
+          context.tr('正在解析', 'Finding stream'),
+        ),
+        DownloadStatus.downloading => (
+          Icons.downloading_rounded,
+          context.tr('缓存中 $pct%', 'Downloading $pct%'),
+        ),
+        DownloadStatus.paused => (
+          Icons.pause_circle_outline_rounded,
+          context.tr('已暂停 $pct%', 'Paused $pct%'),
+        ),
+        DownloadStatus.failed => (
+          Icons.refresh_rounded,
+          context.tr('重试缓存', 'Retry download'),
+        ),
+        DownloadStatus.canceled ||
+        null => (Icons.download_rounded, context.tr('缓存本集', 'Download')),
+      };
+      return NouveauTheaterRoutePill(
+        icon: icon,
+        iconColor: task?.status == DownloadStatus.failed
+            ? scheme.error
+            : scheme.primary,
+        label: label,
+        highlighted: task?.isActive == true,
+        onTap: () => _downloadCurrentEpisode(epNum, epTitle, showTitle),
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: downloads.libraryChanges,
+      builder: (context, _) {
+        final task = current();
+        if (task?.status != DownloadStatus.downloading) {
+          return build(context, task);
+        }
+        return ListenableBuilder(
+          listenable: downloads,
+          builder: (context, _) => build(context, current()),
         );
       },
     );

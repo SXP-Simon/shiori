@@ -15,11 +15,12 @@ import 'package:shiori_ui/shiori_ui.dart';
 DownloadTaskRecord _task(
   int index, [
   DownloadStatus status = DownloadStatus.completed,
+  String slug = 'show',
 ]) => DownloadTaskRecord(
-  id: 'task-$index',
-  animeSlug: 'show',
+  id: DownloadTaskRecord.taskId(slug, index, AudioTrack.sub),
+  animeSlug: slug,
   infoUrl: '',
-  enTitle: 'Episode $index',
+  enTitle: 'Series $slug',
   jpTitle: '',
   posterUrl: '',
   episodeNumber: index,
@@ -62,6 +63,21 @@ class _Downloads extends HlsDownloadManager {
     listReads++;
     return _items;
   }
+
+  @override
+  DownloadTaskRecord? taskFor(
+    String slug,
+    int episodeNumber,
+    AudioTrack audio, {
+    String? watchUrl,
+  }) => _items
+      .where(
+        (task) =>
+            task.animeSlug == slug &&
+            task.episodeNumber == episodeNumber &&
+            task.audio == audio,
+      )
+      .firstOrNull;
 
   @override
   int get activeCount {
@@ -216,6 +232,7 @@ void main() {
       downloads.publish([_task(4, DownloadStatus.downloading)]);
       await tester.pumpAndSettle();
       expect(find.textContaining('25% (1/4)'), findsOneWidget);
+      final snapshots = downloads.listReads;
       downloads.publish([
         _task(
           4,
@@ -224,7 +241,16 @@ void main() {
       ], progressOnly: true);
       await tester.pumpAndSettle();
       expect(find.textContaining('75% (3/4)'), findsOneWidget);
+      expect(downloads.listReads, snapshots);
       await tester.tap(find.byTooltip('Cancel download'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel download?'), findsOneWidget);
+      await tester.tap(find.text('Keep task'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('75% (3/4)'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cancel download'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel download'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Canceled'), findsOneWidget);
       await tester.tap(find.byTooltip('Retry download'));
@@ -240,6 +266,34 @@ void main() {
       expect(find.text('No downloads yet'), findsOneWidget);
       expect(controller.historyReads, 0);
       expect(controller.savedReads, 0);
+    },
+  );
+
+  testWidgets(
+    'Only visible shows build, and a segment leaves the list intact',
+    (tester) async {
+      pane.value = 2;
+      final library = [
+        _task(1, DownloadStatus.downloading, 'active'),
+        for (var i = 2; i <= 1000; i++)
+          _task(i, DownloadStatus.completed, '$i'),
+      ];
+      downloads.publish(library);
+      await mount(tester);
+      final cards = find.byType(NouveauNetworkImage, skipOffstage: false);
+      expect(cards.evaluate().length, inInclusiveRange(1, 16));
+      expect(find.text('Series 1000', skipOffstage: false), findsNothing);
+      final poster = tester.widget(cards.first);
+      final snapshots = downloads.listReads;
+      downloads.publish([
+        library.first.copyWith(progress: .5, bytesDownloaded: 1 << 22),
+        ...library.skip(1),
+      ], progressOnly: true);
+      await tester.pump();
+      expect(find.text('0 downloaded · 4.0 MB'), findsOneWidget);
+      expect(find.text('1000 shows · 999 downloaded · 4.0 MB'), findsOneWidget);
+      expect(tester.widget(cards.first), same(poster));
+      expect(downloads.listReads, snapshots);
     },
   );
 

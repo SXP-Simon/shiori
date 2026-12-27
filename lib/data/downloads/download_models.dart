@@ -10,6 +10,7 @@ enum DownloadStatus {
   completed,
   failed,
   canceled,
+  paused,
 }
 
 class CachedSubtitle {
@@ -102,6 +103,8 @@ class DownloadTaskRecord {
       status == DownloadStatus.queued ||
       status == DownloadStatus.resolving ||
       status == DownloadStatus.downloading;
+
+  bool get isPaused => status == DownloadStatus.paused;
 
   bool get isCompleted =>
       status == DownloadStatus.completed && localPlaylistPath.isNotEmpty;
