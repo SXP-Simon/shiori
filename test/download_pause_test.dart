@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
@@ -201,6 +203,7 @@ Future<void> _until(bool Function() ready) async {
 class _Lab {
   final root = Directory.systemTemp.createTempSync('shiori-pause-');
   final store = _Store();
+  int rootRequests = 0;
   final resolver = _Resolver();
   final media = _Media();
   late _Subscription subscription;
@@ -218,7 +221,10 @@ class _Lab {
     subscriptions: subscription = _Subscription(media, resolver),
     store: store,
     dio: media,
-    rootDirProvider: () async => root,
+    rootDirProvider: () async {
+      rootRequests++;
+      return root;
+    },
   );
 
   Future<DownloadTaskRecord> add(int episode, {bool subscribed = false}) =>
@@ -288,6 +294,220 @@ class _Lab {
 }
 
 void main() {
+  test(
+    'a selection commits once without starting other selected episodes',
+    () async {
+      final lab = _Lab();
+      final manager = lab.manager;
+      final gate = lab.resolver.gates[1] = Completer<void>();
+      await lab.batch([for (var i = 1; i <= 200; i++) i]);
+      final selection = manager.allTasks.toList()
+        ..sort((a, b) => a.episodeNumber.compareTo(b.episodeNumber));
+      var changes = 0;
+      manager.libraryChanges.addListener(() => changes++);
+
+      Future<void> once(
+        Future<void> Function(Iterable<DownloadTaskRecord>) action,
+      ) async {
+        final writes = lab.store.writes;
+        changes = 0;
+        await action([...selection, ...selection]);
+        expect(lab.store.writes - writes, 1);
+      }
+
+      final save = lab.store.saving = Completer<void>();
+      final pause = once(manager.pauseTasks);
+      await _until(() => lab.store.saving == null);
+      expect(manager.activeCount, 0);
+      expect(lab.resolver.requests, [1]);
+      save.complete();
+      await pause;
+      expect(changes, 1);
+      expect(lab.store.loadDownloads().every((item) => item.isPaused), isTrue);
+      gate.complete();
+
+      final resumed = lab.resolver.gates[1] = Completer<void>();
+      await once(manager.resumeTasks);
+      expect(manager.activeCount, 200);
+      expect(lab.resolver.requests, [1, 1]);
+      await once(manager.cancelTasks);
+      expect(manager.activeCount, 0);
+      expect(changes, 1);
+      resumed.complete();
+
+      final retried = lab.resolver.gates[1] = Completer<void>();
+      await once(manager.retryTasks);
+      expect(manager.activeCount, 200);
+      await once(manager.deleteTasks);
+      expect(changes, 1);
+      expect(lab.resolver.requests, [1, 1, 1]);
+      expect(lab.store.loadDownloads(), isEmpty);
+      expect(manager.allTasks, isEmpty);
+      retried.complete();
+    },
+  );
+
+  test(
+    'selection rechecks chapter, creation time and current status',
+    () async {
+      final lab = _Lab();
+      final gate = lab.resolver.gates[2] = Completer<void>();
+      final first = await lab.add(2);
+      final previous = await lab.add(1, subscribed: true);
+      await lab.batch([1], chapter: 101);
+      final replacement = lab.row(previous.id);
+      final changed = DownloadTaskRecord.fromJson({
+        ...replacement.toJson(),
+        'createdAtMs': previous.createdAtMs,
+      });
+      final moved = DownloadTaskRecord.fromJson({
+        ...replacement.toJson(),
+        'watchUrl': previous.watchUrl,
+      });
+      final stale = [previous, changed, moved];
+      final before = lab.store.writes;
+      await lab.manager.pauseTasks(stale);
+      await lab.manager.deleteTasks(stale);
+      await lab.manager.retryTasks([replacement]);
+      expect(lab.store.writes, before);
+      expect(lab.row(replacement.id), same(replacement));
+      await lab.manager.pauseTasks([replacement]);
+      await lab.manager.retryTasks([replacement]);
+      expect(lab.row(replacement.id).isPaused, isTrue);
+      expect(lab.row(first.id).isActive, isTrue);
+      await lab.manager.deleteTasks([replacement, first]);
+      gate.complete();
+    },
+  );
+
+  test(
+    'failed selected resumes roll back together without network requests',
+    () async {
+      final lab = _Lab();
+      final gate = lab.resolver.gates[1] = Completer<void>();
+      await lab.batch([1, 2, 3]);
+      await lab.manager.pauseTasks(lab.manager.allTasks);
+      var changes = 0;
+      lab.manager.libraryChanges.addListener(() => changes++);
+      final before = lab.store.writes;
+      lab.store.failNext = true;
+      await expectLater(
+        lab.manager.resumeTasks(lab.manager.allTasks),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(lab.store.writes - before, 1);
+      expect(changes, 1);
+      expect(lab.manager.allTasks.every((item) => item.isPaused), isTrue);
+      expect(lab.store.loadDownloads().every((item) => item.isPaused), isTrue);
+      expect(lab.resolver.requests, [1]);
+      gate.complete();
+    },
+  );
+
+  test(
+    'one root lookup for selected files and a failed save permits retry',
+    () async {
+      final lab = _Lab();
+      await lab.batch([1, 2, 3]);
+      await lab.done(DownloadTaskRecord.taskId('show', 3, AudioTrack.sub));
+      final selected = lab.manager.allTasks
+          .where((item) => item.episodeNumber != 2)
+          .toList();
+      final retained = lab.manager.allTasks.singleWhere(
+        (item) => item.episodeNumber == 2,
+      );
+      final before = lab.store.writes;
+      lab.rootRequests = 0;
+      lab.store.failNext = true;
+      await expectLater(
+        lab.manager.deleteTasks(selected),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(lab.rootRequests, 1);
+      expect(lab.store.writes - before, 1);
+      expect(lab.manager.completedCount, 1);
+      for (final item in selected) {
+        expect(lab.row(item.id).status, DownloadStatus.failed);
+        expect(await Directory(item.localDirPath).exists(), isFalse);
+      }
+      await lab.manager.deleteTasks(selected);
+      expect(lab.store.loadDownloads().single.id, retained.id);
+      expect(await File(retained.localPlaylistPath).exists(), isTrue);
+    },
+  );
+
+  test(
+    'deleting as the shelf restores still removes the saved files',
+    () async {
+      final lab = _Lab();
+      final saved = await lab.done((await lab.add(1)).id);
+      lab.manager.dispose();
+      lab.manager = lab.create();
+      await Future.wait([
+        lab.manager.loadPersisted(),
+        lab.manager.deleteTask(saved.id),
+      ]);
+      expect(lab.manager.allTasks, isEmpty);
+      expect(lab.store.loadDownloads(), isEmpty);
+      expect(await Directory(saved.localDirPath).exists(), isFalse);
+    },
+  );
+
+  testWidgets(
+    'a failed preferences write cannot start or restore an unsaved job',
+    (tester) async {
+      const channel = MethodChannel('plugins.flutter.io/shared_preferences');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      SharedPreferences.resetStatic();
+      var throwOnWrite = false;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'getAll' => <String, Object>{},
+          'setString' when throwOnWrite => throw PlatformException(code: 'IO'),
+          'setString' => false,
+          _ => throw StateError('Unexpected preferences operation'),
+        },
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        SharedPreferences.resetStatic();
+      });
+      final store = LocalShelfStore();
+      await store.init();
+      final resolver = _Resolver();
+      final manager = HlsDownloadManager(
+        resolver: resolver,
+        store: store,
+        dio: _Media(),
+      );
+      addTearDown(manager.dispose);
+      for (final shouldThrow in [false, true]) {
+        throwOnWrite = shouldThrow;
+        await expectLater(
+          manager.enqueueEpisode(
+            animeSlug: 'series',
+            infoUrl: '',
+            enTitle: '',
+            jpTitle: '',
+            posterUrl: '',
+            episode: const EpisodeItem(
+              number: 1,
+              title: 'Part one',
+              watchUrl: '1',
+            ),
+            audio: AudioTrack.sub,
+          ),
+          throwsStateError,
+        );
+        expect(resolver.requests, isEmpty);
+        expect(manager.allTasks, isEmpty);
+        await manager.loadPersisted();
+        expect(manager.allTasks, isEmpty);
+      }
+    },
+  );
+
   test(
     'a large batch writes and publishes once, skipping existing tasks',
     () async {

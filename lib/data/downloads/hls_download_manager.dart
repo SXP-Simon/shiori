@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show max;
@@ -59,11 +58,14 @@ class HlsDownloadManager extends ChangeNotifier {
   static final _subtitleName = RegExp(r'^sub_[0-9]+\.vtt$');
 
   final Map<String, DownloadTaskRecord> _tasks = <String, DownloadTaskRecord>{};
-  final Queue<String> _queue = Queue<String>();
+  final _queue = <String>{};
   final Map<String, CancelToken> _cancelTokens = <String, CancelToken>{};
   final _writers = <String, Completer<void>>{};
   final _deletions = <String, Future<void>>{};
   final _partials = <String, _PartialEpisode>{};
+  Future<void>? _pendingChange;
+  Future<void>? _pendingDeletion;
+  Future<void>? _pendingRollback;
   Future<void>? _saving;
   Future<void>? _restoring;
   bool _runningWorker = false;
@@ -229,9 +231,9 @@ class HlsDownloadManager extends ChangeNotifier {
     // Jobs already running in this session own their records, even if a
     // worker finishes or removes one while its old playlist is being checked.
     final live = {
+      ..._deletions.keys,
       for (final task in _tasks.values)
-        if (task.isActive || task.isPaused || _deletions.containsKey(task.id))
-          task.id,
+        if (task.isActive || task.isPaused) task.id,
     };
     final loaded = _store.loadDownloads();
     Directory? storageRoot;
@@ -544,7 +546,7 @@ class HlsDownloadManager extends ChangeNotifier {
 
     // The queue is keyed by position. Cancel any superseded chapters together
     // before yielding, so the worker cannot pick up their replacements early.
-    if (previous.isNotEmpty) _queue.removeWhere(previous.containsKey);
+    _queue.removeAll(previous.keys);
     for (final record in added) {
       final id = record.id;
       final old = previous[id];
@@ -555,7 +557,7 @@ class HlsDownloadManager extends ChangeNotifier {
       _setTask(id, record);
     }
     try {
-      await _persist();
+      await _commitChange();
     } catch (_) {
       final retry = <DownloadTaskRecord>[];
       for (final record in added) {
@@ -567,11 +569,10 @@ class HlsDownloadManager extends ChangeNotifier {
         }
         _setTask(record.id, old);
       }
-      _publish();
+      await _reportFailure();
       _schedule(retry);
       rethrow;
     }
-    _publish();
     _schedule(added);
     return added;
   }
@@ -590,8 +591,79 @@ class HlsDownloadManager extends ChangeNotifier {
         unawaited(writer.future.then((_) => _schedule([record])));
       }
     }
-    unawaited(_pumpQueue());
+    if (!_runningWorker && _queue.isNotEmpty) unawaited(_pumpQueue());
   }
+
+  // Apply the whole selection before yielding. In particular, cancelling a
+  // resolver must not let the worker start another episode being paused.
+  Future<void> _applySelection(
+    Iterable<DownloadTaskRecord> selection,
+    Future<void> Function(String) run, {
+    bool Function(DownloadTaskRecord)? eligible,
+  }) async {
+    final targets = selection.toList(growable: false);
+    if (_restoring != null) await _restoring;
+    final seen = <String>{};
+    final work = <Future<void>>[];
+    for (final target in targets) {
+      final item = taskFor(
+        target.animeSlug,
+        target.episodeNumber,
+        target.audio,
+      );
+      if (item == null ||
+          item.id != target.id ||
+          item.createdAtMs != target.createdAtMs ||
+          item.watchUrl != target.watchUrl ||
+          eligible?.call(item) == false ||
+          !seen.add(item.id)) {
+        continue;
+      }
+      work.add(Future.sync(() => run(item.id)));
+    }
+    await Future.wait(work);
+  }
+
+  Future<void> pauseTasks(Iterable<DownloadTaskRecord> tasks) =>
+      _applySelection(tasks, pauseTask, eligible: (task) => task.isActive);
+
+  Future<void> resumeTasks(Iterable<DownloadTaskRecord> tasks) =>
+      _applySelection(tasks, resumeTask, eligible: (task) => task.isPaused);
+
+  Future<void> retryTasks(Iterable<DownloadTaskRecord> tasks) =>
+      _applySelection(
+        tasks,
+        retryTask,
+        eligible: (task) =>
+            task.status == DownloadStatus.failed ||
+            task.status == DownloadStatus.canceled,
+      );
+
+  Future<void> cancelTasks(Iterable<DownloadTaskRecord> tasks) =>
+      _applySelection(
+        tasks,
+        cancelTask,
+        eligible: (task) => task.isActive || task.isPaused,
+      );
+
+  Future<void> deleteTasks(Iterable<DownloadTaskRecord> tasks) =>
+      _applySelection(tasks, deleteTask);
+
+  // Same-turn edits share a snapshot and a notification. Only after this
+  // write succeeds may the queue start the newly resumed or retried jobs.
+  Future<void> _commitChange() =>
+      _pendingChange ??= Future<void>.microtask(() async {
+        _pendingChange = null;
+        await _persist();
+        _publish();
+      });
+
+  // Let every affected enqueue roll back before publishing the shared error.
+  Future<void> _reportFailure() =>
+      _pendingRollback ??= Future<void>.microtask(() {
+        _pendingRollback = null;
+        _publish();
+      });
 
   Future<void> retryTask(String id) async {
     if (_restoring != null) await _restoring;
@@ -627,11 +699,22 @@ class HlsDownloadManager extends ChangeNotifier {
 
   Future<void> _interruptTask(String id, DownloadStatus status) async {
     if (_restoring != null) await _restoring;
+    if (!_stopTask(id, status)) return;
+    try {
+      await _commitChange();
+    } catch (_) {
+      // The transfer is stopped even if storage is unavailable.
+      await _reportFailure();
+      rethrow;
+    }
+  }
+
+  bool _stopTask(String id, DownloadStatus status) {
     final existing = _tasks[id];
     if (existing == null ||
         !(existing.isActive ||
             existing.isPaused && status == DownloadStatus.canceled)) {
-      return;
+      return false;
     }
     _queue.remove(id);
     final token = _cancelTokens.remove(id);
@@ -651,46 +734,99 @@ class HlsDownloadManager extends ChangeNotifier {
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
     );
-    _publish();
-    await _persist();
+    return true;
   }
 
-  Future<void> deleteTask(String id) => _deletions.putIfAbsent(
-    id,
-    () => _deleteTask(id).whenComplete(() {
-      _deletions.remove(id);
-    }),
-  );
+  Future<void> deleteTask(String id) async {
+    // Register only after restoration, or an empty in-memory slot could
+    // shadow the very record whose files need to be removed.
+    if (_restoring != null) await _restoring;
+    await _deletions.putIfAbsent(id, () {
+      _stopTask(id, DownloadStatus.canceled);
+      return _pendingDeletion ??= Future<void>.microtask(_deletePending);
+    });
+  }
 
-  Future<void> _deleteTask(String id) async {
-    await cancelTask(id);
-    // Dio and file writes may still be unwinding after cancellation.
-    final writer = _writers[id];
-    if (writer != null) await writer.future;
-    final record = _tasks[id];
-    if (record == null || record.isActive) return;
-    if (record.localDirPath.isNotEmpty) {
-      // Only remove the directory belonging to this episode under our cache
-      // root. A stored path may have gone stale when moving the app.
-      final expected = _episodeDirectory(await _resolveStorageRoot(), record);
-      if (_tasks[id] != record) return;
-      final ownsDirectory = _usesRelativePaths
-          ? _relativePath(
-              record.localDirPath,
-              _episodeDirectoryName(record),
-            ).isNotEmpty
-          : expected.absolute.uri ==
-                Directory(record.localDirPath).absolute.uri;
-      if (ownsDirectory &&
-          FileSystemEntity.typeSync(expected.path, followLinks: false) ==
-              FileSystemEntityType.directory) {
-        // On failure leave the row in place so that deletion can be retried.
-        await expected.delete(recursive: true);
+  Future<void> _deletePending() async {
+    final batch = _pendingDeletion!;
+    _pendingDeletion = null;
+    final ids = [
+      for (final entry in _deletions.entries)
+        if (entry.value == batch) entry.key,
+    ];
+    try {
+      if (_restoring != null) await _restoring;
+      late final root = _resolveStorageRoot(create: false);
+      final removed = <DownloadTaskRecord>[];
+      Object? failure;
+      Future<void> remove(String id) async {
+        try {
+          // Dio and file writes may still be unwinding after cancellation.
+          final writer = _writers[id];
+          if (writer != null) await writer.future;
+          final record = _tasks[id];
+          if (record == null || record.isActive) return;
+          if (record.localDirPath.isNotEmpty) {
+            final expected = _episodeDirectory(await root, record);
+            if (_tasks[id] != record) return;
+            final ownsDirectory = _usesRelativePaths
+                ? _relativePath(
+                    record.localDirPath,
+                    _episodeDirectoryName(record),
+                  ).isNotEmpty
+                : expected.absolute.uri ==
+                      Directory(record.localDirPath).absolute.uri;
+            if (ownsDirectory &&
+                await FileSystemEntity.type(
+                      expected.path,
+                      followLinks: false,
+                    ) ==
+                    FileSystemEntityType.directory) {
+              await expected.delete(recursive: true);
+            }
+          }
+          if (_tasks[id] == record) removed.add(record);
+        } catch (error) {
+          // Keep failed rows available to retry. Finish the other removals.
+          failure ??= error;
+        }
+      }
+
+      // Bound filesystem work and look up the platform's storage root once.
+      for (var i = 0; i < ids.length; i += 8) {
+        await Future.wait(ids.skip(i).take(8).map(remove));
+      }
+      for (final record in removed) {
+        _setTask(record.id, null);
+      }
+      if (removed.isNotEmpty || failure != null) {
+        try {
+          await _persist();
+        } catch (_) {
+          // The files may already be gone. Keep the rows retryable without
+          // advertising a deleted episode as playable.
+          for (final record in removed) {
+            _setTask(
+              record.id,
+              record.isCompleted
+                  ? record.copyWith(
+                      status: DownloadStatus.failed,
+                      errorMessage: '本地播放列表已丢失，可点击重试',
+                    )
+                  : record,
+            );
+          }
+          rethrow;
+        } finally {
+          _publish();
+        }
+      }
+      if (failure != null) throw failure!;
+    } finally {
+      for (final id in ids) {
+        _deletions.remove(id);
       }
     }
-    if (_tasks[id] == record) _setTask(id, null);
-    await _persist();
-    _publish();
   }
 
   Directory _episodeDirectory(Directory root, DownloadTaskRecord item) {
@@ -724,7 +860,8 @@ class HlsDownloadManager extends ChangeNotifier {
     _runningWorker = true;
     try {
       while (_queue.isNotEmpty) {
-        final id = _queue.removeFirst();
+        final id = _queue.first;
+        _queue.remove(id);
         final task = _tasks[id];
         if (task == null || task.status != DownloadStatus.queued) continue;
         final token = _cancelTokens[id] = CancelToken();

@@ -352,7 +352,19 @@ class LocalShelfStore {
   }
 
   Future<void> saveDownloads(List<DownloadTaskRecord> records) async {
-    await _store.setString(_kDownloads, DownloadTaskRecord.encodeList(records));
+    final encoded = DownloadTaskRecord.encodeList(records);
+    try {
+      if (await _store.setString(_kDownloads, encoded)) return;
+    } on Exception {
+      // Platforms can either report a failed write or throw.
+    }
+    // The preferences plugin updates its cache before the platform confirms
+    // the write. Avoid restoring the unsaved queue from that cache.
+    await _store.reload();
+    throw LocalizedStateError(
+      '无法保存离线任务，请检查设备存储空间',
+      'Could not save downloads. Check the available storage.',
+    );
   }
 
   String loadAniListToken() => _account.token;

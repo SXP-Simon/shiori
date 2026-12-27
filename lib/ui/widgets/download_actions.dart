@@ -98,14 +98,7 @@ Future<void> confirmRemoveDownloads(
   if (confirmed != true || !context.mounted) return;
   var failed = false;
   try {
-    final current = {
-      for (final t in downloads.allTasks) t.id: (t.createdAtMs, t.watchUrl),
-    };
-    await Future.wait([
-      for (final target in targets)
-        if (current[target.id] == (target.createdAtMs, target.watchUrl))
-          downloads.deleteTask(target.id),
-    ]);
+    await downloads.deleteTasks(targets);
   } catch (_) {
     failed = true;
   }
@@ -253,36 +246,18 @@ Future<void> applyDownloadAction(
     if (confirmed != true || !context.mounted) return;
   }
   final downloads = controller.downloads;
-  final run = switch (action) {
-    DownloadAction.pause => downloads.pauseTask,
-    DownloadAction.resume => downloads.resumeTask,
-    DownloadAction.retry => downloads.retryTask,
-    DownloadAction.cancel => downloads.cancelTask,
-    DownloadAction.remove => throw StateError('Removal requires confirmation'),
-  };
-  // Serialize queue mutations. A different task may have finished or been
-  // replaced while waiting for a previous write, so recheck its identity.
-  var failed = false;
-  for (final task in snapshot) {
-    final item = downloads.taskFor(
-      task.animeSlug,
-      task.episodeNumber,
-      task.audio,
-    );
-    if (item == null ||
-        item.id != task.id ||
-        item.createdAtMs != task.createdAtMs ||
-        item.watchUrl != task.watchUrl ||
-        !action.allows(item)) {
-      continue;
-    }
-    try {
-      await run(item.id);
-    } catch (_) {
-      failed = true;
-    }
-  }
-  if (failed && context.mounted) {
+  try {
+    await switch (action) {
+      DownloadAction.pause => downloads.pauseTasks(snapshot),
+      DownloadAction.resume => downloads.resumeTasks(snapshot),
+      DownloadAction.retry => downloads.retryTasks(snapshot),
+      DownloadAction.cancel => downloads.cancelTasks(snapshot),
+      DownloadAction.remove => throw StateError(
+        'Removal requires confirmation',
+      ),
+    };
+  } catch (_) {
+    if (!context.mounted) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         content: Text(
