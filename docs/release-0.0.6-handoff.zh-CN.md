@@ -24,6 +24,7 @@
 - [Linux、macOS、iOS 检查](https://github.com/SXP-Simon/shiori/actions/runs/52137894196)通过。桌面测试含 H.264、两种截图、续播和定位。iPhone 模拟器检查冷暖路由、视频与双语字幕截图。未用签名 iPhone 或旧 Mac 实机验证。
 - [签名 APK、Windows 与三架构 Android 对比](https://github.com/SXP-Simon/shiori/actions/runs/52138478571)针对 `bbd7ab8`，和 `9c7e542` 只差更新日志。Windows 33 个文件校验、播放和两种截图通过。Android 四个包通过签名、ABI、对齐和预期原生库摘要检查。[签名候选包附件](https://github.com/SXP-Simon/shiori/actions/runs/52138478571/artifacts/17987547920)需登录 GitHub，仅在附件保留期内有效。首轮 [52136676877](https://github.com/SXP-Simon/shiori/actions/runs/52136676877) 失败于 Windows C2026 和 ARM64 网络库摘要不符，已修正构建配置。请以新任务和实际产物为准。[main 的 AniList 检查](https://github.com/SXP-Simon/shiori/actions/runs/52139264813)通过。
 - [额外 AVD 任务 52139785431](https://github.com/SXP-Simon/shiori/actions/runs/52139785431) 已启动，使用上述签名候选包，探针只存于 `ci/swipe-006`。读取同一工作流的测量附件，检查 `measurements/bgm/result.json` 和 `measurements/subscriptions/result.json` 的 `outcome` 是否为 `verified`。若为 `partial` 或 `unavailable` 不能视作通过。x86_64 还要查看 `measurements/swipe/H264/swipe.json` 和正反向截图。模拟器是机房出口，ARM 是 x86_64 上的二进制转译。
+- Android 15 的 ARM64 与 x86_64 实测，三个 Bangumi 接口 ECH 均为 HTTP 200，首页取得 20 条热门和 114 条放送，两个订阅目录都通过诊断、预览、勾选与不安装返回检查。x86_64 上暂停横滑提示 +4.9 / −3.4 秒，彩条画面测得 +4.915 / −3.419 秒，松手后保持暂停。Android 11 的 32 位 ARM 首次已通过离线播放和续播，重新联网启动时 `am start -W` 未返回成功，仍显示启动图。已在相同构建上重新运行该项，须查看最新一次尝试。
 
 ## 接手命令
 
