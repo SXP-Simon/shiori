@@ -53,7 +53,7 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 get_directory_property(SHIORI_FLUTTER_ROOT DIRECTORY "${FLUTTER_MANAGED_DIR}" DEFINITION FLUTTER_ROOT)
 add_custom_target(shiori_ech
   COMMAND "${SHIORI_FLUTTER_ROOT}/bin/cache/dart-sdk/bin/dart.exe"
-          --disable-dart-dev tool/windows/prepare_ech.dart
+          --disable-dart-dev tool/prepare_ech.dart
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
   VERBATIM
 )

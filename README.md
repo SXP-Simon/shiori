@@ -147,8 +147,8 @@ For CI-equivalent Android packages, [build the three Android players](tool/andro
 ```sh
 # Android, Windows, macOS and iOS with Flutter 3.44.8
 flutter pub get --enforce-lockfile
-# Windows only, prepare the MSVC-compatible CA header before tests
-dart --disable-dart-dev tool/windows/prepare_ech.dart
+# Windows and macOS, prepare the MSVC CA header or Mac deployment target
+dart --disable-dart-dev tool/prepare_ech.dart
 flutter analyze --no-pub
 flutter test --no-pub
 

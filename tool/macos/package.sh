@@ -24,6 +24,7 @@ trap cleanup EXIT
 
 version=${tag#v}
 flutter pub get --enforce-lockfile
+dart --disable-dart-dev tool/prepare_ech.dart
 flutter build macos --release --no-pub --build-name="${version%%-*}" \
   --dart-define="SHIORI_VERSION=$version" --split-debug-info="$PWD/build/symbols/macos"
 

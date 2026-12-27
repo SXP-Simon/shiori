@@ -147,8 +147,8 @@ Linux 桌面版使用 Flutter 3.47.9，其中包含 [X11 窗口缩放修复](htt
 ```sh
 # Android、Windows、macOS 和 iOS，使用 Flutter 3.44.8
 flutter pub get --enforce-lockfile
-# 仅 Windows，运行测试前生成 MSVC 兼容的证书头文件
-dart --disable-dart-dev tool/windows/prepare_ech.dart
+# Windows 与 macOS，准备 MSVC 兼容的证书头文件或设置 Mac 最低系统版本
+dart --disable-dart-dev tool/prepare_ech.dart
 flutter analyze --no-pub
 flutter test --no-pub
 
