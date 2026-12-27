@@ -36,6 +36,7 @@ mixin _FavouriteOrderQueries on _AniListTransport {
     required AniListKind kind,
     required bool Function() isActive,
     required bool details,
+    bool fresh = false,
   }) async {
     if (viewerId <= 0 || token.trim().isEmpty || !isActive()) {
       throw AniListAuthorizationError();
@@ -70,7 +71,12 @@ mixin _FavouriteOrderQueries on _AniListTransport {
     // reject partial responses instead of skipping any item in this editor.
     for (var page = 1; ; page++) {
       if (!isActive()) throw AniListAuthorizationError();
-      final data = await _query(query, variables: {'page': page}, token: token);
+      final data = await _query(
+        query,
+        variables: {'page': page},
+        token: token,
+        fresh: fresh,
+      );
       final viewer = _node(data['Viewer']);
       if (!isActive() || viewer['id'] != viewerId) {
         throw AniListAuthorizationError();
@@ -119,7 +125,7 @@ mixin _FavouriteOrderQueries on _AniListTransport {
     required bool Function() isActive,
     required void Function() onSubmit,
     bool checkOnly = false,
-  }) async {
+  }) => _guardWrite(('order', original.viewerId, original.kind), () async {
     final kind = original.kind;
     final requested = List<int>.unmodifiable(ids);
     final unique = requested.toSet();
@@ -140,6 +146,7 @@ mixin _FavouriteOrderQueries on _AniListTransport {
       kind: kind,
       isActive: isActive,
       details: false,
+      fresh: true,
     );
     final current = await read();
     if (current.matches(requested)) return true;
@@ -170,5 +177,5 @@ mixin _FavouriteOrderQueries on _AniListTransport {
       throw AniListFavouriteOrderConflict();
     }
     return false;
-  }
+  });
 }

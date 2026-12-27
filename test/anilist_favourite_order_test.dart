@@ -310,6 +310,59 @@ void main() {
     },
   );
 
+  test(
+    'A second order cannot race the preflight, write or read-back',
+    () async {
+      final c = _Favorites()..pageSize = 3;
+      final initial = await c.fetch();
+      c.pending = Completer();
+      c.writing = Completer();
+      final first = c.save(initial, [34, 14, 24]);
+      Future<void> reject() async {
+        await pumpEventQueue();
+        final calls = c.api.calls.length;
+        await expectLater(c.save(initial, [14, 34, 24]), throwsStateError);
+        expect(c.api.calls, hasLength(calls));
+      }
+
+      await reject();
+      expect(c.reads, 2);
+      expect(c.writes, isEmpty);
+      // An unrelated category is still writable on this client.
+      final manga = _Favorites(kind: AniListKind.manga);
+      final mangaOrder = await manga.fetch();
+      final animeRequests = c.api.respond;
+      c.api.respond = manga.api.respond;
+      expect(
+        await c.api.client.updateFavouriteOrder(
+          token: 'fixture',
+          original: mangaOrder,
+          ids: [14, 34, 24],
+          isActive: () => true,
+          onSubmit: () {},
+        ),
+        isTrue,
+      );
+      expect(manga.writes, hasLength(1));
+      c.api.respond = animeRequests;
+      c.pending!.complete(c.page(1));
+      await reject();
+      expect(c.writes, hasLength(1));
+      c.pending = Completer();
+      c.writing!.complete({
+        'UpdateFavouriteOrder': {'__typename': 'Favourites'},
+      });
+      await reject();
+      expect(c.reads, 3);
+      c.pending!.complete(c.page(1));
+      expect(await first, isTrue);
+      expect(c.attempts, 1);
+      expect(await c.save(initial, [34, 14, 24], checkOnly: true), isTrue);
+      expect(c.reads, 4);
+      expect(c.writes, hasLength(1));
+    },
+  );
+
   testWidgets('Only an authenticated owner sees an on-demand reorder action', (
     t,
   ) async {

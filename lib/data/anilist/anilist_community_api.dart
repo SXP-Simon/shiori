@@ -341,6 +341,7 @@ mixin _CommunityQueries on _AniListTransport {
     required String token,
     required int viewerId,
     required AniListRef recipient,
+    bool fresh = false,
   }) async {
     if (token.trim().isEmpty ||
         viewerId <= 0 ||
@@ -363,6 +364,7 @@ mixin _CommunityQueries on _AniListTransport {
       query,
       token: token,
       variables: {'id': recipient.id},
+      fresh: fresh,
     );
     final user = _node(data['User']);
     if (_node(data['Viewer'])['id'] != viewerId ||
@@ -397,7 +399,7 @@ mixin _CommunityQueries on _AniListTransport {
     required String text,
     required bool isPrivate,
     required bool Function() isCurrent,
-  }) async {
+  }) => _guardWrite(('message', viewerId, recipient.id), () async {
     if (text.trim().runes.length < 2 || text.runes.length > 10000) {
       throw LocalizedArgumentError(
         '留言长度为 2 至 10000 个字符',
@@ -408,6 +410,7 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       viewerId: viewerId,
       recipient: recipient,
+      fresh: true,
     );
     if (!isCurrent()) {
       throw LocalizedStateError(
@@ -445,7 +448,7 @@ mixin _CommunityQueries on _AniListTransport {
       throw AniListMessageDeliveryUnconfirmed();
     }
     return saved['id'] as int;
-  }
+  });
 
   Future<void> setActivityPinned({
     required String token,
@@ -453,7 +456,7 @@ mixin _CommunityQueries on _AniListTransport {
     required AniListActivityItem post,
     required bool pinned,
     required bool Function() isCurrent,
-  }) async {
+  }) => _guardWrite(('pin', viewerId), () async {
     if (token.trim().isEmpty || !post.canPin(viewerId)) {
       throw LocalizedStateError(
         '仅可置顶自己的公开动态',
@@ -477,6 +480,7 @@ mixin _CommunityQueries on _AniListTransport {
       'query (\$id:Int!) { Viewer { id } Activity(id:\$id) { $fields } }',
       token: token,
       variables: {'id': post.id},
+      fresh: true,
     );
     final original = before['Activity'];
     if (!isCurrent() ||
@@ -500,7 +504,7 @@ mixin _CommunityQueries on _AniListTransport {
         'Could not confirm the pin. Refresh to check.',
       );
     }
-  }
+  });
 
   Future<AniListPage<AniListActivityItem>> fetchThreads({
     int? mediaId,
@@ -543,6 +547,7 @@ mixin _CommunityQueries on _AniListTransport {
     int id, {
     bool thread = false,
     String? token,
+    bool fresh = false,
   }) async {
     const topicQuery =
         'query (\$id:Int!) { Thread(id:\$id) { $_topicFields body(asHtml:true,htmlVersion:2) } }';
@@ -559,6 +564,7 @@ mixin _CommunityQueries on _AniListTransport {
       thread ? topicQuery : query,
       token: token,
       variables: {'id': id},
+      fresh: fresh,
     );
     final result = _node(data[thread ? 'Thread' : 'Activity']);
     if (result['id'] != id) {
@@ -792,6 +798,7 @@ mixin _CommunityQueries on _AniListTransport {
     required int userId,
     required AniListActivityItem post,
     AniListActivityItem? root,
+    bool fresh = false,
   }) async {
     if (token.trim().isEmpty ||
         !canManageOwnContent(userId: userId, post: post, root: root)) {
@@ -850,6 +857,7 @@ mixin _CommunityQueries on _AniListTransport {
       },
       token: token,
       variables: {'id': post.id, 'root': ?root?.id},
+      fresh: fresh,
     );
     if (_node(data['Viewer'])['id'] != userId) {
       throw LocalizedStateError(
@@ -915,9 +923,12 @@ mixin _CommunityQueries on _AniListTransport {
     required int userId,
     required AniListActivityItem post,
     required String text,
+    required String original,
+    required bool Function() isCurrent,
     AniListActivityItem? root,
-  }) async {
-    if (!canManageOwnContent(userId: userId, post: post, root: root)) {
+  }) => _guardWrite(('post', userId, post.likeType, post.id), () async {
+    if (!isCurrent() ||
+        !canManageOwnContent(userId: userId, post: post, root: root)) {
       throw LocalizedStateError(
         '当前无法编辑这条内容',
         'This content cannot be edited right now',
@@ -961,6 +972,22 @@ mixin _CommunityQueries on _AniListTransport {
         'Use 2 to 10,000 characters.',
       );
     }
+    // Keep the audience check and Markdown comparison in the same lock as
+    // the write. Two editors must not both validate against an old draft.
+    final latest = await fetchOwnContent(
+      token: token,
+      userId: userId,
+      post: post,
+      root: root,
+      fresh: true,
+    );
+    if (!isCurrent()) throw AniListAuthorizationError();
+    if (latest != original) {
+      throw LocalizedStateError(
+        '原文已更改，请重新打开编辑器',
+        'The original has changed. Reopen the editor.',
+      );
+    }
     final data = await _writeContent(
       switch (post.kind) {
         'text' => activity,
@@ -1001,20 +1028,24 @@ mixin _CommunityQueries on _AniListTransport {
       );
     }
     return body;
-  }
+  });
 
   Future<void> deleteOwnContent({
     required String token,
     required int userId,
     required AniListActivityItem post,
+    required bool Function() isCurrent,
     AniListActivityItem? root,
-  }) async {
-    if (!canManageOwnContent(userId: userId, post: post, root: root)) {
-      throw LocalizedStateError(
-        '当前无法删除这条内容',
-        'This content cannot be deleted right now',
-      );
-    }
+  }) => _guardWrite(('post', userId, post.likeType, post.id), () async {
+    if (!isCurrent()) throw AniListAuthorizationError();
+    await fetchOwnContent(
+      token: token,
+      userId: userId,
+      post: post,
+      root: root,
+      fresh: true,
+    );
+    if (!isCurrent()) throw AniListAuthorizationError();
     final mutation = switch (post.kind) {
       'text' || 'message' => 'DeleteActivity',
       'reply' => 'DeleteActivityReply',
@@ -1032,7 +1063,7 @@ mixin _CommunityQueries on _AniListTransport {
         'Could not confirm deletion. Refresh to check.',
       );
     }
-  }
+  });
 
   Future<AniListLike> toggleLike({
     required String token,
@@ -1162,10 +1193,19 @@ mixin _CommunityQueries on _AniListTransport {
     );
   }
 
-  Future<AniListReview> fetchReview(int id, {String? token}) async {
+  Future<AniListReview> fetchReview(
+    int id, {
+    String? token,
+    bool fresh = false,
+  }) async {
     const query =
         'query (\$id:Int!) { Review(id:\$id) { $_reviewFields body(asHtml:true,htmlVersion:2) } }';
-    final data = await _query(query, token: token, variables: {'id': id});
+    final data = await _query(
+      query,
+      token: token,
+      variables: {'id': id},
+      fresh: fresh,
+    );
     final row = _node(data['Review']);
     if (!_reviewIdentityMatches(row) || row['id'] != id || id <= 0) {
       throw LocalizedStateError('找不到这篇长评', 'Review not found.');
@@ -1181,7 +1221,7 @@ mixin _CommunityQueries on _AniListTransport {
     required int viewerId,
     required AniListReview review,
     required bool Function() isCurrent,
-  }) async {
+  }) => _guardWrite(('review', viewerId, review.media?.id), () async {
     if (token.trim().isEmpty || !review.canDelete(viewerId) || !isCurrent()) {
       throw LocalizedStateError(
         '只能删除自己的长评',
@@ -1197,7 +1237,12 @@ mixin _CommunityQueries on _AniListTransport {
       }
     ''';
     final variables = {'id': review.id};
-    final data = await _query(check, token: token, variables: variables);
+    final data = await _query(
+      check,
+      token: token,
+      variables: variables,
+      fresh: true,
+    );
     final latest = _node(data['Review']);
     if (_node(data['Viewer'])['id'] != viewerId ||
         latest['userId'] != viewerId ||
@@ -1226,12 +1271,13 @@ mixin _CommunityQueries on _AniListTransport {
         'Deletion could not be confirmed. Refresh the review list first.',
       );
     }
-  }
+  });
 
   Future<AniListReview?> findMyReview({
     required int mediaId,
     required int userId,
     required String token,
+    bool fresh = false,
   }) async {
     if (token.trim().isEmpty) {
       throw LocalizedStateError(
@@ -1253,6 +1299,7 @@ mixin _CommunityQueries on _AniListTransport {
       query,
       token: token,
       variables: {'media': mediaId, 'user': userId},
+      fresh: fresh,
     );
     final entries = _node(data['Page'])['reviews'];
     if (_node(data['Viewer'])['id'] != userId || entries is! List) {
@@ -1294,7 +1341,7 @@ mixin _CommunityQueries on _AniListTransport {
     required bool isPrivate,
     required AniListReview? previous,
     required bool Function() isCurrent,
-  }) async {
+  }) => _guardWrite(('review', viewerId, mediaId), () async {
     if (summary.trim().isEmpty ||
         body.trim().isEmpty ||
         score < 0 ||
@@ -1310,6 +1357,7 @@ mixin _CommunityQueries on _AniListTransport {
       mediaId: mediaId,
       userId: viewerId,
       token: token,
+      fresh: true,
     );
     if (!isCurrent() ||
         latest?.id != previous?.id ||
@@ -1371,7 +1419,7 @@ mixin _CommunityQueries on _AniListTransport {
       throw uncertain();
     }
     return saved;
-  }
+  });
 
   Future<int> createThread({
     required String token,

@@ -223,6 +223,67 @@ Finder _body(String value) => find.textContaining(value, findRichText: true);
 void main() {
   setUp(mockCredentials);
   test(
+    'Private edits bypass older text reads and mutually exclude deletion',
+    () async {
+      final c = _Community()..message = true;
+      c.api.respond = c.respond;
+      final client = c.api.client;
+      final post = AniListActivityItem.fromGraphQl(c.activity);
+      final pending = c.pendingRead = Completer<AniListJson>();
+      final older = client.fetchOwnContent(
+        token: 'mock',
+        userId: 42,
+        post: post,
+      );
+      await pumpEventQueue();
+      c.pendingRead = null;
+      c.api.respond = (_, _) => {
+        'Viewer': _me,
+        'Activity': {...c.activity, 'user': _me, 'text': 'Edited elsewhere'},
+      };
+      Future<String> edit() => client.editOwnContent(
+        token: 'mock',
+        userId: 42,
+        post: post,
+        text: 'Updated message',
+        original: _original,
+        isCurrent: () => true,
+      );
+      final stale = expectLater(edit(), throwsStateError);
+      await pumpEventQueue();
+      pending.complete({
+        'Viewer': _me,
+        'Activity': {...c.activity, 'user': _me, 'text': _original},
+      });
+      await stale;
+      expect(await older, _original);
+      expect(c.api.calls, hasLength(2));
+
+      c.api.respond = c.respond;
+      c.pendingRead = Completer();
+      final first = edit();
+      await pumpEventQueue();
+      await expectLater(
+        client.deleteOwnContent(
+          token: 'mock',
+          userId: 42,
+          post: post,
+          isCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(c.api.calls, hasLength(3));
+      final source = {...c.activity, 'user': _me, 'text': _original};
+      c.api.respond = (_, _) => {
+        'result': {...source, 'text': 'Updated message'},
+      };
+      c.pendingRead!.complete({'Viewer': _me, 'Activity': source});
+      expect(await first, 'Updated message');
+      expect(c.api.calls, hasLength(4));
+    },
+  );
+
+  test(
     'Ownership, type and lock checks reject unsafe operations before I/O',
     () async {
       final api = AniListFixture();
@@ -257,6 +318,7 @@ void main() {
             userId: 42,
             post: post,
             root: root,
+            isCurrent: () => true,
           ),
           throwsStateError,
         );
@@ -267,6 +329,8 @@ void main() {
             post: post,
             root: root,
             text: 'Edit',
+            original: _original,
+            isCurrent: () => true,
           ),
           throwsStateError,
         );
@@ -281,6 +345,8 @@ void main() {
           userId: 42,
           post: text,
           text: '  ',
+          original: _original,
+          isCurrent: () => true,
         ),
         throwsArgumentError,
       );
@@ -329,6 +395,9 @@ void main() {
         );
       }
       api.respond = (_, _) => {
+        'Viewer': _me,
+        'Activity': _text,
+        'ActivityReply': {..._reply, 'text': _original},
         'result': {..._reply, 'id': 99},
       };
       await expectLater(
@@ -338,6 +407,8 @@ void main() {
           post: reply,
           root: text,
           text: 'Edit',
+          original: _original,
+          isCurrent: () => true,
         ),
         throwsStateError,
       );

@@ -147,6 +147,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
           final latest = await controller.anilist.fetchActivity(
             id,
             token: token,
+            fresh: true,
           );
           if (latest.kind != 'message' ||
               latest.isLocked ||

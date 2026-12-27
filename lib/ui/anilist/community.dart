@@ -398,6 +398,7 @@ class _PostCard extends StatelessWidget {
         final latest = await controller.anilist.fetchActivity(
           post.id,
           token: controller.anilistToken,
+          fresh: true,
         );
         if (!context.mounted ||
             epoch != controller.aniListSession.epoch ||

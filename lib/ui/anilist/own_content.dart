@@ -131,13 +131,6 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
         controller.anilistToken == token;
     bool active() =>
         mounted && current() && ModalRoute.of(context)?.isCurrent == true;
-    Future<String> source() => controller.anilist.fetchOwnContent(
-      token: token,
-      userId: user,
-      post: post,
-      root: root,
-    );
-
     setState(() => _busy = true);
     try {
       final action = await _choose(epoch);
@@ -148,8 +141,6 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
         if (!active() || decision != _ContentAction.delete) return;
       }
       setState(() => _loading = true);
-      final markdown = await source();
-      if (!active()) return;
       String? rendered;
       if (delete) {
         await controller.anilist.deleteOwnContent(
@@ -157,8 +148,16 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
           userId: user,
           post: post,
           root: root,
+          isCurrent: active,
         );
       } else {
+        final markdown = await controller.anilist.fetchOwnContent(
+          token: token,
+          userId: user,
+          post: post,
+          root: root,
+        );
+        if (!active()) return;
         setState(() => _loading = false);
         if (!mounted) return;
         final saved = await showAniListPostActivitySheet(
@@ -168,33 +167,14 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
           editTitle: (context.isChinese ? '编辑$label' : 'Edit $label'),
           privateMessage: post.isPrivate || root?.isPrivate == true,
           send: (text) async {
-            if (!mounted || !current()) {
-              throw LocalizedStateError(
-                '账号已变更，请重新打开',
-                'Your account changed. Reopen this page.',
-              );
-            }
-            // The parent could have changed visibility or been locked while
-            // the editor was open. Do not overwrite a newer edit either.
-            final latest = await source();
-            if (!mounted || !current()) {
-              throw LocalizedStateError(
-                '账号已变更，请重新打开',
-                'Your account changed. Reopen this page.',
-              );
-            }
-            if (latest != markdown) {
-              throw LocalizedStateError(
-                '原文已更改，请重新打开编辑器',
-                'The original has changed. Reopen the editor.',
-              );
-            }
             rendered = await controller.anilist.editOwnContent(
               token: token,
               userId: user,
               post: post,
               root: root,
               text: text,
+              original: markdown,
+              isCurrent: () => mounted && current(),
             );
           },
         );

@@ -131,6 +131,55 @@ Future<void> _tap(WidgetTester t, Finder target) async {
 void main() {
   setUp(mockCredentials);
 
+  test('Saving cannot reuse an in-flight read from an older editor', () async {
+    final flow = _Flow();
+    final original = await flow.read();
+    final pending = flow.reading = Completer<AniListJson>();
+    final before = flow.raw;
+    final open = flow.read();
+    await pumpEventQueue();
+    flow.reading = null;
+    flow.latest = {..._record, 'private': false};
+    final saving = expectLater(flow.save(original), throwsStateError);
+    await pumpEventQueue();
+    pending.complete(before);
+    await saving;
+    expect((await open)?.isPrivate, isTrue);
+    expect(flow.reads, 3);
+    expect(flow.writes, isEmpty);
+  });
+
+  test(
+    'Review edits and deletion share a per-title lock until acknowledgement',
+    () async {
+      final flow = _Flow();
+      final old = (await flow.read())!;
+      flow.reading = Completer();
+      flow.saving = Completer();
+      final saving = flow.save(old);
+      await pumpEventQueue();
+      expect(flow.reads, 2);
+      await expectLater(flow.save(old), throwsStateError);
+      expect(flow.reads, 2);
+      flow.reading!.complete(flow.raw);
+      await pumpEventQueue();
+      expect(flow.writes, hasLength(1));
+      final count = flow.api.calls.length;
+      await expectLater(
+        flow.api.client.deleteReview(
+          token: 'test',
+          viewerId: 10,
+          review: old,
+          isCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(flow.api.calls, hasLength(count));
+      flow.saving!.complete({'SaveReview': _record});
+      expect((await saving).id, old.id);
+    },
+  );
+
   test(
     'A missing viewer, private flag or raw body never creates an editor',
     () async {
@@ -298,8 +347,20 @@ void main() {
     final flow = _Flow()
       ..record = {..._record, 'private': false, 'body': 'Shared once'};
     await flow.open(t);
+    final pending = Completer<AniListJson>();
+    final respond = flow.api.respond;
+    flow.api.respond = (_, _) {
+      flow.api.respond = respond;
+      return pending.future;
+    };
+    final previous = flow.api.client.fetchReview(20, token: 'test');
+    await t.pumpAndSettle();
+    final public = flow.record;
     flow.record = _record;
     await _tap(t, find.text('Share'));
+    pending.complete({'Review': public});
+    await t.pumpAndSettle();
+    expect((await previous).isPublic, isTrue);
     expect(find.textContaining('visibility changed'), findsOneWidget);
     expect(find.text('Share'), findsNothing);
     expect(find.text('Private review'), findsOneWidget);

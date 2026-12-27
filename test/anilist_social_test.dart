@@ -337,6 +337,38 @@ void main() {
   );
 
   test(
+    'Message send rechecks the recipient independently and rejects overlapping sends',
+    () async {
+      final s = _Social();
+      final pending = s.waitForRecipient = Completer<AniListJson>();
+      final older = s.api.client.checkMessageRecipient(
+        token: 'mock',
+        viewerId: 10,
+        recipient: _target,
+      );
+      await pumpEventQueue();
+      s.waitForRecipient = null;
+      s.recipient = {..._other, 'isBlocked': true};
+      final rejected = expectLater(s.send(), throwsStateError);
+      await pumpEventQueue();
+      pending.complete({'Viewer': _viewer, 'User': _other});
+      await older;
+      await rejected;
+      expect(s.writes, isEmpty);
+      expect(s.api.calls, hasLength(2));
+
+      s.waitForRecipient = Completer();
+      final first = s.send();
+      await pumpEventQueue();
+      await expectLater(s.send(), throwsStateError);
+      expect(s.api.calls, hasLength(3));
+      s.waitForRecipient!.complete({'Viewer': _viewer, 'User': _other});
+      expect(await first, 5);
+      expect(s.writes, hasLength(1));
+    },
+  );
+
+  test(
     'An uncertain delivery never retries or reports a different recipient as success',
     () async {
       final s = _Social();
@@ -396,6 +428,27 @@ void main() {
       expect(s.writes.single.$2, {'id': 4, 'pinned': true});
     },
   );
+
+  test('Only one post can replace the same profile pin at a time', () async {
+    final s = _Social();
+    final pending = Completer<AniListJson>();
+    s.api.respond = (_, _) => pending.future;
+    Future<void> pin(int id) => s.api.client.setActivityPinned(
+      token: 'mock',
+      viewerId: 10,
+      post: AniListActivityItem.fromGraphQl({..._post, 'id': id}),
+      pinned: true,
+      isCurrent: () => true,
+    );
+    final first = pin(4);
+    await pumpEventQueue();
+    await expectLater(pin(14), throwsStateError);
+    expect(s.api.calls, hasLength(1));
+    s.api.respond = s.respond;
+    pending.complete({'Viewer': _viewer, 'Activity': _post});
+    await first;
+    expect(s.writes.single.$2, {'id': 4, 'pinned': true});
+  });
 
   testWidgets(
     'Messages default to private, preview and require recipient confirmation',
@@ -560,8 +613,19 @@ void main() {
       isFalse,
     );
     await t.enterText(find.byType(TextField), 'A private reply');
+    final pending = Completer<AniListJson>();
+    s.api.respond = (_, _) {
+      s.api.respond = s.respond;
+      return pending.future;
+    };
+    final previous = s.api.client.fetchActivity(6, token: s.app.anilistToken);
+    await t.pumpAndSettle();
     s.incoming = {..._incoming, 'isPrivate': false};
-    await _tap(t, find.text('发送回复'));
+    await t.tap(find.text('发送回复'));
+    await t.pump(const Duration(milliseconds: 100));
+    pending.complete({'Activity': _incoming});
+    await t.pumpAndSettle();
+    expect((await previous).isPrivate, isTrue);
     expect(find.textContaining('可见范围已变更'), findsOneWidget);
     expect(s.writes, isEmpty);
   });

@@ -265,6 +265,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
       final latest = await app.anilist.fetchReview(
         review.id,
         token: app.anilistToken,
+        fresh: true,
       );
       if (!mounted || !active()) return;
       if (!latest.isPublic ||
