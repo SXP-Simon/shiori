@@ -23,7 +23,7 @@ Future<void> main() async {
     InterceptorsWrapper(
       onRequest: (request, handler) {
         final query = (request.data as Map)['query'] as String;
-        if (++requests > 4 ||
+        if (++requests > 5 ||
             request.uri.toString() != AniListClient.endpoint ||
             request.headers.keys.any(
               (k) => k.toLowerCase() == 'authorization',
@@ -64,8 +64,20 @@ Future<void> main() async {
         (row) => row.media.id > 0 && row.localTime.isAfter(now),
       );
     });
+    // Follow an existing public review instead of hard-coding a user's ID.
     // No authenticated viewer. Do not log or retain any user information.
-    const userId = 1;
+    int? reviewer;
+    await check('public reviews', () async {
+      final reviews = await api.fetchReviews(mediaId: 1);
+      reviewer = reviews.items
+          .where((review) => !review.isPrivate && (review.author?.id ?? 0) > 0)
+          .firstOrNull
+          ?.author
+          ?.id;
+      return reviewer != null;
+    });
+    final userId = reviewer;
+    if (userId == null) return;
     await check('public profile', () async {
       final profile = await api.fetchUserProfile(id: userId);
       return profile.user.id == userId && profile.user.name.isNotEmpty;
