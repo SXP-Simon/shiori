@@ -3,9 +3,9 @@ import 'dart:typed_data';
 
 import 'package:standard_message_codec/standard_message_codec.dart';
 
-/// media_kit 1.2.6 declares its web-only HLS shim for every target. Filter
-/// the Android copy, keeping the manifest and files consistent. Later releases
-/// that declare the asset only for web need no filtering.
+/// media_kit 1.2.6 declares its web-only HLS shim for every target. Filter the
+/// Android, Windows and Linux release copies together with their manifests.
+/// Later releases that declare the asset only for web need no filtering.
 void main(List<String> args) {
   final assets = Directory(args.single);
   const key = 'packages/media_kit/assets/web/hls1.4.10.js';

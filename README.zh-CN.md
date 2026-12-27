@@ -139,11 +139,12 @@ flutter test --no-pub
 # Android，按架构分别生成可独立安装的 APK
 flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
-# Windows
-flutter build windows --release --no-pub
+# Windows，构建后使用 PowerShell 7 打包
+flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
+pwsh -File tool/package_windows.ps1 -Bundle build/windows/x64/runner/Release -Destination Shiori-windows-x64.zip
 
 # Linux，构建后将生成的目录打包
-flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
+flutter build linux --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/linux
 tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
 tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
@@ -151,6 +152,8 @@ tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 tool/macos/package.sh "$tag" dist
 tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
+
+在 Windows 和 Linux 上请保留 `--dart-define=TreeShakeIcons=true`，让 Flutter 3.44.8 仅打包应用实际使用的图标。打包脚本会在归档前从 Windows 构建目录和 Linux 打包临时目录中移除 media_kit 仅供 Web 使用的 HLS 脚本，并同步更新资源清单。
 
 去掉 `--split-per-abi` 可构建通用 APK。请保留每次构建对应的符号文件。签名、播放器源码和 Release 工作流输入组合见 [Android 构建说明](tool/android/README.md)。
 

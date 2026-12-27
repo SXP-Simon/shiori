@@ -139,11 +139,12 @@ flutter test --no-pub
 # Android, one standalone APK per ABI
 flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
 
-# Windows
-flutter build windows --release --no-pub
+# Windows, then package the generated bundle with PowerShell 7
+flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
+pwsh -File tool/package_windows.ps1 -Bundle build/windows/x64/runner/Release -Destination Shiori-windows-x64.zip
 
 # Linux, then package the generated bundle
-flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
+flutter build linux --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/linux
 tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
 tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
@@ -151,6 +152,8 @@ tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 tool/macos/package.sh "$tag" dist
 tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
+
+On Windows and Linux, keep `--dart-define=TreeShakeIcons=true` so Flutter 3.44.8 includes just the icons used by the app. The packaging scripts remove media_kit’s web-only HLS script from the Windows release bundle and the Linux staging copy, updating each asset manifest before archiving.
 
 Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
 

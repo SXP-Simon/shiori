@@ -69,7 +69,8 @@ jobs:
             xvfb xauth x11-utils dbus libgl1-mesa-dri
           desktop-file-validate linux/resources/*.desktop
           flutter pub get --enforce-lockfile
-          flutter build linux --release --no-pub --split-debug-info=build/symbols/linux
+          # As on Windows, Flutter 3.44.8 quotes the normal icon flag in tool_backend.dart.
+          flutter build linux --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/linux
           tool/linux/package_deb.sh "$TAG" build/linux/x64/release/bundle dist
           deb="./dist/Shiori-$TAG-linux-x64.deb"
           dpkg-deb -f "$deb" Depends | grep -Eq '(^|, *)libgles2([ ,]|$)'
