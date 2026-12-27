@@ -190,20 +190,33 @@ class SubscriptionDownload {
     return dio;
   }
 
-  /// Media endpoints sometimes redirect to a versioned path or CDN host.
-  /// Re-run public HTTPS checks on each hop and strip Referer/Origin when
-  /// leaving the initial origin.
-  static Future<({Uri uri, T response})> sameOrigin<T>(
+  /// Re-check the destination on each hop. Pass the reduced header set
+  /// to child playlists and segments too, even if redirects switch back.
+  static Future<({Uri uri, ResponseBody body, Map<String, String> headers})>
+  _open(
+    Dio client,
     String url,
-    Future<T> Function(String url) fetch, {
-    bool allowCrossOrigin = false,
-    void Function()? onCrossOrigin,
+    Map<String, String> headers,
+    CancelToken token, {
+    bool allowCrossOrigin = true,
   }) async {
     var uri = publicSourceUri(url);
     final visited = <Uri>{};
     while (visited.length < 4 && visited.add(uri)) {
       try {
-        return (uri: uri, response: await fetch(uri.toString()));
+        final response = await client.get<ResponseBody>(
+          uri.toString(),
+          cancelToken: token,
+          options: Options(headers: headers, responseType: ResponseType.stream),
+        );
+        final body = response.data!;
+        final type =
+            response.headers.value('content-type')?.toLowerCase() ?? '';
+        if (type.contains('text/html') || type.contains('application/json')) {
+          await body.stream.listen(null).cancel();
+          throw const SourceFailure(SourceIssue.invalid);
+        }
+        return (uri: uri, body: body, headers: headers);
       } on DioException catch (error) {
         final status = error.response?.statusCode;
         if (!const {301, 302, 303, 307, 308}.contains(status)) rethrow;
@@ -212,7 +225,10 @@ class SubscriptionDownload {
         final next = publicSourceUri(location, base: uri);
         if (next.origin != uri.origin) {
           if (!allowCrossOrigin) break;
-          onCrossOrigin?.call();
+          headers = {
+            for (final e in headers.entries)
+              if (e.key.toLowerCase() == 'user-agent') e.key: e.value,
+          };
         }
         uri = next;
       }
@@ -221,48 +237,57 @@ class SubscriptionDownload {
   }
 
   /// A mislabeled playlist or key must not buffer a whole movie.
-  static Future<({Uri uri, Uint8List data})> _readBounded(
-    Dio client,
-    String url,
-    Map<String, String> headers,
+  static Future<Uint8List> _readBounded(
+    ResponseBody body,
     CancelToken token,
-    int limit, {
-    bool allowCrossOrigin = false,
-  }) async {
-    var effectiveHeaders = Map<String, String>.of(headers);
-    final res = await sameOrigin(
-      url,
-      (url) => client.get<ResponseBody>(
-        url,
-        cancelToken: token,
-        options: Options(
-          headers: effectiveHeaders,
-          responseType: ResponseType.stream,
-        ),
-      ),
-      allowCrossOrigin: allowCrossOrigin,
-      onCrossOrigin: () {
-        effectiveHeaders = {
-          for (final e in effectiveHeaders.entries)
-            if (e.key.toLowerCase() == 'user-agent') e.key: e.value,
-        };
-      },
-    );
-    final response = res.response;
-    final type = response.headers.value('content-type')?.toLowerCase() ?? '';
-    if (type.contains('text/html') || type.contains('application/json')) {
-      await response.data!.stream.listen(null).cancel();
-      throw const SourceFailure(SourceIssue.invalid);
-    }
+    int limit,
+  ) async {
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in response.data!.stream) {
+    await for (final chunk in body.stream) {
       if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
       if (bytes.length + chunk.length > limit) {
         throw const SourceFailure(SourceIssue.invalid);
       }
       bytes.add(chunk);
     }
-    return (uri: res.uri, data: bytes.takeBytes());
+    return bytes.takeBytes();
+  }
+
+  /// Stream each approved segment once. A .ts may contain an entire movie.
+  /// Never load it back into memory or rewrite ciphertext.
+  static Future<int> mediaFile(
+    Dio client,
+    String url,
+    String savePath,
+    Map<String, String> headers,
+    CancelToken token, {
+    required bool inspectTs,
+  }) async {
+    final response = await _open(client, url, headers, token);
+    final cursor = StreamIterator<List<int>>(response.body.stream);
+    try {
+      final probe = await readMediaPrefix(cursor, inspectTs: inspectTs);
+      if (probe.bytes.isEmpty) throw const SourceFailure(SourceIssue.invalid);
+      final file = await File(savePath).open(mode: FileMode.write);
+      try {
+        int size = 0;
+        List<int> chunk = probe.bytes;
+        while (true) {
+          if (token.isCancelled) {
+            throw const SourceFailure(SourceIssue.cancelled);
+          }
+          await file.writeFrom(chunk);
+          size += chunk.length;
+          if (!await cursor.moveNext()) break;
+          chunk = cursor.current;
+        }
+        return size;
+      } finally {
+        await file.close();
+      }
+    } finally {
+      await cursor.cancel();
+    }
   }
 
   static Future<Uint8List> mediaKey(
@@ -271,29 +296,34 @@ class SubscriptionDownload {
     Map<String, String> headers,
     CancelToken token,
   ) async {
-    final data = (await _readBounded(client, url, headers, token, 16)).data;
+    final response = await _open(
+      client,
+      url,
+      headers,
+      token,
+      allowCrossOrigin: false,
+    );
+    final data = await _readBounded(response.body, token, 16);
     if (data.length != 16) throw const SourceFailure(SourceIssue.invalid);
     return data;
   }
 
-  static Future<({Uri uri, String body})> playlist(
+  static Future<({Uri uri, String body, Map<String, String> headers})> playlist(
     Dio client,
     String url,
     Map<String, String> headers,
     CancelToken token,
   ) async {
-    final res = await _readBounded(
-      client,
-      url,
-      headers,
+    final res = await _open(client, url, headers, token);
+    final data = await _readBounded(
+      res.body,
       token,
       PublicSourceReader.maxBytes,
-      allowCrossOrigin: true,
     );
     // Apply exactly the player's HLS grammar (including key formats) before
     // the offline-only checks. No unknown remote directives survive on disk.
     final parsed = rewriteSubscribedPlaylist(
-      res.data,
+      data,
       res.uri,
       (remote, _, {required encrypted}) => remote.toString(),
     );
@@ -310,7 +340,7 @@ class SubscriptionDownload {
         throw const SourceFailure(SourceIssue.unsupported);
       }
     }
-    return (uri: res.uri, body: body);
+    return (uri: res.uri, body: body, headers: res.headers);
   }
 
   /// Offline playback must never require the network. Reject incomplete live

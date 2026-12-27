@@ -228,7 +228,7 @@ void main() {
   // Opt-in decoder integration. All fixtures are generated locally and
   // network protocols are disabled during verification.
   if (const bool.fromEnvironment('SHIORI_HLS_FFMPEG')) {
-    for (final format in ['mpegts', 'fmp4', 'encrypted-mpegts']) {
+    for (final format in ['mpegts', 'fmp4', 'encrypted-mpegts', 'png-mpegts']) {
       test(
         'offline H.264 $format decodes every generated frame unchanged',
         () async {
@@ -275,7 +275,7 @@ void main() {
             '-hls_playlist_type',
             'vod',
             '-hls_segment_type',
-            encrypted ? 'mpegts' : format,
+            format == 'fmp4' ? 'fmp4' : 'mpegts',
             if (encrypted) ...['-hls_key_info_file', 'keyinfo'],
             name,
           ], workingDirectory: origin.path);
@@ -312,6 +312,14 @@ void main() {
               final part = File.fromUri(
                 origin.uri.resolve(uri.pathSegments.last),
               );
+              if (format == 'png-mpegts' && part.path.endsWith('.ts')) {
+                final prefix = Uint8List(4096)
+                  ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+                return ResponseBody(
+                  Stream.fromIterable([prefix, await part.readAsBytes()]),
+                  200,
+                );
+              }
               return ResponseBody.fromBytes(await part.readAsBytes(), 200);
             },
           );
@@ -864,6 +872,194 @@ void main() {
       );
       expect(fallback.status, DownloadStatus.completed);
       expect(fallback.fromSubscription, isTrue);
+    },
+  );
+
+  test(
+    'cache strips a fragmented image prefix exactly once on clear segments',
+    () async {
+      final lab = _Lab();
+      final padding = Uint8List(4096)
+        ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+      final payload = Uint8List(188 * 4096);
+      for (var i = 0; i < payload.length; i += 188) {
+        payload[i] = 0x47;
+      }
+      await lab.open(
+        reply: (uri, _) {
+          if (uri.path.endsWith('.m3u8')) {
+            return ResponseBody.fromString(_single('part.png'), 200);
+          }
+          return ResponseBody(
+            Stream.fromIterable([
+              padding.sublist(0, 5),
+              padding.sublist(5),
+              payload.sublist(0, 189),
+              payload.sublist(189, 6212),
+              payload.sublist(6212),
+            ]),
+            200,
+            headers: {
+              'content-type': ['image/png'],
+            },
+          );
+        },
+      );
+      final done = await lab.finish(await lab.enqueue());
+      expect(done.status, DownloadStatus.completed);
+      final index = File(done.localPlaylistPath);
+      final segment = File.fromUri(index.uri.resolve('seg_00000.ts'));
+      expect(await segment.length(), payload.length);
+      expect(await segment.readAsBytes(), payload);
+      expect(
+        done.bytesDownloaded,
+        index.parent.listSync().whereType<File>().fold<int>(
+          0,
+          (sum, f) => sum + f.lengthSync(),
+        ),
+      );
+    },
+  );
+
+  test(
+    'AES segments are opaque, METHOD=NONE restores clear segment checks',
+    () async {
+      final lab = _Lab();
+      final data = Uint8List(1024)
+        ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10])
+        ..[16] = 0x47
+        ..[204] = 0x47
+        ..[392] = 0x47;
+      const playlist =
+          '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="media.key"\n'
+          '#EXTINF:4,\nopaque.ts\n#EXT-X-KEY:METHOD=NONE\n'
+          '#EXTINF:4,\nplain.ts\n#EXT-X-ENDLIST\n';
+      await lab.open(
+        reply: (uri, _) => switch (uri.path) {
+          '/hls/master.m3u8' => ResponseBody.fromString(playlist, 200),
+          '/hls/media.key' => ResponseBody.fromBytes(Uint8List(16), 200),
+          _ => ResponseBody.fromBytes(data, 200),
+        },
+      );
+      final row = await lab.finish(await lab.enqueue());
+      expect(row.status, DownloadStatus.completed);
+      final index = File(row.localPlaylistPath);
+      expect(
+        await File.fromUri(index.uri.resolve('seg_00000.ts')).readAsBytes(),
+        data,
+      );
+      expect(
+        await File.fromUri(index.uri.resolve('seg_00001.ts')).readAsBytes(),
+        data.sublist(16),
+      );
+    },
+  );
+
+  test(
+    'a CDN fallback image does not become a completed offline episode',
+    () async {
+      final lab = _Lab();
+      await lab.open(
+        reply: (uri, _) => uri.path.endsWith('.m3u8')
+            ? ResponseBody.fromString(_single('gone.ts'), 200)
+            : ResponseBody.fromBytes(
+                Uint8List(700)
+                  ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
+                200,
+              ),
+      );
+      final done = await lab.finish(await lab.enqueue());
+      expect(done.status, DownloadStatus.failed);
+      expect(lab.manager.completedCount, 0);
+      expect(
+        lab.root
+            .listSync(recursive: true)
+            .where((f) => f.path.endsWith('index.m3u8')),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'cancelling the split prefix releases the writer before retry',
+    () async {
+      final lab = _Lab();
+      final started = Completer<void>(), stopped = Completer<void>();
+      final stream = StreamController<Uint8List>(
+        onListen: () => started.complete(),
+        onCancel: () => stopped.complete(),
+      );
+      addTearDown(stream.close);
+      var attempts = 0;
+      await lab.open(
+        reply: (uri, _) {
+          if (uri.path.endsWith('.m3u8')) {
+            return ResponseBody.fromString(_single('part.ts'), 200);
+          }
+          if (attempts++ > 0) return ResponseBody.fromString('retry', 200);
+          stream.add(
+            Uint8List(512)
+              ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]),
+          );
+          return ResponseBody(stream.stream, 200);
+        },
+      );
+      final row = await lab.enqueue();
+      await started.future.timeout(const Duration(seconds: 5));
+      await lab.manager.cancelTask(row.id);
+      await stopped.future.timeout(const Duration(seconds: 5));
+      expect((await lab.finish(row)).status, DownloadStatus.canceled);
+      await lab.manager.retryTask(row.id);
+      final retry = await lab.finish(row);
+      expect(retry.status, DownloadStatus.completed);
+      final index = File(retry.localPlaylistPath);
+      expect(
+        await File.fromUri(index.uri.resolve('seg_00000.ts')).readAsString(),
+        'retry',
+      );
+    },
+  );
+
+  test(
+    'a cross-site media redirect drops headers but preserves the final URL',
+    () async {
+      final lab = _Lab();
+      ResponseBody redirect(String location) => ResponseBody.fromString(
+        '',
+        302,
+        headers: {
+          'location': [location],
+        },
+      );
+      await lab.open(
+        reply: (uri, _) => switch (uri.path) {
+          '/hls/master.m3u8' => redirect(
+            'https://mirror.example/latest/movie.m3u8',
+          ),
+          '/latest/movie.m3u8' => ResponseBody.fromString(
+            _single('media.ts'),
+            200,
+          ),
+          '/latest/media.ts' => redirect('https://media.example/last.ts'),
+          '/last.ts' => ResponseBody.fromString('media', 200),
+          _ => ResponseBody.fromString('', 404),
+        },
+      );
+      final done = await lab.finish(await lab.enqueue());
+      expect(done.status, DownloadStatus.completed);
+      final requests = lab.subscriptions.requests;
+      expect(requests.map((req) => req.uri.path), [
+        '/hls/master.m3u8',
+        '/latest/movie.m3u8',
+        '/latest/media.ts',
+        '/last.ts',
+      ]);
+      expect(requests.first.headers['referer'], 'https://a.example/');
+      for (final r in requests.skip(1)) {
+        expect(r.headers.containsKey('referer'), isFalse, reason: r.uri.path);
+        expect(r.headers.containsKey('origin'), isFalse, reason: r.uri.path);
+        expect(r.headers['user-agent'], 'Shiori fixture');
+      }
     },
   );
 }

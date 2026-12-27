@@ -71,8 +71,8 @@ all.mp4
       expect(links.map((it) => (it.$2, it.$3)), [
         (MediaPart.key, false),
         (MediaPart.init, true),
-        (MediaPart.segment, true),
-        (MediaPart.segment, false),
+        (MediaPart.byteRange, true),
+        (MediaPart.byteRange, false),
       ]);
       final text = utf8.decode(vod.bytes);
       expect(text, contains('#EXT-X-KEY:METHOD=NONE'));
@@ -81,6 +81,25 @@ all.mp4
       expect(text, isNot(contains('ignore this')));
     },
   );
+
+  test('distinguishes ranged parts, plain segments and fMP4 box lengths', () {
+    parse(
+      '#EXT-X-PART:DURATION=1,URI="part.ts",BYTERANGE="100@200"\n'
+      '#EXT-X-PRELOAD-HINT:TYPE=PART,URI="all.ts",BYTERANGE-START=300\n'
+      '#EXTINF:3,\nfull.ts\n',
+    );
+    expect(links.map((e) => e.$2), [
+      MediaPart.byteRange,
+      MediaPart.byteRange,
+      MediaPart.segment,
+    ]);
+    final moof = Uint8List(1024)
+      ..setAll(0, [0, 0, 1, 0, ...ascii.encode('moof')])
+      ..[16] = 0x47
+      ..[204] = 0x47
+      ..[392] = 0x47;
+    expect(findDisguisedMpegTsOffset(moof), isNull);
+  });
 
   test(
     'live partial segments, preload hints and rendition reloads remain live',

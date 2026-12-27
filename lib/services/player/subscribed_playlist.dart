@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,7 +7,7 @@ import 'package:shiori/data/sources/source_models.dart';
 
 /// A playlist can refer only to resources explicitly accepted by this parser.
 /// There is no way to put a remote URL in a request to the loopback server.
-enum MediaPart { root, playlist, segment, init, key }
+enum MediaPart { root, playlist, segment, byteRange, init, key }
 
 typedef PlaylistLink =
     String Function(Uri remote, MediaPart part, {required bool encrypted});
@@ -119,6 +120,7 @@ PlaylistData rewriteSubscribedPlaylist(
   var master = false, media = false, ended = false, encrypted = false;
   var count = 0;
   MediaPart? next;
+  bool byteRange = false;
   String route(String value, MediaPart part) {
     if (value.isEmpty ||
         value.startsWith('#') ||
@@ -132,7 +134,10 @@ PlaylistData rewriteSubscribedPlaylist(
       remote,
       part,
       encrypted:
-          encrypted && (part == MediaPart.segment || part == MediaPart.init),
+          encrypted &&
+          (part == MediaPart.segment ||
+              part == MediaPart.byteRange ||
+              part == MediaPart.init),
     );
   }
 
@@ -147,7 +152,13 @@ PlaylistData rewriteSubscribedPlaylist(
     if (!line.startsWith('#')) {
       final type = next;
       if (type == null) throw _unsafe;
-      output.writeln(route(line, type));
+      output.writeln(
+        route(
+          line,
+          byteRange && type == MediaPart.segment ? MediaPart.byteRange : type,
+        ),
+      );
+      byteRange = false;
       next = null;
       count++;
       continue;
@@ -173,6 +184,7 @@ PlaylistData rewriteSubscribedPlaylist(
       continue;
     }
     if (_scalar.contains(tag)) {
+      if (tag == '#EXT-X-BYTERANGE') byteRange = true;
       if (!_scalarValue.hasMatch(value)) throw _bad;
       output.writeln('$tag:$value');
       continue;
@@ -234,6 +246,11 @@ PlaylistData rewriteSubscribedPlaylist(
       case '#EXT-X-RENDITION-REPORT':
         part = MediaPart.playlist;
     }
+    if (part == MediaPart.segment &&
+        (attrs.containsKey('BYTERANGE') ||
+            attrs.containsKey('BYTERANGE-START'))) {
+      part = MediaPart.byteRange;
+    }
     final uri = attrs['URI'];
     if (part != null) {
       if (uri == null ||
@@ -293,19 +310,64 @@ bool _hasImageHeader(Uint8List data) =>
     _startsWithBytes(data, const [0x42, 0x4d]) || // BMP
     (_startsWithBytes(data, const [0x52, 0x49, 0x46, 0x46]) &&
         _startsWithBytes(data, const [0x57, 0x45, 0x42, 0x50], 8)) || // WEBP
-    _startsWithBytes(data, const [0x00, 0x00, 0x01, 0x00]); // ICO
+    // A 256-byte ISO media box also starts with 00 00 01 00. An ICO's
+    // 16-bit image count cannot be a four-character ISO box type.
+    (_startsWithBytes(data, const [0x00, 0x00, 0x01, 0x00]) &&
+        data.length >= 6 &&
+        data[5] < 32); // ICO
+
+const _packet = 188;
+const _maxHeader = 16 * 1024;
+
+bool _hasPackets(Uint8List bytes, int at) =>
+    at + 3 * _packet <= bytes.length &&
+    bytes[at] == 0x47 &&
+    bytes[at + _packet] == 0x47 &&
+    bytes[at + 2 * _packet] == 0x47;
 
 /// Returns the byte offset of an MPEG-TS stream (0 for normal TS, >0 when
 /// preceded by a fake PNG/JPG/GIF/BMP/WEBP/ICO header). Returns null when the
 /// buffer is neither plain MPEG-TS nor a known image-disguised TS segment.
 int? findDisguisedMpegTsOffset(Uint8List data) {
-  if (data.length >= 376 && data[0] == 0x47 && data[188] == 0x47) return 0;
-  if (!_hasImageHeader(data)) return null;
-  final limit = data.length - 377;
+  // GIF also starts with G (0x47). Do not let bytes within the image
+  // masquerade as a plain TS header.
+  if (!_hasImageHeader(data)) return _hasPackets(data, 0) ? 0 : null;
+  final limit = (data.length - 3 * _packet).clamp(0, _maxHeader);
   for (var i = 1; i <= limit; i++) {
-    if (data[i] == 0x47 && data[i + 188] == 0x47 && data[i + 376] == 0x47) {
-      return i;
-    }
+    if (_hasPackets(data, i)) return i;
   }
   return null;
+}
+
+/// Inspect the same bounded prefix for playback and offline storage. Only
+/// image-prefixed clear segments need extra bytes. Keep the rest of the last
+/// socket chunk and let the caller stream the remainder with backpressure.
+Future<({Uint8List bytes, int removed})> readMediaPrefix(
+  StreamIterator<List<int>> cursor, {
+  required bool inspectTs,
+  Future<bool> Function()? next,
+}) async {
+  final advance = next ?? cursor.moveNext;
+  final head = BytesBuilder(copy: false);
+  Future<Uint8List> read(int limit) async {
+    while (head.length < limit && await advance()) {
+      head.add(cursor.current);
+    }
+    return head.takeBytes();
+  }
+
+  var data = await read(384);
+  if (!inspectTs || !_hasImageHeader(data)) return (bytes: data, removed: 0);
+  for (final cap in const [4096 + 3 * _packet, _maxHeader + 3 * _packet]) {
+    if (data.length < cap) {
+      head.add(data);
+      data = await read(cap);
+    }
+    final offset = findDisguisedMpegTsOffset(data);
+    if (offset != null) {
+      return (bytes: Uint8List.sublistView(data, offset), removed: offset);
+    }
+    if (data.length < cap) break;
+  }
+  throw _unsupported;
 }

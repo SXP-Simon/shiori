@@ -230,6 +230,11 @@ source.mp4
       expect(reply.headers.value('content-range'), 'bytes 64-79/1024');
       expect(reply.data, _mp4.sublist(64, 80));
       expect(hits.any((req) => req.headers.value('cookie') != null), isFalse);
+      for (final request in hits.skip(1)) {
+        expect(request.headers.value('referer'), isNull);
+        expect(request.headers.value('origin'), isNull);
+        expect(request.headers.value('user-agent'), 'Shiori');
+      }
       expect(issues, isEmpty);
     },
   );
@@ -535,6 +540,156 @@ ${++sequence}.ts
       expect(segment.data[0], 0x47);
       expect(segment.data[188], 0x47);
       expect(segment.data[376], 0x47);
+    },
+  );
+
+  test(
+    'split image prefixes produce consistent segment bytes and length',
+    () async {
+      final padding = Uint8List(4096)
+        ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+      final packet = Uint8List.fromList([...padding, ..._ts]);
+      handle = (request) async {
+        final out = request.response;
+        if (request.uri.path.endsWith('.m3u8')) {
+          out.write('#EXTM3U\n#EXTINF:1,\nframe.png\n#EXT-X-ENDLIST\n');
+          return;
+        }
+        final range = request.headers.value('range');
+        if (range == 'bytes=188-375') {
+          out.statusCode = 206;
+          out.headers.set('content-range', 'bytes 188-375/${packet.length}');
+          out.add(packet.sublist(188, 376));
+          return;
+        }
+        out.bufferOutput = false;
+        out.contentLength = packet.length;
+        if (request.method == 'HEAD') return;
+        out.add(padding);
+        await out.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        out.add(_ts);
+      };
+      final segment = _links(await fetch(await open('video.m3u8'))).single;
+      final reply = await fetch(segment);
+      expect(reply.status, 200);
+      expect(reply.headers.contentLength, _ts.length);
+      expect(reply.data, _ts);
+      final head = await fetch(segment, method: 'HEAD');
+      expect(head.headers.contentLength, anyOf(-1, _ts.length));
+      final next = await fetch(segment, range: 'bytes=188-375');
+      if (next.status == 206) {
+        expect(next.headers.value('content-range'), 'bytes 188-375/564');
+        expect(next.data, _ts.sublist(188, 376));
+      } else {
+        // An endpoint may send the complete resource instead of a byte range.
+        expect(next.status, 200);
+        expect(next.data, _ts);
+      }
+    },
+  );
+
+  test(
+    'never misclassifies a GIF header with a stray sync byte as plain TS',
+    () async {
+      final padding = Uint8List(500)
+        ..setAll(0, ascii.encode('GIF89a'))
+        ..[188] = 0x47;
+      handle = (request) {
+        final out = request.response;
+        if (request.uri.path.endsWith('.m3u8')) {
+          out.write('#EXTM3U\n#EXTINF:1,\npart.gif\n#EXT-X-ENDLIST\n');
+        } else {
+          out
+            ..add(padding)
+            ..add(_ts);
+        }
+      };
+      final segment = _links(await fetch(await open('video.m3u8'))).single;
+      final reply = await fetch(segment);
+      expect(reply.data, _ts);
+      expect(reply.headers.contentType?.mimeType, 'video/mp2t');
+    },
+  );
+
+  test(
+    'a malformed image cannot pass as a segment on three isolated bytes',
+    () async {
+      final poster = Uint8List(390)
+        ..setAll(0, const [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10])
+        ..[8] = 0x47
+        ..[196] = 0x47
+        ..[384] = 0x47;
+      handle = (request) {
+        final out = request.response;
+        if (request.uri.path.endsWith('.m3u8')) {
+          out.write('#EXTM3U\n#EXTINF:1,\npart.png\n#EXT-X-ENDLIST\n');
+        } else {
+          out.add(poster);
+        }
+      };
+      final segment = _links(await fetch(await open('video.m3u8'))).single;
+      expect((await fetch(segment)).status, 502);
+    },
+  );
+
+  test('ordinary segments start streaming before receiving 4 KiB', () async {
+    final resume = Completer<void>();
+    handle = (request) async {
+      final out = request.response;
+      if (request.uri.path.endsWith('.m3u8')) {
+        out.write('#EXTM3U\n#EXTINF:1,\npart.ts\n#EXT-X-ENDLIST\n');
+        return;
+      }
+      out.bufferOutput = false;
+      out.contentLength = 2 * _ts.length;
+      out.add(_ts);
+      await out.flush();
+      await resume.future;
+      out.add(_ts);
+    };
+    final segment = _links(await fetch(await open('video.m3u8'))).single;
+    final request = await client.getUrl(segment);
+    try {
+      final response = await request.close().timeout(
+        const Duration(seconds: 4),
+      );
+      expect(response.statusCode, 200);
+      expect(response.contentLength, 2 * _ts.length);
+      final bytes = <int>[];
+      await for (final chunk in response.timeout(const Duration(seconds: 4))) {
+        bytes.addAll(chunk);
+        if (!resume.isCompleted) resume.complete();
+      }
+      expect(bytes, [..._ts, ..._ts]);
+    } finally {
+      if (!resume.isCompleted) resume.complete();
+    }
+  });
+
+  test(
+    'clear byte-range playlists still request the exact upstream bytes',
+    () async {
+      handle = (request) {
+        final out = request.response;
+        if (request.uri.path.endsWith('.m3u8')) {
+          out.write(
+            '#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:188@188\n'
+            'part.ts\n#EXT-X-ENDLIST\n',
+          );
+        } else if (request.headers.value('range') == 'bytes=188-375') {
+          out.statusCode = 206;
+          out.headers.set('content-range', 'bytes 188-375/564');
+          out.add(_ts.sublist(188, 376));
+        } else {
+          out.statusCode = 400;
+        }
+      };
+      final segment = _links(await fetch(await open('video.m3u8'))).single;
+      final reply = await fetch(segment, range: 'bytes=188-375');
+      expect(reply.status, 206);
+      expect(reply.headers.value('content-range'), 'bytes 188-375/564');
+      expect(reply.data, _ts.sublist(188, 376));
     },
   );
 }

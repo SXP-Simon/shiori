@@ -23,7 +23,16 @@ typedef PlaybackLink =
 
 typedef _Reader = PublicSourceReader Function();
 typedef _Start = (String, Map<String, String>, SendPort, _Reader?);
-typedef _Target = ({Uri uri, MediaPart part, bool encrypted, int depth});
+typedef _Target = ({
+  Uri uri,
+  MediaPart part,
+  bool encrypted,
+  int depth,
+  bool offSite,
+});
+
+bool _inspectSegment(_Target target) =>
+    target.part == MediaPart.segment && !target.encrypted;
 
 const _blocked = SourceFailure(SourceIssue.blocked);
 const _invalid = SourceFailure(SourceIssue.invalid);
@@ -210,6 +219,7 @@ class _Gateway {
         part: MediaPart.root,
         encrypted: false,
         depth: 0,
+        offSite: false,
       )),
     );
   }
@@ -250,7 +260,7 @@ class _Gateway {
       MediaPart.key => 'key',
       MediaPart.playlist => 'm3u8',
       MediaPart.init => 'mp4',
-      MediaPart.segment when rawSuffix == 'bin' => 'ts',
+      MediaPart.segment || MediaPart.byteRange when rawSuffix == 'bin' => 'ts',
       _ => rawSuffix,
     };
     final token = Uint32List(4);
@@ -339,7 +349,7 @@ class _Gateway {
       // Bound the entire chain, including a peer trickling playlist bytes
       // just below the idle timeout. Never cap the duration of a movie.
       final deadline = _watch.elapsed + const Duration(seconds: 20);
-      final (uri, remote) = await _fetch(
+      final (uri, remote, offSite) = await _fetch(
         target,
         request.method,
         range,
@@ -350,6 +360,7 @@ class _Gateway {
         response,
         remote,
         uri,
+        offSite,
         request.method,
         range,
         deadline,
@@ -396,7 +407,7 @@ class _Gateway {
     return time < _idle ? time : _idle;
   }
 
-  Future<(Uri, HttpClientResponse)> _fetch(
+  Future<(Uri, HttpClientResponse, bool)> _fetch(
     _Target target,
     String method,
     String? range,
@@ -404,7 +415,7 @@ class _Gateway {
   ) async {
     var uri = target.uri;
     final seen = <Uri>{};
-    var offSite = false;
+    var offSite = target.offSite;
     for (var hops = 0; hops <= 3; hops++) {
       if (!seen.add(uri) ||
           (!_hosts.contains(uri.host) && _hosts.length >= 32)) {
@@ -423,7 +434,11 @@ class _Gateway {
           request.headers.set(e.key, e.value);
         }
       }
+      // A complete clear segment may lose a prefix. Offsets supplied by
+      // the player then no longer match the upstream resource. Serve these
+      // segments whole (200). Explicit HLS byte ranges must stay unchanged.
       if (range != null &&
+          !_inspectSegment(target) &&
           target.part != MediaPart.playlist &&
           target.part != MediaPart.key &&
           (target.part != MediaPart.root ||
@@ -439,7 +454,7 @@ class _Gateway {
         },
       );
       final code = response.statusCode;
-      if (code == 200 || code == 206) return (uri, response);
+      if (code == 200 || code == 206) return (uri, response, offSite);
       await response.listen(null).cancel();
       if (const {301, 302, 303, 307, 308}.contains(code)) {
         final location = response.headers.value('location');
@@ -465,6 +480,7 @@ class _Gateway {
     HttpResponse out,
     HttpClientResponse upstream,
     Uri uri,
+    bool offSite,
     String method,
     String? range,
     Duration deadline,
@@ -478,21 +494,22 @@ class _Gateway {
     }
 
     try {
-      final probeBytes = target.part == MediaPart.segment && !target.encrypted
-          ? 4096
-          : 384;
-      final head = BytesBuilder(copy: false);
-      while (head.length < probeBytes && await nextForProbe()) {
-        head.add(cursor.current);
-      }
-      final prefix = head.takeBytes();
+      final inspect = _inspectSegment(target);
+      final probe = await readMediaPrefix(
+        cursor,
+        inspectTs: inspect,
+        next: nextForProbe,
+      );
+      final prefix = probe.bytes;
       final raw =
           upstream.compressionState !=
           HttpClientResponseCompressionState.decompressed;
       final size = raw ? upstream.contentLength : -1;
       final contentRange = upstream.headers.value('content-range');
       final partial = upstream.statusCode == 206;
-      final offset = partial ? _rangeStart(contentRange, range, size) : 0;
+      final offset = partial
+          ? _rangeStart(contentRange, inspect ? null : range, size)
+          : 0;
       final playlist =
           target.part == MediaPart.playlist ||
           target.part == MediaPart.root &&
@@ -503,7 +520,14 @@ class _Gateway {
                   _isManifest(prefix));
       if (method == 'HEAD') {
         if (!playlist) {
-          _binaryHeaders(out, uri, upstream.statusCode, contentRange, size);
+          // HEAD has no body to inspect, so it cannot predict a stripped length.
+          _binaryHeaders(
+            out,
+            uri,
+            upstream.statusCode,
+            contentRange,
+            inspect ? -1 : size,
+          );
         }
         return;
       }
@@ -542,6 +566,7 @@ class _Gateway {
             part: part,
             encrypted: encrypted,
             depth: depth,
+            offSite: offSite,
           ));
         });
         if (!result.live) {
@@ -559,14 +584,9 @@ class _Gateway {
       }
       // Do not let a server disguise a playlist, HTML or a DASH manifest as
       // media. Nonzero byte ranges may begin inside a frame or fragment.
-      final disguisedTsOffset =
-          target.part == MediaPart.segment && !target.encrypted && offset == 0
-          ? findDisguisedMpegTsOffset(prefix)
-          : null;
       if (_isManifest(prefix) ||
           (offset == 0 &&
               !target.encrypted &&
-              disguisedTsOffset == null &&
               !_isMedia(prefix, root: target.part == MediaPart.root))) {
         throw const SourceFailure(SourceIssue.unsupported);
       }
@@ -574,24 +594,17 @@ class _Gateway {
         _opened = true;
         _rootIsFile = true;
       }
-      final Uint8List mediaPrefix;
-      if (disguisedTsOffset != null && disguisedTsOffset > 0) {
-        mediaPrefix = Uint8List.sublistView(prefix, disguisedTsOffset);
-        _binaryHeaders(
-          out,
-          uri,
-          200,
-          null,
-          -1,
-          contentTypeOverride: 'video/mp2t',
-        );
-      } else {
-        mediaPrefix = prefix;
-        _binaryHeaders(out, uri, upstream.statusCode, contentRange, size);
-      }
+      _binaryHeaders(
+        out,
+        uri,
+        upstream.statusCode,
+        contentRange,
+        size < 0 ? -1 : size - probe.removed,
+        contentTypeOverride: probe.removed > 0 ? 'video/mp2t' : null,
+      );
       out.bufferOutput = false;
-      out.add(mediaPrefix);
-      var pending = mediaPrefix.length;
+      out.add(prefix);
+      var pending = prefix.length;
       while (await cursor.moveNext()) {
         if (_closed) return;
         out.add(cursor.current);

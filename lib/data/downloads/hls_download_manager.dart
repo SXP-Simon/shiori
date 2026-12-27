@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -15,7 +14,6 @@ import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
-import 'package:shiori/services/player/subscribed_playlist.dart';
 
 /// Pure Dart HLS offline cache & download manager.
 ///
@@ -705,6 +703,7 @@ class HlsDownloadManager extends ChangeNotifier {
           for (final url in urls) {
             if (token.isCancelled) break;
             final ParsedHlsMediaPlaylist parsed;
+            final Map<String, String> mediaHeaders;
             try {
               final resolved = await _fetchMediaPlaylist(
                 url,
@@ -712,6 +711,7 @@ class HlsDownloadManager extends ChangeNotifier {
                 headers: source.headers,
                 cancelToken: token,
               );
+              mediaHeaders = resolved.headers;
               parsed = parseHlsMediaPlaylist(
                 resolved.body,
                 Uri.parse(resolved.playlistUrl),
@@ -737,6 +737,7 @@ class HlsDownloadManager extends ChangeNotifier {
                 update,
                 token,
                 sourceId: sourceId,
+                headers: mediaHeaders,
                 subscriptionClient: client,
               );
               if (token.isCancelled) break;
@@ -795,6 +796,7 @@ class HlsDownloadManager extends ChangeNotifier {
     void Function(DownloadTaskRecord) update,
     CancelToken cancelToken, {
     required String? sourceId,
+    required Map<String, String> headers,
     required Dio? subscriptionClient,
   }) async {
     final root = await _resolveStorageRoot();
@@ -823,7 +825,6 @@ class HlsDownloadManager extends ChangeNotifier {
     await taskDir.create(recursive: true);
     if (cancelToken.isCancelled) return;
 
-    final headers = chosenSource.headers;
     var totalBytes = 0;
 
     // 1. Download auxiliary assets (encryption keys & init maps)
@@ -858,6 +859,7 @@ class HlsDownloadManager extends ChangeNotifier {
           size = await _downloadFile(
             seg.remoteUrl,
             dest,
+            inspectTs: !seg.encrypted,
             mediaClient: subscriptionClient,
             headers: headers,
             cancelToken: cancelToken,
@@ -936,7 +938,8 @@ class HlsDownloadManager extends ChangeNotifier {
     update(current);
   }
 
-  Future<({String playlistUrl, String body})> _fetchMediaPlaylist(
+  Future<({String playlistUrl, String body, Map<String, String> headers})>
+  _fetchMediaPlaylist(
     String url, {
     required Map<String, String> headers,
     required CancelToken cancelToken,
@@ -969,6 +972,7 @@ class HlsDownloadManager extends ChangeNotifier {
       );
       body = res.body;
       base = res.uri;
+      headers = res.headers;
     }
     if (!body.contains('#EXTM3U')) {
       throw StateError('Invalid HLS playlist');
@@ -988,7 +992,7 @@ class HlsDownloadManager extends ChangeNotifier {
         );
       }
     }
-    return (playlistUrl: base.toString(), body: body);
+    return (playlistUrl: base.toString(), body: body, headers: headers);
   }
 
   Future<int> _downloadFile(
@@ -996,6 +1000,7 @@ class HlsDownloadManager extends ChangeNotifier {
     String savePath, {
     Dio? mediaClient,
     bool isKey = false,
+    bool inspectTs = false,
     required Map<String, String> headers,
     required CancelToken cancelToken,
   }) async {
@@ -1014,58 +1019,27 @@ class HlsDownloadManager extends ChangeNotifier {
           await File(savePath).writeAsBytes(data);
           return data.length;
         }
-        var effectiveHeaders = Map<String, String>.of(headers);
-        Future<Response<dynamic>> download(String target) =>
-            (mediaClient ?? _dio).download(
-              target,
-              savePath,
-              // Cleanup belongs to the manager. A late cancellation callback
-              // must not unlink a new attempt's segment at the same path.
-              deleteOnError: false,
-              cancelToken: cancelToken,
-              options: Options(headers: effectiveHeaders),
-            );
-        final response = mediaClient == null
-            ? await download(url)
-            : (await SubscriptionDownload.sameOrigin(
-                url,
-                download,
-                allowCrossOrigin: true,
-                onCrossOrigin: () {
-                  effectiveHeaders = {
-                    for (final e in effectiveHeaders.entries)
-                      if (e.key.toLowerCase() == 'user-agent') e.key: e.value,
-                  };
-                },
-              )).response;
-        // One asynchronous stat per segment. Missing files must be retried.
-        var size = await File(savePath).length();
         if (mediaClient != null) {
-          final type =
-              response.headers.value('content-type')?.toLowerCase() ?? '';
-          if (size == 0 ||
-              type.contains('text/html') ||
-              type.contains('application/json')) {
-            throw const SourceFailure(SourceIssue.invalid);
-          }
-          if (!isKey && savePath.toLowerCase().endsWith('.ts') && size > 376) {
-            final file = File(savePath);
-            final probe = await file
-                .openRead(0, 4096)
-                .fold<BytesBuilder>(
-                  BytesBuilder(copy: false),
-                  (b, chunk) => b..add(chunk),
-                );
-            final tsOffset = findDisguisedMpegTsOffset(probe.takeBytes());
-            if (tsOffset != null && tsOffset > 0) {
-              final allBytes = await file.readAsBytes();
-              final stripped = Uint8List.sublistView(allBytes, tsOffset);
-              await file.writeAsBytes(stripped, flush: false);
-              size = stripped.length;
-            }
-          }
+          return await SubscriptionDownload.mediaFile(
+            mediaClient,
+            url,
+            savePath,
+            headers,
+            cancelToken,
+            inspectTs: inspectTs,
+          );
         }
-        return size;
+        await _dio.download(
+          url,
+          savePath,
+          // Cleanup belongs to the manager. A late cancellation callback
+          // must not unlink a new attempt's segment at the same path.
+          deleteOnError: false,
+          cancelToken: cancelToken,
+          options: Options(headers: headers),
+        );
+        // Missing files must be retried.
+        return await File(savePath).length();
       } catch (e) {
         lastError = e;
         if (cancelToken.isCancelled || attempt == 2 || e is SourceFailure) {
@@ -1092,10 +1066,15 @@ class HlsDownloadManager extends ChangeNotifier {
 }
 
 class HlsFileRef {
-  const HlsFileRef({required this.remoteUrl, required this.localName});
+  const HlsFileRef({
+    required this.remoteUrl,
+    required this.localName,
+    this.encrypted = false,
+  });
 
   final String remoteUrl;
   final String localName;
+  final bool encrypted;
 }
 
 class ParsedHlsMediaPlaylist {
@@ -1148,6 +1127,7 @@ ParsedHlsMediaPlaylist parseHlsMediaPlaylist(String body, Uri baseUri) {
   final segments = <HlsFileRef>[];
   final auxFiles = <HlsFileRef>[];
   final auxByUrl = <String, String>{};
+  var encrypted = false;
   final uriAttrRe = RegExp(r'URI="([^"]+)"');
 
   for (final rawLine in lines) {
@@ -1160,6 +1140,9 @@ ParsedHlsMediaPlaylist parseHlsMediaPlaylist(String body, Uri baseUri) {
     if (trimmed.startsWith('#EXT-X-KEY:') ||
         trimmed.startsWith('#EXT-X-MAP:')) {
       final match = uriAttrRe.firstMatch(trimmed);
+      // The subscription parser requires a URI on AES-128 and forbids
+      // one on METHOD=NONE. An init map does not change the active key.
+      if (trimmed.startsWith('#EXT-X-KEY:')) encrypted = match != null;
       if (match != null) {
         final rawUri = match.group(1)!;
         final absUrl = baseUri.resolve(rawUri).toString();
@@ -1195,7 +1178,9 @@ ParsedHlsMediaPlaylist parseHlsMediaPlaylist(String body, Uri baseUri) {
         ? '.mp4'
         : '.ts';
     final localName = 'seg_${idx.toString().padLeft(5, '0')}$ext';
-    segments.add(HlsFileRef(remoteUrl: absUrl, localName: localName));
+    segments.add(
+      HlsFileRef(remoteUrl: absUrl, localName: localName, encrypted: encrypted),
+    );
     rewritten.add(localName);
   }
 
