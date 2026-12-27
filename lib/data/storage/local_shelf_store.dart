@@ -127,16 +127,31 @@ class LocalShelfStore {
     final values =
         _read<List>(_kNetwork)?.whereType<String>().toList() ??
         const <String>[];
-    network.configure(values.firstOrNull ?? '', {
-      for (final service in NetworkService.values)
-        if (values.skip(1).contains(service.name)) service,
-    });
+    final settings = values.skip(1);
+    network.configure(
+      values.firstOrNull ?? '',
+      {
+        for (final service in NetworkService.values)
+          if (settings.contains(service.name)) service,
+      },
+      bangumiConnection: BangumiConnection.values.firstWhere(
+        (mode) => settings.contains('bangumi:${mode.name}'),
+        orElse: () => BangumiConnection.auto,
+      ),
+    );
   }
 
-  Future<void> saveNetwork(String address, Set<NetworkService> services) async {
+  Future<void> saveNetwork(
+    String address,
+    Set<NetworkService> services, {
+    BangumiConnection bangumiConnection = BangumiConnection.auto,
+  }) async {
     if (!await _store.setStringList(_kNetwork, [
       address,
       for (final service in services) service.name,
+      // Older builds ignore unknown service names. Keep this single write
+      // atomic even when no proxy address is configured.
+      'bangumi:${bangumiConnection.name}',
     ])) {
       throw LocalizedStateError(
         '无法保存连接设置',

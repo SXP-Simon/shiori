@@ -425,6 +425,7 @@ class ConnectionSettings extends StatefulWidget {
 }
 
 class _ConnectionSettingsState extends State<ConnectionSettings> {
+  late BangumiConnection _mode = widget.controller.network.bangumiConnection;
   late final _address = TextEditingController(
     text: widget.controller.network.address,
   );
@@ -462,15 +463,17 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       _failed = false;
     });
     try {
-      await widget.controller.setNetwork(_address.text, _selected);
+      await widget.controller.setNetwork(
+        _address.text,
+        _selected,
+        bangumiConnection: _mode,
+      );
       if (!mounted) return;
       _address.text = widget.controller.network.address;
       _changed = false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            context.tr('已保存，重新加载后生效', 'Saved. Reload to use this connection.'),
-          ),
+          content: Text(context.tr('连接设置已保存', 'Connection settings saved.')),
         ),
       );
     } catch (_) {
@@ -511,11 +514,48 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     });
   }
 
+  String _modeName(BangumiConnection mode) => switch (mode) {
+    BangumiConnection.auto => context.tr('自动', 'Auto'),
+    BangumiConnection.direct => context.tr('直连', 'Direct'),
+    BangumiConnection.ech => 'ECH',
+  };
+
+  String _description() => switch (_mode) {
+    BangumiConnection.auto => context.tr(
+      '优先直连，连接失败或响应过慢时尝试 ECH 加密握手。',
+      'Try direct first. If it fails or is slow, try ECH.',
+    ),
+    BangumiConnection.direct => context.tr(
+      '使用普通 HTTPS 连接，不尝试 ECH。',
+      'Use standard HTTPS without ECH.',
+    ),
+    BangumiConnection.ech => context.tr(
+      '只用 ECH 加密握手。网络不支持时，连接会失败。',
+      'Connect only if ECH encrypts the handshake.',
+    ),
+  };
+
+  String? _route(WatchProbe probe, WatchNetwork network) {
+    final proxy = context.tr('代理', 'Proxy');
+    if (network.service(probe.uri) != NetworkService.bangumi) {
+      return network.routed(probe.uri) ? proxy : context.tr('默认', 'Default');
+    }
+    final result = _results[probe];
+    if (result == null) {
+      return network.routed(probe.uri)
+          ? proxy
+          : _modeName(network.bangumiConnection);
+    }
+    if (result.route case final route?) return _modeName(route);
+    // A failure before any HTTP response may not have selected a route.
+    return result.status != null ? proxy : null;
+  }
+
   String _label(ProbeResult v) {
     final status = switch (v.state) {
       ProbeState.reachable => context.tr('可用', 'Available'),
       ProbeState.timeout => context.tr('连接超时', 'Timed out'),
-      ProbeState.tls => context.tr('证书验证失败', 'TLS failed'),
+      ProbeState.tls => context.tr('TLS 连接失败', 'TLS failed'),
       ProbeState.blocked => context.tr('访问受限或需要验证', 'Access restricted'),
       ProbeState.limited => context.tr('请求过于频繁', 'Rate limited'),
       ProbeState.invalid => context.tr('响应格式异常', 'Unexpected response'),
@@ -539,6 +579,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
         ? const [
             WatchProbe.bangumi,
             WatchProbe.recommendations,
+            WatchProbe.bangumiCover,
             WatchProbe.animekoSubs,
             WatchProbe.kazumiRules,
             WatchProbe.aniList,
@@ -549,6 +590,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             WatchProbe.aniList,
             WatchProbe.bangumi,
             WatchProbe.recommendations,
+            WatchProbe.bangumiCover,
             WatchProbe.animekoSubs,
             WatchProbe.kazumiRules,
           ];
@@ -556,6 +598,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       final name = switch (p) {
         WatchProbe.bangumi => context.tr('Bangumi API', 'Bangumi API'),
         WatchProbe.recommendations => context.tr('推荐索引', 'Recommendations'),
+        WatchProbe.bangumiCover => context.tr('番剧封面', 'Covers'),
         WatchProbe.animekoSubs => context.tr('Animeko 订阅目录', 'Animeko catalog'),
         WatchProbe.kazumiRules => context.tr('Kazumi 规则目录', 'Kazumi catalog'),
         WatchProbe.aniList => 'AniList',
@@ -566,11 +609,21 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
 
     // A trial must never reconfigure the active account or player transports.
     final network = _changed && checkable
-        ? (WatchNetwork()..configure(parsed!, _selected))
+        ? (WatchNetwork()
+            ..configure(parsed!, _selected, bangumiConnection: _mode))
         : widget.controller.network;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('连接与诊断', 'Connections'))),
+      appBar: AppBar(
+        title: Text(context.tr('连接与诊断', 'Connections')),
+        actions: [
+          if (_changed)
+            TextButton(
+              onPressed: ready && checkable ? _save : null,
+              child: Text(context.tr('保存', 'Save')),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -579,6 +632,43 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
               controller: _scroll,
               padding: const EdgeInsets.all(18),
               children: [
+                PrismSectionHeader(
+                  title: context.tr('Bangumi 连接', 'Bangumi connection'),
+                  icon: Icons.lock_outline_rounded,
+                  trailing: IgnorePointer(
+                    ignoring: !ready,
+                    child: PrismSegmentedPill<BangumiConnection>(
+                      options: [
+                        for (final mode in BangumiConnection.values)
+                          PillOption(value: mode, label: _modeName(mode)),
+                      ],
+                      selected: _mode,
+                      onChanged: (mode) {
+                        if (!ready) return;
+                        _mode = mode;
+                        _edit();
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(_description()),
+                const SizedBox(height: 6),
+                Text(
+                  [
+                    context.tr(
+                      '手动代理和环境代理优先。始终验证 HTTPS 证书。',
+                      'Manual and environment proxies take priority. TLS checks stay on.',
+                    ),
+                    if (_mode != BangumiConnection.direct)
+                      context.tr(
+                        'ECH 仅向阿里公共 DNS 查询 Cloudflare 的公开握手配置。账号数据只发送给 Bangumi。',
+                        'ECH gets only public Cloudflare settings from AliDNS. Only Bangumi receives account data.',
+                      ),
+                  ].join(' '),
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 18),
                 PrismGroupedCard(
                   header: PrismSectionHeader(
                     title: _changed && checkable
@@ -592,9 +682,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                         keepTrailingInline: true,
                         title: probeTitle(p),
                         subtitle: [
-                          network.routed(p.uri)
-                              ? context.tr('代理', 'Proxy')
-                              : context.tr('默认', 'Default'),
+                          ?_route(p, network),
                           if (_results[p] case final r?) _label(r),
                         ].join(' · '),
                         onTap: checkable && !_pending.contains(p)
@@ -616,6 +704,19 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                       ),
                   ],
                 ),
+                if (_results[WatchProbe.kazumiRules] case final result?
+                    when result.state != ProbeState.reachable)
+                  TextButton.icon(
+                    onPressed: () => openSources(context, widget.controller),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    iconAlignment: IconAlignment.end,
+                    label: Text(
+                      context.tr(
+                        '已安装的 Kazumi 规则仍可使用。可在「播放源」选择「通过 jsDelivr 浏览」。',
+                        'Installed Kazumi rules still work. Open Playback sources and choose “Browse via jsDelivr”.',
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 Text(
                   context.tr(
@@ -642,8 +743,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 const SizedBox(height: 10),
                 Text(
                   context.tr(
-                    '只填写你信任的代理。保留 HTTPS 证书检查，代理能看到连接的域名。留空恢复默认网络。',
-                    'Use a trusted proxy. HTTPS certificate checks remain on. The proxy can see destination domains. Clear the field to restore defaults.',
+                    '只填写你信任的代理。代理能看到连接的域名。留空可停用手动代理。',
+                    'Use a trusted proxy. It can see destination domains. Clear the field to disable the manual proxy.',
                   ),
                 ),
                 const SizedBox(height: 14),

@@ -7,6 +7,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
 import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
+import 'package:shiori/services/bangumi_transport.dart';
+
+export 'package:shiori/services/bangumi_transport.dart' show BangumiConnection;
 
 enum NetworkService { bangumi, aniList, nineAnime }
 
@@ -47,9 +50,39 @@ class WatchNetwork extends HttpOverrides {
     return '$host:$port';
   }
 
-  void configure(String address, Set<NetworkService> services) {
+  BangumiConnection _bangumiConnection = BangumiConnection.auto;
+  BangumiConnection get bangumiConnection => _bangumiConnection;
+  BangumiTransport? _transport;
+
+  BangumiTransport _createTransport() => BangumiTransport(
+    mode: bangumiConnection,
+    proxyFor: (uri) => findProxyFromEnvironment(uri, null),
+  );
+
+  BangumiTransport get bangumi => _transport ??= _createTransport();
+
+  bool configure(
+    String address,
+    Set<NetworkService> services, {
+    BangumiConnection bangumiConnection = BangumiConnection.auto,
+  }) {
+    final previous = _bangumiProxy;
     _address = parse(address) ?? '';
     _services = _address.isEmpty ? const {} : Set.unmodifiable(services);
+    if (_bangumiConnection != bangumiConnection || _bangumiProxy != previous) {
+      _bangumiConnection = bangumiConnection;
+      dispose();
+      return true;
+    }
+    return false;
+  }
+
+  String? get _bangumiProxy =>
+      _services.contains(NetworkService.bangumi) ? address : null;
+
+  void dispose() {
+    _transport?.close();
+    _transport = null;
   }
 
   static const Set<String> _knownNineAnimeHosts = {
@@ -134,13 +167,19 @@ enum ProbeState {
   unavailable,
 }
 
-typedef ProbeResult = ({ProbeState state, int elapsed, int? status});
+typedef ProbeResult = ({
+  ProbeState state,
+  int elapsed,
+  int? status,
+  BangumiConnection? route,
+});
 
 /// Explicit, anonymous diagnostics. This never uses an account's Dio instance
 /// and never follows a redirect to a sign-in or challenge page.
 enum WatchProbe {
   bangumi('https://api.bgm.tv/v0/subjects/262897'),
   recommendations('https://next.bgm.tv/p1/subjects/262897/recs?limit=1'),
+  bangumiCover('https://lain.bgm.tv/r/100/pic/cover/l/0f/50/262897_d3555.jpg'),
   animekoSubs('https://sub.creamycake.org/v1/css1.json'),
   kazumiRules(
     'https://raw.githubusercontent.com/Predidit/KazumiRules/main/index.json',
@@ -177,7 +216,7 @@ enum WatchProbe {
               obj['mediaSources'] is List &&
               (obj['mediaSources'] as List).isNotEmpty,
         WatchProbe.kazumiRules => obj is List && obj.isNotEmpty,
-        WatchProbe.nineAnime => false,
+        WatchProbe.nineAnime || WatchProbe.bangumiCover => false,
       };
       return valid ? ProbeState.reachable : ProbeState.invalid;
     } catch (_) {
@@ -192,22 +231,46 @@ enum WatchProbe {
       ..connectionTimeout = timeout
       ..findProxy = (url) => network.findProxyFromEnvironment(url, null);
     int? status;
+    BangumiConnection? route;
+    BangumiTransport? transport;
     Future<ProbeState> read() async {
-      final request = await client.openUrl(
-        this == WatchProbe.aniList ? 'POST' : 'GET',
-        uri,
-      );
-      request.followRedirects = false;
       var version = 'dev';
       try {
         version = (await PackageInfo.fromPlatform()).version;
       } catch (_) {
         /* Test host. */
       }
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        'SXP-Simon/shiori/$version (${Platform.operatingSystem}) (https://github.com/SXP-Simon/shiori)',
+      final agent =
+          'SXP-Simon/shiori/$version (${Platform.operatingSystem}) (https://github.com/SXP-Simon/shiori)';
+      if (BangumiTransport.supports(uri)) {
+        // A diagnostic must neither inherit a bearer nor change the route
+        // remembered by the active session.
+        transport = network._createTransport();
+        final result = await transport!.request(
+          uri,
+          headers: {'User-Agent': agent},
+          timeout: timeout,
+          maxBytes: 384 * 1024,
+        );
+        route = result.route;
+        status = result.status;
+        final bytes = result.bytes;
+        if (this == WatchProbe.bangumiCover && status == 200) {
+          return bytes.length > 100 && bytes[0] == 0xff && bytes[1] == 0xd8
+              ? ProbeState.reachable
+              : ProbeState.invalid;
+        }
+        return classify(
+          result.status,
+          utf8.decode(bytes, allowMalformed: true),
+        );
+      }
+      final request = await client.openUrl(
+        this == WatchProbe.aniList ? 'POST' : 'GET',
+        uri,
       );
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.userAgentHeader, agent);
       if (this == WatchProbe.aniList) {
         request.headers.contentType = ContentType.json;
         request.write(
@@ -241,7 +304,13 @@ enum WatchProbe {
       state = ProbeState.unavailable;
     } finally {
       client.close(force: true);
+      transport?.close();
     }
-    return (state: state, elapsed: clock.elapsedMilliseconds, status: status);
+    return (
+      state: state,
+      elapsed: clock.elapsedMilliseconds,
+      status: status,
+      route: route,
+    );
   }
 }

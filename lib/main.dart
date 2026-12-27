@@ -8,7 +8,9 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/services/bangumi_licenses.dart';
 import 'package:shiori/services/watch_network.dart';
+import 'package:shiori/ui/bangumi/network_image.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
@@ -19,6 +21,7 @@ void main(List<String> arguments) {
   final network = WatchNetwork();
   HttpOverrides.global = network;
   WidgetsFlutterBinding.ensureInitialized();
+  registerBangumiLicenses();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 << 20;
   unawaited(_configureSystemBars());
   final link = arguments
@@ -220,7 +223,10 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           builder: (context, child) {
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: nouveauSystemBars(Theme.of(context).brightness),
-              child: child!,
+              child: NouveauNetworkImageScope(
+                resolve: controller.network.bangumi.resolveImage,
+                child: child!,
+              ),
             );
           },
           routes: {'/': home},

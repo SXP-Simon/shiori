@@ -369,6 +369,42 @@ void main() {
   );
 
   test(
+    'Older proxy settings default to Auto and a route survives clearing the proxy',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_network_v1': ['localhost:3128', 'aniList', 'bangumi'],
+      });
+      final api = _Bgm(), english = _Nine();
+      final app = AppController(
+        client: english,
+        bangumi: BangumiSession(client: api),
+      );
+      addTearDown(app.dispose);
+      await app.bootstrap(fetchRemote: false);
+      expect(app.network.bangumiConnection, BangumiConnection.auto);
+      expect(app.network.address, 'localhost:3128');
+      expect(app.network.services, {
+        NetworkService.aniList,
+        NetworkService.bangumi,
+      });
+      await app.setNetwork('', {}, bangumiConnection: BangumiConnection.ech);
+      final restored = WatchNetwork();
+      app.store.restoreNetwork(restored);
+      expect(restored.address, isEmpty);
+      expect(restored.services, isEmpty);
+      expect(restored.bangumiConnection, BangumiConnection.ech);
+
+      // Editing a proxy alone must not reset the chosen Bangumi connection.
+      await app.setNetwork('localhost:3128', {NetworkService.nineAnime});
+      app.store.restoreNetwork(restored);
+      expect(restored.bangumiConnection, BangumiConnection.ech);
+      expect(restored.services, {NetworkService.nineAnime});
+      expect(api.calls, 0);
+      expect(english.hits, 0);
+    },
+  );
+
+  test(
     'configured proxy only applies to selected first-party HTTPS hosts and uses CONNECT',
     () async {
       final policy = WatchNetwork();

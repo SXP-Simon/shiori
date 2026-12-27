@@ -51,8 +51,12 @@ class AppController extends ChangeNotifier {
        _ownsDownloads = downloads == null,
        sources = sources ?? SourceLibrary(),
        network = network ?? WatchNetwork(),
-       bangumi = bangumi ?? BangumiSession(),
        anilist = anilist ?? AniListClient() {
+    this.bangumi =
+        bangumi ??
+        BangumiSession(
+          client: BangumiClient(transport: () => this.network.bangumi),
+        );
     this.resolver =
         resolver ??
         StreamResolver.forPlayback(
@@ -81,7 +85,7 @@ class AppController extends ChangeNotifier {
   final XPathRuleEngine ruleEngine;
   final LocalShelfStore store;
   final AniListClient anilist;
-  final BangumiSession bangumi;
+  late final BangumiSession bangumi;
   final SourceLibrary sources;
   final WatchNetwork network;
   late final BangumiCatalog catalog;
@@ -183,6 +187,7 @@ class AppController extends ChangeNotifier {
     sources.dispose();
     catalog.dispose();
     bangumi.dispose();
+    network.dispose();
     updates.dispose();
     _accountRequest++;
     aniListSession.dispose();
@@ -393,7 +398,11 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> setNetwork(String address, Set<NetworkService> services) async {
+  Future<void> setNetwork(
+    String address,
+    Set<NetworkService> services, {
+    BangumiConnection? bangumiConnection,
+  }) async {
     final parsed = WatchNetwork.parse(address);
     if (parsed == null) {
       throw LocalizedArgumentError(
@@ -401,10 +410,26 @@ class AppController extends ChangeNotifier {
         'Check the proxy host and port.',
       );
     }
-    await store.saveNetwork(parsed, services);
+    final mode = bangumiConnection ?? network.bangumiConnection;
+    final selected = Set<NetworkService>.unmodifiable(services);
+    await store.saveNetwork(parsed, selected, bangumiConnection: mode);
     if (_disposed) return;
-    network.configure(parsed, services);
+    final changed = network.configure(
+      parsed,
+      selected,
+      bangumiConnection: mode,
+    );
     notifyListeners();
+    if (changed && isMainland) {
+      Future<void> reloadCatalog() async {
+        // refresh() joins a pending request. Retry once it has released the
+        // previous route, without blocking Save or restarting the player.
+        if (catalog.loading) await catalog.refresh();
+        if (!_disposed && isMainland) await catalog.refresh();
+      }
+
+      unawaited(reloadCatalog());
+    }
   }
 
   int? bangumiSubjectFor(String slug) =>

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/services/bangumi_transport.dart';
 import 'package:shiori/services/bangumi_transport_error.dart';
 
 export 'bangumi_models.dart';
@@ -111,7 +112,7 @@ String? _userAgent;
 /// cached covers, searches and shared links never depend on account state.
 /// next.bgm.tv provides additional public web views and is always anonymous.
 class BangumiClient {
-  BangumiClient({Dio? dio})
+  BangumiClient({Dio? dio, BangumiTransport Function()? transport})
     : _ownsDio = dio == null,
       _dio =
           dio ??
@@ -121,7 +122,9 @@ class BangumiClient {
               sendTimeout: const Duration(seconds: 15),
               receiveTimeout: const Duration(seconds: 18),
             ),
-          );
+          ) {
+    if (transport != null) _dio.httpClientAdapter = BangumiAdapter(transport);
+  }
 
   final Dio _dio;
   final bool _ownsDio;

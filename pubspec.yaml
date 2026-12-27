@@ -1,7 +1,7 @@
 name: shiori
 description: Shiori (栞) — Local-first anime watching and tracking with Bangumi and AniList.
 publish_to: 'none'
-version: 0.0.6-pre.3+11
+version: 0.0.6+12
 
 environment:
   sdk: ^3.10.0
@@ -13,6 +13,7 @@ dependencies:
     sdk: flutter
   crypto: ^3.0.6
   dio: ^5.7.0
+  ech_http: 0.2.4
   # Use the official file_selector implementations where they return paths.
   # Android streams the selected document with a byte limit before Dart.
   file_selector_platform_interface: ^2.7.0
@@ -21,6 +22,7 @@ dependencies:
   file_selector_macos: ^0.9.5
   file_selector_windows: ^0.9.3
   html: ^0.15.5
+  http: ^1.7.0
   intl: ^0.20.2
   markdown: ^7.3.1
   package_info_plus: ^10.2.2
@@ -45,7 +47,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: e76d0e1accecce2d4d3bdd4fd26f4414abd6b2b1
+      ref: 7724aedb0f35397e2bb56e3fcfa5400cf82839f4
 
 dev_dependencies:
   flutter_test:
@@ -62,6 +64,7 @@ flutter:
   assets:
     - assets/rules/9anime_ms.json
     - assets/catalog/bangumi.tsv.gz
+    - assets/licenses/ech_http/
   fonts:
     - family: ShioriIcons
       fonts:

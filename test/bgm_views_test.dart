@@ -137,9 +137,11 @@ class _Api extends BangumiClient {
   BangumiError? recommendationError;
   List<BangumiSubject> Function(List<String>)? filtered;
   Completer<void>? delay;
+  Completer<void>? calendarDelay;
   @override
   Future<BangumiWeek> calendar() async {
     calls.add('calendar');
+    if (calendarDelay case final wait?) await wait.future;
     if (fail) throw StateError('offline');
     return {
       for (int i = 1; i <= 7; i++) i: [_sample, ..._more.take(4)],
@@ -413,6 +415,16 @@ Future<void> _tap(WidgetTester t, Finder find) async {
 }
 
 void main() {
+  setUpAll(
+    () => PackageInfo.setMockInitialValues(
+      appName: 'Shiori',
+      packageName: 'io.shiori.nouveau.shiori',
+      version: '0.0.6',
+      buildNumber: '9',
+      buildSignature: '',
+    ),
+  );
+
   const cover = 'https://lain.bgm.tv/pic/cover/l/13/c5/400602_ZI8Y9.jpg';
   test('Only original public Bangumi covers get a width variant', () {
     for (final (width, target) in [
@@ -909,6 +921,12 @@ void main() {
     (t) async {
       final f = _Fixture();
       await f.setup(t, size: const Size(312, 720));
+      // Keep the simulated one-second failure on the mocked HTTP client.
+      f.app.network.configure(
+        '',
+        {},
+        bangumiConnection: BangumiConnection.direct,
+      );
       for (final dark in [false, true]) {
         await t.pumpWidget(
           f.host(ConnectionSettings(controller: f.app), dark: dark, scale: 1.3),
@@ -954,19 +972,25 @@ void main() {
     await _frames(t);
     expect(find.text('Test without saving'), findsOneWidget);
     expect(find.text('Testing unsaved settings'), findsOneWidget);
-    PackageInfo.setMockInitialValues(
-      appName: 'Shiori',
-      packageName: 'io.shiori.nouveau.shiori',
-      version: '0.0.6',
-      buildNumber: '9',
-      buildSignature: '',
-    );
     await _tap(t, find.text('Test without saving'));
     // Flutter's test HTTP client rejects every request. No saved proxy or
     // credential should change when a user tries a draft, even on failure.
     await _frames(t);
-    expect(find.textContaining('Proxy · Unavailable'), findsNWidgets(2));
-    expect(find.textContaining('Default · Unavailable'), findsNWidgets(4));
+    for (final title in [
+      'AniList · graphql.anilist.co',
+      '9anime · 9anime.ms',
+    ]) {
+      final row = find.widgetWithText(PrismListRow, title);
+      expect(
+        t.widget<PrismListRow>(row).subtitle,
+        startsWith('Proxy · Unavailable'),
+      );
+    }
+    expect(
+      find.textContaining('Unavailable'),
+      findsNWidgets(WatchProbe.values.length),
+    );
+    expect(find.textContaining('Browse via jsDelivr'), findsOneWidget);
     expect(app.network.address, isEmpty);
     await _tap(t, find.text('AniList'));
     await _tap(t, find.text('9anime, native playback and downloads'));
@@ -984,6 +1008,72 @@ void main() {
     expect(app.network.address, isEmpty);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'Bangumi connection drafts are separate from the active session',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(390, 920));
+      final app = f.app;
+      f.api.calls.clear();
+      await t.pumpWidget(f.host(ConnectionSettings(controller: app)));
+      await _frames(t);
+      final modes = find.byType(PrismSegmentedPill<BangumiConnection>);
+      Finder option(String label) =>
+          find.descendant(of: modes, matching: find.text(label));
+      final cover = find.widgetWithText(PrismListRow, 'Covers · lain.bgm.tv');
+      await _tap(t, option('Direct'));
+      expect(t.widget<PrismListRow>(cover).subtitle, 'Direct');
+      await t.tap(cover);
+      await _frames(t);
+      expect(app.network.bangumiConnection, BangumiConnection.auto);
+      expect(f.api.calls, isEmpty);
+      await _tap(t, option('ECH'));
+      expect(t.widget<PrismListRow>(cover).subtitle, 'ECH');
+      expect(find.textContaining('AliDNS'), findsOneWidget);
+      await _tap(t, find.text('Save'));
+      expect(app.network.bangumiConnection, BangumiConnection.ech);
+      expect(f.api.calls, ['calendar', 'trending']);
+      await t.pumpWidget(
+        f.host(ConnectionSettings(controller: app), zh: true, dark: true),
+      );
+      await _frames(t);
+      expect(
+        t.widget<PrismSegmentedPill<BangumiConnection>>(modes).selected,
+        BangumiConnection.ech,
+      );
+      expect(find.textContaining('阿里公共 DNS'), findsOneWidget);
+      await _tap(t, option('直连'));
+      await _tap(t, find.text('保存'));
+      expect(app.network.bangumiConnection, BangumiConnection.direct);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'A route change retries a pending Home after saving, without blocking it',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      f.api.calls.clear();
+      final delay = f.api.calendarDelay = Completer<void>();
+      final first = app.catalog.refresh();
+      await app.setNetwork('', {}, bangumiConnection: BangumiConnection.direct);
+      expect(app.network.bangumiConnection, BangumiConnection.direct);
+      expect(f.api.calls, ['calendar', 'trending']);
+      delay.complete();
+      await first;
+      await _frames(t);
+      expect(f.api.calls, ['calendar', 'trending', 'calendar', 'trending']);
+      f.api.calls.clear();
+      await app.setNetwork('localhost:3128', {NetworkService.aniList});
+      expect(f.api.calls, isEmpty);
+      await app.setNetwork('localhost:3128', {NetworkService.bangumi});
+      await _frames(t);
+      expect(f.api.calls, ['calendar', 'trending']);
+    },
+  );
 
   testWidgets('Offline search, tag filters, direct ID and secret rejection', (
     t,

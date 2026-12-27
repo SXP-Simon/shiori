@@ -323,7 +323,17 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
           child: ListView(
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
-            children: [AppUpdateCard(controller: controller.updates)],
+            children: [
+              AppUpdateCard(controller: controller.updates),
+              TextButton.icon(
+                onPressed: () => showLicensePage(
+                  context: context,
+                  applicationName: 'Shiori',
+                ),
+                icon: const Icon(Icons.description_outlined),
+                label: Text(context.tr('开源许可', 'Open-source licenses')),
+              ),
+            ],
           ),
         ),
       ),
