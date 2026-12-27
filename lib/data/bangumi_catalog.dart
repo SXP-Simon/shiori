@@ -13,7 +13,7 @@ typedef BangumiRecord = ({
   BangumiSubject subject,
   List<BangumiEpisode> episodes,
 });
-typedef SuggestedShows = ({String tag, List<BangumiSubject> items});
+typedef SuggestedShows = ({List<String> tags, List<BangumiSubject> items});
 
 /// Small, disposable copies of public content only. No cookies, watch URLs,
 /// comments, account details, or token-protected responses are persisted here.
@@ -339,42 +339,84 @@ class BangumiCatalog extends ChangeNotifier {
     );
   }
 
-  Future<SuggestedShows> similar(BangumiSubject subject) async {
+  static final _broadTag = RegExp(
+    r'^\d{4}|[,，]|^(TV|剧场版|日本|动画|OVA|原创|漫画改|轻小说改|小说改|游戏改|漫改|日漫|日本动画)$',
+    caseSensitive: false,
+  );
+
+  Future<SuggestedShows> similar(
+    BangumiSubject subject, {
+    bool loadMissingTags = false,
+    Set<int> exclude = const {},
+  }) async {
+    const empty = (tags: <String>[], items: <BangumiSubject>[]);
+    if (subject.id <= 0 || subject.nsfw || subject.locked) return empty;
+    // The exclusions stay on this device. A full shelf of already collected
+    // titles should still allow a tag lookup when finding new shows.
+    List<BangumiSubject> candidates(List<BangumiSubject> rows) {
+      final seen = {subject.id};
+      return rows
+          .where(
+            (s) =>
+                s.type == subject.type &&
+                s.id > 0 &&
+                !s.nsfw &&
+                !s.locked &&
+                !exclude.contains(s.id) &&
+                seen.add(s.id),
+          )
+          .take(12)
+          .toList();
+    }
+
     Object? error;
     try {
-      final items = await client.recommendations(subject);
-      if (items.isNotEmpty) return (tag: '', items: items);
+      final items = candidates(await client.recommendations(subject));
+      if (items.isNotEmpty) return (tags: const <String>[], items: items);
     } catch (e) {
+      if (e is BangumiError && const {401, 403, 429}.contains(e.status)) {
+        rethrow;
+      }
       error = e;
     }
-    final tag = subject.tags
-        .where(
-          (t) =>
-              t.isNotEmpty &&
-              t.length <= 32 &&
-              !RegExp(
-                r'^\d{4}|^(TV|剧场版|日本|动画|OVA|原创|漫画改|轻小说改|小说改|游戏改|漫改|日漫|日本动画)$',
-                caseSensitive: false,
-              ).hasMatch(t),
-        )
-        .firstOrNull;
-    if (tag == null) {
-      if (error != null) throw error;
-      return (tag: '', items: const <BangumiSubject>[]);
+
+    // Compact collection rows may have no public tags. Only expand a selected
+    // title when public results have no new matches. Never use personal tags or
+    // start a second episode lookup in the player.
+    var source = subject;
+    if (loadMissingTags && subject.tags.isEmpty && error == null) {
+      source =
+          (await cached(subject.id))?.subject ??
+          await client.subject(subject.id);
+      if (source.id != subject.id ||
+          source.type != subject.type ||
+          source.locked ||
+          source.nsfw) {
+        return empty;
+      }
     }
-    final data = await client.search(
-      '',
-      type: subject.type,
-      tags: [tag],
-      sort: 'heat',
-    );
-    final seen = {subject.id};
-    return (
-      tag: tag,
-      items: data.items
-          .where((s) => s.type == subject.type && seen.add(s.id))
-          .take(12)
-          .toList(),
-    );
+
+    final tags = source.tags
+        .map((value) => value.trim())
+        .where((t) => t.isNotEmpty && t.length <= 32 && !_broadTag.hasMatch(t))
+        .toSet()
+        .take(2)
+        .toList();
+    if (tags.isEmpty && error != null) throw error;
+
+    // Two specific tags narrow very broad hit lists. Relax only an empty
+    // result, including the case where the sole match is the subject itself.
+    for (var n = tags.length; n > 0; n--) {
+      final filter = tags.take(n).toList();
+      final data = await client.search(
+        '',
+        type: subject.type,
+        tags: filter,
+        sort: 'heat',
+      );
+      final items = candidates(data.items);
+      if (items.isNotEmpty) return (tags: filter, items: items);
+    }
+    return empty;
   }
 }

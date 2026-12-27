@@ -56,7 +56,11 @@ Future<BangumiPicks> discoveryPicks(
   final results = await Future.wait(
     seeds.map((entry) async {
       try {
-        return await catalog.similar(entry.subject);
+        return await catalog.similar(
+          entry.subject,
+          loadMissingTags: true,
+          exclude: seen,
+        );
       } catch (_) {
         return null;
       }
@@ -75,9 +79,9 @@ Future<BangumiPicks> discoveryPicks(
         s.id,
         () => (subject: s, reasons: <RecommendationReason>[]),
       );
-      pick.reasons.add((from: from, tag: data.tag));
+      pick.reasons.add((from: from, tag: data.tags.join(' · ')));
       // Direct community recommendations outrank a broad tag fallback.
-      final points = (data.tag.isEmpty ? 24 : 12) - j;
+      final points = (data.tags.isEmpty ? 24 : 12) - j;
       weights[s.id] = (weights[s.id] ?? 0) + points;
     }
   }

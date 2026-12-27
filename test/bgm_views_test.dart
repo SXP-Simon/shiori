@@ -130,7 +130,9 @@ const _english = AnimeDetail(
 
 class _Api extends BangumiClient {
   final calls = <String>[];
-  bool fail = false, noEpisodes = false;
+  bool fail = false, noEpisodes = false, noRecommendations = false;
+  BangumiError? recommendationError;
+  List<BangumiSubject> Function(List<String>)? filtered;
   Completer<void>? delay;
   @override
   Future<BangumiWeek> calendar() async {
@@ -168,7 +170,8 @@ class _Api extends BangumiClient {
   @override
   Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async {
     calls.add('recommendations');
-    return _more;
+    if (recommendationError case final error?) throw error;
+    return noRecommendations ? [] : _more;
   }
 
   @override
@@ -223,7 +226,7 @@ class _Api extends BangumiClient {
     int limit = 20,
   }) async {
     calls.add('search/$keyword/$type/$sort/${tags.join()}/${airDates.join()}');
-    return const BangumiPage(items: [_sample]);
+    return BangumiPage(items: filtered?.call(tags) ?? const [_sample]);
   }
 }
 
@@ -834,6 +837,164 @@ void main() {
       expect(result.items.first.reasons.map((v) => v.from.id), [30, 15]);
     },
   );
+  test(
+    'Tag recommendations expand a selected thin row without sharing library tags',
+    () async {
+      final api = _Api()
+        ..noRecommendations = true
+        ..filtered = (_) => [_sample, _more[1], _more[1], _more[0]];
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(catalog.dispose);
+      addTearDown(api.dispose);
+      const thin = BangumiSubject(id: 15, name: 'Train');
+      final entries = [
+        const BangumiEntry(
+          subject: thin,
+          rate: 8,
+          tags: ['personal'],
+          comment: 'note',
+        ),
+        BangumiEntry(subject: _more[0], isPrivate: true),
+      ];
+      final result = await discoveryPicks(catalog, entries, {15, 30});
+      expect(api.calls, [
+        'recommendations',
+        'subject/15',
+        'search//2/heat/日常治愈/',
+      ]);
+      expect(result.items.single.subject.id, 31);
+      expect(result.items.single.reasons.single.tag, '日常 · 治愈');
+
+      api.calls.clear();
+      catalog.remember(_sample, _episodes);
+      await discoveryPicks(catalog, entries, {15});
+      expect(api.calls, ['recommendations', 'search//2/heat/日常治愈/']);
+    },
+  );
+
+  test(
+    'Tag recommendations broaden only when no other matching titles remain',
+    () async {
+      final api = _Api()
+        ..noRecommendations = true
+        ..filtered = (tags) => [
+          _sample,
+          const BangumiSubject(id: 99, type: 1),
+          const BangumiSubject(id: 98, nsfw: true),
+          const BangumiSubject(id: 97, locked: true),
+          if (tags.length == 1) _more[0],
+        ];
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(catalog.dispose);
+      addTearDown(api.dispose);
+      final data = await catalog.similar(
+        const BangumiSubject(
+          id: 15,
+          name: 'Train',
+          tags: ['TV', '2025年7月', '日常', ' 日常 ', '治愈', '旅行'],
+        ),
+      );
+      expect(api.calls, [
+        'recommendations',
+        'search//2/heat/日常治愈/',
+        'search//2/heat/日常/',
+      ]);
+      expect(data.items.single.id, 30);
+      expect(data.tags, ['日常']);
+      api.calls.clear();
+      api.filtered = (_) =>
+          throw BangumiError('请稍候', 'Please wait.', status: 429);
+      await expectLater(catalog.similar(_sample), throwsA(isA<BangumiError>()));
+      expect(api.calls, ['recommendations', 'search//2/heat/日常治愈/']);
+    },
+  );
+
+  test(
+    'Tag recommendations respect denials without fetching extra data',
+    () async {
+      final api = _Api();
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(api.dispose);
+      addTearDown(catalog.dispose);
+      for (final status in [401, 403, 429]) {
+        api.calls.clear();
+        api.recommendationError = BangumiError(
+          '请稍候',
+          'Please wait.',
+          status: status,
+        );
+        await expectLater(
+          catalog.similar(_sample),
+          throwsA(same(api.recommendationError)),
+        );
+        expect(api.calls, ['recommendations']);
+      }
+    },
+  );
+
+  test(
+    'Tag recommendations fill a personal list when all community suggestions were saved',
+    () async {
+      final api = _Api()
+        ..filtered = (_) => [
+          _more.first,
+          const BangumiSubject(id: 120, name: 'New'),
+        ];
+      final catalog = BangumiCatalog(api, cache: _Cache());
+      addTearDown(api.dispose);
+      addTearDown(catalog.dispose);
+      final entries = [
+        const BangumiEntry(subject: _sample),
+        for (final show in _more)
+          BangumiEntry(subject: show, status: BangumiStatus.wish),
+      ];
+      final picks = await discoveryPicks(catalog, entries, {15});
+      expect(picks.items.single.subject.id, 120);
+      expect(api.calls, ['recommendations', 'search//2/heat/日常治愈/']);
+      // The public shelf remains unchanged.
+      final regular = await catalog.similar(_sample);
+      expect(regular.items, _more);
+      expect(regular.tags, isEmpty);
+    },
+  );
+
+  testWidgets('Tag recommendations open Explore with both visible filters', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t, size: const Size(320, 620));
+    f.api.noRecommendations = true;
+    f.api.filtered = (_) => [_more[0]];
+    var paused = false;
+    await t.pumpWidget(
+      f.host(
+        ListView(
+          children: [
+            BgmRecommendations(
+              controller: f.app,
+              subject: _sample,
+              beforeOpen: () async {
+                paused = true;
+              },
+            ),
+          ],
+        ),
+        scale: 1.4,
+      ),
+    );
+    await _frames(t);
+    expect(find.text('Also tagged 日常 · 治愈'), findsOneWidget);
+    expect(find.text('Fans also liked'), findsNothing);
+    expect(f.api.calls.where((e) => e == 'search//2/heat/日常治愈/'), hasLength(1));
+    await _tap(t, find.byTooltip('Browse related titles'));
+    await _frames(t);
+    expect(paused, isTrue);
+    expect(find.text('Explore Bangumi'), findsOneWidget);
+    expect(t.widget<BgmBrowse>(find.byType(BgmBrowse)).tag, '日常, 治愈');
+    expect(f.api.calls.where((e) => e == 'search//2/heat/日常治愈/'), hasLength(2));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'For you waits for an explicit lookup and hides titles already in the library',
     (t) async {

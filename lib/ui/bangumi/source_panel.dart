@@ -8,6 +8,7 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
+import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
@@ -265,16 +266,41 @@ class BgmRecommendations extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget shelf(
       List<BangumiSubject> items, {
-      String tag = '',
+      List<String> tags = const [],
       bool loading = false,
     }) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BgmLabel(
-          tag.isEmpty
+          tags.isEmpty
               ? context.tr('大家也喜欢', 'Fans also liked')
-              : context.tr('同类作品 · $tag', 'Also tagged $tag'),
-          icon: Icons.auto_awesome_rounded,
+              : context.tr(
+                  '同类作品 · ${tags.join(' · ')}',
+                  'Also tagged ${tags.join(' · ')}',
+                ),
+          icon: tags.isEmpty
+              ? Icons.auto_awesome_rounded
+              : Icons.local_offer_outlined,
+          trailing: tags.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  tooltip: context.tr('浏览同类作品', 'Browse related titles'),
+                  onPressed: () async {
+                    await beforeOpen?.call();
+                    if (!context.mounted ||
+                        ModalRoute.isCurrentOf(context) == false) {
+                      return;
+                    }
+                    await openBangumiSearch(
+                      context,
+                      controller,
+                      type: subject.type,
+                      tag: tags.join(', '),
+                      focus: false,
+                    );
+                  },
+                ),
         ),
         BgmShelf(
           controller: controller,
@@ -290,7 +316,7 @@ class BgmRecommendations extends StatelessWidget {
       placeholder: shelf([], loading: true),
       builder: (data) => data.items.isEmpty
           ? const SizedBox.shrink()
-          : shelf(data.items, tag: data.tag),
+          : shelf(data.items, tags: data.tags),
       onError: (_, retry) => BgmMessage(
         context.tr('暂时无法加载推荐', 'Recommendations are unavailable.'),
         retry: retry,
