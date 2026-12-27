@@ -539,6 +539,23 @@ class BgmPosterGrid extends StatelessWidget {
   );
 }
 
+final _largeBangumiCover = RegExp(
+  r'^https://lain\.bgm\.tv/pic/cover/l/[0-9a-f]{2}/[0-9a-f]{2}/\d+(?:_[a-zA-Z0-9]+)?\.(?:jpg|png|webp)$',
+);
+
+// Official width-only variants keep the aspect ratio. Preserve the original
+// URL for fallback, signed links and unknown image paths.
+String bangumiCoverAt(String url, double pixels) {
+  if (!pixels.isFinite ||
+      pixels <= 0 ||
+      pixels > 1200 ||
+      !_largeBangumiCover.hasMatch(url)) {
+    return url;
+  }
+  final width = const [200, 400, 600, 800, 1200].firstWhere((n) => n >= pixels);
+  return url.replaceFirst('/pic/', '/r/$width/pic/');
+}
+
 class _Poster extends StatelessWidget {
   const _Poster({
     required this.controller,
@@ -549,15 +566,24 @@ class _Poster extends StatelessWidget {
   final BangumiSubject subject;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => NouveauPosterCard(
-    title: bgmTitle(controller, subject),
-    posterUrl: subject.coverUrl,
-    badgeFallback: subject.score > 0
-        ? '★ ${subject.score.toStringAsFixed(1)}'
-        : subject.relation.isNotEmpty
-        ? subject.relation
-        : subject.platform,
-    onTap: onTap,
+  Widget build(BuildContext context) => LayoutBuilder(
+    // Leave room for the hover zoom and avoid a second resample near the
+    // exact device resolution, especially on standard-density desktops.
+    builder: (context, box) => NouveauPosterCard(
+      title: bgmTitle(controller, subject),
+      posterUrl: bangumiCoverAt(
+        subject.coverUrl,
+        box.maxWidth *
+            math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
+      ),
+      fallbackUrl: subject.coverUrl,
+      badgeFallback: subject.score > 0
+          ? '★ ${subject.score.toStringAsFixed(1)}'
+          : subject.relation.isNotEmpty
+          ? subject.relation
+          : subject.platform,
+      onTap: onTap,
+    ),
   );
 }
 

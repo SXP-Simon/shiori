@@ -20,6 +20,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
@@ -29,6 +30,7 @@ import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/picks.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
+import 'package:shiori/ui/bangumi/spotlight.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
@@ -411,6 +413,215 @@ Future<void> _tap(WidgetTester t, Finder find) async {
 }
 
 void main() {
+  const cover = 'https://lain.bgm.tv/pic/cover/l/13/c5/400602_ZI8Y9.jpg';
+  test('Only original public Bangumi covers get a width variant', () {
+    for (final (width, target) in [
+      (159.0, 200),
+      (201.0, 400),
+      (590.0, 600),
+      (800.0, 800),
+      (948.5, 1200),
+    ]) {
+      expect(
+        bangumiCoverAt(cover, width),
+        cover.replaceFirst('/pic/', '/r/$target/pic/'),
+      );
+    }
+    for (final width in [double.infinity, double.nan, -5.0, 0.0, 1201.0]) {
+      expect(bangumiCoverAt(cover, width), cover);
+    }
+    for (final path in [
+      '',
+      '$cover?signature=x',
+      '$cover#fragment',
+      cover.replaceFirst('.tv/', '.tv.example/'),
+      cover.replaceFirst('/l/', '/m/'),
+      cover.replaceFirst('/pic/', '/r/200/pic/'),
+    ]) {
+      expect(bangumiCoverAt(path, 300), path);
+    }
+  });
+
+  testWidgets(
+    'Spotlight keeps the art visible and labels legible on black and white posters',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(980, 650));
+      for (final palette in BotanicalPalette.values) {
+        await f.app.setPalette(palette);
+        for (final dark in [false, true]) {
+          await t.pumpWidget(
+            f.host(
+              Align(
+                alignment: Alignment.topCenter,
+                child: BangumiSpotlight(
+                  app: f.app,
+                  items: const [_sample],
+                  fromChart: true,
+                ),
+              ),
+              dark: dark,
+            ),
+          );
+          await _frames(t);
+          final banner = find.byType(BangumiSpotlight);
+          final wash = t
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: banner,
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((box) => box.decoration)
+              .whereType<BoxDecoration>()
+              .map((decoration) => decoration.gradient)
+              .whereType<LinearGradient>()
+              .single;
+          expect(wash.colors.first.a, lessThan(.85));
+          expect(wash.colors.last.a, 0);
+          for (final label in [
+            'TRENDING',
+            _sample.title,
+            _sample.name,
+            '8.3',
+          ]) {
+            final target = find.text(label);
+            final ink = t.widget<Text>(target).style!.color!.computeLuminance();
+            final edge = t.getRect(target).right / t.getSize(banner).width;
+            // Check each stop across the label, including the first one after it.
+            for (final (i, stop) in wash.stops!.indexed) {
+              for (final poster in [Colors.white, Colors.black]) {
+                final background = Color.alphaBlend(
+                  wash.colors[i],
+                  poster,
+                ).computeLuminance();
+                final ratio = (ink + .05) / (background + .05);
+                expect(
+                  ratio >= 1 ? ratio : 1 / ratio,
+                  greaterThanOrEqualTo(4.5),
+                  reason: '$palette dark=$dark $label',
+                );
+              }
+              if (stop + 1e-6 >= edge) break;
+            }
+          }
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'Spotlight keeps the visible title on refresh, bookmarks locally, and opens details',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(1032, 780));
+      final app = f.app;
+      await app.setAppLanguage(AppLanguage.zh);
+      app.catalog.trending = [_sample, ..._more.take(4)];
+      late StateSetter update;
+      await t.pumpWidget(
+        f.host(
+          StatefulBuilder(
+            builder: (_, setState) {
+              update = setState;
+              return BangumiFront(
+                controller: app,
+                onHistory: () {},
+                onSearch: () {},
+              );
+            },
+          ),
+          zh: true,
+        ),
+      );
+      await _frames(t);
+      final banner = find.byType(BangumiSpotlight);
+      Finder here(String label) =>
+          find.descendant(of: banner, matching: find.text(label));
+      expect(here(_sample.title), findsOneWidget);
+      await _tap(t, find.byTooltip('下一个推荐'));
+      expect(here(_more.first.title), findsOneWidget);
+      app.catalog.trending = [_more[1], _sample, _more.first];
+      update(() {});
+      await _frames(t);
+      expect(here(_more.first.title), findsOneWidget);
+      await _tap(t, find.byTooltip('下一个推荐'));
+      expect(here(_more[1].title), findsOneWidget);
+      await _tap(t, find.byTooltip('上一个推荐'));
+      expect(here(_more.first.title), findsOneWidget);
+      app.catalog.trending = [_sample];
+      update(() {});
+      await _frames(t);
+      expect(here(_sample.title), findsOneWidget);
+      expect(find.byTooltip('上一个推荐'), findsNothing);
+      await _tap(t, find.byTooltip('加入 Shiori 书签'));
+      expect(app.isBookmarked(_sample.slug), isTrue);
+      expect(find.byType(BangumiDetailScreen), findsNothing);
+      await _tap(t, find.byTooltip('移除 Shiori 书签'));
+      expect(app.isBookmarked(_sample.slug), isFalse);
+      await _tap(t, here('查看详情'));
+      expect(find.byType(BangumiDetailScreen), findsOneWidget);
+      expect(f.english.log, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Mobile spotlight swipes without changing size or adding image controls',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final feed = ValueNotifier<List<BangumiSubject>>([]);
+      addTearDown(feed.dispose);
+      await t.pumpWidget(
+        f.host(
+          Align(
+            alignment: Alignment.topCenter,
+            child: ValueListenableBuilder(
+              valueListenable: feed,
+              builder: (_, items, _) =>
+                  BangumiSpotlight(app: f.app, items: items, fromChart: true),
+            ),
+          ),
+        ),
+      );
+      await _frames(t);
+      final banner = find.byType(BangumiSpotlight);
+      final loading = t.getSize(banner);
+      expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+      final show = BangumiSubject.fromJson({
+        'id': 15,
+        'type': 2,
+        'name': 'Test',
+        'nameCN': '夏日列车',
+        'platform': {'typeCN': 'TV'},
+        'info': '12话 / 2026年10月3日 / 东京',
+        'rating': {'score': 7.83, 'rank': 356},
+        'images': {'large': cover},
+      });
+      feed.value = [show, _more.first];
+      await _frames(t);
+      expect(t.getSize(banner), loading);
+      expect(find.text('TRENDING'), findsOneWidget);
+      expect(find.byTooltip('Next pick'), findsNothing);
+      expect(find.text('TV · 2026 · 12 eps'), findsOneWidget);
+      expect(show.episodeCount, 0);
+      final art = find.byType(NouveauNetworkImage);
+      expect(t.getSize(art), loading);
+      expect(
+        t.widget<NouveauNetworkImage>(art).url,
+        bangumiCoverAt(cover, 390),
+      );
+      expect(t.widget<NouveauNetworkImage>(art).fallbackUrl, cover);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsNothing);
+      expect(find.byIcon(Icons.fullscreen), findsNothing);
+      await t.drag(banner, const Offset(-340, 0));
+      await _frames(t);
+      expect(find.text(_more.first.title), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('Public group links keep their own directory and topic routes', (
     t,
   ) async {
