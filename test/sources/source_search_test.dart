@@ -174,6 +174,152 @@ void main() {
   );
 
   test(
+    'only same-host HTML navigation is upgraded, without an HTTP request or media fallback',
+    () async {
+      const unsafe = [
+        'http://else.example/detail/1',
+        'http://static.example/detail/1',
+        'http://sub.a.example/detail/1',
+        'http://a.example.evil.example/detail/1',
+        'http://user@a.example/detail/1',
+        'http://a.example@other.example/detail/1',
+        'http://@a.example/detail/1',
+        'http://a.example:80/detail/1',
+        'http://a.example:443/detail/1',
+        'http://a.example:8080/detail/1',
+        'http://a%2eexample/detail/1',
+        'http://a.example./detail/1',
+        'http://a.example%2f.evil.example/detail/1',
+        r'http://a.example\@evil.example/detail/1',
+        'http://a.example//evil.example/detail/1',
+        'http://a.example/path%0d%0aInjected',
+        'http://a.example/root/../detail/1',
+        'http://a.example/root/%2e%2e/detail/1',
+        'http://a.example/root/%252F%252Fevil.example',
+        'http://a.example/root?url=http://else.example',
+        'http://a.example/stream.flv',
+        'http://a.example/segment.m4s',
+        'http://a.example/subtitle.vtt',
+        'http://a.example/stream.m3u8',
+        'http://a.example/file.mp4?token=bad',
+      ];
+      final reader = SourceFixture(
+        (request, _) => switch (request.uri.path) {
+          '/search' => [
+            for (final url in ['HTTP://A.EXAMPLE/detail/10', ...unsafe])
+              '<article class="show"><a href="$url">$testName</a></article>',
+          ].join(),
+          '/detail/10' => roadHtml(
+            contents: [
+              '<a href="http://a.example/watch/1">1</a>',
+              '<a href="http://a.example/watch/3?lang=zh">3</a>',
+              for (final (i, url) in unsafe.indexed)
+                '<a href="$url">${i + 10}</a>',
+            ].join(),
+          ),
+          _ => '<video src="http://a.example/master.m3u8"></video>',
+        },
+      );
+      final library = await installed(
+        reader,
+        xpathRule()..['referer'] = 'https://static.example/',
+      );
+      addTearDown(library.dispose);
+      final row = (await library.search([testName]).single).roads.single;
+      expect(row.detailUrl, 'https://a.example/detail/10');
+      expect(row.episodes, {
+        1: 'https://a.example/watch/1',
+        3: 'https://a.example/watch/3?lang=zh',
+      });
+      await expectLater(
+        library.resolve(row, 1),
+        throwsA(issue(SourceIssue.unsupported)),
+      );
+      expect(reader.played, isEmpty);
+      expect(reader.requests.map((r) => r.uri.path), [
+        '/search',
+        '/detail/10',
+        '/watch/1',
+      ]);
+      expect(
+        reader.requests.every((r) => r.uri.origin == 'https://a.example'),
+        isTrue,
+      );
+    },
+  );
+
+  test('a second approved host may not upgrade links to the base site', () async {
+    final reader = SourceFixture(
+      (request, _) => request.uri.path == '/search'
+          ? '<article class="show"><a href="http://a.example/detail/10">$testName</a></article>'
+                '<article class="show"><a href="https://aux.example/detail/20">$testName</a></article>'
+          : roadHtml(
+              contents:
+                  '<a href="http://a.example/watch/1">1</a>'
+                  '<a href="https://a.example/watch/2">2</a>',
+            ),
+    );
+    final library = await installed(
+      reader,
+      xpathRule()..['searchURL'] = 'https://aux.example/search?q=@keyword',
+    );
+    addTearDown(library.dispose);
+    final result = await library.search([testName]).single;
+    expect(result.roads.single.detailUrl, 'https://aux.example/detail/20');
+    expect(result.roads.single.episodes, {2: 'https://a.example/watch/2'});
+    expect(reader.requests.map((r) => r.uri.origin), [
+      'https://aux.example',
+      'https://aux.example',
+    ]);
+  });
+
+  test('a configured selector template cannot opt into HTTPS upgrades', () async {
+    final rule = animekoRule();
+    rule['arguments']['searchConfig']['selectorSubjectFormatIndexed']['linkTemplate'] =
+        'http://shows.example/detail/{value}';
+    final reader = SourceFixture(
+      (_, _) => '<article><h2>$testName</h2><a href="10">More</a></article>',
+    );
+    final library = await installed(reader, {
+      'mediaSources': [rule],
+    });
+    addTearDown(library.dispose);
+    expect(await library.lookup(library.entries.single.id, testName), isEmpty);
+    expect(reader.requests, hasLength(1));
+  });
+
+  test(
+    'do not upgrade non-HTTPS static configuration or API responses',
+    () async {
+      final rule = xpathRule()
+        ..['searchMode'] = 'api'
+        ..['searchApiConfig'] = {
+          'request': {'url': 'https://a.example/search?q=@keyword'},
+        };
+      final reader = SourceFixture(
+        (_, _) => {
+          'data': [
+            {'name': testName, 'url': 'http://a.example/detail/10'},
+          ],
+        },
+      );
+      final library = await installed(reader, rule);
+      addTearDown(library.dispose);
+      expect(
+        await library.lookup(library.entries.single.id, testName),
+        isEmpty,
+      );
+      final insecure = xpathRule()
+        ..['searchURL'] = 'http://a.example/search?q=@keyword';
+      await expectLater(
+        library.preview(jsonEncode(insecure)),
+        throwsA(issue(SourceIssue.blocked)),
+      );
+      expect(reader.requests, hasLength(1));
+    },
+  );
+
+  test(
     'chapter links stay attached to explicit channel identities, not order',
     () async {
       final first = roadHtml(

@@ -21,8 +21,32 @@ bool isMediaUri(Uri uri) => RegExp(
   caseSensitive: false,
 ).hasMatch(uri.path);
 
-Uri _site(SourceEntry entry, String url) {
-  final uri = publicSourceUri(url, base: entry.base);
+final _legacyPage = RegExp(
+  r'^http://([a-z0-9.-]+)/[a-z0-9_-]+(?:/[a-z0-9_-]+)*'
+  r'(?:\.(?:html?|php|aspx?))?/?(?:\?[a-z0-9_=&-]+)?$',
+  caseSensitive: false,
+);
+
+/// Some HTTPS pages still emit absolute HTTP links to their own detail and
+/// episode pages. Upgrade only plain same-host HTML navigation. Never send an
+/// HTTP request, upgrade media, change a configured endpoint or follow a
+/// downgrade redirect. Check the raw authority before URI normalization.
+Uri _linkUri(SourceEntry entry, String url, {required bool html}) {
+  final match = html && entry.isWebPage && url.length <= 4096
+      ? _legacyPage.firstMatch(url)
+      : null;
+  if (match != null && match[1]!.toLowerCase() == entry.base.host) {
+    final secure = publicSourceUri('https${url.substring(4)}');
+    if (secure.origin == entry.base.origin && !isMediaUri(secure)) {
+      return secure;
+    }
+    throw _unsafe;
+  }
+  return publicSourceUri(url, base: entry.base);
+}
+
+Uri _site(SourceEntry entry, String url, {bool html = false}) {
+  final uri = _linkUri(entry, url, html: html);
   if (!entry.domains.contains(uri.host)) throw _unsafe;
   return uri;
 }
@@ -158,10 +182,10 @@ String _link(Element node, String expr) {
   return '';
 }
 
-typedef _SearchInput = (SourceEntry, String);
+typedef _SearchInput = (SourceEntry, String, bool);
 
 List<SourceHit> _hits(_SearchInput input) {
-  final (entry, raw) = input;
+  final (entry, raw, sameOrigin) = input;
   final data = entry.data;
   final challenge = asMap(data['antiCrawlerConfig']);
   if (challenge['enabled'] == true) {
@@ -173,7 +197,7 @@ List<SourceHit> _hits(_SearchInput input) {
   }
   final hits = <String, SourceHit>{};
 
-  void add(String label, String href) {
+  void add(String label, String href, {bool html = false}) {
     final title = cleanSourceLabel(label);
     if (hits.length >= 80 ||
         title.isEmpty ||
@@ -187,7 +211,7 @@ List<SourceHit> _hits(_SearchInput input) {
       ref = href;
     } else {
       try {
-        ref = _site(entry, href).toString();
+        ref = _site(entry, href, html: html && sameOrigin).toString();
       } on SourceFailure {
         return;
       }
@@ -249,6 +273,7 @@ List<SourceHit> _hits(_SearchInput input) {
       add(
         title.isNotEmpty && !paired ? title : _text(labels[i]),
         template.isEmpty ? href : template.replaceAll('{value}', href),
+        html: template.isEmpty,
       );
     }
   } else {
@@ -257,6 +282,7 @@ List<SourceHit> _hits(_SearchInput input) {
       add(
         _label(item, field(data['searchName'])),
         _link(item, field(data['searchResult'])),
+        html: true,
       );
     }
   }
@@ -273,14 +299,15 @@ Future<List<SourceHit>> searchSource(
   if (query.isEmpty) throw badRule;
   final doc = await reader.read(_query(entry, query), token);
   if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
-  final input = (entry, doc.text);
+  final input = (entry, doc.text, doc.uri.origin == entry.base.origin);
   return doc.text.length > 8000 ? compute(_hits, input) : _hits(input);
 }
 
 class _Group {
-  _Group(this.label, {this.key = ''});
+  _Group(this.label, {this.key = '', this.localHtml = false});
   final String label;
   final String key;
+  final bool localHtml;
   final _ambiguous = <int>{};
   final urls = <int, String>{};
 
@@ -293,7 +320,7 @@ class _Group {
       return;
     }
     try {
-      final uri = publicSourceUri(href, base: entry.base);
+      final uri = _linkUri(entry, href, html: localHtml);
       if (!isMediaUri(uri) &&
           entry.isWebPage &&
           !entry.domains.contains(uri.host)) {
@@ -383,7 +410,7 @@ List<_Group> _apiGroups(SourceEntry entry, SourceHit hit, String raw) {
   return groups;
 }
 
-List<_Group> _cssGroups(SourceEntry entry, Document doc) {
+List<_Group> _cssGroups(SourceEntry entry, Document doc, bool sameOrigin) {
   final data = entry.data;
   final grouped = data['channelFormatId'] == 'index-grouped';
   final groups = <_Group>[];
@@ -402,7 +429,7 @@ List<_Group> _cssGroups(SourceEntry entry, Document doc) {
       }
       name = _text(label);
     }
-    final group = _Group(name);
+    final group = _Group(name, localHtml: sameOrigin);
     final episodes = list.querySelectorAll(
       field(data[grouped ? 'selectEpisodesFromList' : 'selectEpisodes']),
     );
@@ -429,7 +456,7 @@ String _episodeLabel(Element element) {
   return '';
 }
 
-List<_Group> _xpathGroups(SourceEntry entry, Document doc) {
+List<_Group> _xpathGroups(SourceEntry entry, Document doc, bool sameOrigin) {
   final data = entry.data;
   final groups = <_Group>[];
   for (final root in _xpath(doc, field(data['chapterRoads'])).take(32)) {
@@ -449,7 +476,7 @@ List<_Group> _xpathGroups(SourceEntry entry, Document doc) {
           'id',
         ].map((k) => _attr(root, k)).where((e) => e.isNotEmpty).firstOrNull ??
         '';
-    final group = _Group(name, key: key);
+    final group = _Group(name, key: key, localHtml: sameOrigin);
     final expression = field(data['chapterResult']);
     for (final child in _xpath(root, expression).take(3000)) {
       group.add(entry, _episodeLabel(child), _attr(child, 'href'));
@@ -459,15 +486,15 @@ List<_Group> _xpathGroups(SourceEntry entry, Document doc) {
   return groups;
 }
 
-typedef _ChapterInput = (SourceEntry, SourceHit, int, String, bool);
+typedef _ChapterInput = (SourceEntry, SourceHit, int, String, bool, bool);
 
 List<SourceRoad> _roads(_ChapterInput input) {
-  final (entry, hit, priority, raw, refresh) = input;
+  final (entry, hit, priority, raw, refresh, sameOrigin) = input;
   final groups = entry.apiChapters
       ? _apiGroups(entry, hit, raw)
       : entry.format == SourceFormat.animeko
-      ? _cssGroups(entry, _document(raw))
-      : _xpathGroups(entry, _document(raw));
+      ? _cssGroups(entry, _document(raw), sameOrigin)
+      : _xpathGroups(entry, _document(raw), sameOrigin);
   final keys = groups
       .map(
         (group) => cleanSourceLabel(
@@ -538,6 +565,13 @@ Future<List<SourceRoad>> readSourceRoads(
       : SourceRequest(_site(entry, hit.reference), headers: _headers(entry));
   final doc = await reader.read(request, token);
   if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
-  final input = (entry, hit, priority, doc.text, refresh);
+  final input = (
+    entry,
+    hit,
+    priority,
+    doc.text,
+    refresh,
+    doc.uri.origin == entry.base.origin,
+  );
   return doc.text.length > 8000 ? compute(_roads, input) : _roads(input);
 }
