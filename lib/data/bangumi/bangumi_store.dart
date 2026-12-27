@@ -89,12 +89,29 @@ class BangumiStore {
     return BangumiAccount.restore(raw);
   }
 
-  Future<void> setAccount(BangumiAccount? account) async {
+  Future<bool> setAccount(
+    BangumiAccount? account, {
+    bool Function()? active,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    final ok = account == null
-        ? await prefs.remove(_account)
-        : await prefs.setString(_account, await account.seal());
-    if (!ok) throw _cannotSave();
+    final prior = prefs.get(_account);
+    final encoded = await account?.seal();
+    if (active?.call() == false) return false;
+    Future<void> write(String? value) async {
+      final ok = value == null
+          ? await prefs.remove(_account)
+          : await prefs.setString(_account, value);
+      if (!ok) throw _cannotSave();
+    }
+
+    await write(encoded);
+    if (active?.call() == false) {
+      // Navigation can dismiss the login sheet during platform I/O.
+      // Restore the previous envelope while the account lock is still held.
+      await write(prior is String ? prior : null);
+      return false;
+    }
+    return true;
   }
 
   Future<bool> automatic() async =>

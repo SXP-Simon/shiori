@@ -240,4 +240,26 @@ void main() {
       expect(session.entries, isEmpty);
     },
   );
+
+  testWidgets(
+    'Pending changes show the actual differing episode and can be discarded',
+    (t) async {
+      final session = await _mount(t, scale: 1.3);
+      await session.login(_testToken);
+      await session.setEpisode(
+        _show,
+        const BangumiEpisode(id: 101, subjectId: 15),
+        BangumiEpisodeState.watched,
+      );
+      await t.pumpAndSettle();
+      await _tap(t, find.text('Manage account'));
+      await _tap(t, find.text('Review changes'));
+      expect(find.text('Episode #101'), findsOneWidget);
+      expect(find.text('Local Watched · Bangumi Unmarked'), findsOneWidget);
+      await _tap(t, find.text('Use Bangumi'));
+      expect(session.entry(15), isNull);
+      expect(session.pendingCount, 0);
+      expect(t.takeException(), isNull);
+    },
+  );
 }

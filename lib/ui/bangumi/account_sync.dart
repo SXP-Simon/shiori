@@ -127,7 +127,11 @@ extension on _AccountState {
   }
 
   Future<void> _resolve(BangumiEntry item) async {
-    final remote = await session.client.collection(item.subjectId);
+    final comparison = await session.compare(item.subjectId);
+    final remote = comparison.remote;
+    final marks = comparison.localStates.entries
+        .where((e) => e.value != comparison.remoteStates[e.key])
+        .toList();
     if (!mounted || session.epoch != _epoch) return;
     final keep = await showNouveauGlassBottomSheet<bool>(
       context: context,
@@ -143,6 +147,12 @@ extension on _AccountState {
             );
           }
           final text = Theme.of(ctx).textTheme;
+          String status(BangumiEpisodeState state) => switch (state) {
+            BangumiEpisodeState.none => ctx.tr('未标记', 'Unmarked'),
+            BangumiEpisodeState.watched => ctx.tr('看过', 'Watched'),
+            BangumiEpisodeState.wish => ctx.tr('想看', 'Plan to watch'),
+            BangumiEpisodeState.dropped => ctx.tr('抛弃', 'Dropped'),
+          };
           Widget version(String name, BangumiEntry? value) =>
               NouveauEditorSurface(
                 height: null,
@@ -192,6 +202,55 @@ extension on _AccountState {
               version(ctx.tr('本机', 'On this device'), item),
               const SizedBox(height: 8),
               version(ctx.tr('Bangumi 云端', 'On Bangumi'), remote),
+              if (marks.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  ctx.tr(
+                    '章节差异 (${marks.length})',
+                    'Episode changes (${marks.length})',
+                  ),
+                  style: text.titleSmall,
+                ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(ctx).height * .34,
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    primary: false,
+                    itemCount: marks.length,
+                    itemBuilder: (ctx, i) {
+                      final mark = marks[i];
+                      final local = status(mark.value);
+                      final cloud = status(comparison.remoteStates[mark.key]!);
+                      return Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            ctx.tr('章节 #${mark.key}', 'Episode #${mark.key}'),
+                          ),
+                          subtitle: Text(
+                            ctx.tr(
+                              '本机 $local · 云端 $cloud',
+                              'Local $local · Bangumi $cloud',
+                            ),
+                          ),
+                          trailing: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 16,
+                          ),
+                          onTap: () => ShioriShare.openWithFeedback(
+                            ctx,
+                            'https://bgm.tv/ep/${mark.key}',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Text(
                 ctx.tr(
@@ -231,6 +290,7 @@ extension on _AccountState {
       item.subjectId,
       keepLocal: keep,
       expected: remote,
+      expectedEpisodes: comparison.remoteStates,
       verify: true,
     );
   }

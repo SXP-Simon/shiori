@@ -34,7 +34,7 @@ class _Server extends BangumiClient {
   int meCalls = 0, perPage = 100;
   int episodeReads = 0;
   final started = Completer<void>();
-  Completer<void>? blockWrite, blockRead, blockLogin, blockEpisodes;
+  Completer<void>? blockWrite, blockRead, blockLogin, blockEpisodes, blockPage;
   Map<int, BangumiEntry> records(int id) => shelves[id] ??= {};
   Map<int, BangumiEpisodeState> states(int user, int id) =>
       (marks[user] ??= {})[id] ??= {};
@@ -91,6 +91,7 @@ class _Server extends BangumiClient {
   }) async {
     _check();
     reads.add(type);
+    await _pause(blockPage);
     final data = records(
       owner!.id,
     ).values.where((e) => e.subject.type == type).toList();
@@ -700,6 +701,206 @@ void main() {
       expect(restored.authorizationExpired, isTrue);
       expect(restored.pendingCount, 1);
       expect(restored.viewer?.id, 1);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'A missing account shelf never replaces the guest history, even during logout',
+    () async {
+      final api = _Server();
+      final session = await _session(api);
+      await session.save(_plan);
+      await session.login(_a);
+      await session.save(_read);
+      final prefs = await SharedPreferences.getInstance();
+      final cloudKey = prefs.getKeys().singleWhere(
+        (k) => k.endsWith('_shelf_1'),
+      );
+      final guestKey = prefs.getKeys().singleWhere(
+        (k) => k.endsWith('_shelf_guest'),
+      );
+      await prefs.setString(cloudKey, 'corrupt');
+      final restored = await _session(_Server());
+      expect(restored.viewer, isNull);
+      expect(restored.storageUnavailable, isTrue);
+      expect(restored.entry(15)?.status, BangumiStatus.wish);
+      await prefs.setString(guestKey, 'corrupt too');
+      await session.logout();
+      expect(session.viewer, isNull);
+      await expectLater(session.save(_watch), throwsStateError);
+      expect(prefs.getString(guestKey), 'corrupt too');
+      expect(prefs.getString(cloudKey), 'corrupt');
+    },
+  );
+
+  test(
+    'A canceled credential save restores the previous device-protected envelope',
+    () async {
+      final api = _Server();
+      final session = await _session(api);
+      await session.login(_a);
+      final store = BangumiStore();
+      int checks = 0;
+      final connected = await store.setAccount(
+        const BangumiAccount(_bob, _b),
+        active: () => ++checks < 2,
+      );
+      expect(connected, isFalse);
+      expect((await store.restore())?.user.id, 1);
+    },
+  );
+
+  test('Repeated page and episode reads share in-flight requests', () async {
+    final api = _Server()..blockPage = Completer<void>();
+    api.records(1)[15] = _watch;
+    final session = await _session(api, automatic: true);
+    await session.login(_a);
+    await api.started.future;
+    final reads = [
+      session.loadCollection(2),
+      session.loadCollection(2),
+      session.syncIfNeeded(),
+    ];
+    api.blockPage!.complete();
+    await Future.wait(reads);
+    expect(api.reads, [2]);
+    api.blockEpisodes = Completer<void>();
+    final first = session.refreshSubject(15);
+    final second = session.refreshSubject(15);
+    api.blockEpisodes!.complete();
+    await Future.wait([first, second]);
+    expect(api.episodeReads, 1);
+  });
+
+  test(
+    'An unverified restored token cannot load a different owner’s episode data',
+    () async {
+      final api = _Server();
+      final original = await _session(api, automatic: true);
+      await original.login(_a);
+      await _idle(original);
+      final restored = await _session(api, automatic: true);
+      api.owner = _bob;
+      api.records(2)[15] = _watch;
+      await restored.refreshSubject(15);
+      expect(restored.authorizationExpired, isTrue);
+      expect(restored.entries, isEmpty);
+      expect(api.episodeReads, 0);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'Unknown offline marks preserve an existing aggregate until Bangumi confirms it',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch.copyWith(progress: 2);
+      api.states(1, 15).addAll({101: _watched, 102: _watched});
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      await session.markWatched(_series, _first);
+      await session.markWatched(_series, _second);
+      expect(session.entry(15)?.progress, 2);
+      expect(api.writes, isEmpty);
+      await session.refresh();
+      expect(session.pendingCount, 0);
+      expect(api.writes, isEmpty);
+      expect(session.entry(15)?.progress, 2);
+    },
+  );
+
+  test(
+    'An older remote title can advance without loading all library pages',
+    () async {
+      final api = _Server()..perPage = 1;
+      api.records(1)[21] = const BangumiEntry(subject: BangumiSubject(id: 21));
+      api.records(1)[15] = _watch.copyWith(progress: 1);
+      api.states(1, 15)[101] = _watched;
+      final session = await _session(api, automatic: true);
+      await session.login(_a);
+      await _idle(session);
+      expect(session.entry(15), isNull);
+      await session.markWatched(_series, _second);
+      await _idle(session);
+      expect(session.entry(15)?.progress, 2);
+      expect(api.writes.single.$3['episode_id'], [102]);
+      expect(api.reads, [2]);
+    },
+  );
+
+  test(
+    'A second draft never reverts an unrelated cloud field accepted by an earlier write',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch.copyWith(comment: 'Before');
+      final session = await _session(api, automatic: true);
+      await session.login(_a);
+      await _idle(session);
+      api.records(1)[15] = _watch.copyWith(comment: 'Changed elsewhere');
+      api.blockWrite = Completer<void>();
+      await session.save(session.entry(15)!.copyWith(rate: 3));
+      await api.started.future;
+      await session.save(session.entry(15)!.copyWith(rate: 7));
+      api.blockWrite!.complete();
+      await _idle(session);
+      expect(api.writes.map((v) => v.$3), [
+        {'rate': 3},
+        {'rate': 7},
+      ]);
+      expect(session.entry(15)?.comment, 'Changed elsewhere');
+      expect(api.records(1)[15]?.comment, 'Changed elsewhere');
+    },
+  );
+
+  test(
+    'Keeping a local rating leaves an unrelated remote comment untouched',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      await session.save(_watch.copyWith(rate: 6));
+      api.records(1)[15] = _watch.copyWith(
+        rate: 8,
+        comment: 'Changed elsewhere',
+      );
+      await session.refresh();
+      expect(session.conflicts, {15});
+      await session.resolve(15, keepLocal: true);
+      expect(api.writes.single.$3, {'rate': 6});
+      expect(api.records(1)[15]?.comment, 'Changed elsewhere');
+      expect(session.entry(15)?.comment, 'Changed elsewhere');
+    },
+  );
+
+  test(
+    'A changed episode cannot be overwritten after opening a conflict review',
+    () async {
+      final api = _Server();
+      api.records(1)[15] = _watch;
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh();
+      await session.setEpisode(_series, _first, _watched);
+      api.states(1, 15)[101] = BangumiEpisodeState.dropped;
+      final review = await session.compare(15);
+      expect(review.localStates[101], _watched);
+      expect(review.remoteStates[101], BangumiEpisodeState.dropped);
+      api.states(1, 15)[101] = BangumiEpisodeState.wish;
+      await expectLater(
+        session.resolve(
+          15,
+          keepLocal: true,
+          expected: review.remote,
+          expectedEpisodes: review.remoteStates,
+          verify: true,
+        ),
+        throwsStateError,
+      );
+      expect(session.pendingCount, 1);
       expect(api.writes, isEmpty);
     },
   );

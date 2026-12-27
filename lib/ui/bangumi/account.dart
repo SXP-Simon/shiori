@@ -404,7 +404,7 @@ class _AccountState extends State<_AccountSheet> {
               Text(_status(context, session), style: text.bodySmall),
               const SizedBox(height: 12),
             ],
-            if (_enterToken)
+            if (_enterToken || !session.authenticated)
               _credentials(context)
             else ...[
               Row(

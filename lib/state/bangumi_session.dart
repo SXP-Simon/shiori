@@ -8,6 +8,17 @@ import 'package:shiori/l10n/localized_error.dart';
 
 export 'package:shiori/data/bangumi/bangumi_client.dart';
 
+typedef BangumiComparison = ({
+  BangumiEntry? remote,
+  Map<int, BangumiEpisodeState> localStates,
+  Map<int, BangumiEpisodeState> remoteStates,
+});
+
+LocalizedStateError _entryChanged() => LocalizedStateError(
+  '收藏有新修改，请重新核对',
+  'The collection changed. Review it again.',
+);
+
 /// A separate offline shelf for guests and for each numeric Bangumi ID.
 /// Only short local transactions are serialized. Slow requests must not block
 /// saving the next episode, and an older response may never replace that edit.
@@ -22,7 +33,8 @@ class BangumiSession extends ChangeNotifier {
   BangumiAccount? _account;
   BangumiShelf _shelf = BangumiShelf();
   Future<void>? _tail;
-  Future<void>? _synchronizing;
+  Future<void>? _synchronizing, _checking;
+  (int, bool)? _reading;
   final _details = <int, Future<void>>{};
   final _conflicts = <int>{};
   final _favorites = <(bool, int)>{};
@@ -30,7 +42,7 @@ class BangumiSession extends ChangeNotifier {
   Map<int, BangumiEpisodeState>? _episodeLookup;
   Timer? _retry;
   int _attempt = 0, _epoch = 0, _login = 0;
-  bool _verified = false;
+  bool _verified = false, _shelfLocked = false;
   bool _expired = false, _unavailable = false, _automatic = true;
   bool _disposed = false, _importing = false, _again = false;
   LocalizedStateError? _error;
@@ -96,6 +108,12 @@ class BangumiSession extends ChangeNotifier {
   Future<void> _commit(int ticket, bool Function(BangumiShelf) edit) =>
       _serial(() async {
         if (!_current(ticket)) return;
+        if (_shelfLocked) {
+          throw LocalizedStateError(
+            '暂时无法读取本机收藏，请重新打开应用后重试',
+            'Could not read local collections. Reopen the app and try again.',
+          );
+        }
         final next = _shelf.copy();
         if (!edit(next)) return;
         await _store.save(viewer?.id, next.toJson());
@@ -108,11 +126,18 @@ class BangumiSession extends ChangeNotifier {
   void _expire() {
     if (_disposed || _account == null || _expired) return;
     _expired = true;
+    _verified = false;
+    client.bind(null, '');
     _retry?.cancel();
     _changed();
   }
 
-  void _activate(BangumiAccount? account, BangumiShelf shelf) {
+  void _activate(
+    BangumiAccount? account,
+    BangumiShelf shelf, {
+    bool verified = false,
+    bool locked = false,
+  }) {
     _epoch++;
     _account = account;
     _shelf = shelf;
@@ -120,11 +145,14 @@ class BangumiSession extends ChangeNotifier {
     _retry?.cancel();
     _attempt = 0;
     _synchronizing = null;
+    _checking = null;
+    _reading = null;
     _again = false;
     _expired = false;
-    _verified = false;
+    _verified = verified;
+    _shelfLocked = locked;
     _importing = false;
-    _unavailable = false;
+    _unavailable = locked;
     _details.clear();
     _conflicts.clear();
     _favorites.clear();
@@ -146,15 +174,23 @@ class BangumiSession extends ChangeNotifier {
         inaccessible = true;
       }
       BangumiShelf shelf;
+      bool locked = false;
       try {
         shelf = BangumiShelf.restore(await _store.read(account?.user.id));
       } catch (_) {
+        // A damaged account shelf is not an empty guest library. Preserve
+        // both stores and prevent an unreadable guest shelf being replaced.
         inaccessible = true;
         account = null;
-        shelf = BangumiShelf();
+        try {
+          shelf = BangumiShelf.restore(await _store.read(null));
+        } catch (_) {
+          locked = true;
+          shelf = BangumiShelf();
+        }
       }
       if (_disposed || request != _login) return;
-      _activate(account, shelf);
+      _activate(account, shelf, locked: locked);
       if (inaccessible) {
         _unavailable = true;
         _changed();
@@ -174,17 +210,19 @@ class BangumiSession extends ChangeNotifier {
     final request = ++_login;
     final user = await client.me(verifying: token);
     final account = BangumiAccount(user, token);
-    await _serial(() async {
-      if (_disposed || request != _login || isActive?.call() == false) return;
+    bool active() =>
+        !_disposed && request == _login && isActive?.call() != false;
+    final connected = await _serial(() async {
+      if (!active()) return false;
       final shelf = BangumiShelf.restore(await _store.read(user.id));
-      if (_disposed || request != _login || isActive?.call() == false) return;
-      await _store.setAccount(account);
-      if (!_disposed) {
-        _activate(account, shelf);
-        _verified = true;
+      if (!active() || !await _store.setAccount(account, active: active)) {
+        return false;
       }
+      if (_disposed) return false;
+      _activate(account, shelf, verified: true);
+      return true;
     });
-    if (request == _login) unawaited(syncIfNeeded());
+    if (connected && request == _login) unawaited(syncIfNeeded());
   }
 
   Future<void> logout({bool forget = false}) async {
@@ -192,9 +230,16 @@ class BangumiSession extends ChangeNotifier {
     await _serial(() async {
       if (_disposed) return;
       final owner = viewer?.id;
-      final guest = BangumiShelf.restore(await _store.read(null));
+      BangumiShelf? guest;
+      try {
+        guest = BangumiShelf.restore(await _store.read(null));
+      } catch (_) {
+        // The user must be able to disconnect even if guest data is damaged.
+      }
       await _store.setAccount(null);
-      if (!_disposed) _activate(null, guest);
+      if (!_disposed) {
+        _activate(null, guest ?? BangumiShelf(), locked: guest == null);
+      }
       if (forget && owner != null) await _store.clear(owner);
     });
   }
@@ -240,16 +285,19 @@ class BangumiSession extends ChangeNotifier {
     int? only,
   }) {
     final ticket = _epoch;
-    if (!_enabled(ticket, manual)) return Future.value();
+    if (!_enabled(ticket, manual) || next && !hasMoreFor(type)) {
+      return Future.value();
+    }
     final current = _synchronizing;
     if (current != null) {
-      if (next) return current;
+      if (readOnly && _reading == (type, next)) return current;
       if (manual) {
         return current.then((_) async {
           if (_current(ticket)) {
             await _sync(
               manual: true,
               load: load,
+              next: next,
               only: only,
               type: type,
               readOnly: readOnly,
@@ -262,10 +310,12 @@ class BangumiSession extends ChangeNotifier {
     }
     _retry?.cancel();
     _error = null;
+    _reading = load ? (type, next) : null;
     final future = _run(ticket, manual, load, next, only, type, readOnly)
         .whenComplete(() {
           if (!_current(ticket)) return;
           _synchronizing = null;
+          _reading = null;
           _changed();
           if (_again) {
             _again = false;
@@ -275,6 +325,42 @@ class BangumiSession extends ChangeNotifier {
     _synchronizing = future;
     _changed();
     return future;
+  }
+
+  // Validate restored credentials against the immutable numeric user ID.
+  // The profile and collection endpoints use the mutable username.
+  Future<void> _ensureOwner(int ticket, {bool renew = false}) {
+    if (!_current(ticket) || !authenticated) return Future.value();
+    final current = _checking;
+    if (current != null) return current;
+    if (_verified && !renew) return Future.value();
+    return _checking = _confirmOwner(ticket).whenComplete(() {
+      if (_current(ticket)) _checking = null;
+    });
+  }
+
+  Future<void> _confirmOwner(int ticket) async {
+    final live = await client.me();
+    if (!_current(ticket) || !authenticated) return;
+    if (live.id != viewer?.id) {
+      _expire();
+      return;
+    }
+    if (live.username != viewer?.username ||
+        live.nickname != viewer?.nickname ||
+        live.avatarUrl != viewer?.avatarUrl ||
+        live.sign != viewer?.sign) {
+      await _serial(() async {
+        if (!_current(ticket) || !authenticated) return;
+        final account = BangumiAccount(live, _account!.token);
+        await _store.setAccount(account);
+        if (!_current(ticket) || !authenticated) return;
+        if (live.username != viewer?.username) client.bind(live, account.token);
+        _account = account;
+        _changed();
+      });
+    }
+    if (_current(ticket) && authenticated) _verified = true;
   }
 
   Future<void> _run(
@@ -287,33 +373,8 @@ class BangumiSession extends ChangeNotifier {
     bool readOnly,
   ) async {
     try {
-      // A restored credential must be bound to the same numeric user before
-      // any delayed write, even when the first operation is an offline retry.
-      if (!_verified || load && !next && !readOnly) {
-        final live = await client.me();
-        if (!_enabled(ticket, manual)) return;
-        if (live.id != viewer?.id) {
-          _expire();
-          return;
-        }
-        _verified = true;
-        if (live.username != viewer?.username ||
-            live.nickname != viewer?.nickname ||
-            live.avatarUrl != viewer?.avatarUrl ||
-            live.sign != viewer?.sign) {
-          await _serial(() async {
-            if (!_enabled(ticket, manual)) return;
-            final account = BangumiAccount(live, _account!.token);
-            await _store.setAccount(account);
-            if (!_enabled(ticket, manual)) return;
-            if (live.username != viewer?.username) {
-              client.bind(live, account.token);
-            }
-            _account = account;
-            _changed();
-          });
-        }
-      }
+      await _ensureOwner(ticket, renew: load && !next && !readOnly);
+      if (!_enabled(ticket, manual)) return;
       // Paging the history must never implicitly publish paused edits.
       if (!readOnly && !next) {
         for (final id in _shelf.pending.keys.toList()) {
@@ -424,6 +485,8 @@ class BangumiSession extends ChangeNotifier {
     final prior = entry(id);
     final priorMarks = _shelf.episodes[id];
     try {
+      await _ensureOwner(ticket);
+      if (!_enabled(ticket, false) || pending(id)) return;
       final remote = await client.collection(id);
       if (!_enabled(ticket, false)) return;
       final states = remote == null || remote.subject.type != 2
@@ -541,6 +604,10 @@ class BangumiSession extends ChangeNotifier {
       } else {
         // Keep the newer draft. Its baseline now includes the exact fields
         // the earlier request accepted, so reverting an edit still works.
+        s.entries[id] = BangumiPending(
+          desired,
+          current.episodes,
+        ).merge(s.entries[id]!, saved);
         s.pending[id] = BangumiPending(saved, {
           ...current.episodes,
           ...acknowledged,
@@ -629,26 +696,59 @@ class BangumiSession extends ChangeNotifier {
     BangumiSubject subject,
     BangumiEpisode episode,
   ) async {
-    if (subject.type != 2 || viewer != null && entry(subject.id) == null) {
-      return;
+    if (subject.type != 2) return;
+    if (viewer != null && entry(subject.id) == null) {
+      // The title may be older than the first library page. Confirm that it
+      // is already tracked before an automatic playback update.
+      final ticket = epoch;
+      await refreshSubject(subject.id);
+      if (!_current(ticket) || entry(subject.id) == null) return;
     }
     if (episodeState(episode.id) == BangumiEpisodeState.watched) return;
     await setEpisode(subject, episode, BangumiEpisodeState.watched);
   }
 
+  Future<BangumiComparison> compare(int id) async {
+    final ticket = epoch;
+    final job = _shelf.pending[id];
+    if (!_enabled(ticket, true) || job == null) throw _entryChanged();
+    bool fresh() =>
+        _enabled(ticket, true) && identical(_shelf.pending[id], job);
+    await _ensureOwner(ticket);
+    if (!fresh()) throw _entryChanged();
+    final remote = await client.collection(id);
+    if (!fresh()) throw _entryChanged();
+    final states = remote != null && job.episodes.isNotEmpty
+        ? await client.episodeStates(id)
+        : const <int, BangumiEpisodeState>{};
+    if (!fresh()) throw _entryChanged();
+    return (
+      remote: remote,
+      localStates: {for (final ep in job.episodes.keys) ep: episodeState(ep)},
+      remoteStates: {
+        for (final ep in job.episodes.keys)
+          ep: states[ep] ?? BangumiEpisodeState.none,
+      },
+    );
+  }
+
   Future<void> resolve(
     int id, {
     required bool keepLocal,
+    Map<int, BangumiEpisodeState>? expectedEpisodes,
     BangumiEntry? expected,
     bool verify = false,
   }) async {
     final ticket = epoch;
     if (!_enabled(ticket, true) || !pending(id)) return;
     final job = _shelf.pending[id]!;
+    await _ensureOwner(ticket);
+    if (!_enabled(ticket, true) || !identical(job, _shelf.pending[id])) return;
     final remote = await client.collection(id);
     if (!_current(ticket)) return;
     if (verify &&
         (!sameBangumiFields(expected, remote) ||
+            expected?.progress != remote?.progress ||
             expected?.updatedAt != remote?.updatedAt)) {
       throw LocalizedStateError(
         '云端收藏有新修改，请重新核对',
@@ -658,11 +758,22 @@ class BangumiSession extends ChangeNotifier {
     final states = remote == null || remote.subject.type != 2
         ? <int, BangumiEpisodeState>{}
         : await client.episodeStates(id);
+    if (!_enabled(ticket, true)) return;
+    if (expectedEpisodes != null &&
+        (expectedEpisodes.length != job.episodes.length ||
+            job.episodes.keys.any(
+              (ep) =>
+                  (states[ep] ?? BangumiEpisodeState.none) !=
+                  expectedEpisodes[ep],
+            ))) {
+      throw _entryChanged();
+    }
     bool replaced = false;
     await _commit(ticket, (s) {
       if (!identical(job, s.pending[id])) return false;
       replaced = true;
       if (keepLocal) {
+        s.entries[id] = job.merge(s.entries[id]!, remote);
         s.pending[id] = BangumiPending(remote, {
           for (final ep in job.episodes.keys) ep: states[ep],
         });
@@ -689,6 +800,13 @@ class BangumiSession extends ChangeNotifier {
     }
     if (!_favorites.add(key)) return;
     try {
+      await _ensureOwner(ticket);
+      if (!_enabled(ticket, true)) {
+        throw LocalizedStateError(
+          '账号已变更，请重试',
+          'The account changed. Try again.',
+        );
+      }
       await client.addFavorite(person);
     } finally {
       if (_current(ticket)) {
@@ -710,6 +828,8 @@ class BangumiSession extends ChangeNotifier {
     _changed();
     int count = 0;
     try {
+      await _ensureOwner(ticket);
+      if (!_enabled(ticket, true)) return 0;
       final guest = BangumiShelf.restore(await _store.read(null));
       for (final id in selected) {
         if (!_enabled(ticket, true)) break;

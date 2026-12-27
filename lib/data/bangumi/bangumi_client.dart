@@ -16,6 +16,25 @@ class BangumiError extends LocalizedStateError {
   bool get temporary => status == null || status == 429 || status! >= 500;
 }
 
+// A 404 here can also mean a renamed user, merged subject or missing route.
+// Only this exact server response authorizes the caller to create a collection.
+class _Uncollected extends BangumiError {
+  _Uncollected(this.kind) : super('尚未收藏', 'Not in collection.', status: 404);
+  final String kind;
+}
+
+String? _errorReason(Object? body) {
+  try {
+    final data = body is String ? jsonDecode(body) : body;
+    if (data is BangumiJson && data['description'] is String) {
+      return data['description'] as String;
+    }
+  } on FormatException {
+    // Preserve the status code for non-JSON errors from the network.
+  }
+  return null;
+}
+
 BangumiError _invalid() => BangumiError(
   'Bangumi 返回的数据不完整，请稍后重试',
   'Bangumi returned incomplete data. Try again later.',
@@ -55,8 +74,8 @@ String _name(String raw) {
       name == '-' ||
       RegExp(r'[\s/?#\\]').hasMatch(name)) {
     throw LocalizedArgumentError(
-      '请输入 Bangumi 用户名或数字 ID',
-      'Enter a Bangumi username or numeric ID.',
+      '请输入 Bangumi 用户名，未设置时可用数字 ID',
+      'Enter a Bangumi username, or an ID if no username is set.',
     );
   }
   return Uri.encodeComponent(name);
@@ -184,7 +203,7 @@ class BangumiClient {
       throw _throttled(until);
     }
     final epoch = _epoch;
-    final cancel = mine || verifying != null ? _pending : _public;
+    final cancel = mine && verifying == null ? _pending : _public;
     final headers = <String, String>{
       'User-Agent': _userAgent ??= await _buildAgent(),
       'Accept': 'application/json',
@@ -238,6 +257,12 @@ class BangumiClient {
         throw _throttled(until);
       }
       if (status == 404) {
+        final reason = _errorReason(response.data);
+        for (final kind in const ['subject', 'character', 'person']) {
+          if (reason == '$kind is not collected by user') {
+            throw _Uncollected(kind);
+          }
+        }
         throw BangumiError(
           '这条 Bangumi 记录不存在或不可见',
           'This Bangumi item is unavailable or private.',
@@ -245,6 +270,17 @@ class BangumiClient {
         );
       }
       if (status == 403) {
+        if (mine && _errorReason(response.data) == 'insufficient token scope') {
+          final scope =
+              path.startsWith('/v0/indices') && !path.endsWith('/collect')
+              ? 'write:indices'
+              : 'write:collection';
+          throw BangumiError(
+            '令牌缺少 $scope 权限，请更新 Bangumi 令牌',
+            'Update your Bangumi token to grant $scope access.',
+            status: status,
+          );
+        }
         throw BangumiError(
           'Bangumi 拒绝访问，请检查账号权限',
           'Bangumi denied access. Check account permissions.',
@@ -589,8 +625,8 @@ class BangumiClient {
       );
       if (data['id'] != person.id) throw _invalid();
       return true;
-    } on BangumiError catch (e) {
-      if (e.status == 404) return false;
+    } on _Uncollected catch (e) {
+      if (e.kind == (person.isCharacter ? 'character' : 'person')) return false;
       rethrow;
     }
   }
@@ -622,8 +658,8 @@ class BangumiClient {
       return entry;
     } on FormatException {
       throw _invalid();
-    } on BangumiError catch (e) {
-      if (e.status == 404) return null;
+    } on _Uncollected catch (e) {
+      if (e.kind == 'subject') return null;
       rethrow;
     }
   }

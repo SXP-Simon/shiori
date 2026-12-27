@@ -592,4 +592,58 @@ void main() {
       expect(f.calls.length, 2);
     },
   );
+
+  test(
+    'Only an explicit not-collected response permits creating a missing row',
+    () async {
+      final probe = _Probe()..status = 404;
+      probe.client.bind(
+        const BangumiUser(id: 7, username: 'reader'),
+        'fixture-token',
+      );
+      for (final reason in [
+        "resource can't be found",
+        "user doesn't exist or has been removed",
+        'subject locked or merged',
+        '',
+      ]) {
+        probe.handle = (_) => {'description': reason};
+        await expectLater(probe.client.collection(15), _status(404));
+      }
+      probe.handle = (_) => '<html>Not found</html>';
+      await expectLater(probe.client.collection(15), _status(404));
+      probe.handle = (_) =>
+          jsonEncode({'description': 'subject is not collected by user'});
+      expect(await probe.client.collection(15), isNull);
+      const actor = BangumiPerson(id: 17, isCharacter: false);
+      await expectLater(probe.client.isFavorite('reader', actor), _status(404));
+      probe.handle = (_) => {'description': 'person is not collected by user'};
+      expect(await probe.client.isFavorite('reader', actor), isFalse);
+    },
+  );
+
+  test(
+    'Insufficient collection permissions do not revoke a read-only token',
+    () async {
+      final probe = _Probe()..status = 403;
+      probe.client.bind(
+        const BangumiUser(id: 7, username: 'reader'),
+        'fixture-token',
+      );
+      var revoked = false;
+      probe.client.onUnauthorized = () => revoked = true;
+      probe.handle = (_) => {'description': 'insufficient token scope'};
+      await expectLater(
+        probe.client.saveCollection(15, {'rate': 5}, create: false),
+        throwsA(
+          isA<BangumiError>().having(
+            (e) => e.english,
+            'scope',
+            contains('write:collection'),
+          ),
+        ),
+      );
+      expect(revoked, isFalse);
+    },
+  );
 }

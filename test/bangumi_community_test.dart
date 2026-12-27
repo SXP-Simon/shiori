@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
@@ -448,4 +449,28 @@ void main() {
       expect(api.requests, isEmpty);
     },
   );
+
+  testWidgets('Switching accounts does not repeat anonymous page requests', (
+    t,
+  ) async {
+    final api = _Social();
+    await api.open(
+      t,
+      ListenableBuilder(
+        listenable: api.app.bangumi,
+        builder: (_, _) => BgmCommunity(controller: api.app, subject: _anime),
+      ),
+    );
+    expect(api.requests, hasLength(1));
+    final session = api.app.bangumi;
+    final before = session.epoch;
+    SharedPreferences.setMockInitialValues({});
+    await session.logout();
+    expect(session.epoch, greaterThan(before));
+    await session.save(const BangumiEntry(subject: _anime));
+    await t.pumpAndSettle();
+    expect(find.text('I liked this'), findsOneWidget);
+    expect(api.requests, hasLength(1));
+    api.anonymous();
+  });
 }

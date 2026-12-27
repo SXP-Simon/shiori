@@ -113,6 +113,35 @@ class BangumiPending {
     return values;
   }
 
+  /// Apply only this draft's intentional field edits to a newer server row.
+  /// For example, changing the rating twice while a request is in flight
+  /// must not undo a comment edited on another device.
+  BangumiEntry merge(BangumiEntry draft, BangumiEntry? remote) {
+    if (remote == null) return draft;
+    final changes = edits(draft);
+    final status =
+        changes.containsKey('type') ||
+            changes.containsKey('rate') &&
+                draft.rate > 0 &&
+                remote.status == BangumiStatus.wish
+        ? draft.status
+        : remote.status;
+    return draft.copyWith(
+      status: status,
+      rate: status == BangumiStatus.wish
+          ? 0
+          : changes.containsKey('rate')
+          ? draft.rate
+          : remote.rate,
+      comment: changes.containsKey('comment') ? draft.comment : remote.comment,
+      tags: changes.containsKey('tags') ? draft.tags : remote.tags,
+      isPrivate: changes.containsKey('private') || draft.isPrivate
+          ? draft.isPrivate
+          : remote.isPrivate,
+      progress: episodes.isNotEmpty ? draft.progress : remote.progress,
+    );
+  }
+
   bool conflicts(
     BangumiEntry desired,
     BangumiEntry? remote,
@@ -127,7 +156,21 @@ class BangumiPending {
         desired.isPrivate) {
       return true;
     }
-    for (final change in edits(desired).entries) {
+    final changed = edits(desired);
+    // An unseen status change to "wish" would silently clear a new rating.
+    if (changed.containsKey('rate') &&
+        desired.rate > 0 &&
+        remote.status == BangumiStatus.wish &&
+        before?.status != remote.status) {
+      return true;
+    }
+    if (changed.containsKey('type') &&
+        desired.status == BangumiStatus.wish &&
+        remote.rate > 0 &&
+        before?.rate != remote.rate) {
+      return true;
+    }
+    for (final change in changed.entries) {
       final existing = server[change.key];
       if (!_equal(existing, old[change.key]) &&
           !_equal(existing, change.value)) {
@@ -230,12 +273,23 @@ class BangumiShelf {
     final updated = {...?episodes[id]};
     final changed = <int, BangumiEpisodeState?>{};
     int count = item.progress;
+    final job = pending[id];
+    final baseline = job == null ? entries[id] : job.before;
     for (final episode in selected) {
       final before = updated[episode.id];
-      if (before == state) continue;
+      if (before == state ||
+          !enqueue && before == null && state == BangumiEpisodeState.none) {
+        continue;
+      }
       changed[episode.id] = before;
       updated[episode.id] = state;
-      if (episode.isMain) {
+      // The aggregate from a list page does not identify specific episodes.
+      // Keep it unchanged until v0 confirms marks that were not loaded yet.
+      final known = job?.episodes.containsKey(episode.id) == true
+          ? job!.episodes[episode.id] != null
+          : before != null;
+      if (episode.isMain &&
+          (!enqueue || known || (baseline?.progress ?? 0) == 0)) {
         if (before == BangumiEpisodeState.watched && count > 0) count--;
         if (state == BangumiEpisodeState.watched) count++;
       }
