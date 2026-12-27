@@ -20,10 +20,10 @@
 ## 验证与待跟进
 
 - UI 包静态分析、102 个组件测试与 2 个示例测试通过。应用分析、格式检查、12 个 Android JVM 测试和 153 个订阅及 Bangumi 定向测试通过。包含订阅修复的完整 Flutter 测试 1,143 项全部通过，随后仅合并了更新日志中的两条摘要。
-- [官方接口 ECH 实测 12 项](https://github.com/SXP-Simon/shiori/actions/runs/52136158702)通过，含搜索、详情、分集、角色、制作人员、评论、推荐、图片。模拟 Fake-IP 后三个真实目录可访问。规则快照中 Kazumi 两个入口各 14/14，Animeko 23/25，另两条要求 Cookie 或明文 HTTP，继续跳过。匿名 CONNECT 对照通过。未验证大陆运营商真机、用户的 VPN 或真实账号写入。
+- [官方接口 ECH 实测 12 项](https://github.com/SXP-Simon/shiori/actions/runs/52136158702)通过，含搜索、详情、分集、角色、制作人员、评论、推荐、图片。模拟 Fake-IP 后三个真实目录可访问。规则快照中 Kazumi 两个入口各 14/14，Animeko 23/25，另两条要求 Cookie 或明文 HTTP，继续跳过。匿名 CONNECT 对照通过。最新代码另用三个公网目录直接测试导入及序列化，结果同上。FFmpeg 离线 HLS 和 Bangumi 公开读取扩展套件 53 项全部通过。未验证大陆运营商真机、用户的 VPN 或真实账号写入。
 - [Linux、macOS、iOS 检查](https://github.com/SXP-Simon/shiori/actions/runs/52137894196)通过。桌面测试含 H.264、两种截图、续播和定位。iPhone 模拟器检查冷暖路由、视频与双语字幕截图。未用签名 iPhone 或旧 Mac 实机验证。
-- [签名 APK、Windows 与三架构 Android 对比](https://github.com/SXP-Simon/shiori/actions/runs/52138478571)针对 `bbd7ab8`，和 `9c7e542` 只差更新日志。Windows 33 个文件校验、播放和两种截图通过。首轮 [52136676877](https://github.com/SXP-Simon/shiori/actions/runs/52136676877) 失败于 Windows C2026 和 ARM64 网络库摘要不符，已修正构建配置。请以新任务和实际产物为准。[main 的 AniList 检查](https://github.com/SXP-Simon/shiori/actions/runs/52139264813)。
-- 额外 AVD 探针只存于 `ci/swipe-006`。读取同一工作流的测量附件，检查 `measurements/bgm/result.json` 和 `measurements/subscriptions/result.json` 的 `outcome` 是否为 `verified`。若为 `partial` 或 `unavailable` 不能视作通过。x86_64 还要查看 `measurements/swipe/H264/swipe.json` 和正反向截图。模拟器是机房出口，ARM 是 x86_64 上的二进制转译。
+- [签名 APK、Windows 与三架构 Android 对比](https://github.com/SXP-Simon/shiori/actions/runs/52138478571)针对 `bbd7ab8`，和 `9c7e542` 只差更新日志。Windows 33 个文件校验、播放和两种截图通过。Android 四个包通过签名、ABI、对齐和预期原生库摘要检查。[签名候选包附件](https://github.com/SXP-Simon/shiori/actions/runs/52138478571/artifacts/17987547920)需登录 GitHub，仅在附件保留期内有效。首轮 [52136676877](https://github.com/SXP-Simon/shiori/actions/runs/52136676877) 失败于 Windows C2026 和 ARM64 网络库摘要不符，已修正构建配置。请以新任务和实际产物为准。[main 的 AniList 检查](https://github.com/SXP-Simon/shiori/actions/runs/52139264813)通过。
+- [额外 AVD 任务 52139785431](https://github.com/SXP-Simon/shiori/actions/runs/52139785431) 已启动，使用上述签名候选包，探针只存于 `ci/swipe-006`。读取同一工作流的测量附件，检查 `measurements/bgm/result.json` 和 `measurements/subscriptions/result.json` 的 `outcome` 是否为 `verified`。若为 `partial` 或 `unavailable` 不能视作通过。x86_64 还要查看 `measurements/swipe/H264/swipe.json` 和正反向截图。模拟器是机房出口，ARM 是 x86_64 上的二进制转译。
 
 ## 接手命令
 
@@ -45,7 +45,7 @@ flutter test --no-pub --concurrency=3 -r expanded
 python3 tool/release/notes.py v0.0.6
 ```
 
-若已生成签名 APK，且尚未对该构建运行额外 AVD 验证，可用下面命令。若修过代码，请将 ID 换成新构建。
+已启动过一次额外 AVD 验证。仅需重试或验证新构建时用下面命令。若修过代码，请将 ID 换成新构建。
 
 ```sh
 gh workflow run release.yml --ref ci/swipe-006 -f candidate_run=52138478571
