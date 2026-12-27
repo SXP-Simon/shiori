@@ -238,7 +238,9 @@ def _watch(adb, shell, output, clip, slug, start, minimum):
                     stats["swipe_ms"] = elapsed
                     stats["swipe_checkpoint_ms"] = stats["checkpoint_ms"]
                     stats["swipe_from_seconds"] = stats["position_seconds"]
-                    shell(f"input swipe {width // 8} {y} {width * 7 // 8} {y} 600")
+                    # Half the screen seeks ~12 s in this 36 s sample. Leave
+                    # time for another checkpoint and the settings check.
+                    shell(f"input swipe {width // 8} {y} {width * 5 // 8} {y} 600")
                     continue
                 jump = stats["position_seconds"] - stats["swipe_from_seconds"]
                 delta = stats["checkpoint_ms"] - stats["swipe_checkpoint_ms"]

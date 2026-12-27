@@ -570,6 +570,30 @@ class _Theater {
     await drain();
   }
 
+  Future<(TestGesture, Duration)> beginSwipe({bool backward = false}) async {
+    final prior = backend.seeks.toList();
+    final surface = tester.getRect(find.byType(CinemaControls).first);
+    final finger = await tester.startGesture(surface.center);
+    final step = surface.width / 12 * (backward ? -1 : 1);
+    for (var i = 0; i < 4; i++) {
+      await finger.moveBy(Offset(step, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(backend.seeks, prior);
+    final hud = tester.widget<NouveauCinemaSeekHud>(
+      find.byType(NouveauCinemaSeekHud),
+    );
+    expect(hud.cancelling, isFalse);
+    return (finger, hud.position);
+  }
+
+  Future<void> releaseSwipe(TestGesture finger) async {
+    await finger.up();
+    await tester.pump();
+    // media_kit starts a three-second controls timer on pointer down.
+    await tester.pump(const Duration(seconds: 3));
+  }
+
   Future<void> confirm() async {
     final start = backend.state.position;
     for (var i = 0; i <= 11; i++) {
@@ -1317,6 +1341,163 @@ void main() {
       expect(app.backend.stops, before + 1);
     },
   );
+
+  Future<_Theater> doubleTapForward(WidgetTester tester) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    app.backend.tick(const Duration(seconds: 42));
+    await tester.pump();
+    final video = tester.getRect(find.byType(CinemaControls).first);
+    final right = video.center.translate(video.width / 3, 0);
+    await tester.tapAt(right);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(right);
+    await tester.pump(const Duration(milliseconds: 20));
+    return app;
+  }
+
+  testWidgets('a right double tap still seeks forward once', (tester) async {
+    final app = await doubleTapForward(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(app.backend.seeks, const [Duration(seconds: 52)]);
+  });
+
+  testWidgets('a later swipe supersedes a double tap still in flight', (
+    tester,
+  ) async {
+    final app = await doubleTapForward(tester);
+    final prior = app.backend.seeks.toList();
+    final (finger, target) = await app.beginSwipe(backward: true);
+    await app.releaseSwipe(finger);
+    expect(app.backend.seeks, [...prior, target]);
+    expect(app.backend.state.position, target);
+  });
+
+  testWidgets('a double tap cannot carry over to the next episode', (
+    tester,
+  ) async {
+    final app = await doubleTapForward(tester);
+    final prior = app.backend.seeks.toList();
+    app.backend.finish();
+    await app.drain();
+    await tester.pump(const Duration(seconds: 3));
+    expect(app.library.attempts, ['A1', 'A2']);
+    expect(app.backend.seeks, prior);
+    expect(app.backend.state.position, Duration.zero);
+  });
+
+  testWidgets('a backward swipe supersedes an unconfirmed source start', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    const point = Duration(milliseconds: 42513);
+    app.backend.tick(point);
+    await app.drain();
+    (await app.sources()).items[1].onPlay!();
+    await app.drain();
+    expect(app.backend.starts, const [null, point]);
+
+    // No clock event from the new source yet. The user's seek must not be
+    // mistaken for a backend ignoring Media.start and corrected to point.
+    final (finger, target) = await app.beginSwipe(backward: true);
+    expect(target, lessThan(point));
+    await app.releaseSwipe(finger);
+    expect(app.backend.seeks, [target]);
+    expect(app.backend.state.position, target);
+  });
+
+  for (final nextEpisode in [false, true]) {
+    testWidgets(
+      'a pending swipe cannot seek the next ${nextEpisode ? "episode" : "source"}',
+      (tester) async {
+        final app = _Theater(tester);
+        await app.show();
+        await app.confirm();
+        app.backend.tick(const Duration(seconds: 42));
+        await tester.pump();
+        final (finger, _) = await app.beginSwipe();
+        if (nextEpisode) {
+          app.backend.finish();
+        } else {
+          app.backend._events.error('Connection interrupted');
+        }
+        await app.drain();
+        expect(app.library.attempts, ['A1', nextEpisode ? 'A2' : 'B1']);
+        expect(find.byType(NouveauCinemaSeekHud), findsNothing);
+        await app.releaseSwipe(finger);
+        expect(app.backend.seeks, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('a paused swipe to the end cannot autoplay the next episode', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.backend.pause();
+    final end = app.backend.length;
+    final from = end - const Duration(seconds: 2);
+    app.backend.tick(from);
+    await tester.pump();
+    final (finger, target) = await app.beginSwipe();
+    expect(target, greaterThan(from));
+    expect(target, lessThanOrEqualTo(end));
+    await app.releaseSwipe(finger);
+    expect(app.backend.seeks, [target]);
+    if (target == end) app.backend.finish();
+    await app.drain();
+    expect(app.library.attempts, ['A1']);
+    expect(app.backend.state.playing, isFalse);
+  });
+
+  testWidgets('backgrounding cancels a swipe even when released after resume', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    final (finger, _) = await app.beginSwipe();
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.paused);
+    await tester.pump();
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.byType(NouveauCinemaSeekHud), findsNothing);
+    await app.releaseSwipe(finger);
+    expect(app.backend.seeks, isEmpty);
+  });
+
+  testWidgets('sleep expiry cancels an unfinished swipe without resuming', (
+    tester,
+  ) async {
+    final app = _Theater(tester);
+    await app.show();
+    await app.confirm();
+    await app.sleep('15 min');
+    // Pause the fake clock's player until just before the deadline so a
+    // legitimate stall timeout does not replace the source first.
+    await app.backend.pause();
+    await tester.pump(const Duration(minutes: 14, seconds: 56));
+    await app.backend.play();
+    await tester.pump();
+    final (finger, _) = await app.beginSwipe();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.byType(NouveauCinemaSeekHud), findsNothing);
+    await app.releaseSwipe(finger);
+    expect(app.backend.seeks, isEmpty);
+    expect(app.backend.state.playing, isFalse);
+    expect(app.library.attempts, ['A1']);
+  });
 
   testWidgets('a deliberate seek to zero is retained across a manual handoff', (
     tester,

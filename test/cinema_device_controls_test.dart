@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class _Player extends PlatformPlayer {
@@ -59,6 +60,12 @@ _mount(
   final backend = _Player();
   final controller = _Video(Player(platformPlayer: backend));
   final controls = CinemaDeviceControls(usePlatformChannel: handler != null);
+  final swipe = CinemaSwipeSeek(
+    player: controller.player,
+    available: () => true,
+    seekTo: controller.player.seek,
+  );
+  addTearDown(swipe.dispose);
   final mode = ValueNotifier(CinemaMode.inline);
   final style = ValueNotifier(const NouveauCaptionStyle());
   final title = ValueNotifier('Gesture checks');
@@ -92,6 +99,7 @@ _mount(
               style: style,
               title: title,
               deviceControls: controls,
+              swipeSeek: swipe,
               speed: const SizedBox.shrink(),
               subtitles: const SizedBox.shrink(),
               next: const SizedBox.shrink(),
@@ -123,6 +131,171 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  test('short swipes stay fine and long movies use the same 90s cap', () {
+    Duration offset(double dx, {double width = 360, int seconds = 1440}) =>
+        cinemaSwipeOffset(
+          dx: dx,
+          width: width,
+          duration: Duration(seconds: seconds),
+        );
+    expect(offset(12), Duration.zero);
+    expect(offset(20), const Duration(milliseconds: 900));
+    expect(offset(100), const Duration(milliseconds: 12600));
+    expect(offset(100, seconds: 7200), offset(100));
+    expect(offset(100, width: 800), const Duration(milliseconds: 4700));
+    expect(offset(9999), const Duration(seconds: 90));
+    expect(offset(-9999, seconds: 24), const Duration(seconds: -24));
+    expect(offset(250, seconds: 0), Duration.zero);
+    for (var dx = 1.0; dx <= 360; dx++) {
+      expect(offset(dx), greaterThanOrEqualTo(offset(dx - 1)));
+      expect(offset(dx), -offset(-dx));
+    }
+  });
+
+  testWidgets('a moving clock never shifts the absolute swipe destination', (
+    tester,
+  ) async {
+    final rig = await _mount(tester);
+    const origin = Duration(minutes: 4, milliseconds: 250);
+    rig.backend.state = rig.backend.state.copyWith(
+      position: origin,
+      playing: true,
+    );
+    final finger = await tester.startGesture(const Offset(196, 144));
+    await finger.moveBy(const Offset(100, 0));
+    await tester.pump();
+    final hud = find.byType(NouveauCinemaSeekHud);
+    final preview = tester.widget<NouveauCinemaSeekHud>(hud);
+    expect(preview.origin, origin);
+    expect(preview.position, origin + const Duration(milliseconds: 6100));
+    expect(find.text('Forward 6.1 s'), findsOneWidget);
+    expect(find.text('04:06.3'), findsOneWidget);
+    expect(find.byType(MaterialSeekBar), findsNothing);
+    expect(rig.backend.seeks, isEmpty);
+    rig.backend.state = rig.backend.state.copyWith(
+      position: origin + const Duration(seconds: 2),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    await finger.up();
+    await tester.pump();
+    expect(rig.backend.seeks, [preview.position]);
+    expect(tester.widget<NouveauCinemaSeekHud>(hud).committed, isTrue);
+    expect(rig.backend.state.playing, isTrue);
+    expect(rig.controls.activeKind, isNull);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(hud, findsNothing);
+    await _settle(tester);
+  });
+
+  for (final abort in ['system', 'up', 'origin', 'second finger']) {
+    testWidgets('swipe cancellation by $abort leaves the player untouched', (
+      tester,
+    ) async {
+      final rig = await _mount(tester);
+      final finger = await tester.startGesture(const Offset(200, 168));
+      await finger.moveBy(const Offset(100, 0));
+      await tester.pump();
+      expect(find.text('Forward 6.1 s'), findsOneWidget);
+      switch (abort) {
+        case 'system':
+          await finger.cancel();
+        case 'up':
+          await finger.moveBy(const Offset(0, -116));
+          await tester.pump();
+          expect(find.text('Release to cancel'), findsOneWidget);
+          await finger.up();
+        case 'origin':
+          await finger.moveBy(const Offset(-95, 0));
+          await tester.pump();
+          expect(find.text('No change'), findsOneWidget);
+          await finger.up();
+        case 'second finger':
+          final second = await tester.startGesture(const Offset(400, 168));
+          await second.up();
+          await finger.up();
+      }
+      await tester.pump();
+      expect(rig.backend.seeks, isEmpty);
+      expect(find.byType(NouveauCinemaSeekHud), findsNothing);
+      expect(rig.controls.activeKind, isNull);
+      await _settle(tester);
+    });
+  }
+
+  testWidgets('slide back down, reverse and seek precisely to zero', (
+    tester,
+  ) async {
+    final rig = await _mount(tester, platform: TargetPlatform.iOS);
+    rig.backend.state = rig.backend.state.copyWith(
+      position: const Duration(milliseconds: 3200),
+    );
+    final finger = await tester.startGesture(const Offset(360, 178));
+    await finger.moveBy(const Offset(55, 0));
+    await finger.moveBy(const Offset(0, -120));
+    await tester.pump();
+    expect(find.text('Release to cancel'), findsOneWidget);
+    await finger.moveBy(const Offset(-220, 120));
+    await tester.pump();
+    expect(find.text('Back 3.2 s'), findsOneWidget);
+    expect(find.text('00:00.0'), findsOneWidget);
+    expect(rig.backend.seeks, isEmpty);
+    await finger.up();
+    await tester.pump();
+    expect(rig.backend.seeks, [Duration.zero]);
+    expect(rig.backend.state.playing, isFalse);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'an opposite quick flick gets a fresh origin and no stale delta',
+    (tester) async {
+      final rig = await _mount(tester);
+      for (final dx in [100.0, -25.0]) {
+        final finger = await tester.startGesture(const Offset(244, 144));
+        await finger.moveBy(Offset(dx, 0));
+        await finger.up();
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(rig.backend.seeks, const [
+        Duration(minutes: 4, milliseconds: 6100),
+        Duration(minutes: 4, milliseconds: -800),
+      ]);
+      expect(find.text('Back 0.8 s'), findsOneWidget);
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'unknown duration and a swipe starting on a system edge do not seek',
+    (tester) async {
+      final rig = await _mount(tester);
+      await tester.dragFrom(const Offset(4, 110), const Offset(112, 0));
+      rig.backend.state = rig.backend.state.copyWith(duration: Duration.zero);
+      await tester.dragFrom(const Offset(120, 110), const Offset(112, 0));
+      await tester.pump();
+      expect(rig.backend.seeks, isEmpty);
+      expect(find.byType(NouveauCinemaSeekHud), findsNothing);
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'repeated side taps advance in tens while a central tap stays put',
+    (tester) async {
+      final rig = await _mount(tester);
+      for (final x in [540.0, 540.0, 540.0, 320.0, 320.0]) {
+        await tester.tapAt(Offset(x, 202));
+        await tester.pump(const Duration(milliseconds: 90));
+      }
+      await tester.pump(const Duration(seconds: 1));
+      expect(rig.backend.seeks, const [
+        Duration(minutes: 4, seconds: 10),
+        Duration(minutes: 4, seconds: 20),
+      ]);
+      await _settle(tester);
+    },
+  );
+
   testWidgets('desktop video stays unobscured before any gesture', (
     tester,
   ) async {

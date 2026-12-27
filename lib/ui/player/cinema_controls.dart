@@ -12,6 +12,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
+import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 
 /// Built inside each Video route so layout follows the actual surface, not
@@ -41,6 +42,7 @@ class CinemaControls extends StatefulWidget {
     this.onToggleInfo,
     this.sourceLabelBuilder,
     this.deviceControls,
+    this.swipeSeek,
   });
 
   final VideoState video;
@@ -65,6 +67,7 @@ class CinemaControls extends StatefulWidget {
   final VoidCallback? onToggleInfo;
   final String Function(BuildContext)? sourceLabelBuilder;
   final CinemaDeviceControls? deviceControls;
+  final CinemaSwipeSeek? swipeSeek;
 
   @override
   State<CinemaControls> createState() => _CinemaControlsState();
@@ -79,7 +82,12 @@ class _CinemaControlsState extends State<CinemaControls> {
     super.dispose();
   }
 
-  Widget _captions(bool pip, {required double top, required double bottom}) {
+  Widget _captions(
+    bool pip, {
+    required double top,
+    required double bottom,
+    required double previewTop,
+  }) {
     final player = widget.player;
     return StreamBuilder<List<String>>(
       stream: player.stream.subtitle,
@@ -89,15 +97,27 @@ class _CinemaControlsState extends State<CinemaControls> {
         if (cue.isEmpty) return const SizedBox.shrink();
         return ValueListenableBuilder(
           valueListenable: widget.style,
-          builder: (context, style, _) => ValueListenableBuilder(
-            valueListenable: _visibleBars,
-            builder: (context, bars, _) => NouveauCinemaCaption(
-              cue: cue,
-              style: style,
-              pip: pip,
-              controlsHeight: bars > 0 && !pip ? bottom : 0,
-              controlsTop: bars > 0 && !pip ? top : 0,
-            ),
+          builder: (context, style, _) => ListenableBuilder(
+            listenable: Listenable.merge([
+              _visibleBars,
+              widget.swipeSeek?.visible,
+            ]),
+            builder: (context, _) {
+              final previewing =
+                  !pip && widget.swipeSeek?.visible.value == true;
+              final bars = !pip && !previewing && _visibleBars.value > 0;
+              return NouveauCinemaCaption(
+                cue: cue,
+                style: style,
+                pip: pip,
+                controlsHeight: bars ? bottom : 0,
+                controlsTop: previewing
+                    ? previewTop
+                    : bars
+                    ? top
+                    : 0,
+              );
+            },
           ),
         );
       },
@@ -239,7 +259,10 @@ class _CinemaControlsState extends State<CinemaControls> {
               onChanged: (visible) {
                 if (mounted) _visibleBars.value += visible ? 1 : -1;
               },
-              child: _buildTitleBar(context, actions),
+              child: Listener(
+                onPointerDown: (_) => widget.swipeSeek?.buttonDown(),
+                child: _buildTitleBar(context, actions),
+              ),
             ),
           ),
         ];
@@ -281,13 +304,18 @@ class _CinemaControlsState extends State<CinemaControls> {
             ? Duration.zero
             : const Duration(milliseconds: 180);
         final device = widget.deviceControls;
+        final swipe = !pip && !desktop && mode != CinemaMode.entering
+            ? widget.swipeSeek
+            : null;
         final sensitivity = math.max(300.0, height * 1.6);
         final mobileTheme = MaterialVideoControlsThemeData(
           visibleOnMount: _visibleBars.value > 0,
           volumeGesture: false,
           brightnessGesture: false,
-          seekGesture: true,
-          seekOnDoubleTap: true,
+          // The stock gesture scales each pixel by the entire movie length.
+          // Keep the timeline, and coordinate swipes with double taps.
+          seekGesture: false,
+          seekOnDoubleTap: swipe == null,
           speedUpOnLongPress: false,
           controlsTransitionDuration: duration,
           backdropColor: const Color(0x66000000),
@@ -316,35 +344,38 @@ class _CinemaControlsState extends State<CinemaControls> {
                     padding: EdgeInsets.only(top: inset(bounds.maxHeight)),
                     child: SizedBox(
                       height: primaryHeight,
-                      child: Row(
-                        children: [
-                          const Spacer(flex: 2),
-                          IconButton(
-                            tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
-                            icon: const Icon(
-                              Icons.replay_10_rounded,
-                              color: Colors.white,
+                      child: Listener(
+                        onPointerDown: (_) => swipe?.buttonDown(),
+                        child: Row(
+                          children: [
+                            const Spacer(flex: 2),
+                            IconButton(
+                              tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
+                              icon: const Icon(
+                                Icons.replay_10_rounded,
+                                color: Colors.white,
+                              ),
+                              onPressed: () => widget.seek(-10),
                             ),
-                            onPressed: () => widget.seek(-10),
-                          ),
-                          const Spacer(),
-                          MaterialPlayOrPauseButton(
-                            iconSize: compact ? 36 : 48,
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: context.tr(
-                              '前进 10 秒',
-                              'Forward 10 seconds',
+                            const Spacer(),
+                            MaterialPlayOrPauseButton(
+                              iconSize: compact ? 36 : 48,
                             ),
-                            icon: const Icon(
-                              Icons.forward_10_rounded,
-                              color: Colors.white,
+                            const Spacer(),
+                            IconButton(
+                              tooltip: context.tr(
+                                '前进 10 秒',
+                                'Forward 10 seconds',
+                              ),
+                              icon: const Icon(
+                                Icons.forward_10_rounded,
+                                color: Colors.white,
+                              ),
+                              onPressed: () => widget.seek(10),
                             ),
-                            onPressed: () => widget.seek(10),
-                          ),
-                          const Spacer(flex: 2),
-                        ],
+                            const Spacer(flex: 2),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -374,116 +405,9 @@ class _CinemaControlsState extends State<CinemaControls> {
           bufferingIndicatorBuilder: _buffering,
         );
 
-        Widget stage = Stack(
-          fit: StackFit.expand,
-          children: [
-            if (!pip && device != null)
-              ListenableBuilder(
-                listenable: device,
-                builder: (context, _) {
-                  final dim = device.visualDimOpacity;
-                  if (dim <= 0.001) return const SizedBox.shrink();
-                  return IgnorePointer(
-                    child: ColoredBox(
-                      color: Colors.black.withValues(alpha: dim),
-                    ),
-                  );
-                },
-              ),
-            if (!pip)
-              // media_kit_video 2.0.1 caches the first theme in its injector.
-              // Replace only the controls at breakpoints or palette switches.
-              MaterialDesktopVideoControlsTheme(
-                key: ValueKey((
-                  context.nouveau.kind,
-                  desktop,
-                  compact,
-                  moveNext,
-                  moveVolume,
-                  barHeight,
-                  mode,
-                  duration,
-                  Localizations.localeOf(context),
-                  widget.onEpisodes != null,
-                  widget.onMore != null,
-                  widget.subtitle != null,
-                  device != null,
-                )),
-                normal: desktopTheme,
-                fullscreen: desktopTheme,
-                child: MaterialVideoControlsTheme(
-                  normal: mobileTheme,
-                  fullscreen: mobileTheme,
-                  child: AdaptiveVideoControls(widget.video),
-                ),
-              ),
-            // Keep the hold outside the keyed media_kit controls. A resize
-            // may replace those controls before the user's finger lifts.
-            if (!pip && !desktop)
-              Positioned.fill(
-                left: safe.left + 16,
-                right: safe.right + 16,
-                top: safe.top + 16,
-                bottom: safe.bottom + barHeight + seekHeight,
-                child: _SpeedHold(
-                  key: ObjectKey(widget.player),
-                  player: widget.player,
-                  duration: duration,
-                  inset: barHeight,
-                ),
-              ),
-            // The translucent detectors leave taps and seeks to media_kit.
-            if (!pip && !desktop && device != null)
-              Positioned.fill(
-                left: safe.left + 16,
-                right: safe.right + 16,
-                top: safe.top + 16,
-                bottom: safe.bottom + barHeight + seekHeight,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  excludeFromSemantics: true,
-                  onVerticalDragStart: (details) => device.beginGesture(
-                    details.localPosition.dx < (width - 32) / 2
-                        ? CinemaGestureKind.brightness
-                        : CinemaGestureKind.volume,
-                    widget.player,
-                  ),
-                  onVerticalDragUpdate: (details) => device.updateGesture(
-                    -details.delta.dy / sensitivity,
-                    widget.player,
-                  ),
-                ),
-              ),
-            // Keep the cue's own bounds when the shortcut Focus surrounds
-            // the video. Otherwise the entire player is labelled as a cue.
-            Semantics(
-              explicitChildNodes: true,
-              child: _captions(pip, top: captionTop, bottom: captionBottom),
-            ),
-            if (!pip && widget.showInfo != null)
-              ValueListenableBuilder<bool>(
-                valueListenable: widget.showInfo!,
-                builder: (context, visible, _) {
-                  if (!visible) return const SizedBox.shrink();
-                  return Positioned(
-                    top: safe.top + barHeight + 6,
-                    left: safe.left + 12,
-                    right: safe.right + 12,
-                    bottom: safe.bottom + barHeight + 12,
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: _LivePlayerInfoCard(
-                        player: widget.player,
-                        sourceLabelBuilder: widget.sourceLabelBuilder,
-                        desktop: desktop,
-                        onClose: widget.onToggleInfo ?? () {},
-                      ),
-                    ),
-                  );
-                },
-              ),
-            if (!pip && device != null)
-              ListenableBuilder(
+        final deviceHud = pip || device == null
+            ? null
+            : ListenableBuilder(
                 listenable: device,
                 builder: (context, _) {
                   final kind = device.activeKind;
@@ -511,7 +435,146 @@ class _CinemaControlsState extends State<CinemaControls> {
                         : context.tr('音量', 'Volume'),
                   );
                 },
+              );
+
+        // media_kit_video 2.0.1 caches the first theme in its injector.
+        // Replace only the controls at breakpoints or palette switches.
+        final controls = MaterialDesktopVideoControlsTheme(
+          key: ValueKey((
+            context.nouveau.kind,
+            desktop,
+            compact,
+            moveNext,
+            moveVolume,
+            barHeight,
+            mode,
+            duration,
+            Localizations.localeOf(context),
+            widget.onEpisodes != null,
+            widget.onMore != null,
+            widget.subtitle != null,
+            device != null,
+          )),
+          normal: desktopTheme,
+          fullscreen: desktopTheme,
+          child: MaterialVideoControlsTheme(
+            normal: mobileTheme,
+            fullscreen: mobileTheme,
+            child: AdaptiveVideoControls(widget.video),
+          ),
+        );
+
+        Widget stage = Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!pip && device != null)
+              ListenableBuilder(
+                listenable: device,
+                builder: (context, _) {
+                  final dim = device.visualDimOpacity;
+                  if (dim <= 0.001) return const SizedBox.shrink();
+                  return IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: dim),
+                    ),
+                  );
+                },
               ),
+            if (!pip)
+              if (swipe == null)
+                controls
+              else
+                ValueListenableBuilder(
+                  valueListenable: swipe.visible,
+                  child: controls,
+                  builder: (_, seeking, controls) =>
+                      Offstage(offstage: seeking, child: controls),
+                ),
+            // Keep the hold outside the keyed media_kit controls. A resize
+            // may replace those controls before the user's finger lifts.
+            if (!pip && !desktop)
+              Positioned.fill(
+                left: safe.left + 16,
+                right: safe.right + 16,
+                top: safe.top + 16,
+                bottom: safe.bottom + barHeight + seekHeight,
+                child: _SpeedHold(
+                  key: ObjectKey(widget.player),
+                  player: widget.player,
+                  duration: duration,
+                  inset: barHeight,
+                ),
+              ),
+            if (swipe != null)
+              Positioned.fill(
+                left: safe.left + 16,
+                right: safe.right + 16,
+                top: safe.top + 16,
+                bottom: safe.bottom + barHeight + seekHeight,
+                child: CinemaSwipeSurface(
+                  seek: swipe,
+                  size: Size(width, height),
+                ),
+              ),
+            // Leave taps and the seek bar to media_kit.
+            if (!pip && !desktop && device != null)
+              Positioned.fill(
+                left: safe.left + 16,
+                right: safe.right + 16,
+                top: safe.top + 16,
+                bottom: safe.bottom + barHeight + seekHeight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  excludeFromSemantics: true,
+                  onVerticalDragStart: (details) => device.beginGesture(
+                    details.localPosition.dx < (width - 32) / 2
+                        ? CinemaGestureKind.brightness
+                        : CinemaGestureKind.volume,
+                    widget.player,
+                  ),
+                  onVerticalDragUpdate: (details) => device.updateGesture(
+                    -details.delta.dy / sensitivity,
+                    widget.player,
+                  ),
+                ),
+              ),
+            // Keep the cue's own bounds when the shortcut Focus surrounds
+            // the video. Otherwise the entire player is labelled as a cue.
+            Semantics(
+              explicitChildNodes: true,
+              child: _captions(
+                pip,
+                top: captionTop,
+                bottom: captionBottom,
+                previewTop: box.maxHeight * .68,
+              ),
+            ),
+            if (!pip && widget.showInfo != null)
+              ValueListenableBuilder<bool>(
+                valueListenable: widget.showInfo!,
+                builder: (context, visible, _) {
+                  if (!visible) return const SizedBox.shrink();
+                  return Positioned(
+                    top: safe.top + barHeight + 6,
+                    left: safe.left + 12,
+                    right: safe.right + 12,
+                    bottom: safe.bottom + barHeight + 12,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _LivePlayerInfoCard(
+                        player: widget.player,
+                        sourceLabelBuilder: widget.sourceLabelBuilder,
+                        desktop: desktop,
+                        onClose: widget.onToggleInfo ?? () {},
+                      ),
+                    ),
+                  );
+                },
+              ),
+            if (swipe != null)
+              CinemaSwipeFeedback(seek: swipe, child: deviceHud)
+            else if (deviceHud != null)
+              deviceHud,
           ],
         );
 

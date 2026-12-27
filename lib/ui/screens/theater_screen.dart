@@ -41,6 +41,7 @@ import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/cinema_source_rect.dart';
+import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
@@ -360,6 +361,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
   // Resume, including when a failed local copy was replaced with online video.
   ({String? line, bool retry})? _resumeOnline;
   bool get _autoplayPaused => _pauseReason != null;
+  late final _swipeSeek = CinemaSwipeSeek(
+    player: _player,
+    available: () =>
+        _liveNative && !_resolving && !_suspendProbe && _startCheck == null,
+    seekTo: _seekTo,
+  );
   late final _deviceControls = CinemaDeviceControls(
     usePlatformChannel: widget._providedVideo == null,
   );
@@ -484,6 +491,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _player = provided.player;
       _videoController = provided;
     }
+    _window.addListener(_swipeSeek.cancel);
     _bindPlayerStreams();
     _syncControlNotifiers();
 
@@ -550,6 +558,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _onLifecycleChange(AppLifecycleState state) {
     if (!mounted) return;
+    if (state != AppLifecycleState.resumed) _swipeSeek.cancel();
     _probe?.suspend();
     _selection.active?.motion.interrupt();
     if (_inPictureInPicture || _autoplayPaused || _editingSources) return;
@@ -566,6 +575,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _pausePlayback(_PauseReason reason) async {
+    _swipeSeek.cancel();
     _persistProgressNow();
     final pending =
         _resolving || _openingGeneration != null || _startCheck != null;
@@ -708,6 +718,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     _webTransition.dispose();
     _window.dispose();
+    _swipeSeek.dispose();
     _captionStyle.dispose();
     _rateNotifier.dispose();
     _subIndexNotifier.dispose();
@@ -787,6 +798,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   int _beginMediaChange() {
+    _swipeSeek.cancel();
     final generation = ++_mediaGeneration;
     _finishStartCheck(false);
     _openedAtTarget = _resumeSeekSent = false;
@@ -3031,9 +3043,26 @@ class _TheaterScreenState extends State<TheaterScreen> {
       0,
       maxSec > 0 ? maxSec : 999999,
     );
+    _seekTo(Duration(seconds: nextSec));
+  }
+
+  void _seekTo(Duration target) {
+    if (!_liveNative || _startCheck != null) return;
+    // The first clock from a new mirror may still be outstanding. An
+    // explicit choice must supersede automatic resume, even back to zero.
+    _pendingResume = null;
     _selection.active?.motion.interrupt();
     _probe?.suspend();
-    _player.seek(Duration(seconds: nextSec));
+    _errorTimer?.cancel();
+    _errorTimer = null;
+    final generation = _mediaGeneration;
+    unawaited(
+      _player.seek(target).catchError((_) {
+        if (_isCurrentMedia(generation) && _liveNative) {
+          _notice(context.tr('暂时无法跳转到此处', 'Could not seek to this position.'));
+        }
+      }),
+    );
   }
 
   ({IconData icon, String title, String? detail}) _loadingStatus(
@@ -3594,6 +3623,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           onToggleInfo: _togglePlayerInfo,
           sourceLabelBuilder: _pickerStatus,
           deviceControls: _deviceControls,
+          swipeSeek: _swipeSeek,
         ),
       );
       if (!isFullscreen(host)) return controls;
@@ -3608,11 +3638,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
   );
 
   Future<void> _enterNativeFullscreen() {
+    _swipeSeek.cancel();
     _webTransition.fullscreenEntered();
     return defaultEnterNativeFullscreen();
   }
 
   Future<void> _exitNativeFullscreen() async {
+    _swipeSeek.cancel();
     final exit = defaultExitNativeFullscreen();
     _webTransition.fullscreenExited();
     await exit;
@@ -3757,9 +3789,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
               _player.state.buffering ||
               (_position == Duration.zero &&
                   !_selection.active!.motion.started))) {
-        return NouveauCinemaLoadingOverlay(
-          icon: Icons.play_arrow_rounded,
-          label: host.tr('正在缓冲', 'Buffering'),
+        return ValueListenableBuilder(
+          valueListenable: _swipeSeek,
+          child: NouveauCinemaLoadingOverlay(
+            icon: Icons.play_arrow_rounded,
+            label: host.tr('正在缓冲', 'Buffering'),
+          ),
+          builder: (_, preview, spinner) =>
+              preview == null ? spinner! : const SizedBox.shrink(),
         );
       }
       return const SizedBox.shrink();
