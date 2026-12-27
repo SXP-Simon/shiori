@@ -594,14 +594,24 @@ class BangumiIndex {
   final BangumiUser creator;
   final bool visible;
   String get siteUrl => 'https://bgm.tv/index/$id';
+  // v0 publishes a username only. When a numeric ID is also present it must
+  // agree. The session verifies the numeric owner again before each write.
+  bool ownedBy(BangumiUser? viewer) =>
+      visible &&
+      viewer != null &&
+      viewer.id > 0 &&
+      viewer.username.isNotEmpty &&
+      creator.username == viewer.username &&
+      (creator.id == 0 || creator.id == viewer.id);
 
   factory BangumiIndex.fromJson(
     BangumiJson json, {
     BangumiUser? author,
   }) => BangumiIndex(
     id: _i(json['id']),
-    title: _s(json['title']),
-    description: _s(json['desc']),
+    // Keep original whitespace, particularly in multiline notes and BBCode.
+    title: json['title'] is String ? json['title'] as String : '',
+    description: json['desc'] is String ? json['desc'] as String : '',
     creator:
         author ?? BangumiUser.fromJson(_map(json['creator'] ?? json['user'])),
     total: _i(json['total']),
@@ -613,14 +623,36 @@ class BangumiIndex {
 }
 
 class BangumiIndexItem {
-  const BangumiIndexItem(this.subject, this.comment);
+  const BangumiIndexItem(this.subject, this.comment, {this.addedAt = 0});
   final BangumiSubject subject;
   final String comment;
-  factory BangumiIndexItem.fromJson(BangumiJson json) =>
-      BangumiIndexItem(BangumiSubject.fromJson(json), _s(json['comment']));
+  final int addedAt;
+  factory BangumiIndexItem.fromJson(BangumiJson json) => BangumiIndexItem(
+    BangumiSubject.fromJson(json),
+    json['comment'] is String ? json['comment'] as String : '',
+    addedAt: _timestamp(json['added_at']),
+  );
 }
 
-enum BangumiIndexAction { create, add, save, remove }
+/// v0 hides the row identifier and sort value. Keep the exact row that the
+/// user reviewed, even if someone removes and re-adds the same subject.
+typedef BangumiIndexRow = ({
+  int indexId,
+  int rowId,
+  int sort,
+  String award,
+  BangumiIndexItem item,
+});
+
+enum BangumiIndexAction {
+  create,
+  add,
+  save,
+  remove,
+  update,
+  editItem,
+  removeItem,
+}
 
 /// Explicit one-shot website actions. Unlike collection edits, these are
 /// never processed by the offline synchronization queue.
@@ -628,7 +660,17 @@ class BangumiIndexEdit {
   const BangumiIndexEdit.create(this.title, this.description)
     : action = BangumiIndexAction.create,
       index = null,
-      subject = null,
+      _added = null,
+      row = null,
+      sort = 0;
+  const BangumiIndexEdit.update(
+    BangumiIndex target,
+    this.title,
+    this.description,
+  ) : action = BangumiIndexAction.update,
+      index = target,
+      _added = null,
+      row = null,
       sort = 0;
   const BangumiIndexEdit.add(
     BangumiIndex target,
@@ -637,27 +679,57 @@ class BangumiIndexEdit {
     this.sort = 0,
   }) : action = BangumiIndexAction.add,
        index = target,
-       subject = item,
+       _added = item,
+       row = null,
        title = '',
        description = comment;
+  const BangumiIndexEdit.editItem(
+    BangumiIndex target,
+    BangumiIndexRow original, {
+    required String comment,
+    required this.sort,
+  }) : action = BangumiIndexAction.editItem,
+       index = target,
+       _added = null,
+       row = original,
+       title = '',
+       description = comment;
+  const BangumiIndexEdit.removeItem(
+    BangumiIndex target,
+    BangumiIndexRow original,
+  ) : action = BangumiIndexAction.removeItem,
+      index = target,
+      _added = null,
+      row = original,
+      sort = 0,
+      title = '',
+      description = '';
   const BangumiIndexEdit.collect(BangumiIndex target, {required bool save})
     : action = save ? BangumiIndexAction.save : BangumiIndexAction.remove,
       index = target,
-      subject = null,
+      _added = null,
+      row = null,
       title = '',
       description = '',
       sort = 0;
 
   final BangumiIndexAction action;
   final BangumiIndex? index;
-  final BangumiSubject? subject;
+  final BangumiSubject? _added;
+  final BangumiIndexRow? row;
+  BangumiSubject? get subject => row?.item.subject ?? _added;
   final String title, description;
   final int sort;
 
   // Never put the title or user text in an operation marker.
   String get key => switch (action) {
     BangumiIndexAction.create => 'create',
-    BangumiIndexAction.add => 'add_${index!.id}_${subject!.id}',
+    BangumiIndexAction.update => 'update_${index!.id}',
+    // Use the same marker for any change to one subject. Never let a
+    // different action override an unconfirmed addition, edit or removal.
+    BangumiIndexAction.add ||
+    BangumiIndexAction.editItem ||
+    BangumiIndexAction.removeItem => 'add_${index!.id}_${subject!.id}',
     _ => 'collect_${index!.id}',
   };
 }

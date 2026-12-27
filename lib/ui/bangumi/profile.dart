@@ -411,11 +411,13 @@ class _SubjectCard extends StatelessWidget {
     required this.subject,
     required this.comment,
     this.entry,
+    this.trailing,
   });
   final AppController controller;
   final BangumiSubject subject;
   final String comment;
   final BangumiEntry? entry;
+  final Widget? trailing;
   @override
   Widget build(BuildContext context) {
     final item = entry;
@@ -478,7 +480,7 @@ class _SubjectCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, size: 18),
+                trailing ?? const Icon(Icons.chevron_right_rounded, size: 18),
               ],
             ),
           ),
@@ -576,6 +578,35 @@ class BgmIndexPage extends StatefulWidget {
 class _IndexState extends State<BgmIndexPage> {
   int? _type;
   int _revision = 0;
+  BangumiIndex? _verified;
+
+  Future<void> _change(
+    BangumiIndex index,
+    BangumiIndexAction action, [
+    BangumiIndexItem? item,
+  ]) async {
+    final session = widget.controller.bangumi;
+    final epoch = session.epoch;
+    final version = session.indexVersion;
+    if (!session.authenticated || !index.ownedBy(session.viewer)) return;
+    final result = await _editIndex(
+      context,
+      widget.controller,
+      action,
+      index: index,
+      item: item,
+    );
+    if (!mounted ||
+        epoch != session.epoch ||
+        result == null && version == session.indexVersion) {
+      return;
+    }
+    setState(() {
+      _verified = action == BangumiIndexAction.add ? null : result;
+      _revision++;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final id = widget.id;
@@ -586,17 +617,28 @@ class _IndexState extends State<BgmIndexPage> {
     return BgmScaffold(
       title: context.tr('目录', 'Index'),
       url: url,
-      actions: [BgmWebAction(url)],
+      actions: [
+        IconButton(
+          tooltip: context.tr('刷新目录', 'Refresh index'),
+          onPressed: () => setState(() {
+            _verified = null;
+            _revision++;
+          }),
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+        BgmWebAction(url),
+      ],
       child: BgmRead<BangumiIndex>(
         identity: (id, _revision),
-        load: () => client.index(id),
+        load: () =>
+            _verified?.id == id ? Future.value(_verified!) : client.index(id),
         placeholder: const _ProfileLoading(),
         onError: (e, retry) => SingleChildScrollView(
           padding: bgmPadding(context),
           child: BgmMessage(bgmError(context, e), retry: retry),
         ),
         builder: (index) => BgmPaged<BangumiIndexItem>(
-          identity: (id, _type),
+          identity: (id, _type, _revision),
           before: [
             Padding(
               padding: bgmPadding(context, top: 10, bottom: 12),
@@ -633,9 +675,7 @@ class _IndexState extends State<BgmIndexPage> {
                     app: app,
                     index: index,
                     savedBy: widget.savedBy,
-                    onAdded: () {
-                      if (mounted) setState(() => _revision++);
-                    },
+                    onEdit: (action) => _change(index, action),
                   ),
                   if (index.description.isNotEmpty) ...[
                     const SizedBox(height: 12),
@@ -674,6 +714,11 @@ class _IndexState extends State<BgmIndexPage> {
               controller: app,
               subject: item.subject,
               comment: item.comment,
+              trailing: _IndexItemMenu(
+                session: app.bangumi,
+                index: index,
+                onEdit: (action) => _change(index, action, item),
+              ),
             ),
           ),
         ),

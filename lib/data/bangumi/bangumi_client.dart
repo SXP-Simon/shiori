@@ -951,79 +951,296 @@ class BangumiClient {
     accept: (v) => _visible(v.subject),
   );
 
-  /// v0 adds with an upsert. Check every page before submitting so an
-  /// existing comment or sort order is not silently replaced.
-  Future<void> checkIndexEdit(
-    BangumiIndexEdit edit,
-    BangumiUser viewer,
-    void Function() active,
-  ) async {
+  LocalizedStateError _changedIndex() => LocalizedStateError(
+    '目录或条目已变更，请重新打开并核对',
+    'The index or title changed. Reopen it to review the latest details.',
+  );
+
+  // The SQL column holds 80 characters *after* escaping, including &quot;.
+  void _validateIndexName(String title) {
+    if (title.trim().isEmpty) {
+      throw LocalizedArgumentError('请填写目录名称', 'Enter an index title.');
+    }
+    final length = title.runes.fold<int>(
+      0,
+      (count, c) =>
+          count +
+          switch (c) {
+            34 => 6,
+            38 || 39 => 5,
+            60 || 62 => 4,
+            _ => 1,
+          },
+    );
+    if (length > 80) {
+      throw LocalizedArgumentError(
+        '目录名称转义后最多 80 个字符，请缩短名称',
+        'Use a shorter title. Bangumi allows 80 characters after HTML escaping.',
+      );
+    }
+  }
+
+  /// Anonymous p1 exposes the numeric creator and uncached visibility. v0
+  /// publishes only a username and can cache index metadata for an hour.
+  Future<BangumiIndex> _publicIndex(int id, BangumiUser viewer) async {
+    final raw = _object(await _request('/p1/indexes/${_id(id)}'));
+    final data = BangumiIndex.fromJson(raw);
+    if (raw['private'] != false ||
+        raw['uid'] != viewer.id ||
+        data.id != id ||
+        !data.ownedBy(viewer) ||
+        raw['title'] is! String ||
+        raw['desc'] is! String) {
+      throw _changedIndex();
+    }
+    return data;
+  }
+
+  /// v0 item writes address a subject ID, without a category or a row ID.
+  /// A blog/character with the same ID in a mixed index must not be touched.
+  /// Read all categories anonymously to detect collisions and keep the order
+  /// that v0 omits. Never infer order from the position on a page.
+  Future<BangumiIndexRow?> _indexRow(
+    int indexId,
+    BangumiSubject subject, {
+    void Function()? active,
+  }) async {
+    final seen = <int>{};
+    int? total;
+    BangumiIndexRow? match;
+    do {
+      final page = _object(
+        await _request(
+          '/p1/indexes/${_id(indexId)}/related',
+          query: {'limit': 100, 'offset': seen.length},
+        ),
+      );
+      active?.call();
+      final rows = _array(page['data']);
+      final count = page['total'];
+      if (count is! int ||
+          count < 0 ||
+          total != null && total != count ||
+          rows.length > 100 ||
+          rows.isEmpty && count > seen.length ||
+          seen.length + rows.length > count) {
+        throw _invalid();
+      }
+      total = count;
+      for (final raw in rows) {
+        final id = raw['id'];
+        if (id is! int ||
+            id <= 0 ||
+            !seen.add(id) ||
+            raw['rid'] != indexId ||
+            raw['sid'] is! int) {
+          throw _invalid();
+        }
+        if (raw['sid'] != subject.id) continue;
+        if (match != null || raw['cat'] != 0) {
+          throw LocalizedStateError(
+            '目录中有同编号的关联内容，请在 Bangumi 官网处理',
+            'Another item shares this ID. Manage it on Bangumi to avoid changing the wrong item.',
+          );
+        }
+        final addedAt = raw['createdAt'];
+        final sort = raw['order'];
+        final comment = raw['comment'];
+        final award = raw['award'];
+        if (raw['type'] != subject.type ||
+            addedAt is! int ||
+            addedAt <= 0 ||
+            sort is! int ||
+            sort < 0 ||
+            comment is! String ||
+            award is! String) {
+          throw _invalid();
+        }
+        match = (
+          indexId: indexId,
+          rowId: id,
+          sort: sort,
+          award: award,
+          item: BangumiIndexItem(subject, comment, addedAt: addedAt),
+        );
+      }
+    } while (seen.length < total);
+    return match;
+  }
+
+  Future<BangumiIndexRow> previewIndexItem(
+    BangumiIndex target,
+    BangumiIndexItem item, {
+    void Function()? active,
+  }) async {
+    final row = await _indexRow(target.id, item.subject, active: active);
+    if (row == null ||
+        row.item.addedAt != item.addedAt ||
+        row.item.comment != item.comment) {
+      throw _changedIndex();
+    }
+    return row;
+  }
+
+  void validateIndexEdit(BangumiIndexEdit edit) {
     final target = edit.index;
     if (target == null) {
-      if (edit.title.trim().isEmpty) {
-        throw LocalizedArgumentError('请填写目录名称', 'Enter an index title.');
-      }
+      _validateIndexName(edit.title.trim());
       return;
     }
-    final current = await index(target.id);
-    active();
-    if (current.title != target.title ||
-        current.creator.username != target.creator.username) {
-      throw LocalizedStateError(
-        '目录已经变更，请重新打开',
-        'The index changed. Reopen it before continuing.',
-      );
+    if (edit.action == BangumiIndexAction.save ||
+        edit.action == BangumiIndexAction.remove) {
+      return;
     }
     final subject = edit.subject;
-    if (subject == null) return;
-    if (current.creator.username != viewer.username) {
-      throw LocalizedStateError(
-        '只能添加到自己创建的公开目录',
-        'Only your own public indexes can be changed.',
-      );
+    if (subject == null) {
+      _validateIndexName(edit.title);
+      if (edit.description.trim().isEmpty && target.description.isNotEmpty) {
+        // The v0 server ignores empty strings when updating an index.
+        throw LocalizedArgumentError(
+          '如需清空原有简介，请在 Bangumi 官网操作',
+          'To clear an existing description, edit it on Bangumi.',
+        );
+      }
+      if (edit.title == target.title &&
+          edit.description == target.description) {
+        throw _unchanged();
+      }
+      return;
     }
     if (subject.id <= 0 ||
         subject.nsfw ||
         subject.locked ||
         edit.sort < 0 ||
-        edit.sort > 4294967295) {
+        edit.sort > 0xffffff) {
       throw LocalizedArgumentError(
-        '请检查条目和排序值',
-        'Check the title and sort order.',
+        '请检查条目，排序值应在 0 至 16777215 之间',
+        'Check the title and enter an order from 0 to 16777215.',
       );
     }
-    final seen = <int>{};
-    int? total;
-    int offset = 0;
-    while (true) {
-      final page = await indexSubjects(current.id, offset: offset, limit: 100);
-      active();
-      total ??= page.total;
-      final prior = seen.length;
-      for (final item in page.items) {
-        if (item.subject.id == subject.id) {
-          throw LocalizedStateError(
-            '该条目已在目录中，现有评语与排序未更改',
-            'Already in this index. Its note and position were kept.',
-          );
-        }
-        seen.add(item.subject.id);
-      }
-      if (total != page.total ||
-          seen.length - prior != page.items.length ||
-          page.hasMore && seen.length == prior ||
-          !page.hasMore && seen.length != total) {
-        throw LocalizedStateError(
-          '无法核对完整目录，请稍后重试',
-          'Could not check the entire index. Try again later.',
-        );
-      }
-      if (!page.hasMore) break;
-      offset = page.nextOffset;
+    final row = edit.row;
+    if (row != null &&
+        edit.action == BangumiIndexAction.editItem &&
+        edit.sort == row.sort &&
+        edit.description == row.item.comment) {
+      throw _unchanged();
     }
   }
 
-  Future<BangumiIndex> writeIndex(BangumiIndexEdit edit) async {
+  Future<void> _checkIndexEdit(
+    BangumiIndexEdit edit,
+    BangumiUser viewer,
+    void Function() active,
+  ) async {
+    validateIndexEdit(edit);
+    final target = edit.index;
+    if (target == null) return;
+    final current = await index(target.id);
+    active();
+    if (!target.visible ||
+        current.title != target.title ||
+        current.creator.username != target.creator.username) {
+      throw _changedIndex();
+    }
+    if (edit.action == BangumiIndexAction.save ||
+        edit.action == BangumiIndexAction.remove) {
+      return;
+    }
+    if (!target.ownedBy(viewer) || !current.ownedBy(viewer)) {
+      throw LocalizedStateError(
+        '只能修改自己创建的公开目录',
+        'Only your own public indexes can be changed.',
+      );
+    }
+    final latest = await _publicIndex(target.id, viewer);
+    active();
+    if (latest.title != target.title ||
+        latest.description != target.description ||
+        current.description != target.description) {
+      throw _changedIndex();
+    }
+    final subject = edit.subject;
+    if (subject == null) return;
+    final original = edit.row;
+    if (original == null) {
+      // v0 upserts, including an addition, so never replace an existing note.
+      if (await _indexRow(current.id, subject, active: active) != null) {
+        throw LocalizedStateError(
+          '该条目已在目录中，现有评语与排序未更改',
+          'Already in this index. Its note and position were kept.',
+        );
+      }
+      return;
+    }
+    final row = await previewIndexItem(current, original.item, active: active);
+    if (row.indexId != original.indexId ||
+        row.rowId != original.rowId ||
+        row.sort != original.sort ||
+        row.award != original.award) {
+      throw _changedIndex();
+    }
+  }
+
+  LocalizedArgumentError _unchanged() =>
+      LocalizedArgumentError('内容尚未修改', 'No changes to save.');
+
+  /// Produce a single-use write only after checking the live owner and the
+  /// exact snapshot. The session persists its crash guard before invoking it.
+  Future<Future<BangumiIndex> Function()> prepareIndexEdit(
+    BangumiIndexEdit edit,
+    BangumiUser viewer,
+    void Function() active,
+  ) async {
+    final epoch = _epoch;
+    await _checkIndexEdit(edit, viewer, active);
+    var used = false;
+    return () async {
+      active();
+      if (used || _epoch != epoch || _username != viewer.username) {
+        throw _changedIndex();
+      }
+      used = true;
+      return _writeIndex(edit, viewer);
+    };
+  }
+
+  Future<BangumiIndex> _verifyIndexEdit(
+    BangumiIndexEdit edit,
+    BangumiUser viewer,
+  ) async {
+    try {
+      final target = edit.index!;
+      final index = await _publicIndex(target.id, viewer);
+      final original = edit.row;
+      if (original == null) {
+        if (index.title != edit.title ||
+            index.description != edit.description) {
+          throw _invalid();
+        }
+      } else {
+        final row = await _indexRow(target.id, original.item.subject);
+        if (edit.action == BangumiIndexAction.removeItem
+            ? row != null
+            : row == null ||
+                  row.rowId != original.rowId ||
+                  row.item.addedAt != original.item.addedAt ||
+                  row.award != original.award ||
+                  row.sort != edit.sort ||
+                  row.item.comment != edit.description) {
+          throw _invalid();
+        }
+      }
+      return index;
+    } catch (_) {
+      // A failed read after a successful PUT/DELETE is never a rejection.
+      throw _invalid();
+    }
+  }
+
+  Future<BangumiIndex> _writeIndex(
+    BangumiIndexEdit edit,
+    BangumiUser viewer,
+  ) async {
     final target = edit.index;
     try {
       switch (edit.action) {
@@ -1058,6 +1275,38 @@ class BangumiClient {
           );
           if (result['id'] != edit.subject!.id) throw _invalid();
           return target;
+        case BangumiIndexAction.update:
+          final result = await _request(
+            '/v0/indices/${_id(target!.id)}',
+            method: 'PUT',
+            mine: true,
+            data: {
+              if (edit.title != target.title) 'title': edit.title,
+              if (edit.description != target.description)
+                'description': edit.description,
+            },
+          );
+          if (result != null && _object(result)['id'] != target.id) {
+            throw _invalid();
+          }
+          return await _verifyIndexEdit(edit, viewer);
+        case BangumiIndexAction.editItem:
+        case BangumiIndexAction.removeItem:
+          final removing = edit.action == BangumiIndexAction.removeItem;
+          final subjectId = _id(edit.subject!.id);
+          final result = await _request(
+            '/v0/indices/${_id(target!.id)}/subjects/$subjectId',
+            method: removing ? 'DELETE' : 'PUT',
+            mine: true,
+            data: removing
+                ? null
+                : {'sort': edit.sort, 'comment': edit.description},
+          );
+          if (result != null &&
+              (removing || _object(result)['id'] != subjectId)) {
+            throw _invalid();
+          }
+          return await _verifyIndexEdit(edit, viewer);
         case BangumiIndexAction.save:
         case BangumiIndexAction.remove:
           await _request(

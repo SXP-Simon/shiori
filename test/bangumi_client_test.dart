@@ -211,8 +211,12 @@ void main() {
           (await client.subjectIndexes(364450, limit: 3)).items,
           isNotEmpty,
         );
-        expect((await client.index(36858)).title, isNotEmpty);
-        expect((await client.indexSubjects(36858, limit: 3)).items, isNotEmpty);
+        final index = await client.index(36858);
+        expect(index.title, isNotEmpty);
+        final item = (await client.indexSubjects(36858, limit: 3)).items.first;
+        final row = await client.previewIndexItem(index, item);
+        expect(row.rowId, greaterThan(0));
+        expect(row.item.comment, item.comment);
         expect(await client.blogSubjects(369787), isNotEmpty);
       },
       timeout: const Timeout(Duration(minutes: 2)),

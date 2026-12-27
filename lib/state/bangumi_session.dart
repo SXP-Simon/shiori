@@ -885,6 +885,7 @@ class BangumiSession extends ChangeNotifier {
     BangumiIndexEdit edit, {
     required int expectedEpoch,
     bool Function()? active,
+    VoidCallback? onSending,
   }) async {
     void check() {
       if (!_enabled(expectedEpoch, true) || active?.call() == false) {
@@ -912,8 +913,9 @@ class BangumiSession extends ChangeNotifier {
       check();
       await _ensureOwner(expectedEpoch, renew: true);
       check();
-      await client.checkIndexEdit(edit, viewer!, check);
+      final submit = await client.prepareIndexEdit(edit, viewer!, check);
       check();
+      onSending?.call();
       await _store.markIndex(id, edit.key, true);
       if (!_enabled(expectedEpoch, true) || active?.call() == false) {
         await _store.markIndex(id, edit.key, false);
@@ -921,7 +923,7 @@ class BangumiSession extends ChangeNotifier {
       }
       final BangumiIndex result;
       try {
-        result = await client.writeIndex(edit);
+        result = await submit();
       } catch (e) {
         // A transport failure or malformed success body gives no proof the
         // server rolled back. Only explicit rejections can safely release it.
@@ -965,6 +967,7 @@ class BangumiSession extends ChangeNotifier {
     final id = viewer!.id;
     await _store.markIndex(id, edit.key, false);
     _uncertainIndexes.remove((id, edit.key));
+    if (_current(expectedEpoch)) _indexVersion++;
   }
 
   @override
