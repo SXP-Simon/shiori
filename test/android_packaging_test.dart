@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -61,6 +62,96 @@ void main() {
     expect(() => assets.main([staging.path]), throwsStateError);
     expect(web.existsSync(), isTrue);
     expect(manifest.readAsBytesSync(), before);
+  });
+
+  const italic =
+      'packages/shiori_ui/assets/fonts/PlayfairDisplay-Italic-Variable.ttf';
+  const upright =
+      'packages/shiori_ui/assets/fonts/PlayfairDisplay-Variable.ttf';
+  const playfair = 'packages/shiori_ui/PlayfairDisplay';
+  const android = '--omit-display-italic';
+
+  void stageFonts({bool alsoRegistered = false}) {
+    final entries = {
+      for (final asset in [italic, upright, 'other.ttf'])
+        asset: [
+          {'asset': asset},
+        ],
+    };
+    for (final asset in entries.keys) {
+      file(asset).writeAsStringSync(asset);
+    }
+    file(
+      'AssetManifest.bin',
+    ).writeAsBytesSync(Uint8List.sublistView(codec.encodeMessage(entries)!));
+    file('FontManifest.json').writeAsStringSync(
+      jsonEncode([
+        {
+          'family': playfair,
+          'fonts': [
+            {'asset': upright},
+            {'style': 'italic', 'asset': italic},
+          ],
+        },
+        {
+          'family': 'Other',
+          'fonts': [
+            {'asset': 'other.ttf'},
+            if (alsoRegistered) {'asset': italic},
+          ],
+        },
+      ]),
+    );
+  }
+
+  test('only Android may drop the unreferenced display italic face', () {
+    stageFonts();
+    final staged = File.fromUri(staging.uri.resolve(italic));
+    final manifest = File.fromUri(staging.uri.resolve('FontManifest.json'));
+    final before = manifest.readAsStringSync();
+    assets.main([staging.path]);
+    expect(staged.existsSync(), isTrue);
+    expect(manifest.readAsStringSync(), before);
+    for (var run = 0; run < 2; run++) {
+      assets.main([staging.path, android]);
+      expect(staged.existsSync(), isFalse);
+      expect(
+        File.fromUri(staging.uri.resolve(upright)).readAsStringSync(),
+        upright,
+      );
+      final fonts = jsonDecode(manifest.readAsStringSync()) as List;
+      expect(fonts[0]['fonts'], [
+        {'asset': upright},
+      ]);
+      expect(fonts[1]['fonts'], [
+        {'asset': 'other.ttf'},
+      ]);
+      final data = File.fromUri(
+        staging.uri.resolve('AssetManifest.bin'),
+      ).readAsBytesSync();
+      final entries = codec.decodeMessage(ByteData.sublistView(data)) as Map;
+      expect(entries.keys, unorderedEquals([upright, 'other.ttf']));
+    }
+  });
+
+  test('keeps a display face also registered by a second family', () {
+    stageFonts(alsoRegistered: true);
+    final manifest = File.fromUri(staging.uri.resolve('FontManifest.json'));
+    final before = manifest.readAsStringSync();
+    assets.main([staging.path, android]);
+    expect(File.fromUri(staging.uri.resolve(italic)).existsSync(), isTrue);
+    expect(manifest.readAsStringSync(), before);
+  });
+
+  test('validates both manifests before changing either one', () {
+    stageFonts();
+    final shimFile = file(shim);
+    final fonts = File.fromUri(staging.uri.resolve('FontManifest.json'));
+    final before = fonts.readAsStringSync();
+    expect(() => assets.main([staging.path, android]), throwsStateError);
+    expect(shimFile.existsSync(), isTrue);
+    expect(fonts.readAsStringSync(), before);
+    expect(File.fromUri(staging.uri.resolve(italic)).existsSync(), isTrue);
   });
 
   test('a new Flutter or plugin binary is never rewritten speculatively', () {

@@ -149,7 +149,7 @@ tasks.withType<Copy>().configureEach {
         doLast {
             val assets = destinationDir.resolve("flutter_assets")
             releaseTools.processes.exec {
-                commandLine(dart, filterAssets, assets)
+                commandLine(dart, filterAssets, assets, "--omit-display-italic")
             }
         }
     }
