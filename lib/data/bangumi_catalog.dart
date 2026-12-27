@@ -96,15 +96,21 @@ class BangumiCatalog extends ChangeNotifier {
   final TitleIndex index;
   final PublicCatalogCache cache;
 
-  BangumiWeek calendar = const {};
+  BangumiWeek _week = const {}, _local = const {};
+  BangumiWeek get calendar => _week.isEmpty ? _local : _week;
+  bool get bundledWeek => _week.isEmpty && _local.isNotEmpty;
   List<BangumiSubject> trending = const [];
-  bool loading = false, weekOffline = false, trendingOffline = false;
+  bool weekLoading = false, trendingLoading = false;
+  bool get loading => weekLoading || trendingLoading;
+  bool weekOffline = false, trendingOffline = false;
   bool get offline => weekOffline || trendingOffline;
   bool get empty => trending.isEmpty && calendar.values.every((v) => v.isEmpty);
   bool _disposed = false;
   DateTime? lastUpdated;
   Future<void>? _refreshing;
   bool _readHome = false;
+  Timer? _previewTimer;
+  bool _pendingSave = false;
   final _subjects = <int, BangumiSubject>{};
   final _episodes = <int, List<BangumiEpisode>>{};
   final _fetched = <int, DateTime>{};
@@ -118,6 +124,7 @@ class BangumiCatalog extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _previewTimer?.cancel();
     _recordVersion.dispose();
     super.dispose();
   }
@@ -131,68 +138,103 @@ class BangumiCatalog extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> refresh() =>
-      _refreshing ??= _load().whenComplete(() => _refreshing = null);
+  Future<void> refresh() {
+    if (_disposed) return Future.value();
+    if (_refreshing case final pending?) return pending;
+    weekLoading = trendingLoading = true;
+    final pending = _refreshing = _load().whenComplete(
+      () => _refreshing = null,
+    );
+    _changed();
+    return pending;
+  }
 
   Future<void> _load() async {
-    loading = true;
-    _changed();
+    final restored = _readHome ? Future<void>.value() : _restoreHome();
+    _readHome = true;
+    await Future.wait([_loadWeek(restored), _loadTrending(restored)]);
+  }
+
+  // A disk snapshot can fill a gap but must never hold up either request
+  // or replace data that has already arrived from Bangumi.
+  Future<void> _restoreHome() async {
     try {
-      if (!_readHome) {
-        _readHome = true;
-        final v = await cache.read(0);
-        if (v != null) {
-          try {
-            final days = v['days'] as Map;
-            calendar = {
-              for (var i = 1; i <= 7; i++)
-                if (days['$i'] is List) i: _shows(days['$i']),
-            };
-            trending = _shows(v['top']);
-            lastUpdated = DateTime.tryParse(v['at'] as String? ?? '');
-            if (!empty) _changed();
-          } catch (_) {
-            /* Ignore incompatible snapshots. */
-          }
-        }
+      final v = await cache.read(0).timeout(const Duration(seconds: 1));
+      if (_disposed || v == null) return;
+      final days = v['days'];
+      if (_week.isEmpty && days is Map) {
+        final saved = {
+          for (var i = 1; i <= 7; i++)
+            if (days['$i'] is List) i: _shows(days['$i']),
+        };
+        if (saved.values.any((d) => d.isNotEmpty)) _week = saved;
       }
-      if (_disposed) return;
-      await Future.wait([_loadWeek(), _loadTrending()]);
-      if ((!weekOffline || !trendingOffline) && !empty) {
-        if (!offline) lastUpdated = DateTime.now();
-        unawaited(
-          cache.write(0, {
-            'days': {
-              for (final e in calendar.entries)
-                '${e.key}': [for (final s in e.value) s.toJson()],
-            },
-            'top': [for (final s in trending) s.toJson()],
-            'at': lastUpdated?.toIso8601String(),
-          }),
-        );
-      }
-    } finally {
-      loading = false;
-      _changed();
+      if (trending.isEmpty) trending = _shows(v['top']);
+      lastUpdated = DateTime.tryParse(v['at'] as String? ?? '');
+      if (!empty) _changed();
+    } catch (_) {
+      // A missing or incompatible snapshot is optional.
     }
   }
 
-  Future<void> _loadWeek() async {
+  // Save each successful section with its last known counterpart. Never
+  // freeze a date-dependent bundled schedule into the public snapshot.
+  Future<void> _saveHome(Future<void> restored) async {
+    _pendingSave = true;
+    await restored;
+    if (_disposed || !_pendingSave) return;
+    _pendingSave = false;
+    if (!loading && !offline) lastUpdated = DateTime.now();
+    unawaited(
+      cache.write(0, {
+        'days': {
+          for (final e in _week.entries)
+            '${e.key}': [for (final s in e.value) s.toJson()],
+        },
+        'top': [for (final s in trending) s.toJson()],
+        'at': lastUpdated?.toIso8601String(),
+      }),
+    );
+  }
+
+  Future<void> _previewWeek() async {
+    try {
+      final days = await index.week(DateTime.now());
+      if (_disposed || _week.isNotEmpty) return;
+      _local = days;
+      _changed();
+    } catch (_) {
+      // A missing local index must not interfere with online results.
+    }
+  }
+
+  Future<void> _loadWeek(Future<void> restored) async {
+    // Only unpack the title index on slow or failed cold starts.
+    late final preview = _previewWeek();
+    if (_week.isEmpty) {
+      _previewTimer = Timer(const Duration(milliseconds: 500), () {
+        if (_week.isEmpty && !_disposed) unawaited(preview);
+      });
+    }
     try {
       final days = await client.calendar();
       if (days.values.every((d) => d.isEmpty)) throw StateError('Empty week');
-      calendar = days;
+      _week = days;
+      _local = const {};
       weekOffline = false;
     } catch (_) {
       weekOffline = true;
-      if (calendar.values.every((d) => d.isEmpty)) {
-        calendar = await index.week(DateTime.now());
-      }
+      await restored;
+      if (_week.isEmpty && !_disposed) await preview;
+    } finally {
+      _previewTimer?.cancel();
+      weekLoading = false;
+      _changed();
     }
-    _changed();
+    if (!weekOffline) await _saveHome(restored);
   }
 
-  Future<void> _loadTrending() async {
+  Future<void> _loadTrending(Future<void> restored) async {
     try {
       final data = await client.trending();
       if (data.items.isEmpty) throw StateError('Empty chart');
@@ -201,7 +243,9 @@ class BangumiCatalog extends ChangeNotifier {
     } catch (_) {
       trendingOffline = true;
     }
+    trendingLoading = false;
     _changed();
+    if (!trendingOffline) await _saveHome(restored);
   }
 
   BangumiRecord? memory(int id) {

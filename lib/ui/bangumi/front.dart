@@ -43,7 +43,6 @@ class BangumiFront extends StatelessWidget {
       listenable: Listenable.merge([app, data, app.bangumi]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, bounds) {
-          final loading = data.loading && data.empty;
           final date = today ?? bangumiDay(DateTime.now()).date;
           final weekday = date.weekday;
           final airing = data.calendar[weekday] ?? [];
@@ -122,7 +121,7 @@ class BangumiFront extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                if (picks.isNotEmpty || loading)
+                if (picks.isNotEmpty || data.loading)
                   inset(
                     BangumiSpotlight(
                       app: app,
@@ -131,7 +130,7 @@ class BangumiFront extends StatelessWidget {
                     ),
                   ),
                 if (data.offline) inset(_OfflineInfo(app: app)),
-                if (!loading && data.empty)
+                if (!data.loading && picks.isEmpty)
                   inset(
                     NouveauCrestEmptyState(
                       title: context.tr(
@@ -181,10 +180,12 @@ class BangumiFront extends StatelessWidget {
                   shelf(following),
                 ],
                 if (airing.isNotEmpty ||
-                    (data.loading && data.calendar.isEmpty)) ...[
+                    (data.weekLoading && data.calendar.isEmpty)) ...[
                   inset(
                     BgmLabel(
-                      context.tr('今日放送', 'Airing today'),
+                      data.bundledWeek
+                          ? context.tr('内置放送表', 'Local schedule')
+                          : context.tr('今日放送', 'Airing today'),
                       icon: Icons.event_available_rounded,
                       trailing: Text(
                         '${_day(context, weekday)} · JST',
@@ -266,8 +267,7 @@ class BangumiFront extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (data.trending.isNotEmpty ||
-                    (data.loading && !data.trendingOffline)) ...[
+                if (data.trending.isNotEmpty || data.trendingLoading) ...[
                   inset(
                     BgmLabel(
                       context.tr('热门动画', 'Trending anime'),
@@ -587,7 +587,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                 items: items,
                 onOpen: (s) => openBgmSubject(context, app, s),
               )
-            else if (data.loading)
+            else if (data.weekLoading && data.calendar.isEmpty)
               const SliverToBoxAdapter(
                 child: NouveauPosterGridSkeleton(shrinkWrap: true),
               )
