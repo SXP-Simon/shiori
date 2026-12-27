@@ -129,11 +129,12 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 改动 AniList 请求时，请运行[接口兼容性测试](tool/anilist/README.md)。模拟请求可在本地对照官方 GraphQL 类型和枚举校验，公开读取单独验证。
 
-使用 Flutter 3.44.8 和目标平台的开发工具。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
+Linux 桌面版使用 Flutter 3.47.9，其中包含 [X11 窗口缩放修复](https://github.com/flutter/flutter/pull/187626)。其他平台使用 Flutter 3.44.8。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
 
 若要复现 CI 构建的 Android 版本，请先[构建三种架构的播放器](tool/android/README.md#android-播放器构建)并设置 Gradle 环境变量。使用 media_kit 默认播放器时，构建产物将缺少 Shiori 的 Android EGL 和 HLS 补丁。
 
 ```sh
+# Android、Windows、macOS 和 iOS，使用 Flutter 3.44.8
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
@@ -145,17 +146,22 @@ flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/sy
 flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
 pwsh -File tool/package_windows.ps1 -Bundle build/windows/x64/runner/Release -Destination Shiori-windows-x64.zip
 
-# Linux，构建后将生成的目录打包
-flutter build linux --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/linux
+# 在 macOS 上打包 Apple 平台
 tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
-tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
-
-# 在 macOS 上按上例设置 tag 后打包 Apple 平台
 tool/macos/package.sh "$tag" dist
 tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
 
-在 Windows 和 Linux 上请保留 `--dart-define=TreeShakeIcons=true`，让 Flutter 3.44.8 仅打包应用实际使用的图标。打包脚本会在归档前从 Windows 构建目录和 Linux 打包临时目录中移除 media_kit 仅供 Web 使用的 HLS 脚本，并同步更新资源清单。
+构建 Linux 桌面版时，请用 `tool/linux/pub_get.sh` 获取依赖。它会临时套用 Flutter 3.47.9 所需的五个依赖版本，校验后恢复共享锁文件。后续命令请保留 `--no-pub`。切换 SDK 后请重新获取依赖。Linux 窗口检查还需要 `xvfb`、`xauth`、`x11-utils`、`xdotool` 和 `dbus`。
+
+```sh
+tool/linux/pub_get.sh
+flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
+tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
+```
+
+在 Windows 上请保留 `--dart-define=TreeShakeIcons=true`，让 Flutter 3.44.8 仅打包应用实际使用的图标。打包脚本会在归档前从 Windows 构建目录和 Linux 打包临时目录中移除 media_kit 仅供 Web 使用的 HLS 脚本，并同步更新资源清单。
 
 去掉 `--split-per-abi` 可构建通用 APK。请保留每次构建对应的符号文件。签名、播放器源码和 Release 工作流输入组合见 [Android 构建说明](tool/android/README.md)。
 

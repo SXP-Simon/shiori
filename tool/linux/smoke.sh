@@ -42,9 +42,20 @@ timeout 45s dbus-run-session -- xvfb-run -a bash -euc '
     kill -0 "$runner"
     sleep 0.25
   done
+  # Exercise the X11 framebuffer resize path before the second activation.
+  id=$(xdotool search --onlyvisible --name "^Shiori$")
+  for width in 390 392 390 1280; do
+    height=844
+    if (( width == 1280 )); then height=720; fi
+    xdotool windowsize --sync "$id" "$width" "$height"
+    sleep 0.5
+    kill -0 "$runner"
+    xwininfo -id "$id" | grep -Fq "Width: $width"
+  done
+
   timeout 5s "$app" "shiori://anilist/forum"
   kill -0 "$runner"
   visible_window
   test "$(xwininfo -root -tree | grep -c "\"Shiori\":.*1280x720")" -eq 1
-  echo "Shiori rendered its Flutter window and responded to URI activation."
+  echo "Shiori rendered its Flutter window, resized and responded to URI activation."
 ' shiori-smoke "$app"

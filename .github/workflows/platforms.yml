@@ -27,10 +27,13 @@ jobs:
         include:
           - target: linux
             runner: ubuntu-24.04
+            flutter: 3.47.9
           - target: macos
             runner: macos-15
+            flutter: 3.44.8
           - target: ios
             runner: macos-15
+            flutter: 3.44.8
           - target: apple-player-sources
             runner: ubuntu-24.04
 
@@ -52,10 +55,12 @@ jobs:
           fi
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
-      - name: Install Flutter 3.44.8
+      - name: Install Flutter ${{ matrix.flutter }}
         if: matrix.target != 'apple-player-sources'
+        env:
+          FLUTTER_VERSION: ${{ matrix.flutter }}
         run: |
-          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          git clone --branch "$FLUTTER_VERSION" --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics
 
@@ -66,11 +71,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config \
             libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev desktop-file-utils \
-            xvfb xauth x11-utils dbus libgl1-mesa-dri
+            xvfb xauth x11-utils xdotool dbus libgl1-mesa-dri
           desktop-file-validate linux/resources/*.desktop
-          flutter pub get --enforce-lockfile
-          # As on Windows, Flutter 3.44.8 quotes the normal icon flag in tool_backend.dart.
-          flutter build linux --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/linux
+          tool/linux/pub_get.sh
+          flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
           tool/linux/package_deb.sh "$TAG" build/linux/x64/release/bundle dist
           deb="./dist/Shiori-$TAG-linux-x64.deb"
           dpkg-deb -f "$deb" Depends | grep -Eq '(^|, *)libgles2([ ,]|$)'

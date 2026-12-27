@@ -129,11 +129,12 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 
 When changing AniList requests, run the [API compatibility checks](tool/anilist/README.md). Validate mock operations against the official GraphQL schema locally and check public reads separately.
 
-Use Flutter 3.44.8 and the toolchain for your target. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
+Build the Linux desktop app with Flutter 3.47.9 for its [X11 window resize fix](https://github.com/flutter/flutter/pull/187626). Use Flutter 3.44.8 on the other platforms. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
 
 For CI-equivalent Android packages, [build the three Android players](tool/android/README.md#android-播放器构建) and set the Gradle environment variables first. A build with the default media_kit player omits Shiori’s Android EGL and HLS patches.
 
 ```sh
+# Android, Windows, macOS and iOS with Flutter 3.44.8
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
@@ -145,17 +146,22 @@ flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/sy
 flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
 pwsh -File tool/package_windows.ps1 -Bundle build/windows/x64/runner/Release -Destination Shiori-windows-x64.zip
 
-# Linux, then package the generated bundle
-flutter build linux --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/linux
+# Apple builds on macOS
 tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
-tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
-
-# On macOS, set tag as above before packaging the Apple builds
 tool/macos/package.sh "$tag" dist
 tool/ios/package_unsigned_ipa.sh "$tag" dist
 ```
 
-On Windows and Linux, keep `--dart-define=TreeShakeIcons=true` so Flutter 3.44.8 includes just the icons used by the app. The packaging scripts remove media_kit’s web-only HLS script from the Windows release bundle and the Linux staging copy, updating each asset manifest before archiving.
+For Linux desktop, run `tool/linux/pub_get.sh` in place of `flutter pub get`. It applies the five pins required by Flutter 3.47.9, checks the lock and restores the shared file. Keep `--no-pub` on subsequent commands. Run the dependency step again when changing SDKs. The Linux window check uses `xvfb`, `xauth`, `x11-utils`, `xdotool` and `dbus`.
+
+```sh
+tool/linux/pub_get.sh
+flutter build linux --release --no-pub --tree-shake-icons --split-debug-info=build/symbols/linux
+tag=v$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d+ -f1)
+tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
+```
+
+On Windows, keep `--dart-define=TreeShakeIcons=true` so Flutter 3.44.8 includes just the icons used by the app. The packaging scripts remove media_kit’s web-only HLS script from the Windows release bundle and the Linux staging copy, updating each asset manifest before archiving.
 
 Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
 
