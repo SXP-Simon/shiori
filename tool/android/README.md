@@ -41,7 +41,7 @@ llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x8b3174
 
 ## CI 构建与测试输入
 
-[Release 工作流](../../.github/workflows/release.yml)会生成 Android APK、Windows ZIP、Linux amd64 DEB、macOS 两种架构的 ZIP 和 iOS 无签名 IPA，以及 Android 与 Apple 播放器源码包。新平台首批版本从预发行页提供。安装方法见[项目说明](../../README.zh-CN.md)与 [iOS 安装指南](../../docs/ios.zh-CN.md)。
+[Release 工作流](../../.github/workflows/release.yml)会生成 Android APK、Windows ZIP、Linux amd64 DEB、macOS 两种架构的 ZIP 和 iOS 无签名 IPA，以及 Android 与 Apple 播放器源码包。各平台安装包均可从[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)下载。安装方法见[项目说明](../../README.zh-CN.md)与 [iOS 安装指南](../../docs/ios.zh-CN.md)。
 
 在分支上手动运行只生成产物。可选的 `tag` 使用 `pubspec.yaml` 中去掉构建号的版本并加上 `v`，例如 `v0.0.5-pre.1`。填写时须与应用版本一致。选择 `ports_only` 时关闭对比输入，工作流仅构建 Linux、macOS、iOS 和 Apple 播放器源码包。也可直接运行 [Linux 与 Apple 工作流](../../.github/workflows/platforms.yml)，其唯一输入为可选的 `tag`。版本标签会在关闭测试输入时触发发布。
 

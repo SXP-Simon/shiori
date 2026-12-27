@@ -1,6 +1,6 @@
 # Shiori 栞
 
-**English** · [简体中文](README.zh-CN.md) · [Downloads](https://github.com/SXP-Simon/shiori/releases)
+**English** · [简体中文](README.zh-CN.md) · [Downloads](https://github.com/SXP-Simon/shiori/releases/latest) · [Changelog](CHANGELOG.md)
 
 Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
@@ -10,15 +10,15 @@ Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what ai
 
 ## Get started
 
-Get Android and Windows packages from the [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest). During the initial rollout, Linux, macOS and iOS packages appear only in [prereleases](https://github.com/SXP-Simon/shiori/releases). Open the release’s **Assets** to choose a file for your device.
+Open the [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) and use the download links or expand **Assets**. Each file name includes the version and ends with one of the names below.
 
-- **Android** — Choose `arm64-v8a` for most phones, `armeabi-v7a` for 32-bit ARM devices or `x86_64` for 64-bit x86 devices and emulators. The `universal` APK covers all three. Download the `.apk` for manual installation and allow installs from your browser or file manager if prompted. The `.apk.gz` files are for in-app updates.
-- **Windows** — Extract the entire `windows-x64.zip` archive and run `shiori.exe`.
-- **Linux** — Download `Shiori-<tag>-linux-x64.deb` for a compatible amd64 Debian or Ubuntu desktop. The package is built on Ubuntu 24.04. From the download directory, run `sudo apt install "./Shiori-<tag>-linux-x64.deb"` with the actual file name. APT resolves GTK 3, OpenGL ES (`libgles2`), OpenSSL, Secret Service and system libmpv (`libmpv2`) dependencies. AniList sign-in storage needs an unlocked Secret Service keyring, such as GNOME Keyring.
-- **macOS** — Download `macos-arm64.zip` for Apple silicon or `macos-x64.zip` for Intel. Unzip it and move `Shiori.app` to Applications. These builds are ad hoc signed and unnotarized. If macOS blocks the first launch, verify the download and use **System Settings → Privacy & Security → Open Anyway** if available. After an upgrade, macOS may ask for access to existing app data. Verify the new build before granting access.
-- **iOS and iPadOS** — Download `ios-unsigned.ipa` for a device running iOS or iPadOS 13 or later. Sign it with your own Apple account before installing. The [iOS installation guide](docs/ios.zh-CN.md) covers AltStore, Xcode and xtool, as well as renewal for free developer signing.
+- **Android 7.0 or later** — Choose `arm64-v8a.apk` for most phones, `armeabi-v7a.apk` for 32-bit ARM devices or `x86_64.apk` for 64-bit x86 devices and emulators. Choose `universal.apk` if unsure. Open the APK and allow installs from your browser or file manager if prompted. You can install over an earlier release. The app uses `.apk.gz` files for in-app updates.
+- **Windows x64** — Quit Shiori, extract all of `windows-x64.zip` to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it.
+- **Linux x64** — On a compatible Ubuntu or Debian desktop, download `linux-x64.deb`. In your download directory, run `sudo apt install ./Shiori-v0.0.5-linux-x64.deb` with the file name you downloaded. The package is built on Ubuntu 24.04. APT installs dependencies such as GTK 3, `libgles2` and `libmpv2`. Saving your AniList sign-in requires an unlocked system keyring such as GNOME Keyring.
+- **macOS** — Choose `macos-arm64.zip` for Apple silicon (macOS 11+) or `macos-x64.zip` for Intel (10.15+). Quit Shiori, unzip the archive and move `Shiori.app` to Applications. These builds use ad hoc signatures and have no Apple notarization. If macOS blocks the first launch, verify the source and checksum before choosing **System Settings → Privacy & Security → Open Anyway**, if available. After an upgrade, macOS may ask for access to existing app data.
+- **iOS and iPadOS 13 or later** — Download `ios-unsigned.ipa` and follow the [iOS installation guide](docs/ios.md) to sign and install it with your Apple Account. Free signing usually needs renewal every seven days. The guide covers AltStore Classic, Xcode and xtool.
 
-To check for later preview builds in the app, enable **Include prereleases** in Settings.
+To try [prereleases](https://github.com/SXP-Simon/shiori/releases), enable **Include prereleases** in **Settings → App updates**.
 
 Release assets include `SHA256SUMS.txt`. Android, macOS and iOS bundle libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later). The `android-player-sources.zip` and `apple-player-sources.zip` assets pair with the app source from the same tag. See the [notices](NOTICES), [Android relinking instructions](tool/android/README.md) and [Apple player source guide](tool/apple/README.md).
 
@@ -120,5 +120,7 @@ tool/ios/package_unsigned_ipa.sh "$tag" dist
 Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
 
 On a branch, the [Release workflow](.github/workflows/release.yml) produces build artifacts. The optional `tag` must match `v<version>` from `pubspec.yaml` without its build number. Use `ports_only` or run the [Linux and Apple workflow](.github/workflows/platforms.yml) directly to build just the new ports. The Release workflow publishes from version tags with test inputs disabled and marks tags such as `v0.0.5-pre.2` as prereleases.
+
+For a release, add a `## v<version>` section to [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md). Keep the same bullet order in both languages. The in-app update summary shows up to six items of 140 characters each, including both translations. Run `python3 tool/release/notes.py "$tag"` to preview the GitHub release with installation steps and links for that tag.
 
 Shiori is an independent client. It does not host video content. Availability and offline support depend on the source you use.

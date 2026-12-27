@@ -1,6 +1,6 @@
 # Shiori 栞
 
-[English](README.md) · **简体中文** · [下载](https://github.com/SXP-Simon/shiori/releases)
+[English](README.md) · **简体中文** · [下载](https://github.com/SXP-Simon/shiori/releases/latest) · [更新日志](CHANGELOG.zh-CN.md)
 
 Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客户端。打开放送表看看今天播什么，从上次停下的位置继续看，也可以顺着喜欢的声优找到下一部作品。
 
@@ -10,15 +10,15 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 开始使用
 
-Android 和 Windows 安装包可在[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)下载。Linux、macOS 和 iOS 首批安装包仅通过[预发行版](https://github.com/SXP-Simon/shiori/releases)提供。在对应发行页展开 **Assets**，选择适合设备的文件。
+打开[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)，按平台选择下载链接或展开 **Assets**。文件名中含有版本号，下面列出的是文件名末尾的部分。
 
-- **Android**　大多数手机选 `arm64-v8a`，32 位 ARM 设备选 `armeabi-v7a`，64 位 x86 设备和模拟器选 `x86_64`。`universal` 通用包兼容这三种架构。手动安装请选择 `.apk`，按系统提示允许浏览器或文件管理器安装应用。`.apk.gz` 供应用内更新使用。
-- **Windows**　完整解压 `windows-x64.zip` 后运行 `shiori.exe`。
-- **Linux**　兼容的 Debian 或 Ubuntu amd64 桌面系统可下载 `Shiori-<标签>-linux-x64.deb`。安装包在 Ubuntu 24.04 上构建。在下载目录运行 `sudo apt install "./Shiori-<标签>-linux-x64.deb"`，将文件名换成实际下载的版本。APT 会安装 GTK 3、OpenGL ES（`libgles2`）、OpenSSL、Secret Service 和系统 libmpv（`libmpv2`）等依赖。保存 AniList 授权需要已解锁的 Secret Service 密钥环，例如 GNOME Keyring。
-- **macOS**　Apple 芯片选 `macos-arm64.zip`，Intel 芯片选 `macos-x64.zip`。解压后将 `Shiori.app` 移到「应用程序」。安装包使用 ad hoc 签名，未经 Apple 公证。若首次启动被拦截，请先核对下载文件，再按系统提示前往「系统设置 → 隐私与安全性 → 仍要打开」。升级后，macOS 可能提示新版访问已有应用数据。请先核对安装包，再决定是否授权。
-- **iOS 与 iPadOS**　iOS 或 iPadOS 13 及以上真机可下载 `ios-unsigned.ipa`。安装前需用自己的 Apple 账户签名。[iOS 安装指南](docs/ios.zh-CN.md)介绍 AltStore、Xcode、xtool 和免费签名续期方法。
+- **Android 7.0 及以上**　大多数手机选 `arm64-v8a.apk`，32 位 ARM 设备选 `armeabi-v7a.apk`，64 位 x86 设备和模拟器选 `x86_64.apk`。不确定时选 `universal.apk`。打开 APK，按系统提示允许浏览器或文件管理器安装应用。升级可直接覆盖旧版。`.apk.gz` 供应用内更新使用。
+- **Windows x64**　退出旧版，将 `windows-x64.zip` 完整解压到新文件夹，运行其中的 `shiori.exe`。请保留同目录的 DLL 和 `data` 文件夹。
+- **Linux x64**　使用兼容的 Ubuntu 或 Debian 桌面系统，下载 `linux-x64.deb`。在下载目录运行 `sudo apt install ./Shiori-v0.0.5-linux-x64.deb`，文件名以实际下载为准。安装包在 Ubuntu 24.04 构建，APT 会安装 GTK 3、`libgles2` 和 `libmpv2` 等依赖。保存 AniList 登录信息需要解锁系统密钥环，例如 GNOME Keyring。
+- **macOS**　Apple 芯片（macOS 11 及以上）选 `macos-arm64.zip`，Intel（10.15 及以上）选 `macos-x64.zip`。退出旧版，解压后将 `Shiori.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」选择「仍要打开」（若有此选项）。升级后，系统可能要求重新授权访问应用数据。
+- **iOS 与 iPadOS 13 及以上**　下载 `ios-unsigned.ipa`，按照 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签一次。指南包含 AltStore Classic、Xcode 和 xtool 的操作步骤。
 
-要在应用内检查后续测试版，请在「设置」的更新选项中打开「接收预发布版本」。
+要尝试[预发布版本](https://github.com/SXP-Simon/shiori/releases)，可在 **设置 → 版本与更新** 打开「接收预发布版本」。
 
 发行附件包含 `SHA256SUMS.txt`。Android、macOS 和 iOS 随包提供 libmpv（LGPL 2.1 或更高版本）和 FFmpeg（LGPL 3 或更高版本）。`android-player-sources.zip` 和 `apple-player-sources.zip` 可与同一标签的应用源码配套使用。详见[许可声明](NOTICES)、[Android 重新链接说明](tool/android/README.md)和 [Apple 播放器源码说明](tool/apple/README.md)。
 
@@ -120,5 +120,7 @@ tool/ios/package_unsigned_ipa.sh "$tag" dist
 去掉 `--split-per-abi` 可构建通用 APK。请保留每次构建对应的符号文件。签名、播放器源码和 Release 工作流输入组合见 [Android 构建说明](tool/android/README.md)。
 
 在分支上运行 [Release 工作流](.github/workflows/release.yml)可获取构建产物。`tag` 可留空，填写时使用 `pubspec.yaml` 中去掉构建号的版本并加上 `v`。只构建新平台时，可勾选 `ports_only`，也可直接运行 [Linux 与 Apple 工作流](.github/workflows/platforms.yml)。关闭测试输入后，版本标签可触发 Release 发布。`v0.0.5-pre.2` 这类标签会标为预发行版。
+
+发版前在[中文更新日志](CHANGELOG.zh-CN.md)和[英文更新日志](CHANGELOG.md)中添加 `## v<版本号>` 小节，按相同顺序逐条写明用户能感受到的变化。应用内摘要最多展示 6 条，每条中英文合计最多显示 140 个字符。运行 `python3 tool/release/notes.py "$tag"` 可预览带全平台安装说明和对应版本下载链接的发布说明。
 
 Shiori 是独立开发的第三方客户端，不托管视频。播放与离线功能的可用性取决于片源。
