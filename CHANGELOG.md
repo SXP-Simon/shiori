@@ -9,7 +9,7 @@
 - Choose trusted KazumiRules or Animeko sources. New episodes try the last working source first.
 - Small icons show search, connection, switching and buffering. See which source is next.
 - Pick episodes and adjust brightness or volume in fullscreen. Pause when the episode ends.
-- Improved subtitles and offline playback, reduced package sizes and fixed a Linux window resize crash.
+- Smaller packages, better subtitles and offline playback. Fixed a Linux window resize crash.
 
 ## v0.0.5
 
