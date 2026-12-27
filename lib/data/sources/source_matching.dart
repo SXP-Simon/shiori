@@ -84,18 +84,21 @@ int? _seasonOf(String title) {
       : _number(m.group(1) ?? m.group(2) ?? m.group(3) ?? m.group(4)!);
 }
 
+Iterable<String> _seasonAliases(List<String> titles) {
+  if (titles.isEmpty) return const [];
+  final seasons = titles.map(_seasonOf).whereType<int>().toSet();
+  final primary = _seasonOf(titles.first);
+  if (seasons.length > 1 && primary == null) return const [];
+  final season = primary ?? seasons.firstOrNull;
+  return titles.where((title) => season == null || _seasonOf(title) == season);
+}
+
 /// Exact normalized aliases only. In particular, a first-season title from
 /// the alias list cannot silently select season one of a multi-season show.
 List<SourceHit> matchSourceTitle(List<String> titles, List<SourceHit> hits) {
-  if (titles.isEmpty) return const [];
-  final seasons = titles.map(_seasonOf).whereType<int>().toSet();
-  if (seasons.length > 1 && _seasonOf(titles.first) == null) return const [];
-  final season = _seasonOf(titles.first) ?? seasons.firstOrNull;
-  final aliases = titles
-      .where((title) => season == null || _seasonOf(title) == season)
-      .map(_title)
-      .where((value) => value.isNotEmpty)
-      .toSet();
+  final aliases = _seasonAliases(
+    titles,
+  ).map(_title).where((value) => value.isNotEmpty).toSet();
   final unique = <String, SourceHit>{};
   for (final hit in hits) {
     if (aliases.contains(_title(hit.title))) unique[hit.reference] = hit;
@@ -114,11 +117,12 @@ List<String> buildSourceQueries(
   bool removeSpecial = false,
   bool firstWordOnly = false,
 }) {
+  const limit = 3;
   final queries = <String>[];
   void add(String raw, {bool exact = false}) {
     final cleaned = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
     // Single-character titles are valid. Only suppress one-letter guesses.
-    if (cleaned.length < (exact ? 1 : 2) || queries.length >= 3) return;
+    if (cleaned.length < (exact ? 1 : 2) || queries.length >= limit) return;
     if (!queries.any((q) => q.toLowerCase() == cleaned.toLowerCase())) {
       queries.add(cleaned);
     }
@@ -144,6 +148,14 @@ List<String> buildSourceQueries(
     if (parts.length >= 2 && stripped.length > 4) {
       final head = parts.first;
       if (head.length >= 2) add(head);
+    }
+  }
+  // Keep existing fallback keywords ahead of a third exact title. Only use a
+  // spare request for an alias that could pass the same season check.
+  if (titles.length > 2 && queries.length < limit) {
+    final third = titles[2];
+    if (_seasonAliases(titles).contains(third) && _title(third).isNotEmpty) {
+      add(third, exact: true);
     }
   }
   return queries;

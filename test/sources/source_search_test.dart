@@ -83,6 +83,60 @@ void main() {
     },
   );
 
+  // Bangumi #55770 has a Chinese title, a Japanese title and an English alias.
+  const aliases = ['进击的巨人', '進撃の巨人', 'attack on titan'];
+
+  test('a third exact alias can fill a spare query without guessing', () async {
+    var duplicate = false;
+    final reader = SourceFixture((request, _) {
+      if (request.uri.path != '/search') return roadHtml();
+      if (request.uri.queryParameters['q'] != aliases.last) return '<html/>';
+      return searchHtml(title: 'Attack on Titan') +
+          (duplicate ? searchHtml(title: 'Attack on Titan', id: '20') : '');
+    });
+    final library = await installed(reader, xpathRule());
+    addTearDown(library.dispose);
+    final match = await library.search(aliases).single;
+    expect(match.roads.single.title, 'Attack on Titan');
+    expect(
+      reader.requests.take(3).map((r) => r.uri.queryParameters['q']),
+      aliases,
+    );
+    duplicate = true;
+    reader.requests.clear();
+    final ambiguous = await library.search(aliases).single;
+    expect(ambiguous.failure?.issue, SourceIssue.missing);
+    expect(reader.requests, hasLength(3));
+  });
+
+  test('a third alias respects season, query order and the existing cap', () {
+    const sequel = ['星路第二季', '星道第2期'];
+    expect(buildSourceQueries([...sequel, 'Star Road']), sequel);
+    expect(buildSourceQueries([...sequel, 'Star Road S1']), sequel);
+    expect(buildSourceQueries([...sequel, 'Star Road S2']), [
+      ...sequel,
+      'Star Road S2',
+    ]);
+    expect(buildSourceQueries(['星路！', '星道', 'Star Road']), ['星路！', '星道', '星路']);
+  });
+
+  test('aliases never retry a denied or rate-limited request', () async {
+    final reader = SourceFixture();
+    final library = await installed(reader, xpathRule());
+    addTearDown(library.dispose);
+    for (final reason in [
+      SourceIssue.verification,
+      SourceIssue.limited,
+      SourceIssue.blocked,
+    ]) {
+      reader.requests.clear();
+      reader.reply = (_, _) => throw SourceFailure(reason);
+      final result = await library.search(aliases).single;
+      expect(result.failure?.issue, reason);
+      expect(reader.requests, hasLength(1));
+    }
+  });
+
   test('XPath selectors are validated; branch fallback is explicit', () async {
     for (final s in [
       "//a[starts-with(@href,'/ep/')]",
