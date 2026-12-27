@@ -89,6 +89,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
   void _sourceChanged() {
     if (!mounted || sourceRevision == app.sources.revision) return;
     _scanToken?.cancel();
+    _scanToken = null;
     setState(() {
       sourceRevision = app.sources.revision;
       numbers = {};
@@ -177,11 +178,17 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
   Future<void> _scan(AnimeDetail detail) async {
     if (scanning) {
       _scanToken?.cancel();
+      _scanToken = null;
+      setState(() => scanning = false);
       return;
     }
     if (app.sources.enabledCount == 0) {
       await openSources(context, app);
-      if (!mounted || app.sources.enabledCount == 0) return;
+      if (!mounted ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          app.sources.enabledCount == 0) {
+        return;
+      }
     }
     final cancel = _scanToken = CancelToken();
     setState(() {
@@ -208,6 +215,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
       // Keep useful partial results. Per-source diagnostics are in Match.
     } finally {
       if (mounted && _scanToken == cancel) {
+        _scanToken = null;
         setState(() {
           scanning = false;
           scanned = !cancel.isCancelled;
@@ -225,7 +233,11 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
         subjectKey: slug,
       ),
     );
-    if (mounted && app.sources.enabledCount > 0 && detail.episodes.isEmpty) {
+    if (mounted &&
+        ModalRoute.of(context)?.isCurrent != false &&
+        !scanning &&
+        app.sources.enabledCount > 0 &&
+        detail.episodes.isEmpty) {
       await _scan(detail);
     }
   }
@@ -309,6 +321,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           ? app.sources.entries.isEmpty
                 ? context.tr('添加片源', 'Add sources')
                 : context.tr('启用片源', 'Enable sources')
+          : scanning
+          ? context.tr('停止查找', 'Stop search')
           : context.tr('查找剧集', 'Find episodes');
       return Scaffold(
         body: RefreshIndicator(
@@ -353,6 +367,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                       ? Icons.play_arrow_rounded
                       : active == 0
                       ? Icons.playlist_add_rounded
+                      : scanning
+                      ? Icons.stop_rounded
                       : Icons.manage_search_rounded,
                   onPrimaryAction: detail == null
                       ? null
@@ -697,17 +713,26 @@ class _SourceControls extends StatelessWidget {
               onPressed: match,
               child: Text(context.tr('手动匹配', 'Match title')),
             ),
-            TextButton(
+            TextButton.icon(
               onPressed: scan,
-              child: Text(
-                scanning
-                    ? context.tr('停止查找', 'Stop')
-                    : context.tr('片源分集', 'Check episodes'),
+              icon: scanning
+                  ? NouveauCinemaSpinner(
+                      size: 18,
+                      icon: Icons.radar_rounded,
+                      color: context.nouveau.accentInk,
+                    )
+                  : const Icon(Icons.radar_rounded, size: 18),
+              label: IndexedStack(
+                index: scanning ? 1 : 0,
+                alignment: AlignmentDirectional.centerStart,
+                children: [
+                  Text(context.tr('片源分集', 'Check episodes')),
+                  Text(context.tr('停止查找', 'Stop')),
+                ],
               ),
             ),
           ],
         ),
-        if (scanning) const LinearProgressIndicator(),
         if (scanned)
           Text(
             numbers > 0
@@ -719,7 +744,9 @@ class _SourceControls extends StatelessWidget {
                     '没有找到匹配的剧集，试试手动匹配。',
                     'No matching episodes. Try matching the title manually.',
                   ),
-            style: Theme.of(context).textTheme.bodySmall,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
       ],
     );

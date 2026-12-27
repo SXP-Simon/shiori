@@ -13,6 +13,7 @@ import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 
 Future<void> openBangumiMatch(
   BuildContext context,
@@ -61,7 +62,9 @@ class BangumiSourcePanel extends StatelessWidget {
       }
       Future<void> match() async {
         await beforeOpen?.call();
-        if (context.mounted && detail != null) {
+        if (context.mounted &&
+            ModalRoute.of(context)?.isCurrent != false &&
+            detail != null) {
           await pushBgm<void>(context, _FindMatch(controller, detail!));
         }
       }
@@ -389,7 +392,11 @@ Future<bool> _confirm(
       ],
     ),
   );
-  if (agree != true || !context.mounted) return false;
+  if (agree != true ||
+      !context.mounted ||
+      ModalRoute.of(context)?.isCurrent == false) {
+    return false;
+  }
   await app.linkBangumi(detail.slug, show.id);
   return true;
 }
@@ -450,7 +457,9 @@ class _FindMatchState extends State<_FindMatch> {
     setState(() => busy = true);
     await bgmAction(context, () async {
       final agreed = await _confirm(context, app, detail, show);
-      if (agreed && mounted) Navigator.pop(context);
+      if (agreed && mounted && ModalRoute.of(context)?.isCurrent != false) {
+        Navigator.pop(context);
+      }
     });
     if (mounted) setState(() => busy = false);
   }
@@ -520,7 +529,10 @@ class _FindMatchState extends State<_FindMatch> {
                   ? null
                   : () => bgmAction(context, () async {
                       await app.linkBangumi(detail.slug, null);
-                      if (mounted) Navigator.pop(this.context);
+                      if (mounted &&
+                          ModalRoute.of(this.context)?.isCurrent != false) {
+                        Navigator.pop(this.context);
+                      }
                     }),
               icon: const Icon(Icons.link_off_rounded),
               label: Text(
@@ -609,7 +621,8 @@ class _EnglishMatchesState extends State<EnglishMatches> {
           .toList();
   late final text = TextEditingController(text: names.firstOrNull);
   late String query = app.linkedEnglishShows(show.id).isEmpty ? text.text : '';
-  String? pending;
+  // A linked title and several search results can all share the same URL.
+  ({String url, int? index})? pending;
   int generation = 0;
   @override
   void dispose() {
@@ -617,18 +630,21 @@ class _EnglishMatchesState extends State<EnglishMatches> {
     super.dispose();
   }
 
-  Future<void> _openMatch(String url) async {
+  Future<void> _openMatch(String url, {int? index}) async {
     if (pending != null) return;
-    setState(() => pending = url);
-    await bgmAction(context, () async {
+    final ticket = generation;
+    final route = ModalRoute.of(context);
+    bool current() => ticket == generation && route?.isCurrent != false;
+    setState(() => pending = (url: url, index: index));
+    try {
       final detail = await app.client.fetchDetail(url);
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       if (app.useBangumi &&
           app.bangumiSubjectFor(detail.slug) != show.id &&
           !await _confirm(context, app, detail, show)) {
         return;
       }
-      if (mounted) {
+      if (mounted && current()) {
         await Navigator.of(context).pushReplacement<void, void>(
           MaterialPageRoute(
             builder: (_) => AnimeDetailScreen(
@@ -639,8 +655,11 @@ class _EnglishMatchesState extends State<EnglishMatches> {
           ),
         );
       }
-    });
-    if (mounted) setState(() => pending = null);
+    } catch (error) {
+      if (mounted && current()) bgmNotice(context, bgmError(context, error));
+    } finally {
+      if (mounted && ticket == generation) setState(() => pending = null);
+    }
   }
 
   void _search(String name) {
@@ -649,9 +668,14 @@ class _EnglishMatchesState extends State<EnglishMatches> {
         name.trim().isEmpty) {
       return;
     }
-    text.text = name;
+    _replaceQuery(name);
+  }
+
+  void _replaceQuery(String value) {
+    text.text = value;
     setState(() {
-      query = name.trim();
+      pending = null;
+      query = value.trim();
       generation++;
     });
   }
@@ -659,6 +683,11 @@ class _EnglishMatchesState extends State<EnglishMatches> {
   @override
   Widget build(BuildContext context) {
     final links = app.linkedEnglishShows(show.id);
+    Widget spinner(IconData icon) => NouveauCinemaSpinner(
+      size: 24,
+      icon: icon,
+      color: context.nouveau.accentInk,
+    );
     return BgmScaffold(
       title: context.tr('查找英文片源', 'Find English sources'),
       child: ListView(
@@ -674,7 +703,9 @@ class _EnglishMatchesState extends State<EnglishMatches> {
               ListTile(
                 title: Text(Uri.parse(url).pathSegments.last),
                 leading: const Icon(Icons.link_rounded),
-                trailing: const Icon(Icons.play_arrow_rounded),
+                trailing: pending == (url: url, index: null)
+                    ? spinner(Icons.link_rounded)
+                    : const Icon(Icons.play_arrow_rounded, size: 24),
                 onTap: pending == null ? () => _openMatch(url) : null,
               ),
           ],
@@ -695,10 +726,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
                     if (value.text.isNotEmpty)
                       IconButton(
                         tooltip: context.tr('清空', 'Clear'),
-                        onPressed: () {
-                          text.clear();
-                          setState(() => query = '');
-                        },
+                        onPressed: () => _replaceQuery(''),
                         icon: const Icon(Icons.close_rounded),
                       ),
                     IconButton(
@@ -717,19 +745,35 @@ class _EnglishMatchesState extends State<EnglishMatches> {
                 ActionChip(label: Text(name), onPressed: () => _search(name)),
             ],
           ),
-          if (pending != null) const LinearProgressIndicator(),
           if (query.isNotEmpty) ...[
             const BgmLabel('9anime.ms'),
             BgmRead<List<AnimeCardItem>>(
               identity: generation,
               load: () => app.client.search(query),
+              placeholder: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const NouveauStreamingShimmer(
+                  width: 38,
+                  height: 54,
+                  radius: 11,
+                ),
+                title: const NouveauSkeletonLine(fraction: .75, lineHeight: 24),
+                subtitle: const NouveauSkeletonLine(
+                  fraction: .48,
+                  height: 10,
+                  lineHeight: 20,
+                ),
+                trailing: pending == null
+                    ? spinner(Icons.radar_rounded)
+                    : const SizedBox.square(dimension: 24),
+              ),
               builder: (items) => items.isEmpty
                   ? BgmMessage(
                       context.tr('没有结果，试试别名', 'Try a different title.'),
                     )
                   : Column(
                       children: [
-                        for (final item in items)
+                        for (final (index, item) in items.indexed)
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: BgmFace(
@@ -745,9 +789,14 @@ class _EnglishMatchesState extends State<EnglishMatches> {
                                 if (item.subCount > 0) 'SUB ${item.subCount}',
                               ].where((v) => v.isNotEmpty).join(' · '),
                             ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
+                            trailing: pending?.index == index
+                                ? spinner(Icons.link_rounded)
+                                : const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 24,
+                                  ),
                             onTap: pending == null
-                                ? () => _openMatch(item.infoUrl)
+                                ? () => _openMatch(item.infoUrl, index: index)
                                 : null,
                           ),
                       ],

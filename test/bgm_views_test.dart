@@ -260,6 +260,8 @@ class _Cache extends PublicCatalogCache {
 
 class _English extends NineAnimeClient {
   final log = <String>[];
+  Completer<void>? searchDelay, detailDelay;
+  bool duplicates = false;
   @override
   Future<HomeFeed> fetchHome() async {
     log.add('home');
@@ -269,18 +271,22 @@ class _English extends NineAnimeClient {
   @override
   Future<AnimeDetail> fetchDetail(String infoUrl) async {
     log.add(infoUrl);
+    await detailDelay?.future;
     return _english;
   }
 
   @override
   Future<List<AnimeCardItem>> search(String query, {int page = 1}) async {
     log.add('search/$query');
-    return [_english.toCardItem()];
+    await searchDelay?.future;
+    return [_english.toCardItem(), if (duplicates) _english.toCardItem()];
   }
 }
 
 class _Sources extends SourceLibrary {
   int scans = 0;
+  Completer<void>? delay;
+  CancelToken? lastToken;
   @override
   int enabledCount = 0;
   @override
@@ -291,6 +297,8 @@ class _Sources extends SourceLibrary {
     CancelToken? cancelToken,
   }) async* {
     scans++;
+    lastToken = cancelToken;
+    await delay?.future;
     expect(titles.first, _sample.title);
     expect(subjectKey, 'bgm:15');
     yield const SourceBatch(
@@ -528,6 +536,124 @@ void main() {
       expect(bangumiWatch(item.watchUrl)?.episode, 0);
       await app.markBangumiPlayed('bgm:15', 1, item.watchUrl);
       expect(app.bangumi.entries, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('episode scanning can stop before a slow source responds', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    f.api.noEpisodes = true;
+    f.sources.enabledCount = 2;
+    final delay = f.sources.delay = Completer<void>();
+    await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
+    await _frames(t);
+    final check = find.text('Check episodes');
+    await t.ensureVisible(check);
+    await _frames(t);
+    final button = find.ancestor(
+      of: check,
+      matching: find.byWidgetPredicate((w) => w is TextButton),
+    );
+    final idle = t.getRect(button);
+    await _tap(t, check);
+    final spinner = find.byType(NouveauCinemaSpinner);
+    expect(t.widget<NouveauCinemaSpinner>(spinner).icon, Icons.radar_rounded);
+    expect(
+      t.getRect(
+        find.ancestor(
+          of: spinner,
+          matching: find.byWidgetPredicate((w) => w is TextButton),
+        ),
+      ),
+      idle,
+    );
+    await _tap(t, find.text('Stop'));
+    expect(f.sources.lastToken!.isCancelled, isTrue);
+    expect(check, findsOneWidget);
+    expect(spinner, findsNothing);
+    delay.complete();
+    await _frames(t);
+    expect(find.byType(NouveauEpisodePillGrid), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'English search and linking keep one compact progress icon and ignore a cleared result',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      f.english.duplicates = true;
+      final search = f.english.searchDelay = Completer<void>();
+      final lookup = f.english.detailDelay = Completer<void>();
+      await t.pumpWidget(
+        f.host(EnglishMatches(controller: f.app, subject: _sample), dark: true),
+      );
+      await _frames(t);
+      final spinner = find.byType(NouveauCinemaSpinner);
+      expect(t.widget<NouveauCinemaSpinner>(spinner).icon, Icons.radar_rounded);
+      expect(find.byType(NouveauStreamingShimmer), findsWidgets);
+      search.complete();
+      await _frames(t);
+      final results = find.widgetWithText(ListTile, _english.enTitle);
+      expect(results, findsNWidgets(2));
+      final row = results.first;
+      final before = t.getRect(row);
+      await _tap(t, row);
+      expect(t.getRect(row), before);
+      expect(t.widget<NouveauCinemaSpinner>(spinner).icon, Icons.link_rounded);
+      expect(
+        t.widget<NouveauCinemaSpinner>(spinner).color,
+        t.element(row).nouveau.accentInk,
+      );
+      await _tap(t, find.byTooltip('Clear'));
+      expect(spinner, findsNothing);
+      lookup.complete();
+      await _frames(t);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(EnglishMatches), findsOneWidget);
+      expect(f.app.linkedEnglishShows(15), isEmpty);
+
+      // Repeating the query must still allow an explicit match.
+      await _tap(t, find.widgetWithText(ActionChip, _english.enTitle));
+      await _tap(t, row);
+      await _tap(t, find.text('Cancel'));
+      expect(spinner, findsNothing);
+      expect(f.app.linkedEnglishShows(15), isEmpty);
+      await _tap(t, row);
+      await _tap(t, find.text('Link season'));
+      expect(f.app.linkedEnglishShows(15), [_english.infoUrl]);
+      expect(find.byType(AnimeDetailScreen), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'late linked detail cannot replace the page below a closing search',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      await f.app.linkBangumi(_english.slug, 15);
+      final lookup = f.english.detailDelay = Completer<void>();
+      await t.pumpWidget(f.host(const Text('Original')));
+      final navigator = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => EnglishMatches(controller: f.app, subject: _sample),
+          ),
+        ),
+      );
+      await _frames(t);
+      await _tap(t, find.widgetWithText(ListTile, _english.slug));
+      expect(f.english.log, [_english.infoUrl]);
+      navigator.pop();
+      lookup.complete();
+      await _frames(t);
+      expect(find.text('Original'), findsOneWidget);
+      expect(find.byType(AnimeDetailScreen), findsNothing);
       expect(t.takeException(), isNull);
     },
   );
