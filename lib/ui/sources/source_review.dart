@@ -176,8 +176,8 @@ class _SourceReviewState extends State<_SourceReview> {
                   ),
                 _Guide(
                   context.tr(
-                    '只勾选你信任且有权使用的站点。两个模式共用订阅。原声播放或缓存时，站点可见番名和选集请求，不会收到账号令牌。',
-                    'Choose only trusted sites you may use. Both modes share these sites for subtitled episodes and downloads. Sites receive searches and episode requests, never account tokens.',
+                    '两个模式共用订阅。站点可见番名和选集请求，网页播放时还可能使用站点 Cookie。Shiori 不会发送 Bangumi 或 AniList 令牌。只勾选你信任且有权使用的站点。',
+                    'Both modes share subscriptions. Sites see searches and episode requests, and web pages may use site cookies. Shiori keeps your Bangumi and AniList tokens private. Choose only trusted sites you may use.',
                   ),
                 ),
                 if (result.entries.length > 6)

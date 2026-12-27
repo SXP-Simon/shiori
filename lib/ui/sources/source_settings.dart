@@ -469,8 +469,8 @@ class SourceSettingsScreen extends StatelessWidget {
             ),
             _Guide(
               context.tr(
-                '仅添加你信任且有权使用的站点。Shiori 在本机解析公开的 HTTPS 页面和媒体链接，支持 Kazumi XPath、API 以及 Animeko web-selector / json-api 的部分规则。暂不支持 BT、登录、验证码或运行站点脚本。',
-                'Choose only trusted sites you may use. Shiori reads public HTTPS pages on this device. Some Kazumi XPath, API and Animeko web-selector / json-api rules work. Torrents, sign-in, verification and site scripts are unsupported.',
+                '仅添加你信任且有权使用的站点。Shiori 在本机解析公开的 HTTPS 页面，支持部分 Kazumi 和 Animeko 规则。播放时若找不到直链，支持的设备会尝试用系统网页组件加载该集，可能运行站点脚本。不支持 BT、登录或验证码。',
+                'Only add trusted sites you may use. Shiori reads public HTTPS pages using compatible Kazumi and Animeko rules. If no direct stream is found during playback, supported devices may run the episode page’s scripts in a web view. Torrents, sign-in and verification are unsupported.',
               ),
             ),
           ],
