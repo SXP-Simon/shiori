@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shiori/data/bangumi_airing.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -11,22 +12,12 @@ import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/picks.dart';
+import 'package:shiori/ui/bangumi/up_next.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-const _jstOffset = Duration(hours: 9);
-
-/// UTC calendar components represent the Japanese date even on a device
-/// crossing a daylight saving boundary. The duration is real elapsed time.
-({DateTime date, Duration untilTomorrow}) bangumiDay(DateTime instant) {
-  final now = instant.toUtc().add(_jstOffset);
-  final date = DateTime.utc(now.year, now.month, now.day);
-  return (
-    date: date,
-    untilTomorrow: date.add(const Duration(days: 1)).difference(now),
-  );
-}
+export 'package:shiori/data/bangumi_airing.dart' show bangumiDay;
 
 String _day(BuildContext context, int weekday) => (context.isChinese
     ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -178,6 +169,12 @@ class BangumiFront extends StatelessWidget {
                       context.tr('我的在看', 'Watching'),
                       icon: Icons.bookmark_added_outlined,
                       count: following.length,
+                      trailing: TextButton.icon(
+                        onPressed: () =>
+                            pushBgm<void>(context, BgmUpNextPage(app: app)),
+                        icon: const Icon(Icons.upcoming_outlined, size: 19),
+                        label: Text(context.tr('追番更新', 'Up next')),
+                      ),
                     ),
                   ),
                   shelf(following),
@@ -718,7 +715,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
       final x = bgmInset(context);
       final times = <int, DateTime>{};
       if (byTime) {
-        final instant = now.subtract(_jstOffset);
+        final instant = now.subtract(bangumiJstOffset);
         for (final item in items) {
           final time = data.index.broadcast(item.id, day, instant);
           if (time != null) times[item.id] = time;
