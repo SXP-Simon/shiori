@@ -22,6 +22,45 @@ void main() {
   const codec = StandardMessageCodec();
 
   test(
+    'the notices remain a byte-identical gzip payload after recompression',
+    () {
+      final file = File.fromUri(staging.uri.resolve('NOTICES.Z'));
+      final data = utf8.encode('License · 示例 · ライセンス\n' * 500);
+      final original = GZipCodec(level: 0).encode(data);
+      file.writeAsBytesSync(original);
+      void compress(File input, File output) => input.copySync(output.path);
+      assets.compactNotices(file, compress);
+      final result = file.readAsBytesSync();
+      expect(result.length, lessThan(original.length));
+      expect(gzip.decode(result), data);
+      assets.compactNotices(file, compress);
+      expect(file.readAsBytesSync(), result);
+    },
+  );
+
+  test(
+    'a rejected license archive leaves the original staging copy intact',
+    () {
+      final notices = file('NOTICES.Z');
+      final original = gzip.encode(utf8.encode('License'));
+      notices.writeAsBytesSync(original);
+      expect(
+        () => assets.compactNotices(notices, (input, output) {
+          throw StateError('zipalign failed');
+        }),
+        throwsStateError,
+      );
+      expect(notices.readAsBytesSync(), original);
+      notices.writeAsStringSync('Other format');
+      assets.compactNotices(
+        notices,
+        (_, _) => fail('unexpected zipalign call'),
+      );
+      expect(notices.readAsStringSync(), 'Other format');
+    },
+  );
+
+  test(
     'removes only the web HLS shim from Android assets and their manifest',
     () {
       final web = file(shim);
