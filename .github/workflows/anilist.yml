@@ -33,7 +33,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Capture operations from the mock transport and check locally
+      - name: Validate synthetic operations offline and smoke-test four public reads
         env:
           SHIORI_ANILIST_CONTRACTS: ${{ runner.temp }}/fixtures
         run: |
@@ -44,3 +44,4 @@ jobs:
           mkdir "$SHIORI_ANILIST_CONTRACTS"
           flutter test --no-pub --reporter expanded test/anilist*_test.dart
           "$RUNNER_TEMP/schema/bin/python" tool/anilist/verify.py --schema "$RUNNER_TEMP/anilist.json" "$SHIORI_ANILIST_CONTRACTS"
+          dart run tool/anilist/public.dart

@@ -1,0 +1,81 @@
+/// Small, opt-in integration check. Never run by Flutter's offline tests.
+library;
+
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:shiori/data/anilist/anilist_client.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/l10n/localized_error.dart';
+
+Future<void> main() async {
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 18),
+      headers: {
+        'User-Agent': 'Shiori public API check (github.com/SXP-Simon/shiori)',
+      },
+    ),
+  );
+  var requests = 0;
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (request, handler) {
+        final query = (request.data as Map)['query'] as String;
+        if (++requests > 4 ||
+            request.uri.toString() != AniListClient.endpoint ||
+            request.headers.keys.any(
+              (k) => k.toLowerCase() == 'authorization',
+            ) ||
+            !query.trimLeft().startsWith('query ') ||
+            query.contains('resetNotificationCount')) {
+          handler.reject(DioException(requestOptions: request));
+          return;
+        }
+        handler.next(request);
+      },
+    ),
+  );
+  final api = AniListClient(dio: dio);
+  Future<void> check(String name, Future<bool> Function() verify) async {
+    if (requests > 0) await Future<void>.delayed(const Duration(seconds: 2));
+    try {
+      if (!await verify()) throw StateError('Incomplete public response');
+      stdout.writeln('PASS $name');
+    } on LocalizedStateError catch (e) {
+      stderr.writeln('FAIL $name — ${e.english}');
+      exitCode = 1;
+    } catch (e) {
+      stderr.writeln('FAIL $name — ${e.runtimeType}');
+      exitCode = 1;
+    }
+  }
+
+  try {
+    await check('catalog and credits', () async {
+      final info = await api.fetchMedia(id: 1, includeRichDetails: true);
+      return info != null && info.id == 1 && info.bestTitle.isNotEmpty;
+    });
+    await check('public airing schedule', () async {
+      final now = DateTime.now();
+      final page = await api.fetchAiringCalendar(from: now);
+      return page.items.every(
+        (row) => row.media.id > 0 && row.localTime.isAfter(now),
+      );
+    });
+    // No authenticated viewer. Do not log or retain any user information.
+    const userId = 1;
+    await check('public profile', () async {
+      final profile = await api.fetchUserProfile(id: userId);
+      return profile.user.id == userId && profile.user.name.isNotEmpty;
+    });
+    await check('aggregate statistics', () async {
+      final stats = await api.fetchUserStatistics(userId: userId);
+      return stats.containsKey(AniListKind.anime) &&
+          stats.containsKey(AniListKind.manga);
+    });
+  } finally {
+    dio.close(force: true);
+  }
+}
