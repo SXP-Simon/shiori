@@ -1,0 +1,283 @@
+part of 'source_settings.dart';
+
+class _SourceReview extends StatefulWidget {
+  const _SourceReview({required this.library, required this.input});
+  final SourceLibrary library;
+  final String input;
+  @override
+  State<_SourceReview> createState() => _SourceReviewState();
+}
+
+class _SourceReviewState extends State<_SourceReview> {
+  SourcePreview? _result;
+  Object? _failure;
+  int _loaded = 0, _total = 0;
+  final _selected = <String>{};
+  CancelToken? _request;
+  bool _saving = false;
+  String _filter = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _request?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    _request?.cancel();
+    final token = _request = CancelToken();
+    setState(() {
+      _result = null;
+      _failure = null;
+      _loaded = _total = 0;
+      _selected.clear();
+    });
+    try {
+      final result = await widget.library.preview(
+        widget.input,
+        cancelToken: token,
+        progress: (n, total) {
+          if (!mounted || token.isCancelled) return;
+          setState(() {
+            _loaded = n;
+            _total = total;
+          });
+        },
+      );
+      if (mounted && !token.isCancelled) setState(() => _result = result);
+    } catch (error) {
+      if (mounted && !token.isCancelled) setState(() => _failure = error);
+    }
+  }
+
+  Future<void> _apply() async {
+    if (_saving || _selected.isEmpty) return;
+    final selection = _result!.entries
+        .where((e) => _selected.contains(e.slot))
+        .toList();
+    setState(() => _saving = true);
+    try {
+      await widget.library.install(selection);
+      if (mounted) Navigator.of(context).pop(selection.length);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _notice(context, _error(context, error));
+    }
+  }
+
+  Widget _pending(BuildContext context) => ListView(
+    padding: _padding,
+    children: [
+      _Guide(
+        _total > 0
+            ? context.tr(
+                '正在检查规则 $_loaded / $_total',
+                'Checking rules $_loaded / $_total',
+              )
+            : context.tr('正在读取目录…', 'Reading directory…'),
+      ),
+      LinearProgressIndicator(value: _total == 0 ? null : _loaded / _total),
+      const SizedBox(height: 14),
+      const _LoadingRows(),
+    ],
+  );
+
+  Widget _problem(BuildContext context, Object error) => ListView(
+    padding: _padding,
+    children: [
+      _Guide(_error(context, error)),
+      _Guide(
+        context.tr(
+          '现有订阅未改变。请检查网络和规则格式，或换一个可信的目录。',
+          'Your sources have not changed. Check the network and rule format or choose another trusted directory.',
+        ),
+      ),
+      NouveauVineButton(
+        label: context.tr('重试', 'Retry'),
+        icon: Icons.refresh_rounded,
+        onPressed: _load,
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    final stored = {for (final e in widget.library.entries) e.slot: e};
+    final rows =
+        result?.entries
+            .where(
+              (e) =>
+                  _filter.isEmpty ||
+                  e.name.toLowerCase().contains(_filter) ||
+                  e.domains.any((domain) => domain.contains(_filter)),
+            )
+            .toList() ??
+        const <SourceEntry>[];
+    bool installed(SourceEntry e) => stored[e.slot]?.id == e.id;
+    final eligible = rows
+        .where((e) => !installed(e))
+        .map((e) => e.slot)
+        .toSet();
+    final all = _selected.containsAll(eligible);
+    final newCount = _selected.where((key) => !stored.containsKey(key)).length;
+    final total = _selected.length;
+    final excess = newCount + stored.length - SourceLibrary.maxSources;
+    return _SourcePage(
+      title: context.tr('确认播放源', 'Review sources'),
+      footer: result == null || result.entries.isEmpty
+          ? null
+          : NouveauVineButton(
+              label: excess > 0
+                  ? context.tr('已达上限，请少选 $excess 项', 'Choose $excess fewer')
+                  : total == 0
+                  ? context.tr('请选择播放源', 'Select sources')
+                  : newCount == 0
+                  ? context.tr('更新 $total 项', 'Update $total')
+                  : newCount != total
+                  ? context.tr(
+                      '新增并启用 $newCount 项，更新 ${total - newCount} 项',
+                      'Enable $newCount new · Update ${total - newCount}',
+                    )
+                  : context.tr('添加并启用 $total 项', 'Add and enable $total'),
+              icon: Icons.check_rounded,
+              onPressed: total == 0 || _saving || excess > 0 ? null : _apply,
+            ),
+      body: _failure != null
+          ? _problem(context, _failure!)
+          : result == null
+          ? _pending(context)
+          : ListView(
+              padding: _padding,
+              children: [
+                if (result.origin case final Uri origin)
+                  PrismGroupedCard(
+                    children: [
+                      PrismListRow(
+                        leading: const PrismGlyphBadge(
+                          icon: Icons.public_rounded,
+                        ),
+                        title: origin.host,
+                        subtitle: origin.path,
+                      ),
+                    ],
+                  ),
+                _Guide(
+                  context.tr(
+                    '只勾选你信任且有权使用的站点。启用后，站点可见番名和选集请求，无法读取 Bangumi 或 AniList 令牌。',
+                    'Choose only trusted sites you may use. They receive searches and episode requests. Account tokens stay private.',
+                  ),
+                ),
+                if (result.entries.length > 6)
+                  TextField(
+                    onChanged: (s) =>
+                        setState(() => _filter = s.trim().toLowerCase()),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      hintText: context.tr(
+                        '按名称或域名筛选',
+                        'Filter by name or host',
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                if (result.entries.isNotEmpty)
+                  PrismGroupedCard(
+                    header: PrismSectionHeader(
+                      title: context.tr('可用规则', 'Supported rules'),
+                      badge: '${rows.length}',
+                      trailing: eligible.isEmpty
+                          ? null
+                          : TextButton(
+                              onPressed: _saving
+                                  ? null
+                                  : () => setState(() {
+                                      if (all) {
+                                        _selected.removeAll(eligible);
+                                      } else {
+                                        _selected.addAll(eligible);
+                                      }
+                                    }),
+                              child: Text(
+                                all
+                                    ? context.tr('取消全选', 'Deselect all')
+                                    : context.tr('全选', 'Select all'),
+                              ),
+                            ),
+                    ),
+                    children: [
+                      if (rows.isEmpty)
+                        _Guide(context.tr('没有匹配的站点', 'No matching sites')),
+                      for (final e in rows)
+                        Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            value: installed(e) || _selected.contains(e.slot),
+                            onChanged: installed(e) || _saving
+                                ? null
+                                : (v) => setState(() {
+                                    if (v == true) {
+                                      _selected.add(e.slot);
+                                    } else {
+                                      _selected.remove(e.slot);
+                                    }
+                                  }),
+                            title: Text('${e.name} · v${e.version}'),
+                            subtitle: Text(
+                              [
+                                e.domains.join(' · '),
+                                _kind(e),
+                                if (installed(e))
+                                  context.tr('已添加', 'Installed')
+                                else if (stored.containsKey(e.slot))
+                                  context.tr('更新', 'Update'),
+                              ].join('  ·  '),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                if (result.entries.isNotEmpty)
+                  _Guide(
+                    context.tr(
+                      '规则可导入不代表内容可播放。需要验证或动态加载时，可手动在浏览器中查看原网页。',
+                      'A supported rule does not guarantee playback. You can open pages that require verification or scripts in a browser.',
+                    ),
+                  ),
+                if (result.skipped.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  PrismGroupedCard(
+                    header: PrismSectionHeader(
+                      title: context.tr('已跳过', 'Skipped'),
+                      badge: '${result.skipped.length}',
+                    ),
+                    children: [
+                      for (final entry in result.skipped.entries)
+                        PrismListRow(
+                          title: entry.key,
+                          subtitle: _error(context, entry.value),
+                          leading: const PrismGlyphBadge(
+                            icon: Icons.info_outline_rounded,
+                          ),
+                        ),
+                    ],
+                  ),
+                  _Guide(
+                    context.tr(
+                      '未完整获取或暂不兼容的项目不会覆盖旧版。',
+                      'Unavailable or incompatible entries will not replace existing rules.',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+}
