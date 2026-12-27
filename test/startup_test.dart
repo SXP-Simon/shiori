@@ -94,7 +94,11 @@ void main() {
     addTearDown(app.dispose);
   }
 
-  Future<void> launch(WidgetTester t, {String? link}) async {
+  Future<void> launch(
+    WidgetTester t, {
+    String? link,
+    Future<void>? ruleReady,
+  }) async {
     // Avoid filesystem I/O inside the widget test clock.
     t.binding.defaultBinaryMessenger.setMockMessageHandler('flutter/assets', (
       bytes,
@@ -104,6 +108,7 @@ void main() {
               'assets/rules/9anime_ms.json') {
         return null;
       }
+      if (ruleReady != null) await ruleReady;
       return ByteData.sublistView(utf8.encode('{"name":"startup rule"}'));
     });
     await t.pumpWidget(
@@ -171,6 +176,59 @@ void main() {
   );
 
   for (final brightness in Brightness.values) {
+    testWidgets('saved $brightness applies while local files are opening', (
+      tester,
+    ) async {
+      final light = brightness == Brightness.light;
+      final other = light ? Brightness.dark : Brightness.light;
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.platformBrightnessTestValue = other;
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      SharedPreferences.setMockInitialValues({
+        'shiori_theme_mode_index_v1':
+            (light ? ThemeMode.light : ThemeMode.dark).index,
+        'shiori_palette_index_v1': BotanicalPalette.iris.index,
+      });
+      final gate = Completer<void>();
+      prepare();
+      await launch(tester, ruleReady: gate.future);
+      store.opening.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(home.attempts, 0);
+      final splash = find.byType(StartupScreen);
+      final paper = find.descendant(
+        of: splash,
+        matching: find.byType(ColoredBox),
+      );
+      final expected = NouveauPalette.of(
+        BotanicalPalette.iris,
+        brightness,
+      ).scheme;
+      expect(tester.widget<ColoredBox>(paper.first).color, expected.surface);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .color,
+        expected.primary,
+      );
+      expect(SystemChrome.latestStyle!.statusBarIconBrightness, other);
+      expect(
+        SystemChrome.latestStyle!.systemNavigationBarIconBrightness,
+        other,
+      );
+      gate.complete();
+      home.response.complete(_empty);
+      await tester.pumpAndSettle();
+      expect(splash, findsNothing);
+      expect(
+        Theme.of(tester.element(find.byType(RootShell))).brightness,
+        brightness,
+      );
+    });
+
     testWidgets(
       'Launch bookmark and first home use Coral Rose in $brightness',
       (tester) async {

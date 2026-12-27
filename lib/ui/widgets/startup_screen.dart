@@ -33,11 +33,9 @@ class StartupScreen extends StatelessWidget {
     }
 
     final still = MediaQuery.disableAnimationsOf(context);
-    // Match the native launch screen before the saved accent is available.
-    final scheme = NouveauPalette.of(
-      BotanicalPalette.defaultPalette,
-      MediaQuery.platformBrightnessOf(context),
-    ).scheme;
+    // The initial theme matches the native launch screen. Once restored, the
+    // app preference must also apply while the library is still opening.
+    final scheme = context.nouveau.scheme;
     final accent = scheme.primary;
     return Semantics(
       label: context.tr('正在打开 Shiori', 'Opening Shiori'),

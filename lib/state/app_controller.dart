@@ -187,10 +187,14 @@ class AppController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> bootstrap({bool fetchRemote = true}) async {
+  Future<void> bootstrap({
+    bool fetchRemote = true,
+    VoidCallback? onAppearanceRestored,
+  }) async {
     final builtIn = _builtInRule();
     await store.init();
 
+    final appearance = (_palette, _themeMode, _appLanguage);
     final pIdx = store.loadPaletteIndex();
     // A persisted zero is an explicit choice of Celadon.
     _palette =
@@ -207,6 +211,11 @@ class AppController extends ChangeNotifier {
     store.restoreNetwork(network);
     _bangumiLinks = store.loadBangumiLinks();
     _appLanguage = store.loadAppLanguage();
+    // Update the launch surface without notifying library observers until
+    // the sources, accounts and downloads have also been restored.
+    if (appearance != (_palette, _themeMode, _appLanguage)) {
+      onAppearanceRestored?.call();
+    }
     _titleLanguage = store.loadTitleLanguage();
     _preferredAudio = store.loadPreferredAudio();
 

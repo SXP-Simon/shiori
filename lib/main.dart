@@ -69,6 +69,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
   final _phase = ValueNotifier(_StartupPhase.loading);
   BotanicalPalette? _palette;
+  Brightness? _brightness;
   bool _restored = false;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
@@ -102,7 +103,12 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     _phase.value = _StartupPhase.loading;
     final controller = widget.controller;
     try {
-      await controller.bootstrap(fetchRemote: false);
+      await controller.bootstrap(
+        fetchRemote: false,
+        onAppearanceRestored: () {
+          if (mounted) setState(() {});
+        },
+      );
     } catch (_) {
       if (mounted) _phase.value = _StartupPhase.failed;
       return;
@@ -184,9 +190,18 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           _lightTheme = buildNouveauTheme(controller.palette, Brightness.light);
           _darkTheme = buildNouveauTheme(controller.palette, Brightness.dark);
         }
-        // Restore a saved palette directly, without animating through the
-        // first-run accent. Later theme changes keep their usual transition.
-        final restoring = widget.initialize && !_restored;
+        // Interpolating paper and ink through the same grey makes text vanish
+        // halfway through a day/night change. Only animate within one mode.
+        final brightness = switch (controller.themeMode) {
+          ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+          ThemeMode.light => Brightness.light,
+          ThemeMode.dark => Brightness.dark,
+        };
+        final animate =
+            _brightness == brightness &&
+            !(widget.initialize && !_restored) &&
+            !MediaQuery.disableAnimationsOf(context);
+        _brightness = brightness;
         if (_phase.value == _StartupPhase.ready) _restored = true;
         return MaterialApp(
           navigatorKey: _navigator,
@@ -198,20 +213,13 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           theme: _lightTheme,
           darkTheme: _darkTheme,
           themeMode: controller.themeMode,
-          themeAnimationDuration: restoring
-              ? Duration.zero
-              : NouveauMotion.organic,
+          themeAnimationDuration: animate
+              ? NouveauMotion.organic
+              : Duration.zero,
           themeAnimationCurve: NouveauMotion.ease,
           builder: (context, child) {
-            final dark = Theme.of(context).brightness == Brightness.dark;
-            final bars = dark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark;
             return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: bars.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: Colors.transparent,
-              ),
+              value: nouveauSystemBars(Theme.of(context).brightness),
               child: child!,
             );
           },

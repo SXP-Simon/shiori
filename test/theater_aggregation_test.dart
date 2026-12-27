@@ -500,10 +500,14 @@ class _Theater {
     expect(find.byType(TheaterScreen), findsOneWidget);
   }
 
-  Future<void> sleep(String setting) async {
+  Future<void> openMore() async {
     final controls = find.byType(CinemaControls).first;
     tester.widget<CinemaControls>(controls).onMore!(tester.element(controls));
     await drain();
+  }
+
+  Future<void> sleep(String setting) async {
+    await openMore();
     await tap('Sleep timer');
     await tap(setting);
     await tester.tap(find.byTooltip('Close').last);
@@ -1528,6 +1532,56 @@ void main() {
       await app.drain();
       expect(app.backend.subtitles.single.id, contains('Test caption'));
       expect(app.resolver.captions, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'audio tracks use one full-width dark menu in the light player sheet',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show(width: 320, height: 720, scale: 1.4);
+      app.backend.deliver(
+        const Tracks(
+          audio: [
+            native.AudioTrack('1', 'Original', 'ja'),
+            native.AudioTrack('2', 'English Dub', 'en'),
+          ],
+        ),
+      );
+      await app.drain();
+      await app.openMore();
+      final menu = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Audio tracks'),
+      );
+      expect(menu, findsOneWidget);
+      expect(Theme.of(tester.element(menu)).brightness, Brightness.dark);
+      await tester.ensureVisible(menu);
+      await app.drain();
+      await tester.tap(menu);
+      await app.drain();
+      final dub = find.widgetWithText(
+        CheckedPopupMenuItem<String>,
+        'English Dub',
+      );
+      expect(Theme.of(tester.element(dub)).brightness, Brightness.dark);
+      await tester.tap(dub);
+      await app.drain();
+      expect(app.backend.audio.single.id, '2');
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('English Dub'),
+        ),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await app.drain();
+      expect(
+        Theme.of(tester.element(find.text('Audio tracks'))).brightness,
+        Brightness.light,
+      );
       expect(tester.takeException(), isNull);
     },
   );

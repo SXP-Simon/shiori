@@ -3254,7 +3254,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
         onCaptionStyle: () => _editCaptions(host),
         onSources: () => _openServerSheet(host),
         onCapture: () => _capture(host),
-        audioTracksMenu: _mediaAudioMenu(host),
+        audioTracksMenu: ValueListenableBuilder(
+          valueListenable: _sourceRevision,
+          builder: (sheet, _, _) =>
+              _mediaAudioMenu(sheet) ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -3290,9 +3294,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       );
       if (!isFullscreen(host)) return controls;
-      return Stack(
-        fit: StackFit.expand,
-        children: [controls, _sourceOverlay(host)],
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: nouveauSystemBars(Brightness.dark),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [controls, _sourceOverlay(host)],
+        ),
       );
     },
   );
@@ -3323,9 +3330,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _syncControlNotifiers();
 
           if (_webViewActive && _webFullscreen) {
-            return Scaffold(
-              backgroundColor: Colors.black,
-              body: _buildWebViewStage(context),
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: nouveauSystemBars(Brightness.dark),
+              child: Scaffold(
+                backgroundColor: Colors.black,
+                body: _buildWebViewStage(context),
+              ),
             );
           }
 
@@ -3408,8 +3418,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Widget _stageStatus(BuildContext host) {
     if (_window.value == CinemaMode.floating) return const SizedBox.shrink();
     if (_autoplayPaused && _selected == null && _resolveError == null) {
+      final scheme = host.nouveau.scheme;
       return Center(
         child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.primaryContainer,
+            foregroundColor: scheme.onPrimaryContainer,
+          ),
           onPressed: () => _resolveAndPlay(
             preservePositionSeconds: _resumePosition(),
             resume: true,

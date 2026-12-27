@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show PlayerState;
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -155,6 +156,22 @@ Future<T?> _showDarkCinemaPanel<T>(
   final wide = size.width >= 560;
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
+  // A chip paints its translucent ink on a Material canvas. Keep that canvas,
+  // the switches and nested dialogs on the same dark surface as the player.
+  Widget panel(BuildContext routeContext) {
+    final dark = buildNouveauTheme(routeContext.nouveauKind, Brightness.dark);
+    return Theme(
+      data: dark.copyWith(
+        canvasColor: NouveauColors.cinemaPopup,
+        chipTheme: dark.chipTheme.copyWith(
+          checkmarkColor: dark.colorScheme.onPrimary,
+        ),
+      ),
+      child: Builder(builder: builder),
+    );
+  }
+
+  final bars = nouveauSystemBars(Brightness.dark);
   if (wide) {
     return showGeneralDialog<T>(
       context: context,
@@ -164,30 +181,34 @@ Future<T?> _showDarkCinemaPanel<T>(
       transitionDuration: reduceMotion
           ? Duration.zero
           : const Duration(milliseconds: 220),
-      pageBuilder: (dialogContext, _, _) => SafeArea(
-        child: Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: drawerWidth),
-              child: Material(
-                color: NouveauColors.cinemaPopup,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  side: BorderSide(
-                    color: dialogContext.nouveau.cinemaAccent.withValues(
-                      alpha: 0.24,
+      pageBuilder: (dialogContext, _, _) =>
+          AnnotatedRegion<SystemUiOverlayStyle>(
+            value: bars,
+            child: SafeArea(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: drawerWidth),
+                    child: Material(
+                      color: NouveauColors.cinemaPopup,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(22),
+                        side: BorderSide(
+                          color: dialogContext.nouveau.cinemaAccent.withValues(
+                            alpha: 0.24,
+                          ),
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: panel(dialogContext),
                     ),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: builder(dialogContext),
               ),
             ),
           ),
-        ),
-      ),
       transitionBuilder: (_, animation, _, child) {
         if (reduceMotion) return child;
         final curved = CurvedAnimation(
@@ -220,7 +241,10 @@ Future<T?> _showDarkCinemaPanel<T>(
       maxWidth: 560,
       maxHeight: size.height * maxBottomHeightFraction,
     ),
-    builder: builder,
+    builder: (context) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: bars,
+      child: panel(context),
+    ),
   );
 }
 
@@ -908,32 +932,7 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
               title: context.tr('播放线路', 'Playback sources'),
               onTap: widget.onSources,
             ),
-          if (widget.audioTracksMenu != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.audiotrack_rounded,
-                    size: 20,
-                    color: Colors.white70,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      context.tr('视频内音轨', 'Audio tracks'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        fontFamilyFallback: kNouveauCjkFallback,
-                      ),
-                    ),
-                  ),
-                  widget.audioTracksMenu!,
-                ],
-              ),
-            ),
+          ?widget.audioTracksMenu,
           if (widget.onCaptionStyle != null)
             _tile(
               icon: Icons.text_fields_rounded,
