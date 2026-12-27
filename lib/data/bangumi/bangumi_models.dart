@@ -57,7 +57,9 @@ Map<String, String> _info(BangumiJson json) {
   }
   for (final item in _list(json['infobox']).whereType<BangumiJson>()) {
     final key = _s(item['key']);
-    final value = _values(item['value']).where((v) => v.isNotEmpty).join('、');
+    final value = _values(
+      item['value'] ?? item['values'],
+    ).where((v) => v.isNotEmpty).join('、');
     if (key.isEmpty || value.isEmpty) continue;
     info.update(key, (v) => '$v、$value', ifAbsent: () => value);
   }
@@ -129,14 +131,21 @@ class BangumiSubject {
   factory BangumiSubject.fromJson(BangumiJson json) {
     final rating = _map(json['rating']);
     final counts = rating['count'];
+    const labels = {
+      '1': 'wish',
+      '2': 'collect',
+      '3': 'doing',
+      '4': 'on_hold',
+      '5': 'dropped',
+    };
     final collection = _map(
       json['collection'],
-    ).map((k, v) => MapEntry(k, _i(v)));
+    ).map((k, v) => MapEntry(labels[k] ?? k, _i(v)));
     final info = _info(json);
     final aliases = <String>{
       ..._strings(json['aliases']),
       for (final item in _list(json['infobox']).whereType<BangumiJson>())
-        if (item['key'] == '别名') ..._values(item['value']),
+        if (item['key'] == '别名') ..._values(item['value'] ?? item['values']),
     }..remove('');
     final platform = json['platform'];
     return BangumiSubject(
@@ -145,7 +154,9 @@ class BangumiSubject {
       name: _s(json['name']),
       nameCn: _s(json['name_cn'] ?? json['nameCN'] ?? info['中文名']),
       summary: _s(json['summary'] ?? json['short_summary'] ?? json['info']),
-      date: _s(json['date'] ?? json['air_date']),
+      date: _s(
+        json['date'] ?? json['air_date'] ?? _map(json['airtime'])['date'],
+      ),
       coverUrl: _image(json['images'] ?? json['image']),
       platform: _s(
         _map(platform)['typeCN'] ?? _map(platform)['type'] ?? platform,
@@ -304,7 +315,9 @@ class BangumiPerson {
       id: _i(json['id']),
       isCharacter: isCharacter,
       name: _s(json['name']),
-      nameCn: _s(json['name_cn'] ?? info['简体中文名'] ?? info['中文名']),
+      nameCn: _s(
+        json['name_cn'] ?? json['nameCN'] ?? info['简体中文名'] ?? info['中文名'],
+      ),
       imageUrl: _image(json['images'] ?? json['image']),
       summary: _s(json['summary'] ?? json['short_summary']),
       relation: _s(json['relation'] ?? json['staff']),

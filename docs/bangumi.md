@@ -33,7 +33,7 @@ The importer supports common Kazumi XPath, JSON API and hybrid rules, plus a sub
 
 ### Automatic selection
 
-Shiori checks local downloads first, then your explicit preferences and working routes from this viewing session. A route needs about five seconds of advancing playback to qualify. Pausing, buffering and jumps during a seek do not count. If A and B fail and C works, episode two starts with C. If C fails, Shiori can try D and use it first for episode three. Manual and automatic next-episode actions share the same memory.
+Shiori checks local downloads first, then your explicit preferences and working routes from this viewing session. A route needs about five seconds of advancing playback to qualify. Pausing, buffering and jumps during a seek do not count. If A and B fail and C works, episode two starts with C. If C fails, Shiori can try D and use it first for episode three. Manual and automatic next-episode actions share the same memory. In Mainland mode, a gap in the episode list stops automatic playback. If you have saved episodes 2 and 9, you can still pick 9 manually.
 
 This memory belongs to the current show and audio selection. It does not edit subscription order or switches. A missing episode, rate limit, cancellation or offline device will not permanently disable a source. Manual retries remain available. See [Animeko #3645](https://github.com/open-ani/animeko/issues/3645).
 
@@ -51,6 +51,7 @@ Connect a [personal token](https://next.bgm.tv/demo/access-token) from the Bangu
 
 ## Working with a limited connection
 
+- If `api.bgm.tv` times out or has an outage, Shiori can read the schedule, search results, titles, episodes, cast and related titles anonymously from Bangumi’s `next.bgm.tv`. After a successful switch, compatible public reads prefer the working endpoint for one minute. Filters such as rating count that have no equivalent stay on the original API. Access denials, rate limits and certificate errors do not trigger a switch. Account sync and writes only use `api.bgm.tv`.
 - **Offline catalog** searches available Simplified Chinese, Traditional Chinese, Japanese and English titles. Shiori also keeps a small cache of public metadata and episode lists. The title index has no video files and may lack aliases or recent schedule changes.
 - You can save supported on-demand HLS streams and standalone WebVTT subtitles. Live streams, some multi-track or byte-range playlists and manifests that cannot be made fully local are excluded from offline downloads. Saved episodes keep working after a subscription is disabled.
 - In **Settings → Watching & sources → Connections**, test Bangumi, recommendations, AniList and 9anime independently. The checks request public data only. A reachable home page does not establish that a particular video will play.

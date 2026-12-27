@@ -8,6 +8,8 @@ import 'package:shiori/l10n/localized_error.dart';
 
 export 'bangumi_models.dart';
 
+part 'bangumi_public.dart';
+
 class BangumiError extends LocalizedStateError {
   BangumiError(super.message, super.english, {this.status, this.retryAt});
   final int? status;
@@ -123,6 +125,7 @@ class BangumiClient {
   final Dio _dio;
   final bool _ownsDio;
   final _blocked = <String, DateTime>{};
+  DateTime? _webPreferredUntil;
   final _reads = <String, Future<Object?>>{};
   void Function()? onUnauthorized;
   String _token = '';
@@ -166,10 +169,12 @@ class BangumiClient {
     BangumiJson? query,
     BangumiJson? search,
     bool mine = false,
+    bool catalog = false,
   }) {
     final key = jsonEncode([
       if (mine) _epoch,
       _revision,
+      catalog,
       path,
       query,
       search,
@@ -184,6 +189,7 @@ class BangumiClient {
           query: query,
           data: search,
           mine: mine,
+          catalog: catalog,
         ).whenComplete(() {
           _reads.remove(key);
         });
@@ -198,6 +204,7 @@ class BangumiClient {
     BangumiJson? data,
     bool mine = false,
     String? verifying,
+    bool catalog = false,
   }) async {
     final web = path.startsWith('/p1/');
     final host = web ? 'next.bgm.tv' : 'api.bgm.tv';
@@ -234,6 +241,15 @@ class BangumiClient {
           data: data,
           cancelToken: cancel,
         );
+    if (catalog) {
+      // Bound the wait for both anonymous origins. Keep tighter caller limits.
+      final cap = Duration(seconds: web ? 10 : 6);
+      Duration shorter(Duration? value) =>
+          value == null || value == Duration.zero || value > cap ? cap : value;
+      options.connectTimeout = shorter(options.connectTimeout);
+      options.sendTimeout = shorter(options.sendTimeout);
+      options.receiveTimeout = shorter(options.receiveTimeout);
+    }
     options.queryParameters = {...?query};
     options.headers.removeWhere(
       (k, v) => const {'authorization', 'cookie'}.contains(k.toLowerCase()),
@@ -317,7 +333,13 @@ class BangumiClient {
       rethrow;
     } on FormatException {
       throw _invalid();
-    } catch (_) {
+    } catch (error) {
+      if (catalog &&
+          !_disposed &&
+          !cancel.isCancelled &&
+          _transportFailure(error)) {
+        throw _CatalogUnavailable();
+      }
       // Dio exceptions may include request options, authorization or user
       // comments. Only expose localized, credential-free messages.
       throw BangumiError(
@@ -339,6 +361,7 @@ class BangumiClient {
     bool mine = false,
     int maximum = 100,
     int? maximumOffset,
+    bool catalog = false,
     bool Function(T)? accept,
     bool Function(BangumiJson)? include,
   }) async {
@@ -355,6 +378,7 @@ class BangumiClient {
         query: {...?query, 'offset': offset, 'limit': n},
         search: search,
         mine: mine,
+        catalog: catalog,
       ),
     );
     final total = node['total'];
@@ -383,16 +407,24 @@ class BangumiClient {
     }
   }
 
-  Future<BangumiSubject> subject(int id) async {
-    final item = BangumiSubject.fromJson(
-      _object(await _read('/v0/subjects/${_id(id)}')),
-    );
-    if (item.id != id || item.locked || item.nsfw) throw _invalid();
+  Future<BangumiSubject> subject(int id) => _catalog((web) async {
+    final path = web ? '/p1/subjects' : '/v0/subjects';
+    final data = _object(await _read('$path/${_id(id)}', catalog: true));
+    final item = BangumiSubject.fromJson(data);
+    if (item.id != id ||
+        !_visible(item) ||
+        web &&
+            (data['redirect'] != 0 ||
+                data['locked'] != false ||
+                data['nsfw'] != false)) {
+      throw _invalid();
+    }
     return item;
-  }
+  });
 
-  Future<Map<int, List<BangumiSubject>>> calendar() async {
-    final days = _array(await _read('/calendar'));
+  Future<Map<int, List<BangumiSubject>>> calendar() => _catalog((web) async {
+    if (web) return _webCalendar();
+    final days = _array(await _read('/calendar', catalog: true));
     final result = <int, List<BangumiSubject>>{};
     for (final day in days) {
       final key = _object(day['weekday'])['id'];
@@ -404,7 +436,7 @@ class BangumiClient {
     }
     if (result.isEmpty) throw _invalid();
     return result;
-  }
+  });
 
   bool _visible(BangumiSubject s) =>
       s.id > 0 && !s.nsfw && !s.locked && s.title.isNotEmpty;
@@ -417,20 +449,26 @@ class BangumiClient {
     int type = 2,
     int offset = 0,
     int limit = 24,
-  }) => _page(
-    '/v0/subjects',
-    BangumiSubject.fromJson,
-    offset: offset,
-    limit: limit,
-    maximumOffset: 1000,
-    accept: _visible,
-    query: {
-      'type': type,
-      'sort': sort,
-      'year': ?year,
-      'month': ?month,
-      'cat': ?category,
-    },
+  }) => _catalog(
+    (web) => web
+        ? _webBrowse(type, sort, year, month, category, offset)
+        : _page(
+            '/v0/subjects',
+            BangumiSubject.fromJson,
+            catalog: limit == 24 && offset % 24 == 0,
+            offset: offset,
+            limit: limit,
+            maximumOffset: 1000,
+            accept: _visible,
+            query: {
+              'type': type,
+              'sort': sort,
+              'year': ?year,
+              'month': ?month,
+              'cat': ?category,
+            },
+          ),
+    compatible: limit == 24 && offset % 24 == 0,
   );
 
   Future<BangumiPage<BangumiSubject>> search(
@@ -445,33 +483,42 @@ class BangumiClient {
     int type = 2,
     int offset = 0,
     int limit = 20,
-  }) => _page(
-    '/v0/search/subjects',
-    BangumiSubject.fromJson,
-    offset: offset,
-    limit: limit,
-    maximum: 20,
-    maximumOffset: 1000,
-    accept: _visible,
-    search: {
-      'keyword': keyword.trim(),
-      'sort': sort,
-      'filter': {
-        'type': [type],
-        'nsfw': false,
-        if (tags.isNotEmpty) 'tag': tags,
-        if (airDates.isNotEmpty) 'air_date': airDates,
-        if (metaTags.isNotEmpty) 'meta_tags': metaTags,
-        if (rating.isNotEmpty) 'rating': rating,
-        if (ratingCount.isNotEmpty) 'rating_count': ratingCount,
-        if (rank.isNotEmpty) 'rank': rank,
+  }) => _catalog(
+    (web) => _page(
+      web ? '/p1/search/subjects' : '/v0/search/subjects',
+      BangumiSubject.fromJson,
+      catalog: ratingCount.isEmpty,
+      include: web ? _publicCard : null,
+      offset: offset,
+      limit: limit,
+      maximum: 20,
+      maximumOffset: 1000,
+      accept: _visible,
+      search: {
+        'keyword': keyword.trim(),
+        'sort': sort,
+        'filter': {
+          'type': [type],
+          'nsfw': false,
+          if (tags.isNotEmpty) (web ? 'tags' : 'tag'): tags,
+          if (airDates.isNotEmpty) (web ? 'date' : 'air_date'): airDates,
+          if (metaTags.isNotEmpty) (web ? 'metaTags' : 'meta_tags'): metaTags,
+          if (rating.isNotEmpty) 'rating': rating,
+          if (ratingCount.isNotEmpty) 'rating_count': ratingCount,
+          if (rank.isNotEmpty) 'rank': rank,
+        },
       },
-    },
+    ),
+    compatible: ratingCount.isEmpty,
   );
 
-  Future<List<BangumiSubject>> relations(int id) async => _array(
-    await _read('/v0/subjects/${_id(id)}/subjects'),
-  ).map(BangumiSubject.fromJson).where(_visible).toList();
+  Future<List<BangumiSubject>> relations(int id) => _catalog((web) async {
+    if (web) return _webRelations(id);
+    final rows = _array(
+      await _read('/v0/subjects/${_id(id)}/subjects', catalog: true),
+    );
+    return rows.map(BangumiSubject.fromJson).where(_visible).toList();
+  });
 
   Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async {
     final page = await _page(
@@ -499,50 +546,76 @@ class BangumiClient {
     accept: (s) => s.type == 2 && _visible(s),
   );
 
-  Future<BangumiEpisode> episode(int id) async {
+  Future<BangumiEpisode> episode(int id) => _catalog((web) async {
+    if (web) return _webEpisode(id);
     final e = BangumiEpisode.fromJson(
-      _object(await _read('/v0/episodes/${_id(id)}')),
+      _object(await _read('/v0/episodes/${_id(id)}', catalog: true)),
     );
     if (e.id != id) throw _invalid();
     return e;
-  }
+  });
 
-  Future<List<BangumiEpisode>> episodes(int subjectId, {int? type}) async {
-    final items = <int, BangumiEpisode>{};
-    int offset = 0;
-    while (true) {
-      final page = await _page(
-        '/v0/episodes',
-        (v) => BangumiEpisode.fromJson(v, subjectId: subjectId),
-        query: {'subject_id': _id(subjectId), 'type': ?type},
-        offset: offset,
-        limit: 200,
-        maximum: 1000,
-      );
-      final previous = items.length;
-      for (final item in page.items) {
-        if (item.id <= 0 || item.subjectId != subjectId) throw _invalid();
-        items[item.id] = item;
-      }
-      if (!page.hasMore) break;
-      if (previous == items.length) throw _invalid();
-      offset = page.nextOffset;
-    }
-    return items.values.toList();
-  }
+  Future<List<BangumiEpisode>> episodes(int subjectId, {int? type}) =>
+      _catalog((web) async {
+        if (web) return _webEpisodes(subjectId, type);
+        final items = <int, BangumiEpisode>{};
+        int offset = 0;
+        while (true) {
+          final page = await _page(
+            '/v0/episodes',
+            (v) => BangumiEpisode.fromJson(v, subjectId: subjectId),
+            query: {'subject_id': _id(subjectId), 'type': ?type},
+            catalog: true,
+            offset: offset,
+            limit: 200,
+            maximum: 1000,
+          );
+          final previous = items.length;
+          for (final item in page.items) {
+            if (item.id <= 0 || item.subjectId != subjectId) throw _invalid();
+            final old = items[item.id];
+            if (old != null &&
+                (old.number != item.number || old.type != item.type)) {
+              throw _invalid();
+            }
+            items[item.id] = item;
+          }
+          if (!page.hasMore) break;
+          if (previous == items.length) throw _invalid();
+          offset = page.nextOffset;
+        }
+        return items.values.toList();
+      });
 
   String _kind(bool character) => character ? 'characters' : 'persons';
 
-  Future<List<BangumiPerson>> _people(String path, bool isCharacter) async =>
-      _array(await _read(path))
-          .map((p) => BangumiPerson.fromJson(p, isCharacter: isCharacter))
-          .where((p) => p.id > 0)
-          .toList();
+  Future<List<BangumiPerson>> _people(
+    String path,
+    bool isCharacter, {
+    bool catalog = false,
+  }) async => _array(await _read(path, catalog: catalog))
+      .map((p) => BangumiPerson.fromJson(p, isCharacter: isCharacter))
+      .where((p) => p.id > 0)
+      .toList();
 
-  Future<List<BangumiPerson>> characters(int subjectId) =>
-      _people('/v0/subjects/${_id(subjectId)}/characters', true);
-  Future<List<BangumiPerson>> persons(int subjectId) =>
-      _people('/v0/subjects/${_id(subjectId)}/persons', false);
+  Future<List<BangumiPerson>> characters(int subjectId) => _catalog(
+    (web) => web
+        ? _webCredits(subjectId, true)
+        : _people(
+            '/v0/subjects/${_id(subjectId)}/characters',
+            true,
+            catalog: true,
+          ),
+  );
+  Future<List<BangumiPerson>> persons(int subjectId) => _catalog(
+    (web) => web
+        ? _webCredits(subjectId, false)
+        : _people(
+            '/v0/subjects/${_id(subjectId)}/persons',
+            false,
+            catalog: true,
+          ),
+  );
 
   Future<BangumiPerson> person(int id, {required bool isCharacter}) async {
     final p = BangumiPerson.fromJson(

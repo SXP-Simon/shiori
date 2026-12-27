@@ -90,7 +90,284 @@ void main() {
       buildSignature: '',
     ),
   );
+
+  const card = {
+    'id': 15,
+    'name': 'Season 2',
+    'nameCN': '第二季',
+    'type': 2,
+    'nsfw': false,
+    'locked': false,
+    'redirect': 0,
+    'airtime': {'date': '2021-01-07'},
+    'collection': {'3': 5, '2': 2},
+    'infobox': [
+      {
+        'key': '别名',
+        'values': [
+          {'v': 'Second'},
+        ],
+      },
+    ],
+  };
+  Map<String, dynamic> episodeRow(int id, num sort, [int type = 0]) => {
+    'id': id,
+    'subjectID': 15,
+    'type': type,
+    'sort': sort,
+    'disc': 0,
+    'nameCN': '第 $sort 集',
+  };
+
+  test(
+    'After a temporary outage only equivalent anonymous reads move to the web API',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      final rows = [
+        episodeRow(72, 14),
+        episodeRow(70, 1, 1),
+        episodeRow(71, 13),
+      ];
+      f.handle = (request) {
+        if (request.uri.host == 'api.bgm.tv') {
+          f.status = 503;
+          return 'Not available';
+        }
+        f.status = 200;
+        return switch (request.uri.path) {
+          '/p1/calendar' => {
+            '4': [
+              {'subject': card},
+              {
+                'subject': {...card, 'nsfw': true},
+              },
+              {
+                'subject': {...card, 'locked': true},
+              },
+              {
+                'subject': {...card, 'redirect': 11},
+              },
+            ],
+          },
+          '/p1/subjects/15' => card,
+          '/p1/subjects/15/episodes' => {'total': rows.length, 'data': rows},
+          '/p1/episodes/72' => {...rows.first, 'subject': card},
+          '/p1/search/subjects' => {
+            'data': [card],
+            'total': 1,
+          },
+          '/p1/subjects' => {
+            'data': [card],
+            'total': 3,
+          },
+          _ => null,
+        };
+      };
+      expect((await f.client.calendar())[4]!.single.title, '第二季');
+      expect(f.calls.first.receiveTimeout, const Duration(seconds: 6));
+      expect(f.calls.last.receiveTimeout, const Duration(seconds: 10));
+      final show = await f.client.subject(15);
+      expect(show.date, '2021-01-07');
+      expect(show.aliases, ['Second']);
+      expect(show.collection, {'doing': 5, 'collect': 2});
+      expect(BangumiSubject.fromJson(show.toJson()).info['别名'], 'Second');
+      final chapters = await f.client.episodes(15);
+      expect(chapters.map((e) => e.ep), [2, 0, 1]);
+      expect(chapters.map((e) => e.sort), [14, 1, 13]);
+      expect(chapters.first.nameCn, '第 14 集');
+      expect((await f.client.episodes(15, type: 0)).map((e) => e.id), [72, 71]);
+      expect((await f.client.episode(72)).number, 2);
+      await f.client.search(
+        'Season',
+        tags: ['日常'],
+        metaTags: ['TV'],
+        airDates: ['>=2020-01-01'],
+      );
+      expect(f.calls.last.data['filter'], {
+        'type': [2],
+        'nsfw': false,
+        'tags': ['日常'],
+        'metaTags': ['TV'],
+        'date': ['>=2020-01-01'],
+      });
+      final page = await f.client.browse(offset: 24);
+      expect(f.calls.last.uri.queryParameters['page'], '2');
+      expect(page.hasMore, isTrue);
+      expect((await f.client.browse(offset: 48)).hasMore, isFalse);
+      expect(f.calls.skip(1).every((e) => e.uri.host == 'next.bgm.tv'), isTrue);
+      for (final request in f.calls) {
+        expect(request.followRedirects, isFalse);
+        expect(request.headers['Authorization'], isNull);
+        expect(request.headers['Cookie'], isNull);
+        expect(request.uri.queryParameters.containsKey('token'), isFalse);
+      }
+      // The alternate API has no vote-count filter or custom browse page size.
+      await expectLater(
+        f.client.search('', ratingCount: ['>=50']),
+        _status(503),
+      );
+      await expectLater(f.client.browse(limit: 5), _status(503));
+      await expectLater(f.client.me(), _status(503));
+      expect(
+        f.calls.reversed.take(3).every((e) => e.uri.host == 'api.bgm.tv'),
+        isTrue,
+      );
+      expect(f.calls.last.headers['Authorization'], 'Bearer fake-token');
+    },
+  );
+
+  test(
+    'The alternate catalogue rejects partial, duplicate, cross-season and changed chapter data',
+    () async {
+      final f = _Probe();
+      Object? data = card;
+      f.handle = (request) {
+        f.status = request.uri.host == 'api.bgm.tv' ? 502 : 200;
+        return data;
+      };
+      await f.client.subject(15);
+      for (final body in [
+        {
+          'total': 2,
+          'data': [episodeRow(1, 13)],
+        },
+        {
+          'total': 2,
+          'data': [episodeRow(1, 13), episodeRow(1, 14)],
+        },
+        {
+          'total': 1,
+          'data': [
+            {...episodeRow(1, 13), 'subjectID': 27},
+          ],
+        },
+        {
+          'total': 1,
+          'data': [
+            {...episodeRow(1, 13), 'sort': null},
+          ],
+        },
+      ]) {
+        data = body;
+        await expectLater(f.client.episodes(15), _status(422));
+      }
+      data = {
+        'total': 101,
+        'data': List.generate(100, (i) => episodeRow(i + 1, i + 13)),
+      };
+      await expectLater(f.client.episodes(15), _status(422));
+      expect(f.calls.last.uri.queryParameters['offset'], '100');
+      data = {...card, 'redirect': 24};
+      await expectLater(f.client.subject(15), _status(422));
+      data = {...card, 'locked': true};
+      await expectLater(f.client.subject(15), _status(422));
+      data = {...card, 'nsfw': true};
+      await expectLater(f.client.subject(15), _status(422));
+    },
+  );
+
+  test(
+    'A refused, throttled or malformed v0 response never starts a fallback',
+    () async {
+      for (final status in [301, 401, 403, 404, 422, 429, 200]) {
+        final f = _Probe()..status = status;
+        f.handle = (_) => {'id': 15, 'name': 'Private', 'locked': true};
+        await expectLater(
+          f.client.subject(15),
+          _status(status == 200 ? 422 : status),
+        );
+        expect(f.calls.single.uri.host, 'api.bgm.tv');
+      }
+    },
+  );
+
+  test(
+    'Timeouts may fall back, certificate errors and cancellation may not',
+    () async {
+      for (final kind in [
+        DioExceptionType.receiveTimeout,
+        DioExceptionType.badCertificate,
+        DioExceptionType.cancel,
+      ]) {
+        final calls = <String>[];
+        final dio = Dio();
+        addTearDown(() => dio.close(force: true));
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, next) {
+              calls.add(request.uri.host);
+              if (request.uri.host == 'api.bgm.tv') {
+                next.reject(DioException(requestOptions: request, type: kind));
+              } else {
+                next.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: card,
+                  ),
+                );
+              }
+            },
+          ),
+        );
+        final service = BangumiClient(dio: dio);
+        addTearDown(service.dispose);
+        if (kind == DioExceptionType.receiveTimeout) {
+          expect((await service.subject(15)).title, '第二季');
+          expect(calls, ['api.bgm.tv', 'next.bgm.tv']);
+        } else {
+          await expectLater(service.subject(15), throwsA(isA<BangumiError>()));
+          expect(calls, ['api.bgm.tv']);
+        }
+      }
+    },
+  );
   if (Platform.environment['SHIORI_BANGUMI_PUBLIC_READS'] == '1') {
+    test(
+      'Anonymous catalogue continuity with a simulated v0 outage and real Bangumi web reads',
+      () async {
+        final dio = Dio();
+        addTearDown(() => dio.close(force: true));
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (opts, next) {
+              if (opts.uri.host == 'api.bgm.tv') {
+                next.resolve(Response(requestOptions: opts, statusCode: 503));
+              } else {
+                next.next(opts);
+              }
+            },
+          ),
+        );
+        final service = BangumiClient(dio: dio);
+        addTearDown(service.dispose);
+        expect((await service.calendar()).length, 7);
+        const id = 262897;
+        expect((await service.subject(id)).nameCn, contains('露营'));
+        final chapters = await service.episodes(id);
+        expect(chapters.where((v) => v.isMain), hasLength(13));
+        expect((await service.episode(chapters.first.id)).subjectId, id);
+        expect(
+          (await service.search('莉可丽丝')).items.any((s) => s.id == 364450),
+          isTrue,
+        );
+        expect((await service.browse()).items, isNotEmpty);
+        expect(
+          (await service.relations(id)).any((s) => s.relation.isNotEmpty),
+          isTrue,
+        );
+        expect(
+          (await service.characters(id)).any((p) => p.actors.isNotEmpty),
+          isTrue,
+        );
+        expect(
+          (await service.persons(id)).any((p) => p.relation.isNotEmpty),
+          isTrue,
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
     test(
       'Anonymous timeline, public groups and replies use official read endpoints',
       () async {
