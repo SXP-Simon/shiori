@@ -188,7 +188,7 @@ class LocalShelfStore {
     await _store.setString(_kCustomRules, encoded);
   }
 
-  int loadPaletteIndex() => _read<int>(_kPaletteIndex) ?? 0;
+  int? loadPaletteIndex() => _read<int>(_kPaletteIndex);
 
   Future<void> savePaletteIndex(int index) async {
     await _store.setInt(_kPaletteIndex, index);

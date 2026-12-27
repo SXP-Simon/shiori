@@ -51,7 +51,7 @@ class AppController extends ChangeNotifier {
   late final HlsDownloadManager downloads;
   late final UpdateController updates;
 
-  BotanicalPalette _palette = BotanicalPalette.celadon;
+  BotanicalPalette _palette = BotanicalPalette.defaultPalette;
   ThemeMode _themeMode = ThemeMode.system;
   AppLanguage _appLanguage = AppLanguage.en;
   TitleLanguage _titleLanguage = TitleLanguage.en;
@@ -137,9 +137,10 @@ class AppController extends ChangeNotifier {
     await store.init();
 
     final pIdx = store.loadPaletteIndex();
-    if (pIdx >= 0 && pIdx < BotanicalPalette.values.length) {
-      _palette = BotanicalPalette.values[pIdx];
-    }
+    // A persisted zero is an explicit choice of Celadon.
+    _palette = pIdx != null && pIdx >= 0 && pIdx < BotanicalPalette.values.length
+        ? BotanicalPalette.values[pIdx]
+        : BotanicalPalette.defaultPalette;
     final tIdx = store.loadThemeModeIndex();
     if (tIdx >= 0 && tIdx < ThemeMode.values.length) {
       _themeMode = ThemeMode.values[tIdx];

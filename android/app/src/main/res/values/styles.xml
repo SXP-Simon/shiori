@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="shiori_background">#F6FAFE</color>
-    <color name="shiori_launch_ink">#4B83AE</color>
+    <color name="shiori_background">#FDF9FA</color>
+    <color name="shiori_launch_ink">#A45067</color>
     <style name="ShioriBaseTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:colorBackground">@color/shiori_background</item>
+        <item name="android:colorAccent">@color/shiori_launch_ink</item>
         <item name="android:windowBackground">@drawable/shiori_splash</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>

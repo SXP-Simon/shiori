@@ -110,6 +110,73 @@ void main() {
     );
   }
 
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'Launch bookmark and first home use Coral Rose in $brightness',
+      (tester) async {
+        final dispatcher = tester.binding.platformDispatcher;
+        dispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+        final expected = NouveauPalette.of(
+          BotanicalPalette.coralRose,
+          brightness,
+        ).scheme;
+        prepare();
+        await launch(tester);
+        final splash = find.byType(StartupScreen);
+        final paper = find.descendant(
+          of: splash,
+          matching: find.byType(ColoredBox),
+        );
+        expect(tester.widget<ColoredBox>(paper.first).color, expected.surface);
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator),
+              )
+              .color,
+          expected.primary,
+        );
+        store.opening.complete();
+        await tester.pump();
+        await tester.pump();
+        final skeleton = find.byType(NouveauSpotlightSkeleton);
+        expect(skeleton, findsOneWidget);
+        final current = tester.element(skeleton).nouveau.scheme;
+        expect(current.surface, expected.surface);
+        expect(current.primary, expected.primary);
+        expect(store.loadPaletteIndex(), isNull);
+        home.response.complete(_empty);
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
+  for (final index in [0, 1, 2, 3, -1, 99]) {
+    testWidgets('Restore stored palette index $index on first home frame', (
+      t,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_palette_index_v1': index,
+      });
+      prepare();
+      await launch(t);
+      store.opening.complete();
+      await t.pump();
+      await t.pump();
+      final expected = switch (index) {
+        0 => BotanicalPalette.celadon,
+        1 => BotanicalPalette.iris,
+        3 => BotanicalPalette.azure,
+        _ => BotanicalPalette.coralRose,
+      };
+      expect(app.palette, expected);
+      expect(t.element(find.byType(RootShell)).nouveauKind, expected);
+      home.response.complete(_empty);
+      await t.pumpAndSettle();
+    });
+  }
+
   testWidgets(
     'First frame is usable without storage, then cache is visible before HTTP completes',
     (t) async {
@@ -365,6 +432,7 @@ void main() {
       store.opening.complete();
       await app.bootstrap(fetchRemote: false);
       expect(app.appLanguage, AppLanguage.zh);
+      expect(app.palette, BotanicalPalette.coralRose);
       expect(app.homeFeed!.fresh.single.slug, 'cached');
       expect(app.bookmarks, isEmpty);
       expect(app.downloads.allTasks, isEmpty);

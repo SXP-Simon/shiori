@@ -56,6 +56,7 @@ class ShioriApp extends StatefulWidget {
 class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   final _phase = ValueNotifier(_StartupPhase.loading);
   BotanicalPalette? _palette;
+  bool _restored = false;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
 
@@ -151,6 +152,10 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           _lightTheme = buildNouveauTheme(controller.palette, Brightness.light);
           _darkTheme = buildNouveauTheme(controller.palette, Brightness.dark);
         }
+        // Restore a saved palette directly, without animating through the
+        // first-run accent. Later theme changes keep their usual transition.
+        final restoring = widget.initialize && !_restored;
+        if (_phase.value == _StartupPhase.ready) _restored = true;
         return MaterialApp(
           title: 'Shiori',
           locale: controller.appLanguage.locale,
@@ -160,7 +165,9 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           theme: _lightTheme,
           darkTheme: _darkTheme,
           themeMode: controller.themeMode,
-          themeAnimationDuration: NouveauMotion.organic,
+          themeAnimationDuration: restoring
+              ? Duration.zero
+              : NouveauMotion.organic,
           themeAnimationCurve: NouveauMotion.ease,
           builder: (context, child) {
             final dark = Theme.of(context).brightness == Brightness.dark;

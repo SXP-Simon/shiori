@@ -14,7 +14,6 @@ class StartupScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
     final retry = onRetry;
     if (retry != null) {
       return Scaffold(
@@ -34,12 +33,17 @@ class StartupScreen extends StatelessWidget {
     }
 
     final still = MediaQuery.disableAnimationsOf(context);
-    final accent = dark ? const Color(0xFF9BC7EE) : const Color(0xFF4B83AE);
+    // Match the native launch screen before the saved accent is available.
+    final scheme = NouveauPalette.of(
+      BotanicalPalette.defaultPalette,
+      MediaQuery.platformBrightnessOf(context),
+    ).scheme;
+    final accent = scheme.primary;
     return Semantics(
       label: context.tr('正在打开 Shiori', 'Opening Shiori'),
       excludeSemantics: true,
       child: ColoredBox(
-        color: dark ? const Color(0xFF101720) : const Color(0xFFF6FAFE),
+        color: scheme.surface,
         child: Center(
           child: SizedBox(
             width: 108,

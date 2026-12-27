@@ -1,7 +1,7 @@
 name: shiori
 description: Shiori (栞) — Art Nouveau third-party cross-platform client for 9anime.ms.
 publish_to: 'none'
-version: 0.0.5-pre.1+6
+version: 0.0.5-pre.2+7
 
 environment:
   sdk: ^3.10.0
@@ -38,7 +38,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: 727bd8f8016e699eb572e16235fcc54984359d67
+      ref: 7f1506a271d348794a72d8857ddc9ccc7643118a
 
 dev_dependencies:
   flutter_test:
