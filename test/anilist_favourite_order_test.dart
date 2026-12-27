@@ -322,6 +322,49 @@ void main() {
     expect(c.reads + other.reads, 0);
   });
 
+  testWidgets('Repeated retry callbacks load one copy of each favorite', (
+    t,
+  ) async {
+    final c = _Favorites()
+      ..owner = 0
+      ..pageSize = 3;
+    await c.open(t);
+    await _tap(t, find.byTooltip('Reorder favorites'));
+    expect(c.reads, 1);
+    c.owner = 41;
+    c.pending = Completer();
+    await t.tap(find.text('Retry'));
+    await t.tap(find.text('Retry'));
+    await t.pump();
+    c.pending!.complete(c.page(1));
+    await t.pumpAndSettle();
+    expect(c.reads, 2);
+    expect(find.text('Garden'), findsOneWidget);
+    expect(find.text('Seabreeze'), findsOneWidget);
+    expect(find.text('Sunrise'), findsOneWidget);
+    expect(c.writes, isEmpty);
+  });
+
+  testWidgets(
+    'Repeated undo before the next frame cannot read an empty history',
+    (t) async {
+      final c = _Favorites();
+      await c.open(t);
+      await _tap(t, find.byTooltip('Reorder favorites'));
+      await _tap(t, find.byTooltip('Move Garden down'));
+      await t.tap(find.byTooltip('Undo last move'));
+      await t.tap(find.byTooltip('Undo last move'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byTooltip('Undo last move'), findsNothing);
+      expect(
+        t.getTopLeft(find.text('Garden')).dy,
+        lessThan(t.getTopLeft(find.text('Seabreeze')).dy),
+      );
+      expect(c.writes, isEmpty);
+    },
+  );
+
   testWidgets(
     'Moves and undo stay local, leaving needs confirmation and discarding never writes',
     (t) async {
@@ -479,6 +522,39 @@ void main() {
   );
 
   testWidgets(
+    'A completed save closes only the editor under a newer deep link',
+    (t) async {
+      final c = _Favorites()..writing = Completer();
+      await c.open(t);
+      await _tap(t, find.byTooltip('Reorder favorites'));
+      await _tap(t, find.byTooltip('Move Garden down'));
+      await _tap(t, find.text('Save'), settle: false);
+      expect(c.writes, hasLength(1));
+      final navigator = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => const Scaffold(body: Text('Deep link')),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      c.writing!.complete({
+        'UpdateFavouriteOrder': {'__typename': 'Favourites'},
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Deep link'), findsOneWidget);
+      expect(find.text('Favorites reordered'), findsNothing);
+      expect(c.app.aniListSession.favouritesRevision, 1);
+      navigator.pop();
+      await t.pumpAndSettle();
+      expect(find.byType(AniListFavourites), findsOneWidget);
+      expect(find.byType(ReorderableListView), findsNothing);
+    },
+  );
+
+  testWidgets(
     'An old write cannot refresh or read back under new credentials',
     (t) async {
       final c = _Favorites()..writing = Completer();
@@ -531,6 +607,17 @@ void main() {
       final c = _Favorites();
       await c.open(t, size: size, scale: 2, chinese: true, dark: true);
       await _tap(t, find.byTooltip('调整喜欢顺序'));
+      for (final finder in [
+        find
+            .widgetWithIcon(IconButton, Icons.keyboard_arrow_down_rounded)
+            .first,
+        find.byType(ReorderableDragStartListener).first,
+      ]) {
+        expect(
+          t.getSize(finder).shortestSide,
+          greaterThanOrEqualTo(kMinInteractiveDimension),
+        );
+      }
       await _tap(t, find.byTooltip('下移 Garden'));
       expect(t.takeException(), isNull);
       await _tap(t, find.byTooltip('保存'));

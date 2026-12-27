@@ -83,10 +83,12 @@ Future<AppController> _open(
   bool chinese = false,
   double scale = 1,
   Brightness brightness = Brightness.light,
+  DateTime Function() now = DateTime.now,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final controller = AppController(anilist: api.client);
   addTearDown(controller.dispose);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -116,7 +118,7 @@ Future<AppController> _open(
           data: MediaQuery.of(
             context,
           ).copyWith(textScaler: TextScaler.linear(scale)),
-          child: AniListAiringScreen(controller: controller),
+          child: AniListAiringScreen(controller: controller, now: now),
         ),
       ),
     ),
@@ -168,6 +170,7 @@ void main() {
       expect(result.hasNext, isTrue);
       expect(api.variables, {'user': 42, 'page': 1});
       expect(api.query, contains('status_in:[CURRENT,REPEATING,PLANNING]'));
+      expect(api.query, contains('perChunk:500'));
       expect(api.query, isNot(contains('notes')));
       expect(api.query, isNot(contains('userPreferred')));
       expect(api.calls.single.headers.containsKey('Authorization'), isFalse);
@@ -309,6 +312,123 @@ void main() {
       expect(find.text('No upcoming airings announced'), findsOneWidget);
       expect(api.variables['page'], 1);
       expect(api.calls, hasLength(4));
+    },
+  );
+
+  testWidgets(
+    'Midnight opens a fresh seven-day window even after an empty day',
+    (tester) async {
+      var now = DateTime(2030, 3, 9, 23, 59, 58);
+      final api = AniListFixture()..respond = (_, _) => _public([]);
+      await _open(tester, api, now: () => now);
+      await tester.pumpAndSettle();
+      expect(api.variables['before'], _seconds(DateTime(2030, 3, 16)));
+      api.respond = (_, _) =>
+          _public([_slot(7, DateTime(2030, 3, 16, 12))], more: true);
+      now = DateTime(2030, 3, 10);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(api.calls, hasLength(2));
+      expect(api.variables, {
+        'after': _seconds(now),
+        'before': _seconds(DateTime(2030, 3, 17)),
+        'page': 1,
+      });
+      expect(find.text('Show 7'), findsOneWidget);
+      now = DateTime(2030, 3, 10, 1);
+      final anchor = api.variables;
+      await _tap(tester, 'Load more airings');
+      expect(api.variables, {...anchor, 'page': 2});
+      expect(api.calls, hasLength(3));
+    },
+  );
+
+  testWidgets(
+    'A covered calendar waits until visible after resume and retries a failed daily refresh manually',
+    (tester) async {
+      var now = DateTime(2030, 12, 30, 9);
+      final api = AniListFixture()
+        ..respond = (_, _) => _list([_entry(1, DateTime(2031, 1, 20))]);
+      await _open(tester, api, authorized: true, now: () => now);
+      await tester.pumpAndSettle();
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(builder: (_) => const Scaffold()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now = DateTime(2031, 1, 8);
+      api.respond = (_, _) => {'MediaListCollection': null};
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, hasLength(1));
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(api.calls, hasLength(2));
+      expect(find.text('Show 1'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, hasLength(2));
+      api.respond = (_, _) => _list([_entry(2, DateTime(2031, 1, 10))]);
+      await _tap(tester, 'Retry');
+      expect(api.calls, hasLength(3));
+      expect(api.variables, {'user': 42, 'page': 1});
+      expect(find.text('Show 1'), findsNothing);
+      expect(find.text('Show 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Airing only updates local rows and a sign-out while paused defers public loading until resume',
+    (tester) async {
+      var now = DateTime(2030, 12, 31, 23, 59, 58);
+      final api = AniListFixture()
+        ..respond = (_, _) => _list([
+          _entry(1, now.add(const Duration(seconds: 1)), private: true),
+        ]);
+      final app = await _open(tester, api, authorized: true, now: () => now);
+      await tester.pumpAndSettle();
+      expect(find.text('Show 1'), findsOneWidget);
+      now = now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Show 1'), findsNothing);
+      expect(api.calls, hasLength(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      api.respond = (_, _) => _public([_slot(2, DateTime(2031, 1, 10))]);
+      now = DateTime(2031, 1, 8);
+      await app.disconnectAniList();
+      await tester.pump(const Duration(seconds: 2));
+      expect(api.calls, hasLength(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, hasLength(2));
+      expect(api.calls.last.headers.containsKey('Authorization'), isFalse);
+      expect(api.variables['after'], _seconds(now));
+      expect(find.text('Show 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'An old page completing after midnight triggers one new first page',
+    (tester) async {
+      var now = DateTime(2030, 12, 31, 23, 59, 58);
+      final pending = Completer<AniListJson>();
+      final api = AniListFixture()..respond = (_, _) => pending.future;
+      await _open(tester, api, now: () => now);
+      now = DateTime(2031);
+      api.respond = (_, _) => _public([_slot(2, DateTime(2031, 1, 5))]);
+      pending.complete(_public([_slot(1, DateTime(2031, 1, 5))], more: true));
+      await tester.pumpAndSettle();
+      expect(api.calls, hasLength(2));
+      expect(api.variables['after'], _seconds(now));
+      expect(api.variables['page'], 1);
+      expect(find.text('Show 1'), findsNothing);
+      expect(find.text('Show 2'), findsOneWidget);
+      expect(find.text('Load more airings'), findsNothing);
     },
   );
 

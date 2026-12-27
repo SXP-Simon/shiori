@@ -35,7 +35,7 @@ Future<void> openAniListFavouriteOrder(
   );
   if (saved != true || session.epoch != epoch) return;
   session.favouritesReordered(epoch);
-  if (context.mounted) {
+  if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
     aniListToast(context, context.tr('已保存喜欢顺序', 'Favorites reordered'));
   }
 }
@@ -62,6 +62,7 @@ class _OrderPageState extends State<_OrderPage> {
   final _items = <AniListRef>[];
   AniListFavouriteOrder? _original;
   Object? _error;
+  bool _loading = false;
   bool _saving = false;
   bool _submitted = false;
   bool _confirming = false;
@@ -76,7 +77,8 @@ class _OrderPageState extends State<_OrderPage> {
   bool get _conflict =>
       _error is AniListFavouriteOrderConflict ||
       _error is AniListFavouriteOrderUnavailable;
-  bool get _editable => !_saving && !_submitted && !_conflict;
+  bool get _editable =>
+      _original != null && !_saving && !_submitted && !_conflict;
   List<int> get _ids => [for (final item in _items) item.id];
 
   @override
@@ -92,8 +94,9 @@ class _OrderPageState extends State<_OrderPage> {
   }
 
   Future<void> _load() async {
-    if (!_active) return;
+    if (!_active || _loading || _saving) return;
     setState(() {
+      _loading = true;
       _original = null;
       _items.clear();
       _undo.clear();
@@ -114,7 +117,15 @@ class _OrderPageState extends State<_OrderPage> {
       });
     } catch (e) {
       if (_active) setState(() => _error = e);
+    } finally {
+      _loading = false;
     }
+  }
+
+  void _undoLastMove() {
+    if (_undo.isEmpty) return;
+    final (from, to) = _undo.last;
+    _move(from, to, undo: true);
   }
 
   void _move(int from, int to, {bool undo = false}) {
@@ -178,7 +189,7 @@ class _OrderPageState extends State<_OrderPage> {
     if (reload) {
       await _load();
     } else {
-      Navigator.pop(context);
+      finishAniListRoute<bool>(context);
     }
   }
 
@@ -201,10 +212,11 @@ class _OrderPageState extends State<_OrderPage> {
       );
       if (!mounted || !_active) return;
       if (saved) {
-        Navigator.pop(context, true);
+        finishAniListRoute(context, true);
         return;
       }
       if (checkOnly) _submitted = false;
+      if (ModalRoute.isCurrentOf(context) != true) return;
       aniListToast(
         context,
         _submitted
@@ -250,8 +262,7 @@ class _OrderPageState extends State<_OrderPage> {
               IconButton(
                 tooltip: context.tr('撤销上次移动', 'Undo last move'),
                 icon: const Icon(Icons.undo_rounded),
-                onPressed: () =>
-                    _move(_undo.last.$1, _undo.last.$2, undo: true),
+                onPressed: _undoLastMove,
               ),
             if (_items.length > 1) _saveAction(context),
           ],
@@ -401,6 +412,11 @@ class _OrderRow extends StatelessWidget {
     final theme = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
     final enabled = onMove != null;
+    const buttonStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(
+        Size.square(kMinInteractiveDimension),
+      ),
+    );
     final arrows = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -408,7 +424,7 @@ class _OrderRow extends StatelessWidget {
           tooltip: context.isChinese
               ? '上移 ${item.name}'
               : 'Move ${item.name} up',
-          visualDensity: VisualDensity.compact,
+          style: buttonStyle,
           icon: const Icon(Icons.keyboard_arrow_up_rounded),
           onPressed: enabled && index > 0
               ? () => onMove!(index, index - 1)
@@ -418,7 +434,7 @@ class _OrderRow extends StatelessWidget {
           tooltip: context.isChinese
               ? '下移 ${item.name}'
               : 'Move ${item.name} down',
-          visualDensity: VisualDensity.compact,
+          style: buttonStyle,
           icon: const Icon(Icons.keyboard_arrow_down_rounded),
           onPressed: enabled && index + 1 < count
               ? () => onMove!(index, index + 1)
@@ -477,7 +493,7 @@ class _OrderRow extends StatelessWidget {
                     child: Tooltip(
                       message: context.tr('拖动排序', 'Drag to reorder'),
                       child: SizedBox(
-                        width: 44,
+                        width: kMinInteractiveDimension,
                         height: 56,
                         child: Icon(
                           Icons.drag_indicator_rounded,

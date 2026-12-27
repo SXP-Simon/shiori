@@ -13,8 +13,13 @@ import 'common.dart';
 import 'navigation.dart';
 
 class AniListAiringScreen extends StatelessWidget {
-  const AniListAiringScreen({super.key, required this.controller});
+  const AniListAiringScreen({
+    super.key,
+    required this.controller,
+    this.now = DateTime.now,
+  });
   final AppController controller;
+  final DateTime Function() now;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -26,13 +31,15 @@ class AniListAiringScreen extends StatelessWidget {
         controller.anilistUser?.id,
       )),
       controller: controller,
+      now: now,
     ),
   );
 }
 
 class _Calendar extends StatefulWidget {
-  const _Calendar({super.key, required this.controller});
+  const _Calendar({super.key, required this.controller, required this.now});
   final AppController controller;
+  final DateTime Function() now;
 
   @override
   State<_Calendar> createState() => _CalendarState();
@@ -41,9 +48,17 @@ class _Calendar extends StatefulWidget {
 class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
   final _items = <(int, int), AniListAiring>{};
   AppController get controller => widget.controller;
+  late final int _epoch;
+  bool get _active => mounted && controller.aniListSession.epoch == _epoch;
+  bool get _foreground {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return _visible && (state == null || state == AppLifecycleState.resumed);
+  }
+
   AniListMediaStatus? _filter;
-  DateTime _anchor = DateTime.now();
+  DateTime? _anchor;
   Timer? _boundary;
+  bool _visible = false;
   int _page = 0;
   bool _more = false;
   bool _busy = false;
@@ -53,8 +68,17 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _epoch = controller.aniListSession.epoch;
     WidgetsBinding.instance.addObserver(this);
-    _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = ModalRoute.isCurrentOf(context) != false;
+    if (_visible == visible) return;
+    _visible = visible;
+    _updateClock();
   }
 
   @override
@@ -70,32 +94,36 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _updateClock();
   }
 
-  // Recompute local labels at midnight and remove aired episodes while the
-  // page is visible. Never poll AniList or run a background service.
+  // Refresh the window once per local day while visible. Within a day each
+  // airing only updates the local display, without polling AniList.
   void _updateClock() {
     _boundary?.cancel();
+    if (!_active) return;
     setState(() {});
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+    if (!_foreground) return;
+    final now = widget.now();
+    if (!DateUtils.isSameDay(_anchor, now)) {
+      unawaited(_load());
       return;
     }
-    final now = DateTime.now();
-    final midnight = DateTime(now.year, now.month, now.day + 1);
-    DateTime? next;
+    var next = DateTime(now.year, now.month, now.day + 1);
     for (final item in _items.values) {
       final time = item.localTime;
-      if (time.isAfter(now) && (next == null || time.isBefore(next))) {
-        next = time.isBefore(midnight) ? time : midnight;
-      }
+      if (time.isAfter(now) && time.isBefore(next)) next = time;
     }
-    if (next != null) _boundary = Timer(next.difference(now), _updateClock);
+    _boundary = Timer(next.difference(now), _updateClock);
   }
 
   Future<void> _load({bool reset = true}) async {
-    if (_busy) return;
-    final epoch = controller.aniListSession.epoch;
+    if (!_active || !_foreground || _busy) return;
     final id = controller.anilistUser?.id;
+    final now = widget.now();
+    reset = reset || !DateUtils.isSameDay(_anchor, now);
     final page = reset ? 1 : _page + 1;
-    final from = reset ? DateTime.now() : _anchor;
+    final from = reset ? now : _anchor!;
+    // Remember the attempt, including failed resets. Only a manual retry or
+    // another local date may start a fresh request after an error.
+    _anchor = from;
     setState(() {
       _busy = true;
       _reset = reset;
@@ -108,22 +136,21 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
         from: from,
         token: controller.anilistToken,
       );
-      if (!mounted || controller.aniListSession.epoch != epoch) return;
+      if (!_active) return;
       if (reset) _items.clear();
       for (final item in result.items) {
         _items[item.key] = item;
       }
       _page = page;
-      _anchor = from;
       _more = result.hasNext;
     } catch (e) {
-      if (!mounted || controller.aniListSession.epoch != epoch) return;
+      if (!_active) return;
       _error = e;
-      if (reset && _items.isNotEmpty) {
+      if (mounted && _foreground && reset && _items.isNotEmpty) {
         aniListToast(context, aniListError(context, e));
       }
     } finally {
-      if (mounted) {
+      if (_active) {
         _busy = false;
         _updateClock();
       }
@@ -132,7 +159,7 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
+    final now = widget.now();
     final rows = <(AniListAiring, AniListListItem?)>[];
     for (final item in _items.values) {
       if (!item.localTime.isAfter(now)) continue;

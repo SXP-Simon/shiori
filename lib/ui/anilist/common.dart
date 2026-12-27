@@ -23,6 +23,20 @@ void aniListToast(BuildContext context, String message) {
     );
 }
 
+/// Complete only the initiating route, even when a deep link opened another
+/// page during the request. Returns true when feedback can be shown on top.
+bool finishAniListRoute<T>(BuildContext context, [T? result]) {
+  if (!context.mounted) return false;
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isActive) return false;
+  if (!route.isCurrent) {
+    route.navigator!.removeRoute(route, result);
+    return false;
+  }
+  route.navigator!.pop(result);
+  return true;
+}
+
 Future<bool> requireAniListAccount(
   BuildContext context,
   AppController controller,

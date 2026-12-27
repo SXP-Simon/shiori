@@ -17,7 +17,7 @@ mixin _AiringQueries on _AniListTransport {
       query ListAirings(\$user:Int!,\$page:Int!) {
         MediaListCollection(userId:\$user,type:ANIME,
           status_in:[CURRENT,REPEATING,PLANNING],
-          chunk:\$page,perChunk:1000,sort:[MEDIA_ID]) {
+          chunk:\$page,perChunk:500,sort:[MEDIA_ID]) {
           user { id } hasNextChunk
           lists { entries {
             id status progress private updatedAt
