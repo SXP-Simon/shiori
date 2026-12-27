@@ -106,9 +106,14 @@ class BangumiCatalog extends ChangeNotifier {
   final _checkedMissing = <int, DateTime>{};
   final _pending = <int, Future<BangumiRecord>>{};
 
+  // Episode checks must not rebuild Home and the calendar for every show.
+  final _recordVersion = ValueNotifier(0);
+  Listenable get recordChanges => _recordVersion;
+
   @override
   void dispose() {
     _disposed = true;
+    _recordVersion.dispose();
     super.dispose();
   }
 
@@ -240,17 +245,24 @@ class BangumiCatalog extends ChangeNotifier {
     int id,
     ValueChanged<BangumiSubject>? onSubject,
   ) async {
+    // A manual Up next refresh may finish while an older detail request
+    // is pending. Keep its complete record, including on a late failure.
+    final previous = _episodes[id];
+    BangumiRecord? refreshed() =>
+        identical(previous, _episodes[id]) ? null : memory(id);
     final subject = await client.subject(id);
+    if (refreshed() case final current?) return current;
     onSubject?.call(subject);
     try {
       final episodes = subject.type == 2
           ? await client.episodes(id)
           : const <BangumiEpisode>[];
-      return remember(subject, episodes);
+      return refreshed() ?? remember(subject, episodes);
     } catch (_) {
       // A large episode list may fail after the metadata is already usable.
       // Retain the previous complete episode list for offline playback.
       final local = await cached(id);
+      if (refreshed() case final current?) return current;
       _remember(subject);
       _fetched.remove(id);
       if (local != null) _episodes[id] = local.episodes;
@@ -286,6 +298,7 @@ class BangumiCatalog extends ChangeNotifier {
         }),
       );
     }
+    if (!_disposed) _recordVersion.value++;
     return (subject: subject, episodes: _episodes[id]!);
   }
 

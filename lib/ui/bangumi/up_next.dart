@@ -53,7 +53,11 @@ class BgmUpNextPage extends StatelessWidget {
       ),
     ],
     child: ListenableBuilder(
-      listenable: Listenable.merge([app.bangumi, app]),
+      listenable: Listenable.merge([
+        app.bangumi,
+        app,
+        app.catalog.recordChanges,
+      ]),
       builder: (context, _) => _Watching(
         key: ValueKey((app, app.bangumi.epoch)),
         app: app,
@@ -156,9 +160,10 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
     _records.removeWhere((id, _) => !ids.contains(id));
     _failed.retainAll(ids);
     for (final id in ids) {
-      if (!_records.containsKey(id)) {
-        _records[id] = app.catalog.memory(id);
-        if (_records[id] == null) unawaited(_read(id));
+      final record = app.catalog.memory(id);
+      if (record != null || !_records.containsKey(id)) {
+        _records[id] = record;
+        if (record == null) unawaited(_read(id));
       }
     }
   }
@@ -251,8 +256,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
           app: app,
           entry: entry,
           today: _today,
-          record:
-              app.catalog.memory(entry.subjectId) ?? _records[entry.subjectId],
+          record: _records[entry.subjectId],
           failed: _failed.contains(entry.subjectId),
         ),
     ];

@@ -41,10 +41,21 @@ BangumiEpisode _ep(
 );
 
 class _Api extends BangumiClient {
+  @override
+  Future<List<BangumiSubject>> relations(int id) async => [];
+  @override
+  Future<List<BangumiPerson>> characters(int subjectId) async => [];
+  @override
+  Future<List<BangumiPerson>> persons(int subjectId) async => [];
+  @override
+  Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async =>
+      [];
+
   final titles = <int>[], chapters = <int>[];
   final failures = <int>{};
   int active = 0, maxActive = 0;
   Completer<void>? gate;
+  Completer<List<BangumiEpisode>>? firstLoad;
 
   @override
   Future<BangumiSubject> subject(int id) async {
@@ -59,6 +70,7 @@ class _Api extends BangumiClient {
   @override
   Future<List<BangumiEpisode>> episodes(int subjectId, {int? type}) async {
     chapters.add(subjectId);
+    if (chapters.length == 1 && firstLoad != null) return firstLoad!.future;
     if (failures.contains(subjectId)) throw StateError('offline');
     return [_ep(1, subject: subjectId), _ep(2, subject: subjectId)];
   }
@@ -94,6 +106,7 @@ class _Session extends BangumiSession {
   bool pending(int id) => edits.contains(id);
   @override
   Future<void> refreshSubject(int subjectId, {bool manual = false}) async {
+    if (!manual && (!signed || pending(subjectId))) return;
     expect(manual, isTrue);
     checked.add(subjectId);
     stale.remove(subjectId);
@@ -170,6 +183,71 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('Up next uses chapters saved while visiting guest details', (
+    t,
+  ) async {
+    final session = _Session([_show(1)]);
+    await _open(t, session);
+    final page = t.widget<BgmUpNextPage>(find.byType(BgmUpNextPage));
+    var homeChanges = 0;
+    page.app.catalog.addListener(() => homeChanges++);
+    expect(find.text('No episodes saved. Check for dates.'), findsOneWidget);
+    await t.tap(find.text('Show 1'));
+    await t.pumpAndSettle();
+    expect(session.api.chapters, [1]);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    expect(find.text('2 to catch up on · EP 1, 2'), findsOneWidget);
+    expect(session.api.chapters, [1]);
+    expect(session.checked, isEmpty);
+    expect(homeChanges, 0);
+  });
+
+  for (final (manual, failed) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    testWidgets(
+      'Late details preserve local edits (manual $manual, failed $failed)',
+      (t) async {
+        final session = _Session([
+          _show(1).copyWith(progress: 1),
+        ], signed: true);
+        session.edits.add(1);
+        session.marks[101] = BangumiEpisodeState.watched;
+        final old = session.api.firstLoad = Completer<List<BangumiEpisode>>();
+        await _open(t, session);
+        await t.tap(find.text('Show 1'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 450));
+        expect(session.api.chapters, [1]);
+        await t.pageBack();
+        await t.pumpAndSettle();
+        if (manual) {
+          await t.tap(find.text('Check this page (1)'));
+          await t.pumpAndSettle();
+          expect(find.text('Play EP 2'), findsOneWidget);
+        }
+        if (failed) {
+          old.completeError(StateError('offline'));
+        } else {
+          old.complete([_ep(1), _ep(7)]);
+        }
+        await t.pumpAndSettle();
+        final app = t.widget<BgmUpNextPage>(find.byType(BgmUpNextPage)).app;
+        final target = manual ? 2 : 7;
+        expect(app.catalog.memory(1)?.episodes.last.number, target);
+        // A late failure must not expire a successful manual check.
+        expect((await app.catalog.fetch(1)).episodes.last.number, target);
+        expect(find.text('Play EP $target'), findsOneWidget);
+        expect(find.text('Local edits waiting to sync'), findsOneWidget);
+        expect(session.api.chapters, manual ? [1, 1] : [1]);
+        expect(session.checked, isEmpty);
+      },
+    );
+  }
+
   test(
     'Unmarked main episodes use valid Japanese dates and explicit marks',
     () {
