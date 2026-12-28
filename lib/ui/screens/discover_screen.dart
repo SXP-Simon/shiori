@@ -328,7 +328,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
       // CJK -> English local bridge: when searching the built-in English source
       // with Chinese/Japanese keywords returns 0 hits on page 1, look up the
-      // local TitleIndex for an English title and retry transparently.
+      // local TitleIndex for an English title (or fall back to AniList by exact
+      // aniListId for new-season gaps) and retry transparently.
       if (restart &&
           fetched.isEmpty &&
           query.isNotEmpty &&
@@ -342,11 +343,43 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           return;
         }
         String translated = '';
-        for (final row in localRows) {
-          final candidate = row.bestEnglishTitle;
-          if (candidate.isNotEmpty) {
-            translated = candidate;
-            break;
+        if (localRows.isNotEmpty) {
+          final top = localRows.first;
+          translated = top.bestEnglishTitle;
+          // Option-1 runtime fallback: when the top local match carries an
+          // exact AniList ID without a bundled English title yet, look up the
+          // official English/Romaji title from AniList before falling back to
+          // secondary partial matches (e.g. a sequel).
+          if (translated.isEmpty && top.aniList != null && top.aniList! > 0) {
+            try {
+              final media = await widget.controller.anilist.fetchMedia(
+                id: top.aniList,
+                token: widget.controller.anilistToken.isNotEmpty
+                    ? widget.controller.anilistToken
+                    : null,
+              );
+              if (!mounted ||
+                  token != _requestToken ||
+                  selection != _selection) {
+                return;
+              }
+              if (media != null) {
+                final en = media.englishTitle.trim();
+                final romaji = media.romajiTitle.trim();
+                translated = en.isNotEmpty ? en : romaji;
+              }
+            } catch (_) {
+              // Soft degradation on AniList 429 / weak network.
+            }
+          }
+          if (translated.isEmpty) {
+            for (final row in localRows.skip(1)) {
+              final candidate = row.bestEnglishTitle;
+              if (candidate.isNotEmpty) {
+                translated = candidate;
+                break;
+              }
+            }
           }
         }
         if (translated.isNotEmpty &&

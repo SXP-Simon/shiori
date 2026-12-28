@@ -24,7 +24,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 const _sampleTsv =
     '400602\t154587\t52991\t20230929\ttv\t\t\t\t葬送的芙莉莲\t葬送のフリーレン\tFrieren: Beyond Journey\'s End\t葬送的芙莉蓮\n'
-    '425998\t171018\t58514\t20261004\ttv\t\t\t\t迷宫饭 第二季\tダンジョン飯 第2期\tDelicious in Dungeon Season 2\t迷宮飯 第二季\n';
+    '425998\t171018\t58514\t20261004\ttv\t\t\t\t迷宫饭 第二季\tダンジョン飯 第2期\tDelicious in Dungeon Season 2\t迷宮飯 第二季\n'
+    '395491\t153518\t52701\t20240104\ttv\t\t\t\t迷宫饭\tダンジョン飯\t\t迷宮飯\n';
 
 class _RecordingAniListClient extends AniListClient {
   int browseCalls = 0;
@@ -55,6 +56,18 @@ class _RecordingAniListClient extends AniListClient {
         nativeTitle: '葬送のフリーレン',
         format: 'TV',
         seasonYear: 2023,
+      );
+    }
+    if (id == 153518) {
+      return const AniListMediaInfo(
+        id: 153518,
+        idMal: 52701,
+        siteUrl: 'https://anilist.co/anime/153518',
+        englishTitle: 'Delicious in Dungeon',
+        romajiTitle: 'Dungeon Meshi',
+        nativeTitle: 'ダンジョン飯',
+        format: 'TV',
+        seasonYear: 2024,
       );
     }
     return null;
@@ -111,6 +124,17 @@ class _BridgedNineAnimeClient extends NineAnimeClient {
           infoUrl: 'https://9anime.ms/info/frieren',
           enTitle: "Frieren: Beyond Journey's End",
           jpTitle: '葬送のフリーレン',
+          posterUrl: '',
+        ),
+      ];
+    }
+    if (keyword.toLowerCase().contains('delicious in dungeon')) {
+      return const [
+        AnimeCardItem(
+          slug: 'delicious-in-dungeon',
+          infoUrl: 'https://9anime.ms/info/delicious-in-dungeon',
+          enTitle: 'Delicious in Dungeon',
+          jpTitle: 'ダンジョン飯',
           posterUrl: '',
         ),
       ];
@@ -313,6 +337,30 @@ void main() {
       expect(nine.queries, contains("Frieren: Beyond Journey's End"));
       expect(find.textContaining('已通过本地番库匹配英文名'), findsOneWidget);
       expect(find.text("Frieren: Beyond Journey's End"), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'DiscoverScreen falls back to AniList fetchMedia by aniListId when local TitleIndex lacks English title',
+    (t) async {
+      final nine = _BridgedNineAnimeClient();
+      final anilist = _RecordingAniListClient();
+      final app = AppController(
+        client: nine,
+        anilist: anilist,
+        titleIndex: TitleIndex(load: () async => _sampleTsv),
+      );
+      addTearDown(app.dispose);
+      await t.runAsync(() => app.bootstrap(fetchRemote: false));
+
+      await t.pumpWidget(
+        _host(DiscoverScreen(controller: app, initialQuery: '迷宫饭')),
+      );
+      await t.pumpAndSettle();
+
+      expect(anilist.lastFetchId, 153518);
+      expect(nine.queries, contains('Delicious in Dungeon'));
+      expect(find.text('Delicious in Dungeon'), findsOneWidget);
     },
   );
 
