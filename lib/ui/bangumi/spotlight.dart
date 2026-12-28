@@ -376,12 +376,18 @@ class _FeatureInfo extends StatelessWidget {
             final compact =
                 space < MediaQuery.textScalerOf(context).scale(95) + 55;
             Future<void> open() => openBgmSubject(context, app, subject);
+            final palette = context.nouveau;
             return Row(
               children: [
                 if (compact)
                   IconButton.filled(
                     onPressed: open,
                     tooltip: label,
+                    style: IconButton.styleFrom(
+                      backgroundColor: scheme.primaryContainer,
+                      foregroundColor: scheme.onPrimaryContainer,
+                      side: BorderSide(color: palette.accentStroke),
+                    ),
                     icon: const Icon(Icons.arrow_forward_rounded),
                   )
                 else
@@ -389,11 +395,13 @@ class _FeatureInfo extends StatelessWidget {
                     child: FilledButton(
                       onPressed: open,
                       style: FilledButton.styleFrom(
-                        backgroundColor: scheme.primary,
-                        foregroundColor: scheme.onPrimary,
-                        side: BorderSide.none,
+                        // Keep the theme tint opaque over changing artwork,
+                        // matching NouveauHeroSpotlightCarousel & NouveauVineButton.
+                        backgroundColor: scheme.primaryContainer,
+                        foregroundColor: scheme.onPrimaryContainer,
+                        side: BorderSide(color: palette.accentStroke),
                         padding: EdgeInsets.symmetric(
-                          horizontal: wide ? 20 : 13,
+                          horizontal: wide ? 20 : 14,
                         ),
                       ),
                       child: Row(
