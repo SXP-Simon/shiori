@@ -262,6 +262,13 @@ extension _EpubXml on XmlElement {
 bool _hasToken(String? list, String token) =>
     list?.split(RegExp(r'\s+')).contains(token) ?? false;
 
+// EPUB links can mix literal Unicode and percent-encoded UTF-8. Decode each
+// contiguous run once. A stray '%' still reaches the decoder and is rejected.
+final _escapes = RegExp(r'(?:%[0-9a-fA-F]{2})+|%');
+
+String _decodeLinkPart(String part) =>
+    part.replaceAllMapped(_escapes, (match) => Uri.decodeComponent(match[0]!));
+
 /// Resolve internal relative links one segment at a time. Do not normalize
 /// away attempts to cross the container root, or decode separators as paths.
 ({String path, String anchor})? _resolve(String base, String? href) {
@@ -278,7 +285,7 @@ bool _hasToken(String? list, String token) =>
     if (path.isNotEmpty) {
       if (parts.isNotEmpty) parts.removeLast();
       for (final encoded in path.split('/')) {
-        final part = Uri.decodeComponent(encoded);
+        final part = _decodeLinkPart(encoded);
         if (part == '.') continue;
         if (part == '..') {
           if (parts.isEmpty) return null;
@@ -291,9 +298,7 @@ bool _hasToken(String? list, String token) =>
       }
     }
     if (parts.isEmpty) return null;
-    final anchor = hash < 0
-        ? ''
-        : Uri.decodeComponent(href.substring(hash + 1));
+    final anchor = hash < 0 ? '' : _decodeLinkPart(href.substring(hash + 1));
     return (path: parts.join('/'), anchor: anchor);
   } on FormatException {
     return null;

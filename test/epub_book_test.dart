@@ -178,6 +178,35 @@ void main() {
     },
   );
 
+  test('resolves Unicode paths and anchors with a single percent decoding', () {
+    for (final (href, file) in [
+      ('海边.xhtml', '海边.xhtml'),
+      ('巻一/第１話.xhtml', '巻一/第１話.xhtml'),
+      ('übersicht.xhtml', 'übersicht.xhtml'),
+      ('海边%2002.xhtml', '海边 02.xhtml'),
+      ('%E6%B5%B7%E8%BE%B9%2002.xhtml', '海边 02.xhtml'),
+      ('星%2520雨.xhtml', '星%20雨.xhtml'),
+    ]) {
+      final book = parseEpub(
+        _book(
+          manifest: '''
+          <item id="toc" properties="nav" href="目录.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch" href="$href" media-type="application/xhtml+xml"/>''',
+          files: {
+            'OPS/目录.xhtml': _html('''
+              <nav role="doc-toc">
+                <a href="$href#第壹章">出发</a>
+                <a href="$href#第%E4%BA%8C章">到达</a>
+              </nav>'''),
+            'OPS/$file': _html('<p id="第壹章">开船。</p><p id="第二章">靠岸。</p>'),
+          },
+        ),
+      );
+      expect(book.sections.map((s) => s.title), ['出发', '到达'], reason: href);
+      expect(book.sections.last.paragraphs, ['靠岸。'], reason: href);
+    }
+  });
+
   test('only resolves manifest paths inside this archive', () {
     for (final href in [
       '/text/page.xhtml',
@@ -187,6 +216,12 @@ void main() {
       'text%5Cpage.xhtml',
       'text/page.xhtml?q=1',
       'text/page%0.xhtml',
+      '海边%zz.xhtml',
+      '海边%2Fpage.xhtml',
+      '海边%5Cpage.xhtml',
+      '海边%00page.xhtml',
+      '海边%3Apage.xhtml',
+      '海边%ffpage.xhtml',
       'https://example.org/text/page.xhtml',
       'file:///text/page.xhtml',
     ]) {
@@ -194,6 +229,10 @@ void main() {
         manifest:
             '<item id="ch" href="$href" media-type="application/xhtml+xml"/>',
         body: 'unreachable',
+        files: {
+          'OPS/海边/page.xhtml': _html('unreachable'),
+          'OPS/海边%zz.xhtml': _html('unreachable'),
+        },
       );
       expect(
         () => parseEpub(bytes),
