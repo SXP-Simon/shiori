@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/services/clipboard_link_service.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 
 /// PiliPlus-inspired lightweight native sharing & external link helper.
@@ -59,6 +60,8 @@ class ShioriShare {
     String? title,
     Rect? origin,
   }) async {
+    // Suppress self-bounce if the user chooses "Copy" inside the OS share sheet.
+    ClipboardLinkDetector.ignoreText(text);
     try {
       await SharePlus.instance.share(
         ShareParams(text: text, title: title, sharePositionOrigin: origin),
@@ -120,11 +123,16 @@ class ShioriShare {
     VoidCallback? onPostToAniList,
     VoidCallback? onOpenAniList,
     String? subject,
+    bool showClipboardHint = true,
   }) async {
     subject ??= context.tr('番剧', 'anime');
     final shareUrl = (anilistUrl != null && anilistUrl.isNotEmpty)
         ? anilistUrl
         : primaryUrl;
+    final supportsClipboardJump =
+        showClipboardHint &&
+        (BangumiLink.parse(shareUrl) != null ||
+            AniListLink.parse(shareUrl) != null);
     final formattedText = formatAnimeShareText(
       title: title,
       episodeLabel: episodeLabel,
@@ -135,6 +143,9 @@ class ShioriShare {
 
     Future<void> copy(BuildContext sheet, String value, String message) async {
       try {
+        // Register before writing so an immediate lifecycle/focus hop never
+        // races ahead of self-copy suppression.
+        ClipboardLinkDetector.ignoreText(value);
         await Clipboard.setData(ClipboardData(text: value));
         if (!sheet.mounted) return;
         Navigator.of(sheet).pop();
@@ -155,6 +166,7 @@ class ShioriShare {
       useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetCtx) {
+        final scheme = Theme.of(sheetCtx).colorScheme;
         return NouveauGlassBottomSheet(
           title: context.tr('分享与链接', 'Share & links'),
           titleIcon: Icons.share_rounded,
@@ -260,6 +272,39 @@ class ShioriShare {
                     Navigator.of(sheetCtx).pop();
                     await openWithFeedback(context, malUrl);
                   },
+                ),
+              if (supportsClipboardJump)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.content_paste_go_rounded,
+                          size: 14,
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          sheetCtx.tr(
+                            '复制 Bangumi / AniList 链接后打开 Shiori 可直达对应页面',
+                            'Copy a Bangumi or AniList link and open Shiori to jump right in',
+                          ),
+                          style: Theme.of(sheetCtx).textTheme.labelSmall
+                              ?.copyWith(
+                                color: scheme.onSurfaceVariant.withValues(
+                                  alpha: 0.85,
+                                ),
+                                height: 1.35,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),

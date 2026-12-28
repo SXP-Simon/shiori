@@ -40,6 +40,7 @@ class LocalShelfStore {
   static const String _kAniListAutoSync = 'shiori_anilist_auto_sync_v1';
   static const String _kAniListPublicUpdates =
       'shiori_anilist_public_updates_v1';
+  static const String _kClipboardLinkDetect = 'shiori_clipboard_link_detect_v1';
 
   SharedPreferences? _prefs;
 
@@ -484,5 +485,11 @@ class LocalShelfStore {
 
   Future<void> saveAniListPublicUpdates(bool value) async {
     await _store.setBool(_kAniListPublicUpdates, value);
+  }
+
+  bool loadClipboardLinkDetect() => _read<bool>(_kClipboardLinkDetect) ?? true;
+
+  Future<void> saveClipboardLinkDetect(bool value) async {
+    await _store.setBool(_kClipboardLinkDetect, value);
   }
 }

@@ -48,11 +48,24 @@ class TitleIndex {
     );
   }
 
+  /// Synchronous, zero-I/O cross-reference lookup when the index is already
+  /// unpacked in memory. Returns null without triggering asset decompression.
+  TitleRow? peek({int? bangumi, int? aniList, int? mal}) {
+    final rows = _ready;
+    if (rows == null) return null;
+    return _lookup(rows, bangumi: bangumi, aniList: aniList, mal: mal);
+  }
+
   /// Different IDs can refer to a split or merged season. Conflicts suppress
   /// the suggestion. An ID suggestion alone never authorizes a sync.
   Future<TitleRow?> find({int? bangumi, int? aniList, int? mal}) async {
     if (bangumi == null && aniList == null && mal == null) return null;
     final rows = _ready ?? await _rows;
+    return _lookup(rows, bangumi: bangumi, aniList: aniList, mal: mal);
+  }
+
+  TitleRow? _lookup(_Rows rows, {int? bangumi, int? aniList, int? mal}) {
+    if (bangumi == null && aniList == null && mal == null) return null;
     final candidates = <int>{
       if (bangumi != null && rows.byBangumi[bangumi] != null)
         rows.byBangumi[bangumi]!,
@@ -106,10 +119,11 @@ class TitleIndex {
     String text, {
     int? year,
     int limit = 50,
-  }) async =>
-      (await searchRows(text, year: year, limit: limit))
-          .map((row) => row.subject)
-          .toList();
+  }) async => (await searchRows(
+    text,
+    year: year,
+    limit: limit,
+  )).map((row) => row.subject).toList();
 
   /// The server's weekday is authoritative. When the bundled schedule
   /// disagrees with it, the calendar must not display a precise time.
@@ -182,10 +196,11 @@ class TitleIndex {
     String startIso,
     String endIso, {
     int limit = 160,
-  }) async =>
-      (await byDateRangeRows(startIso, endIso, limit: limit))
-          .map((row) => row.subject)
-          .toList();
+  }) async => (await byDateRangeRows(
+    startIso,
+    endIso,
+    limit: limit,
+  )).map((row) => row.subject).toList();
 
   /// Fallback only. No inferred episode count or "just released" badges.
   Future<Map<int, List<BangumiSubject>>> week(DateTime date) async {

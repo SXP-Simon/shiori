@@ -62,6 +62,38 @@ import UIKit
         }
         self.exportFile(call.arguments, type: "ipa", result: result)
       }
+    FlutterMethodChannel(name: "io.shiori.nouveau.shiori/clipboard", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "probeText" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let pasteboard = UIPasteboard.general
+        guard pasteboard.hasStrings else {
+          result(nil)
+          return
+        }
+        let token = "i:\(pasteboard.changeCount)"
+        let lastToken = (call.arguments as? [String: Any])?["lastToken"] as? String
+        if lastToken == token {
+          result(token)
+          return
+        }
+        if #available(iOS 14.0, *) {
+          pasteboard.detectPatterns(for: [.probableWebURL]) { detection in
+            DispatchQueue.main.async {
+              switch detection {
+              case .success(let patterns) where patterns.contains(.probableWebURL):
+                result(token)
+              default:
+                result(nil)
+              }
+            }
+          }
+        } else {
+          result(token)
+        }
+      }
   }
 
   @objc private func playerWillDeactivate(_ notification: Notification) {

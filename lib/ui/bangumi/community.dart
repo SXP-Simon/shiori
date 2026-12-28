@@ -38,9 +38,7 @@ String bgmRelativeTime(BuildContext context, int seconds) {
           : '${delta.inHours}h ago';
     }
     if (delta.inDays < 7) {
-      return context.isChinese
-          ? '${delta.inDays} 天前'
-          : '${delta.inDays}d ago';
+      return context.isChinese ? '${delta.inDays} 天前' : '${delta.inDays}d ago';
     }
   }
   return bgmDate(seconds);
@@ -160,10 +158,12 @@ class BgmPostPage extends StatelessWidget {
     required this.controller,
     required this.id,
     required this.isReview,
+    this.highlightPostId,
   });
   final AppController controller;
   final int id;
   final bool isReview;
+  final int? highlightPostId;
 
   @override
   Widget build(BuildContext context) {
@@ -174,6 +174,7 @@ class BgmPostPage extends StatelessWidget {
       controller: controller,
       title: isReview ? context.tr('日志', 'Review') : context.tr('话题', 'Topic'),
       url: url,
+      highlightPostId: highlightPostId,
       load: () async {
         final post = await (isReview ? service.review(id) : service.topic(id));
         return (post: post, replies: post.children);
@@ -188,10 +189,12 @@ class BgmComments extends StatelessWidget {
     required this.controller,
     this.episode,
     this.person,
+    this.highlightPostId,
   }) : assert((episode == null) != (person == null));
   final AppController controller;
   final BangumiEpisode? episode;
   final BangumiPerson? person;
+  final int? highlightPostId;
 
   @override
   Widget build(BuildContext context) {
@@ -204,6 +207,7 @@ class BgmComments extends StatelessWidget {
       controller: controller,
       url: url,
       title: name.isEmpty ? context.tr('讨论', 'Discussion') : name,
+      highlightPostId: highlightPostId,
       load: () async {
         final replies = ep != null
             ? await service.episodeComments(ep.id)
@@ -244,12 +248,14 @@ class _Discussion extends StatefulWidget {
     required this.load,
     this.related,
     this.publicOnly = false,
+    this.highlightPostId,
   });
   final Widget? related;
   final bool publicOnly;
   final AppController controller;
   final String url, title;
   final Future<_Thread> Function() load;
+  final int? highlightPostId;
   @override
   State<_Discussion> createState() => _DiscussionState();
 }
@@ -413,12 +419,20 @@ class _DiscussionState extends State<_Discussion> {
                   ),
                 ),
               ),
+              if (widget.highlightPostId != null && rows.isNotEmpty)
+                ..._linkedReplySlivers(
+                  context,
+                  rows: rows,
+                  targetId: widget.highlightPostId!,
+                  opUserId: opUserId,
+                ),
               if (rows.isNotEmpty)
                 BgmPostList(
                   controller: app,
                   items: [for (final r in rows) r.post],
                   floors: [for (final r in rows) r.floor],
                   opUserId: opUserId,
+                  highlightPostId: widget.highlightPostId,
                 )
               else
                 SliverToBoxAdapter(
@@ -455,6 +469,63 @@ class _DiscussionState extends State<_Discussion> {
         ),
       ),
     );
+  }
+
+  List<Widget> _linkedReplySlivers(
+    BuildContext context, {
+    required List<BgmIndexedPost> rows,
+    required int targetId,
+    required int? opUserId,
+  }) {
+    final index = rows.indexWhere(
+      (r) =>
+          r.post.id == targetId || r.post.children.any((c) => c.id == targetId),
+    );
+    if (index <= 2) return const [];
+    final match = rows[index];
+    final scheme = Theme.of(context).colorScheme;
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: bgmPadding(context, top: 0, bottom: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      context.tr(
+                        '链接指向回复 · #${match.floor}',
+                        'Linked reply · #${match.floor}',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              _PostRow(
+                key: ValueKey(('linked', match.post.siteUrl, match.post.id)),
+                controller: widget.controller,
+                post: match.post,
+                isReview: null,
+                floor: match.floor,
+                opUserId: opUserId,
+                highlightPostId: targetId,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
   }
 
   Widget _subjects(List<BangumiSubject> items) => Column(
@@ -533,6 +604,7 @@ class BgmPostList extends StatelessWidget {
     this.isReview,
     this.floors,
     this.opUserId,
+    this.highlightPostId,
     this.padding,
   });
   final AppController controller;
@@ -541,6 +613,7 @@ class BgmPostList extends StatelessWidget {
   final bool? isReview;
   final List<int>? floors;
   final int? opUserId;
+  final int? highlightPostId;
   final EdgeInsetsGeometry? padding;
 
   @override
@@ -561,6 +634,7 @@ class BgmPostList extends StatelessWidget {
           isReview: isReview,
           floor: floor,
           opUserId: opUserId,
+          highlightPostId: highlightPostId,
         );
       },
     ),
@@ -801,12 +875,14 @@ class _PostRow extends StatefulWidget {
     required this.isReview,
     this.floor,
     this.opUserId,
+    this.highlightPostId,
   });
   final AppController controller;
   final BangumiPost post;
   final bool? isReview;
   final int? floor;
   final int? opUserId;
+  final int? highlightPostId;
 
   @override
   State<_PostRow> createState() => _PostRowState();
@@ -814,13 +890,24 @@ class _PostRow extends StatefulWidget {
 
 class _PostRowState extends State<_PostRow> {
   static const _initialInlineReplies = 2;
-  int _inlineLimit = _initialInlineReplies;
+  late int _inlineLimit = _computeInitialLimit();
+
+  int _computeInitialLimit() {
+    final target = widget.highlightPostId;
+    if (target != null && widget.post.children.any((c) => c.id == target)) {
+      return widget.post.children.length;
+    }
+    return _initialInlineReplies;
+  }
 
   @override
   void didUpdateWidget(covariant _PostRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.post.id != widget.post.id) {
-      _inlineLimit = _initialInlineReplies;
+    if (oldWidget.post.id != widget.post.id ||
+        oldWidget.highlightPostId != widget.highlightPostId ||
+        (oldWidget.post.children.length != widget.post.children.length &&
+            widget.highlightPostId != null)) {
+      _inlineLimit = _computeInitialLimit();
     }
   }
 
@@ -833,6 +920,8 @@ class _PostRowState extends State<_PostRow> {
     final palette = context.nouveau;
     final scheme = palette.scheme;
     final children = post.children;
+    final isHighlighted =
+        widget.highlightPostId != null && post.id == widget.highlightPostId;
     final isOp =
         widget.opUserId != null &&
         widget.opUserId! > 0 &&
@@ -856,6 +945,7 @@ class _PostRowState extends State<_PostRow> {
         controller: controller,
         title: context.tr('回复', 'Replies'),
         url: post.siteUrl,
+        highlightPostId: widget.highlightPostId,
         load: () async => (post: post, replies: children),
       ),
     );
@@ -868,9 +958,14 @@ class _PostRowState extends State<_PostRow> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
+        color: isHighlighted
+            ? palette.accentFill.withValues(alpha: 0.34)
+            : scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.hairline, width: 0.9),
+        border: Border.all(
+          color: isHighlighted ? scheme.primary : palette.hairline,
+          width: isHighlighted ? 1.3 : 0.9,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -900,7 +995,11 @@ class _PostRowState extends State<_PostRow> {
                     ),
                   if (post.content.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    BgmBody(post.content, controller: controller, preview: true),
+                    BgmBody(
+                      post.content,
+                      controller: controller,
+                      preview: true,
+                    ),
                   ],
                   const SizedBox(height: 10),
                   Row(
@@ -976,6 +1075,9 @@ class _PostRowState extends State<_PostRow> {
                             widget.opUserId != null &&
                             widget.opUserId! > 0 &&
                             children[i].user.id == widget.opUserId,
+                        highlighted:
+                            widget.highlightPostId != null &&
+                            children[i].id == widget.highlightPostId,
                       ),
                     ],
                     const SizedBox(height: 4),
@@ -1044,16 +1146,19 @@ class _SubReplyRow extends StatelessWidget {
     required this.reply,
     required this.subFloor,
     required this.isOp,
+    this.highlighted = false,
   });
 
   final AppController controller;
   final BangumiPost reply;
   final String subFloor;
   final bool isOp;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final palette = context.nouveau;
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Author(
@@ -1069,6 +1174,15 @@ class _SubReplyRow extends StatelessWidget {
         ],
       ],
     );
+    if (!highlighted) return content;
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: palette.accentFill.withValues(alpha: 0.34),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.scheme.primary, width: 1.1),
+      ),
+      child: content,
+    );
   }
 }
-

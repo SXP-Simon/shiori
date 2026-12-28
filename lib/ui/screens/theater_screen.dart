@@ -480,6 +480,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   @override
   void initState() {
     super.initState();
+    widget.controller.pushClipboardSuppress();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycleChange);
     _currentWatchUrl = widget.watchUrl;
     _detail = widget.animeDetail;
@@ -730,7 +731,17 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant TheaterScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.popClipboardSuppress();
+      widget.controller.pushClipboardSuppress();
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.popClipboardSuppress();
     _lifecycle.dispose();
     _finishStartCheck(false);
     _preparingNative?.cancel();

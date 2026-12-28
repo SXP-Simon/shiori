@@ -136,6 +136,8 @@ class AppController extends ChangeNotifier {
   AniListUser? _anilistUser;
   bool _anilistAutoSync = true;
   bool _anilistPublicUpdates = true;
+  bool _clipboardLinkDetect = true;
+  int _clipboardSuppressDepth = 0;
 
   BotanicalPalette get palette => _palette;
   ThemeMode get themeMode => _themeMode;
@@ -195,8 +197,20 @@ class AppController extends ChangeNotifier {
   AniListUser? get anilistUser => _anilistUser;
   bool get anilistAutoSync => _anilistAutoSync;
   bool get anilistPublicUpdates => _anilistPublicUpdates;
+  bool get clipboardLinkDetect => _clipboardLinkDetect;
+  bool get clipboardJumpSuppressed => _clipboardSuppressDepth > 0;
   bool get isAniListAuthenticated => _anilistToken.isNotEmpty;
   bool get hasAniListProfile => _anilistUser != null;
+
+  /// Suppresses clipboard auto-jump while sensitive fullscreen/player routes
+  /// are active so playback, PiP, or landscape lock is never hijacked.
+  void pushClipboardSuppress() {
+    _clipboardSuppressDepth++;
+  }
+
+  void popClipboardSuppress() {
+    if (_clipboardSuppressDepth > 0) _clipboardSuppressDepth--;
+  }
 
   @override
   void dispose() {
@@ -264,6 +278,7 @@ class AppController extends ChangeNotifier {
     _anilistUser = store.loadAniListUser();
     _anilistAutoSync = store.loadAniListAutoSync();
     _anilistPublicUpdates = store.loadAniListPublicUpdates();
+    _clipboardLinkDetect = store.loadClipboardLinkDetect();
     _homeFeed = store.loadCachedHome();
 
     _rules
@@ -767,6 +782,13 @@ class AppController extends ChangeNotifier {
     _anilistPublicUpdates = value;
     notifyListeners();
     await store.saveAniListPublicUpdates(value);
+  }
+
+  Future<void> setClipboardLinkDetect(bool value) async {
+    if (_clipboardLinkDetect == value) return;
+    _clipboardLinkDetect = value;
+    notifyListeners();
+    await store.saveClipboardLinkDetect(value);
   }
 
   Future<AniListMediaListEntry?> syncAniListProgress({
