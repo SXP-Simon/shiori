@@ -9,6 +9,7 @@ import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
+import 'package:shiori/ui/bangumi/hub.dart' show openBangumiBookshelf;
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
@@ -154,15 +155,31 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            BgmUnderlineTabs<int>(
-              key: const ValueKey('bgm-shelf-status-tabs'),
-              padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
-              options: tabOptions,
-              selected: activeTab,
-              onSelect: (v) => setState(() {
-                _selectedTab = v;
-                _userPickedTab = true;
-              }),
+            LayoutBuilder(
+              builder: (context, bounds) => Row(
+                children: [
+                  Expanded(
+                    child: BgmUnderlineTabs<int>(
+                      key: const ValueKey('bgm-shelf-status-tabs'),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: x > 10 ? x - 10 : 6,
+                      ),
+                      options: tabOptions,
+                      selected: activeTab,
+                      onSelect: (v) => setState(() {
+                        _selectedTab = v;
+                        _userPickedTab = true;
+                      }),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      end: x > 10 ? x - 10 : 6,
+                    ),
+                    child: _bookLink(context, bounds.maxWidth),
+                  ),
+                ],
+              ),
             ),
             if (session.syncing) const LinearProgressIndicator(minHeight: 2),
             Expanded(
@@ -182,6 +199,26 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
           ],
         );
       },
+    );
+  }
+
+  Widget _bookLink(BuildContext context, double width) {
+    const key = ValueKey('bgm-bookshelf');
+    final label = context.tr('书架', 'Bookshelf');
+    void open() => openBangumiBookshelf(context, app);
+    if (width < 360 || MediaQuery.textScalerOf(context).scale(14) > 18) {
+      return IconButton(
+        key: key,
+        tooltip: label,
+        icon: const Icon(Icons.menu_book_rounded),
+        onPressed: open,
+      );
+    }
+    return TextButton.icon(
+      key: key,
+      icon: const Icon(Icons.menu_book_rounded, size: 18),
+      label: Text(label),
+      onPressed: open,
     );
   }
 
