@@ -171,6 +171,34 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final count in [0, 1, 3]) {
+    testWidgets('Local books open from the offline shelf with $count shows', (
+      t,
+    ) async {
+      await mount(
+        t,
+        [for (var i = 0; i < count; i++) _task('show$i', 1)],
+        size: const Size(320, 600),
+        scale: 1.2,
+      );
+      await _tap(
+        t,
+        count == 0 ? find.text('Local books') : find.byTooltip('Local books'),
+      );
+      expect(find.text('Open EPUB'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('Open EPUB'), findsNothing);
+      if (count > 1) {
+        await _tap(t, find.text('show0'));
+        expect(find.byTooltip('Local books'), findsNothing);
+        expect(find.text('Local books'), findsNothing);
+      }
+      expect(library.calls, isEmpty);
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'One title per show, independent quick play and offline episode mapping',
     (tester) async {

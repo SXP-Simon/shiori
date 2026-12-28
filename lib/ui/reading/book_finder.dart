@@ -7,6 +7,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
+import 'package:shiori/ui/reading/local_books.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -132,6 +133,12 @@ class BookFinderButton extends StatelessWidget {
                       }).toString(),
                     ),
                     external: true,
+                  ),
+                  destination(
+                    sheet.tr('本地阅读', 'Local books'),
+                    sheet.tr('打开自己的 EPUB 文件', 'Open your own EPUB file'),
+                    Icons.folder_open_outlined,
+                    () => showLocalBooks(context),
                   ),
                 ],
               ),

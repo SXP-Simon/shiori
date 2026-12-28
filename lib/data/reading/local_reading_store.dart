@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -24,13 +25,21 @@ class LocalReadingStore {
   final Future<SharedPreferences> Function() _preferences;
   final _active = <String, Object>{};
   _Positions? _confirmed;
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
 
-  // A clear must follow earlier saves, including writes still in flight.
-  Future<T> _ordered<T>(Future<T> Function() task) {
-    final result = _tail.then((_) => task());
-    _tail = result.then<void>((_) {}, onError: (Object _) {});
-    return result;
+  // Only wait for work that is still in flight. Retaining a completed Future
+  // also retains the earlier caller's async zone across reader lifetimes.
+  Future<T> _ordered<T>(Future<T> Function() task) async {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    try {
+      if (previous != null) await previous;
+      return await task();
+    } finally {
+      if (_tail == done.future) _tail = null;
+      done.complete();
+    }
   }
 
   Future<LocalReadingSession> open(LocalBookFormat format, Uint8List bytes) =>
