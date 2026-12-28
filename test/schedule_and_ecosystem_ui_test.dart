@@ -533,16 +533,16 @@ void main() {
       );
       expect(find.text('在看 1'), findsOneWidget);
       expect(find.text('想看 1'), findsOneWidget);
-      // Defaults to Watching tab and renders Animeko-style card with Continue Ep 02 CTA.
+      // The Watching count alone cannot identify the next playable episode.
       expect(find.text('我们的爱总是只有10厘米。'), findsOneWidget);
-      expect(find.text('继续观看 02'), findsOneWidget);
+      expect(find.text('继续观看 02'), findsNothing);
       expect(find.text('选集'), findsOneWidget);
 
       // Switch to Wish tab.
       await t.tap(find.text('想看 1'));
       await t.pumpAndSettle();
       expect(find.text('月色真美'), findsOneWidget);
-      expect(find.text('开始观看'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
