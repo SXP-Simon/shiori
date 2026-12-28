@@ -867,6 +867,7 @@ class AniListClient extends _AniListTransport
           continue;
         }
         final ref = AniListRef.fromGraphQl(kind, _node(media)..['id'] = id);
+        final titles = media['title'];
         final volumes = media['volumes'];
         final total =
             media[kind == AniListKind.manga ? 'chapters' : 'episodes'];
@@ -885,6 +886,13 @@ class AniListClient extends _AniListTransport
           score: record.score,
           viewerScore: record.viewerScore,
           title: ref.name,
+          titleAliases: [
+            if (titles is Map)
+              for (final field in const ['english', 'romaji', 'native'])
+                if (titles[field] case final String name
+                    when name.isNotEmpty && name != ref.name)
+                  name,
+          ],
           coverUrl: ref.imageUrl,
           totalEpisodes: total is int && total > 0 ? total : null,
           siteUrl: media['siteUrl'] as String? ?? ref.siteUrl,

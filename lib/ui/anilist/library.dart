@@ -149,6 +149,8 @@ class _AniListLibraryState extends State<AniListLibrary> {
       widget.initialManga ? AniListKind.manga : AniListKind.anime;
   late AniListKind _kind = _initialKind;
   final _search = TextEditingController();
+  static final _han = RegExp(r'[\u3400-\u9fff]');
+  bool _requestedIndex = false;
   String _sort = 'updated';
   late AniListMediaStatus? _filter = widget.initialStatus;
   (int, String)? _selection;
@@ -164,6 +166,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
   @override
   void didUpdateWidget(covariant AniListLibrary oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != controller) _requestedIndex = false;
     if (oldWidget.controller != controller ||
         oldWidget.userId != widget.userId ||
         (oldWidget.initialManga != widget.initialManga &&
@@ -185,6 +188,22 @@ class _AniListLibraryState extends State<AniListLibrary> {
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  bool get _useLocalTitles =>
+      _kind == AniListKind.anime && _han.hasMatch(_search.text);
+
+  Future<void> _searchChanged(String _) async {
+    setState(() {});
+    if (!_useLocalTitles || _requestedIndex) return;
+    _requestedIndex = true;
+    final index = controller.catalog.index;
+    await index.prepare();
+    // Never apply an earlier query. Rebuild using the current field and
+    // profile, leaving AniList's own names searchable during decompression.
+    if (mounted && index == controller.catalog.index && _useLocalTitles) {
+      setState(() {});
+    }
   }
 
   Future<void> _edit(AniListListItem item) async {
@@ -341,7 +360,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     controller: _search,
                     hintText: context.tr('在列表中搜索', 'Search list'),
                     onClear: () => setState(() {}),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: _searchChanged,
                   ),
                 ),
               Expanded(
@@ -374,6 +393,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   },
                   builder: (context, items, reload) {
                     final query = _search.text.trim().toLowerCase();
+                    final useLocalTitles = _useLocalTitles;
+                    final localMatch = useLocalTitles
+                        ? controller.catalog.index.aniListTitleMatcher(query)
+                        : null;
+                    final loadingTitles = useLocalTitles && localMatch == null;
                     final mine = _mine;
                     final counts = <AniListMediaStatus?, int>{};
                     final results = <AniListListItem>[];
@@ -387,7 +411,8 @@ class _AniListLibraryState extends State<AniListLibrary> {
                       if ((group.isNotEmpty &&
                               !item.customLists.contains(group)) ||
                           (query.isNotEmpty &&
-                              !item.title.toLowerCase().contains(query))) {
+                              !item.matchesTitle(query) &&
+                              localMatch?.call(item.mediaId) != true)) {
                         continue;
                       }
                       counts[null] = (counts[null] ?? 0) + 1;
@@ -464,15 +489,20 @@ class _AniListLibraryState extends State<AniListLibrary> {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 28),
                                     child: NouveauCrestEmptyState(
-                                      title: query.isEmpty
-                                          ? context.tr(
-                                              '该分类下暂无作品',
-                                              'No titles in this list',
-                                            )
-                                          : context.tr(
-                                              '没有匹配的作品',
-                                              'No matching titles',
-                                            ),
+                                      title: switch (query) {
+                                        '' => context.tr(
+                                          '该分类下暂无作品',
+                                          'No titles in this list',
+                                        ),
+                                        _ when loadingTitles => context.tr(
+                                          '正在搜索本地译名…',
+                                          'Searching local titles…',
+                                        ),
+                                        _ => context.tr(
+                                          '没有匹配的作品',
+                                          'No matching titles',
+                                        ),
+                                      },
                                       crestSize: 60,
                                       bottomPadding: 0,
                                     ),
