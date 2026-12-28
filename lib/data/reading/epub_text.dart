@@ -56,6 +56,7 @@ String _label(XmlElement? element) {
     if (node is XmlText || node is XmlCDATA) {
       buffer.write(node.value);
     } else if (node is XmlElement && !_hidden(node)) {
+      if (node.name.local.toLowerCase() == 'br') buffer.write(' ');
       node.children.forEach(collect);
     }
   }
@@ -94,14 +95,16 @@ Iterable<EpubSection> _sections(
     }
   }
 
-  void visit(XmlNode node) {
+  void visit(XmlNode node, {bool inHeading = false}) {
     if (node is XmlText || node is XmlCDATA) {
       buffer.write(node.value);
       return;
     }
     if (node is! XmlElement || _hidden(node)) return;
     final tag = node.name.local.toLowerCase();
-    final block = _blocks.contains(tag);
+    final heading = _headings.contains(tag);
+    final join = inHeading && tag == 'br';
+    final block = _blocks.contains(tag) && !join;
     if (block) flush();
     final beginning = paragraphs.length;
     final id =
@@ -111,16 +114,20 @@ Iterable<EpubSection> _sections(
       flush();
       starts[paragraphs.length] = labels[id]!;
     }
+    if (join) buffer.write(' ');
     for (final child in node.children) {
-      visit(child);
+      visit(child, inHeading: inHeading || heading);
     }
     if (block) flush();
-    if (_headings.contains(tag) &&
+    // Only promote the opening paragraph. A later heading belongs where the
+    // author put it, after any introductory prose.
+    if (heading &&
+        beginning == 0 &&
         starts.length == 1 &&
         starts[0]!.isEmpty &&
-        paragraphs.length > beginning) {
-      final heading = paragraphs.last;
-      if (heading.length <= 256) starts[0] = heading;
+        paragraphs.isNotEmpty) {
+      final text = paragraphs.first;
+      if (text.length <= 256) starts[0] = text;
     }
   }
 

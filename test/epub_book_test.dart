@@ -200,6 +200,52 @@ void main() {
     },
   );
 
+  test('a later heading does not jump ahead of the opening paragraph', () {
+    final section = parseEpub(
+      _book(body: '<p>海边的邮局。</p><h2>第九封来信</h2><p>猫来了。</p>'),
+    ).sections.single;
+    expect(section.title, isEmpty);
+    expect(section.paragraphs, ['海边的邮局。', '第九封来信', '猫来了。']);
+  });
+
+  test(
+    'multi-line headings match their TOC labels but body lines stay separate',
+    () {
+      const body = '<h1>第一巻<em><br/>雨上がり</em></h1><p>海辺。<br/>船。</p>';
+      for (final source in [
+        _book(body: body),
+        _book(
+          manifest: '''
+          <item id="nav" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+          files: {
+            'OPS/toc.xhtml': _html(
+              '''
+          <nav role="doc-toc"><a href="text/page.xhtml">第一巻<br/>雨上がり</a></nav>''',
+            ),
+          },
+          body: body,
+        ),
+        _book(
+          version: '2.0',
+          manifest: '''
+          <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+          files: {
+            'OPS/toc.ncx': '''
+          <ncx><navMap><navPoint><navLabel><text>第一巻 雨上がり</text></navLabel>
+          <content src="text/page.xhtml"/></navPoint></navMap></ncx>''',
+          },
+          body: body,
+        ),
+      ]) {
+        final section = parseEpub(source).sections.single;
+        expect(section.title, '第一巻 雨上がり');
+        expect(section.paragraphs, [section.title, '海辺。', '船。']);
+      }
+    },
+  );
+
   test('keeps book text sharing a spine document with its navigation', () {
     final book = parseEpub(
       _book(
