@@ -265,99 +265,98 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
       onRefresh: _load,
       child: LayoutBuilder(
         builder: (context, bounds) {
-          final twoColumns = bounds.maxWidth >= 720;
-          if (entries.isEmpty) {
-            return ListView(
-              key: PageStorageKey('shelf.bgm.${status.code}'),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
-              children: [
-                if (session.viewer == null) _buildConnectBanner(context),
-                if (session.lastError != null && !session.syncing)
-                  BgmMessage(
-                    bgmError(context, session.lastError),
-                    retry: () => showBangumiAccount(context, session),
-                    action: context.tr('查看', 'Review'),
-                  ),
-                NouveauCrestEmptyState(
-                  title: context.tr(
-                    '「$statusName」暂无番剧',
-                    'No anime in $statusName',
-                  ),
-                  subtitle: session.viewer == null
-                      ? context.tr(
-                          '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
-                          'Save shows from any anime page, or connect Bangumi to sync.',
-                        )
-                      : context.tr(
-                          '在番剧页修改追番状态即可自动同步至 Bangumi',
-                          'Update a show’s status on its page to sync with Bangumi.',
-                        ),
-                  bottomPadding: 16,
-                  actionIcon: hasMore
-                      ? Icons.cloud_download_outlined
-                      : Icons.explore_rounded,
-                  actionLabel: hasMore
-                      ? (session.loadedFor(2)
-                            ? context.tr('载入更多云端收藏', 'Load more')
-                            : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
-                      : (widget.onGoDiscover != null
-                            ? context.tr('去探索', 'Explore')
-                            : null),
-                  onAction: hasMore
-                      ? () => _load(next: session.loadedFor(2))
-                      : widget.onGoDiscover,
+          final columns = bounds.maxWidth >= 720 ? 2 : 1;
+          final rows = (entries.length + columns - 1) ~/ columns;
+          final header = [
+            if (session.viewer == null) _buildConnectBanner(context),
+            if (session.lastError != null && !session.syncing)
+              BgmMessage(
+                bgmError(context, session.lastError),
+                retry: () => showBangumiAccount(context, session),
+                action: context.tr('查看', 'Review'),
+              ),
+            if (entries.isEmpty)
+              NouveauCrestEmptyState(
+                title: context.tr(
+                  '「$statusName」暂无番剧',
+                  'No anime in $statusName',
                 ),
-              ],
-            );
-          }
+                subtitle: session.viewer == null
+                    ? context.tr(
+                        '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
+                        'Save shows from any anime page, or connect Bangumi to sync.',
+                      )
+                    : context.tr(
+                        '在番剧页修改追番状态即可自动同步至 Bangumi',
+                        'Update a show’s status on its page to sync with Bangumi.',
+                      ),
+                bottomPadding: 16,
+                actionIcon: hasMore
+                    ? Icons.cloud_download_outlined
+                    : Icons.explore_rounded,
+                actionLabel: hasMore
+                    ? (session.loadedFor(2)
+                          ? context.tr('载入更多云端收藏', 'Load more')
+                          : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
+                    : (widget.onGoDiscover != null
+                          ? context.tr('去探索', 'Explore')
+                          : null),
+                onAction: hasMore
+                    ? () => _load(next: session.loadedFor(2))
+                    : widget.onGoDiscover,
+              ),
+          ];
 
-          return ListView(
+          Widget card(int index) =>
+              _BangumiTrackingCard(app: app, entry: entries[index]);
+          return ListView.builder(
             key: PageStorageKey('shelf.bgm.${status.code}'),
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
-            children: [
-              if (session.viewer == null) _buildConnectBanner(context),
-              if (session.lastError != null && !session.syncing)
-                BgmMessage(
-                  bgmError(context, session.lastError),
-                  retry: () => showBangumiAccount(context, session),
-                  action: context.tr('查看', 'Review'),
-                ),
-              if (twoColumns)
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final entry in entries)
-                      SizedBox(
-                        width: (bounds.maxWidth - inset * 2 - 12) / 2,
-                        child: _BangumiTrackingCard(app: app, entry: entry),
+            itemCount: header.length + rows + (hasMore && rows > 0 ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index < header.length) return header[index];
+              final row = index - header.length;
+              if (row == rows) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Center(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.cloud_download_outlined),
+                      onPressed: session.syncing
+                          ? null
+                          : () => _load(next: session.loadedFor(2)),
+                      label: Text(
+                        session.loadedFor(2)
+                            ? context.tr('加载更多', 'Load more')
+                            : context.tr('载入云端收藏', 'Load from Bangumi'),
                       ),
-                  ],
-                )
-              else
-                for (final (i, entry) in entries.indexed) ...[
-                  if (i > 0) const SizedBox(height: 10),
-                  _BangumiTrackingCard(app: app, entry: entry),
-                ],
-              if (hasMore) ...[
-                const SizedBox(height: 12),
-                Center(
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.cloud_download_outlined),
-                    onPressed: session.syncing
-                        ? null
-                        : () => _load(next: session.loadedFor(2)),
-                    label: Text(
-                      session.loadedFor(2)
-                          ? context.tr('加载更多', 'Load more')
-                          : context.tr('载入云端收藏', 'Load from Bangumi'),
                     ),
                   ),
-                ),
-              ],
-            ],
+                );
+              }
+
+              // Let long titles and large text determine the height of each
+              // row. A single Wrap would lay out the entire desktop shelf.
+              final first = row * columns;
+              final spacing = columns == 2 ? 12.0 : 10.0;
+              return Padding(
+                padding: EdgeInsets.only(top: row == 0 ? 0 : spacing),
+                child: columns == 1
+                    ? card(first)
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: card(first)),
+                          const SizedBox(width: 12),
+                          if (first + 1 < entries.length)
+                            Expanded(child: card(first + 1))
+                          else
+                            const Spacer(),
+                        ],
+                      ),
+              );
+            },
           );
         },
       ),
