@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  archive: ^4.8.0
   crypto: ^3.0.6
   dio: ^5.7.0
   ech_http: 0.2.4
@@ -52,7 +53,6 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  archive: ^4.8.0
   flutter_lints: ^6.0.0
   standard_message_codec: ^0.0.1+4
 
