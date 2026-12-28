@@ -17,7 +17,11 @@ const _work = '00000000-0000-4000-8000-000000000001';
 const _variant = '00000000-0000-4000-8000-000000000002';
 const _viewer = 'https://mangaplus.shueisha.co.jp/viewer/1234';
 
-Map<String, Object?> _edition(String name, {String id = _work}) => {
+Map<String, Object?> _edition(
+  String name, {
+  String id = _work,
+  List<String> languages = const ['en', 'zh-hk'],
+}) => {
   'id': id,
   'type': 'manga',
   'attributes': {
@@ -25,7 +29,7 @@ Map<String, Object?> _edition(String name, {String id = _work}) => {
     'contentRating': 'safe',
     'state': 'published',
     'links': {'al': '9'},
-    'availableTranslatedLanguages': ['en', 'zh-hk'],
+    'availableTranslatedLanguages': languages,
   },
 };
 
@@ -195,6 +199,69 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Edition A'), findsOneWidget);
       expect(app.calls.where((url) => url.path == '/manga'), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'combined Chinese keeps variants across retries and reuses the first page',
+    (tester) async {
+      final app = _Harness();
+      var failed = false;
+      final traditional = {..._chapter('zh-hk'), 'id': _work};
+      app.reply = (uri) async {
+        if (uri.path == '/manga') {
+          return _page(uri, [
+            _edition('作品', languages: ['zh', 'zh-hk', 'en']),
+          ]);
+        }
+        final codes = uri.queryParametersAll['translatedLanguage[]']!;
+        if (codes.length == 1) return _page(uri, [_chapter(codes.single)]);
+        if (uri.queryParameters['offset'] == '50') {
+          if (!failed) {
+            failed = true;
+            return http.Response('busy', 503);
+          }
+          return _page(uri, [
+            traditional,
+            {..._chapter('zh'), 'id': '00000000-0000-4000-8000-000000000003'},
+          ], total: 51);
+        }
+        return _page(uri, [_chapter('zh'), traditional], total: 51);
+      };
+      await app.show(
+        tester,
+        language: AppLanguage.zh,
+        size: const Size(390, 790),
+      );
+      await _tap(tester, find.byTooltip('搜索'));
+      await _tap(tester, find.text('作品'));
+      expect(app.calls.last.queryParametersAll['translatedLanguage[]'], [
+        'zh',
+        'zh-hk',
+      ]);
+      expect(find.text('第 1 卷 · 第 2 话'), findsNWidgets(2));
+      expect(find.text('简中 · MangaDex · Team A'), findsOneWidget);
+      expect(find.text('繁中 · MangaDex · Team A'), findsOneWidget);
+      expect(app.opened, isEmpty);
+      await _tap(tester, find.text('加载更多'));
+      expect(find.text('第 1 卷 · 第 2 话'), findsNWidgets(2));
+      await _tap(tester, find.text('重试'));
+      expect(app.calls[2], app.calls[3]);
+      expect(app.calls.last.queryParameters['offset'], '50');
+      expect(find.text('第 1 卷 · 第 2 话'), findsNWidgets(3));
+      expect(find.text('繁中 · MangaDex · Team A'), findsOneWidget);
+      await _tap(tester, find.text('繁中 · MangaDex · Team A'));
+      expect(app.opened, ['https://mangadex.org/chapter/$_work']);
+      await _tap(tester, find.text('简中'));
+      expect(app.calls.last.queryParametersAll['translatedLanguage[]'], ['zh']);
+      await _tap(tester, find.text('简繁合看'));
+      expect(app.calls, hasLength(5));
+      expect(find.text('加载更多'), findsOneWidget);
+      await _tap(tester, find.text('正序'));
+      expect(app.calls.last.queryParameters['order[chapter]'], 'desc');
+      await _tap(tester, find.text('倒序'));
+      expect(app.calls, hasLength(6));
+      expect(find.text('第 1 卷 · 第 2 话'), findsNWidgets(2));
     },
   );
 

@@ -264,6 +264,45 @@ void main() {
     },
   );
 
+  test(
+    'a single combined feed keeps both Chinese variants of the same chapter',
+    () async {
+      final requests = <Uri>[];
+      final client = _client((request) async {
+        requests.add(request.url);
+        return _page(
+          [
+            _chapter(),
+            {
+              ..._chapter(attrs: {'translatedLanguage': 'zh'}),
+              'id': _id,
+            },
+            for (final language in ['en', 'zh-cn', 'zh-hant', null])
+              _chapter(attrs: {'translatedLanguage': language}),
+          ],
+          limit: 50,
+          total: 51,
+        );
+      });
+      final page = await client.chapters(
+        _id,
+        language: MangaDexLanguage.chinese,
+      );
+      expect(requests.single.queryParametersAll['translatedLanguage[]'], [
+        'zh',
+        'zh-hk',
+      ]);
+      expect(requests.single.queryParameters['contentRating[]'], 'safe');
+      expect(page.nextOffset, 50);
+      expect(page.items.map((row) => row.language), [
+        MangaDexLanguage.traditional,
+        MangaDexLanguage.simplified,
+      ]);
+      expect(page.items.map((row) => row.number), ['3.5', '3.5']);
+      expect(page.items.map((row) => row.groups), ['A · B', 'A · B']);
+    },
+  );
+
   test('rejects arbitrary and lookalike external destinations', () async {
     final client = _client(
       (_) async => _page(
