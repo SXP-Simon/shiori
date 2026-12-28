@@ -203,19 +203,49 @@ class _ChaptersState extends State<_Chapters> {
   MangaDexLanguage? _language;
   bool _descending = false;
 
+  // Retain only the first successful, nonempty page per filter while this
+  // edition is open. Checking another translation should not reload it.
+  final _firstPages =
+      <(MangaDexLanguage, bool), MangaDexPage<MangaDexChapter>>{};
+
+  Future<MangaDexPage<MangaDexChapter>> _load(
+    MangaDexClient client,
+    MangaDexLanguage language,
+    bool descending,
+    int offset,
+  ) async {
+    final key = (language, descending);
+    final cached = _firstPages[key];
+    if (offset == 0 && cached != null) return cached;
+    final page = await client.chapters(
+      widget.title.id,
+      language: language,
+      newestFirst: descending,
+      offset: offset,
+    );
+    if (mounted && offset == 0 && page.items.isNotEmpty) {
+      _firstPages[key] = page;
+    }
+    return page;
+  }
+
   MangaDexLanguage _preferredLanguage() {
-    final order = [
-      if (!context.isChinese) MangaDexLanguage.english,
-      MangaDexLanguage.simplified,
-      MangaDexLanguage.traditional,
-      if (context.isChinese) MangaDexLanguage.english,
-      MangaDexLanguage.japanese,
-    ];
-    return order.where(widget.title.languages.contains).firstOrNull ??
-        order.first;
+    final available = widget.title.languages;
+    if (!context.isChinese && available.contains(MangaDexLanguage.english)) {
+      return MangaDexLanguage.english;
+    }
+    if (available.contains(MangaDexLanguage.simplified) &&
+        available.contains(MangaDexLanguage.traditional)) {
+      return MangaDexLanguage.chinese;
+    }
+    return MangaDexLanguage.values.where(available.contains).firstOrNull ??
+        (context.isChinese
+            ? MangaDexLanguage.chinese
+            : MangaDexLanguage.english);
   }
 
   String _label(MangaDexLanguage language) => switch (language) {
+    MangaDexLanguage.chinese => context.tr('简繁合看', 'Chinese (both)'),
     MangaDexLanguage.simplified => context.tr('简中', 'Simplified Chinese'),
     MangaDexLanguage.traditional => context.tr('繁中', 'Traditional Chinese'),
     MangaDexLanguage.english => context.tr('英文', 'English'),
@@ -233,6 +263,7 @@ class _ChaptersState extends State<_Chapters> {
     return _ResultRow(
       title: title.isEmpty ? context.tr('未命名章节', 'Untitled chapter') : title,
       subtitle: [
+        if (_language == MangaDexLanguage.chinese) _label(item.language),
         item.mangaPlus ? 'MANGA Plus' : 'MangaDex',
         if (item.groups.isNotEmpty) item.groups,
       ].join(' · '),
@@ -298,12 +329,7 @@ class _ChaptersState extends State<_Chapters> {
       results: _Results<MangaDexChapter>(
         key: ValueKey((title.id, language, _descending)),
         createClient: widget.createClient,
-        load: (client, offset) => client.chapters(
-          title.id,
-          language: language,
-          newestFirst: _descending,
-          offset: offset,
-        ),
+        load: (client, offset) => _load(client, language, _descending, offset),
         id: (item) => item.id,
         row: _chapter,
         empty: context.tr(

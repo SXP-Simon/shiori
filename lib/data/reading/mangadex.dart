@@ -78,7 +78,7 @@ class MangaDexClient {
     return _page(
       '/manga/$mangaId/feed',
       {
-        'translatedLanguage[]': language.code,
+        'translatedLanguage[]': language.codes,
         'includes[]': 'scanlation_group',
         'order[volume]': order,
         'order[chapter]': order,
@@ -91,7 +91,7 @@ class MangaDexClient {
 
   Future<MangaDexPage<T>> _page<T>(
     String path,
-    Map<String, String> parameters, {
+    Map<String, Object> parameters, {
     required int offset,
     required int limit,
     required T? Function(Map row) parse,

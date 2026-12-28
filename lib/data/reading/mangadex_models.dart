@@ -1,13 +1,21 @@
 part of 'mangadex.dart';
 
 enum MangaDexLanguage {
-  simplified('zh'),
-  traditional('zh-hk'),
-  english('en'),
-  japanese('ja');
+  chinese(['zh', 'zh-hk']),
+  simplified(['zh']),
+  traditional(['zh-hk']),
+  english(['en']),
+  japanese(['ja']);
 
-  const MangaDexLanguage(this.code);
-  final String code;
+  const MangaDexLanguage(this.codes);
+  final List<String> codes;
+
+  // The combined option is a request filter only. Each chapter keeps the
+  // specific language returned by the provider.
+  static final _translations = {
+    for (final language in values)
+      if (language.codes.length == 1) language.codes.single: language,
+  };
 }
 
 enum MangaDexMatch { aniList, mal, unverified }
@@ -114,8 +122,7 @@ class MangaDexTitle {
           : MangaDexMatch.unverified,
       languages: {
         if (languages is List)
-          for (final language in MangaDexLanguage.values)
-            if (languages.contains(language.code)) language,
+          for (final code in languages) ?MangaDexLanguage._translations[code],
       },
     );
   }
@@ -128,12 +135,14 @@ class MangaDexChapter {
     required this.number,
     required this.volume,
     required this.groups,
+    required this.language,
     required this.url,
     required this.mangaPlus,
   });
 
   final String id, title, number, volume, groups, url;
   final bool mangaPlus;
+  final MangaDexLanguage language;
 
   // Some feed rows are publisher links, with zero pages on MangaDex.
   // Never hand an arbitrary API URL to the OS.
@@ -152,10 +161,13 @@ class MangaDexChapter {
         id is! String ||
         !_uuid.hasMatch(id) ||
         data is! Map ||
-        data['translatedLanguage'] != language.code ||
+        !language.codes.contains(data['translatedLanguage']) ||
         data['isUnavailable'] != false) {
       return null;
     }
+    final translation =
+        MangaDexLanguage._translations[data['translatedLanguage']];
+    if (translation == null) return null;
     final parents = _objects(
       row['relationships'],
     ).where((r) => r['type'] == 'manga');
@@ -180,6 +192,7 @@ class MangaDexChapter {
       number: _text(data['chapter']),
       volume: _text(data['volume']),
       groups: _names(row, 'scanlation_group'),
+      language: translation,
       url: external as String? ?? 'https://mangadex.org/chapter/$id',
       mangaPlus: external != null,
     );
