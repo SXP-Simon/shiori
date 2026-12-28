@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.8-pre.2
+
+- 新增 Animeko/Kazumi 统一 T0–T6 分级与一键排序，自动后置 T5/T6 降权线路。
+- 支持按分级导出 Animeko v2 与 Kazumi JSON 配置，可筛选已启用源并一键复制或分享。
+- 片源默认改用桌面 Chrome UA 并支持单源独立切换，修复七色番、路漫漫、番茄动漫等匹配与超时问题。
+- 跨域名重定向提示目标新域名，扩展静态播放器与 WebView MP4/iframe 嗅探能力。
+- Bangumi、Kazumi 与 Animeko 全面改用带 Alpha 透明通道的官方应用图标。
+
 ## v0.0.8-pre.1
 
 - 支持自定义 Bangumi API 与图床镜像，KazumiRules 访问超时自动切换镜像。

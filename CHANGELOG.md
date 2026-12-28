@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.8-pre.2
+
+- Add unified T0–T6 source tiers, one-tap sorting, and T5/T6 channel demotion.
+- Export tier-sorted Animeko v2 and Kazumi JSON configs via clipboard or share.
+- Default sources to desktop Chrome UA with per-source overrides to fix selector misses.
+- Show host-migration hints on cross-domain redirects and broaden static/WebView extraction.
+- Replace custom shapes with official alpha-transparent Bangumi, Kazumi, and Animeko icons.
+
 ## v0.0.8-pre.1
 
 - Add custom Bangumi API/image endpoints and automatic KazumiRules mirror failover.
