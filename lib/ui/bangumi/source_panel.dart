@@ -268,13 +268,44 @@ typedef _BgmEpisodeCommentsBundle = ({
   List<BangumiPost> comments,
 });
 
+typedef _BgmCachedComments = ({
+  _BgmEpisodeCommentsBundle bundle,
+  DateTime fetchedAt,
+});
+
+final _bgmCommentCaches = Expando<Map<Object, _BgmCachedComments>>();
+
 class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
+  static const _maxCacheEntries = 16;
+  static const _cacheTtl = Duration(minutes: 5);
+
   _BgmEpisodeCommentsBundle? _data;
   Object? _error;
   bool _loading = false;
   bool _latest = false;
   int _generation = 0;
   Object? _lastKey;
+
+  Map<Object, _BgmCachedComments> get _cache =>
+      _bgmCommentCaches[widget.controller] ??= <Object, _BgmCachedComments>{};
+
+  _BgmEpisodeCommentsBundle? _readCache(Object key) {
+    final map = _cache;
+    final hit = map.remove(key);
+    if (hit == null) return null;
+    if (DateTime.now().difference(hit.fetchedAt) > _cacheTtl) return null;
+    map[key] = hit; // Refresh LRU recency.
+    return hit.bundle;
+  }
+
+  void _writeCache(Object key, _BgmEpisodeCommentsBundle bundle) {
+    final map = _cache;
+    map.remove(key);
+    map[key] = (bundle: bundle, fetchedAt: DateTime.now());
+    while (map.length > _maxCacheEntries) {
+      map.remove(map.keys.first);
+    }
+  }
 
   int? get _subjectId => widget.controller.bangumiSubjectFor(widget.slug);
 
@@ -321,12 +352,36 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
       });
       return;
     }
+    final cached = _readCache(next);
+    if (cached != null) {
+      _generation++;
+      setState(() {
+        _data = cached;
+        _error = null;
+        _loading = false;
+      });
+      return;
+    }
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool force = false}) async {
     final id = _subjectId;
     if (id == null) return;
+    final key = _requestKey();
+    if (!force) {
+      final cached = _readCache(key);
+      if (cached != null) {
+        if (mounted) {
+          setState(() {
+            _data = cached;
+            _error = null;
+            _loading = false;
+          });
+        }
+        return;
+      }
+    }
     final gen = ++_generation;
     setState(() {
       _loading = true;
@@ -361,8 +416,10 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
           ? const <BangumiPost>[]
           : await controller.bangumi.client.episodeComments(episode.id);
       if (!mounted || gen != _generation) return;
+      final bundle = (record: record, episode: episode, comments: comments);
+      _writeCache(key, bundle);
       setState(() {
-        _data = (record: record, episode: episode, comments: comments);
+        _data = bundle;
         _loading = false;
       });
     } catch (e) {
@@ -489,7 +546,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
             IconButton(
               tooltip: context.tr('刷新评论', 'Refresh comments'),
               visualDensity: VisualDensity.compact,
-              onPressed: _loading ? null : _load,
+              onPressed: _loading ? null : () => _load(force: true),
               icon: const Icon(Icons.refresh_rounded, size: 19),
             ),
           ],
@@ -513,7 +570,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
           const SizedBox(height: 8),
         ],
         if (_error != null)
-          BgmMessage(bgmError(context, _error), retry: _load)
+          BgmMessage(bgmError(context, _error), retry: () => _load(force: true))
         else if (_loading && data == null)
           const BgmDiscussionSkeleton()
         else if (episode == null && data != null)

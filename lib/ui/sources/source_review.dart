@@ -19,6 +19,8 @@ class _SourceReviewState extends State<_SourceReview> {
   final _filterController = TextEditingController();
   String _filter = '';
 
+  bool _usedMirrorFallback = false;
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +34,21 @@ class _SourceReviewState extends State<_SourceReview> {
     super.dispose();
   }
 
+  static List<String> _autoMirrorsFor(String input) => switch (input) {
+    kazumiDirectory => const [
+      kazumiDirectory,
+      kazumiCdnDirectory,
+      kazumiFastlyDirectory,
+    ],
+    kazumiCdnDirectory => const [kazumiCdnDirectory, kazumiFastlyDirectory],
+    _ => [input],
+  };
+
+  static bool _isNetworkFailure(Object error) =>
+      error is SourceFailure &&
+      (error.issue == SourceIssue.network ||
+          error.issue == SourceIssue.timeout);
+
   Future<void> _load() async {
     _request?.cancel();
     final token = _request = CancelToken();
@@ -42,23 +59,48 @@ class _SourceReviewState extends State<_SourceReview> {
       _loaded = _total = 0;
       _selected.clear();
       _filter = '';
+      _usedMirrorFallback = false;
     });
-    try {
-      final result = await widget.library.preview(
-        _input,
-        cancelToken: token,
-        progress: (n, total) {
-          if (!mounted || token.isCancelled) return;
+    final candidates = _autoMirrorsFor(_input);
+    Object? lastError;
+    for (var i = 0; i < candidates.length; i++) {
+      if (!mounted || token.isCancelled) return;
+      final url = candidates[i];
+      try {
+        final result = await widget.library.preview(
+          url,
+          cancelToken: token,
+          progress: (n, total) {
+            if (!mounted || token.isCancelled) return;
+            setState(() {
+              _loaded = n;
+              _total = total;
+            });
+          },
+        );
+        if (mounted && !token.isCancelled) {
           setState(() {
-            _loaded = n;
-            _total = total;
+            _input = url;
+            _usedMirrorFallback = i > 0;
+            _result = result;
           });
-        },
-      );
-      if (mounted && !token.isCancelled) setState(() => _result = result);
-    } catch (error) {
-      if (mounted && !token.isCancelled) setState(() => _failure = error);
+        }
+        return;
+      } catch (error) {
+        lastError = error;
+        final canFallback =
+            i + 1 < candidates.length &&
+            !token.isCancelled &&
+            _isNetworkFailure(error);
+        if (!canFallback) break;
+        if (mounted) {
+          setState(() {
+            _loaded = _total = 0;
+          });
+        }
+      }
     }
+    if (mounted && !token.isCancelled) setState(() => _failure = lastError);
   }
 
   Future<void> _apply() async {
@@ -224,11 +266,16 @@ class _SourceReviewState extends State<_SourceReview> {
                   PrismGroupedCard(
                     children: [
                       PrismListRow(
-                        leading: const PrismGlyphBadge(
-                          icon: Icons.public_rounded,
-                        ),
+                        leading: _usedMirrorFallback
+                            ? const KazumiGlyphBadge(cdn: true)
+                            : const PrismGlyphBadge(icon: Icons.public_rounded),
                         title: origin.host,
-                        subtitle: origin.path,
+                        subtitle: _usedMirrorFallback
+                            ? context.tr(
+                                'GitHub 直连超时，已自动切换至国内镜像 · ${origin.path}',
+                                'Switched to CDN mirror automatically · ${origin.path}',
+                              )
+                            : origin.path,
                       ),
                     ],
                   ),

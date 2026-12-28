@@ -532,6 +532,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         session: _session,
         origin: widget.aniListOrigin,
       ),
+      index: widget.controller.catalog.index,
     );
     if (!mounted || !changed) return;
     setState(() {});

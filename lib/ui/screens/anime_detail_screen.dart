@@ -124,6 +124,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       final media = await widget.controller.aniListSession.refreshFrom(
         query.fetch(
           widget.controller.anilist,
+          index: widget.controller.catalog.index,
           token: token.isNotEmpty ? token : null,
           rich: true,
           isCurrent: current,

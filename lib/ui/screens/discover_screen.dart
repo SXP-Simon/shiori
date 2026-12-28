@@ -100,6 +100,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   final _results = <AnimeCardItem>[];
   final _seenInfoUrls = <String>{};
+  String? _bridgedFromQuery;
+  String? _bridgedToQuery;
 
   int get _activeFilterCount {
     var count = 0;
@@ -288,32 +290,91 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     }
 
     try {
+      if (restart) {
+        _bridgedFromQuery = null;
+        _bridgedToQuery = null;
+      }
       List<AnimeCardItem> fetched;
+      String? bridgedFrom;
+      String? bridgedTo;
+      final effectiveQuery =
+          !restart &&
+              _bridgedFromQuery == query &&
+              _bridgedToQuery != null &&
+              _bridgedToQuery!.isNotEmpty
+          ? _bridgedToQuery!
+          : query;
+
       if (activeRule != null && !activeRule.builtIn) {
-        if (query.isEmpty) {
+        if (effectiveQuery.isEmpty) {
           fetched = const <AnimeCardItem>[];
         } else {
           final ruleItems = await widget.controller.ruleEngine.search(
             activeRule,
-            query,
+            effectiveQuery,
           );
           fetched = ruleItems.map(_mapRuleResult).toList();
         }
-      } else if (query.isNotEmpty && !filter.hasActiveFilters) {
+      } else if (effectiveQuery.isNotEmpty && !filter.hasActiveFilters) {
         fetched = await widget.controller.client.search(
-          query,
+          effectiveQuery,
           page: targetPage,
         );
       } else {
         fetched = await widget.controller.client.browse(
-          filter.copyWith(query: query, page: targetPage),
+          filter.copyWith(query: effectiveQuery, page: targetPage),
         );
+      }
+
+      // CJK -> English local bridge: when searching the built-in English source
+      // with Chinese/Japanese keywords returns 0 hits on page 1, look up the
+      // local TitleIndex for an English title and retry transparently.
+      if (restart &&
+          fetched.isEmpty &&
+          query.isNotEmpty &&
+          (activeRule == null || activeRule.builtIn) &&
+          RegExp(r'[\u3040-\u30ff\u3400-\u9fff]').hasMatch(query)) {
+        final localRows = await widget.controller.catalog.index.searchRows(
+          query,
+          limit: 8,
+        );
+        if (!mounted || token != _requestToken || selection != _selection) {
+          return;
+        }
+        String translated = '';
+        for (final row in localRows) {
+          final candidate = row.bestEnglishTitle;
+          if (candidate.isNotEmpty) {
+            translated = candidate;
+            break;
+          }
+        }
+        if (translated.isNotEmpty &&
+            translated.toLowerCase() != query.toLowerCase()) {
+          final retried = !filter.hasActiveFilters
+              ? await widget.controller.client.search(translated, page: 1)
+              : await widget.controller.client.browse(
+                  filter.copyWith(query: translated, page: 1),
+                );
+          if (!mounted || token != _requestToken || selection != _selection) {
+            return;
+          }
+          if (retried.isNotEmpty) {
+            fetched = retried;
+            bridgedFrom = query;
+            bridgedTo = translated;
+          }
+        }
       }
 
       if (!mounted || token != _requestToken || selection != _selection) return;
 
       setState(() {
         if (restart) _clearResults();
+        if (bridgedTo != null) {
+          _bridgedFromQuery = bridgedFrom;
+          _bridgedToQuery = bridgedTo;
+        }
         _displayed = selection;
         final previousLength = _results.length;
         for (final item in fetched) {
@@ -637,6 +698,48 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     ),
                   ),
                 ),
+                if (_bridgedToQuery case final bridged?)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(headerPad, 4, headerPad, 4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.nouveau.scheme.secondaryContainer
+                            .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.translate_rounded,
+                            size: 15,
+                            color: context.nouveau.scheme.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              context.tr(
+                                '已通过本地番库匹配英文名：$bridged',
+                                'Matched English title locally: $bridged',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: context
+                                        .nouveau
+                                        .scheme
+                                        .onSecondaryContainer,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,

@@ -265,7 +265,10 @@ class _BgmBrowseState extends State<BgmBrowse> {
         zh: '高分神作 ≥8★',
         en: 'Top 8★+',
         icon: Icons.star_rounded,
-        filter: (year: null, month: null, tag: '', rating: 8, votes: 1000),
+        // Keep votes=0 so BangumiClient can still fall back to next.bgm.tv and
+        // use the local catalog cache in Mainland China; rank sort already
+        // filters out under-voted titles.
+        filter: (year: null, month: null, tag: '', rating: 8, votes: 0),
         sort: 'rank',
       ),
       (

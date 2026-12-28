@@ -425,8 +425,18 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     });
   }
 
+  static const _maxSeasonCache = 24;
+
   String _seasonKey(SchedulePeriod period, String sort) =>
       '${period.startDate}:${period.endDate}:$sort';
+
+  void _putSeasonCache(String key, _SeasonalSnapshot snap) {
+    _seasonCache.remove(key);
+    _seasonCache[key] = snap;
+    while (_seasonCache.length > _maxSeasonCache) {
+      _seasonCache.remove(_seasonCache.keys.first);
+    }
+  }
 
   Future<void> _loadSeason({bool forceRefresh = false}) async {
     final period = _period;
@@ -434,6 +444,8 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     final key = _seasonKey(period, sort);
     final req = ++_seasonRequest;
     if (!forceRefresh && _seasonCache.containsKey(key)) {
+      final hit = _seasonCache.remove(key)!;
+      _seasonCache[key] = hit;
       if (mounted) setState(() => _seasonLoading = false);
       return;
     }
@@ -444,6 +456,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     var offline = false;
     try {
       for (var page = 0; page < 3; page++) {
+        if (!mounted || req != _seasonRequest) return;
         final result = await app.bangumi.client.search(
           '',
           sort: apiSort,
@@ -451,6 +464,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
           offset: page * 20,
           limit: 20,
         );
+        if (!mounted || req != _seasonRequest) return;
         for (final item in result.items) {
           merged.putIfAbsent(item.id, () => item);
         }
@@ -460,11 +474,13 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
       offline = true;
     }
 
+    if (!mounted || req != _seasonRequest) return;
     if (merged.isEmpty) {
       final local = await data.index.byDateRange(
         period.startDate,
         period.endDate,
       );
+      if (!mounted || req != _seasonRequest) return;
       for (final item in local) {
         merged.putIfAbsent(item.id, () => item);
       }
@@ -481,7 +497,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
 
     if (!mounted || req != _seasonRequest) return;
     setState(() {
-      _seasonCache[key] = (items: list, offline: offline);
+      _putSeasonCache(key, (items: list, offline: offline));
       _seasonLoading = false;
     });
   }
@@ -559,71 +575,84 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
       final now = widget.today ?? bangumiDay(DateTime.now()).date;
       final x = bgmInset(context);
       final zh = context.isChinese;
+      final isRecent = _mode == _BgmCalendarMode.recent;
 
-      // Recent ±7 days view data (Animeko-style 15-day coverage).
-      final dates = _window == _BgmDayWindow.past7
-          ? List<DateTime>.generate(
-              7,
-              (i) => now.subtract(Duration(days: 7 - i)),
-            )
-          : List<DateTime>.generate(8, (i) => now.add(Duration(days: i)));
-      // A chosen date stays selected while it belongs to the active window.
-      // When it passes, fall back to Today (index 0 in next7) or Yesterday.
-      final defaultIdx = _window == _BgmDayWindow.past7 ? 6 : 0;
-      final foundIdx = selectedDate == null
-          ? -1
-          : dates.indexWhere((v) => v == selectedDate);
-      final selected = foundIdx >= 0 ? foundIdx : defaultIdx;
-      final activeDate = dates[selected];
-      final day = activeDate.weekday;
-      final isTodaySelected = _window == _BgmDayWindow.next7 && selected == 0;
-
-      final items = (data.calendar[day] ?? const <BangumiSubject>[]).where((s) {
-        final status = app.bangumi.entry(s.id)?.status;
-        return !following ||
-            status == BangumiStatus.watching ||
-            status == BangumiStatus.wish;
-      }).toList();
+      // Compute only the active tab's data to avoid wasted sorting/parsing.
+      var dates = const <DateTime>[];
+      var selected = 0;
+      var activeDate = now;
+      var isTodaySelected = true;
+      var items = const <BangumiSubject>[];
       final times = <int, DateTime>{};
-      if (_mode == _BgmCalendarMode.recent && byTime) {
-        for (final item in items) {
-          final time =
-              data.index.broadcastForDate(item.id, activeDate) ??
-              data.index.broadcast(
-                item.id,
-                day,
-                now.subtract(bangumiJstOffset),
-              );
-          if (time != null) times[item.id] = time;
+      if (isRecent) {
+        dates = _window == _BgmDayWindow.past7
+            ? List<DateTime>.generate(
+                7,
+                (i) => now.subtract(Duration(days: 7 - i)),
+              )
+            : List<DateTime>.generate(8, (i) => now.add(Duration(days: i)));
+        // A chosen date stays selected while it belongs to the active window.
+        // When it passes, fall back to Today (index 0 in next7) or Yesterday.
+        final defaultIdx = _window == _BgmDayWindow.past7 ? 6 : 0;
+        final foundIdx = selectedDate == null
+            ? -1
+            : dates.indexWhere((v) => v == selectedDate);
+        selected = foundIdx >= 0 ? foundIdx : defaultIdx;
+        activeDate = dates[selected];
+        final day = activeDate.weekday;
+        isTodaySelected = _window == _BgmDayWindow.next7 && selected == 0;
+
+        items = (data.calendar[day] ?? const <BangumiSubject>[]).where((s) {
+          final status = app.bangumi.entry(s.id)?.status;
+          return !following ||
+              status == BangumiStatus.watching ||
+              status == BangumiStatus.wish;
+        }).toList();
+        if (byTime) {
+          for (final item in items) {
+            final time =
+                data.index.broadcastForDate(item.id, activeDate) ??
+                data.index.broadcast(
+                  item.id,
+                  day,
+                  now.subtract(bangumiJstOffset),
+                );
+            if (time != null) times[item.id] = time;
+          }
+          items.sort((a, b) {
+            final ta = times[a.id], tb = times[b.id];
+            if (ta == null && tb == null) return a.id.compareTo(b.id);
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return ta.compareTo(tb);
+          });
         }
-        items.sort((a, b) {
-          final ta = times[a.id], tb = times[b.id];
-          if (ta == null && tb == null) return a.id.compareTo(b.id);
-          if (ta == null) return 1;
-          if (tb == null) return -1;
-          return ta.compareTo(tb);
-        });
       }
 
       // Seasonal / custom period data (Kazumi-style).
-      final seasonSnap = _seasonCache[_seasonKey(_period, _seasonSort)];
-      final rawSeasonal = seasonSnap?.items ?? const <BangumiSubject>[];
-      final filteredByFollow = rawSeasonal.where((s) {
-        final status = app.bangumi.entry(s.id)?.status;
-        return !following ||
-            status == BangumiStatus.watching ||
-            status == BangumiStatus.wish;
-      }).toList();
+      _SeasonalSnapshot? seasonSnap;
+      var filteredByFollow = const <BangumiSubject>[];
       final weekdayCounts = <int, int>{};
-      for (final s in filteredByFollow) {
-        final wd = _weekdayOf(s.date);
-        if (wd != null) weekdayCounts[wd] = (weekdayCounts[wd] ?? 0) + 1;
+      var seasonItems = const <BangumiSubject>[];
+      if (!isRecent) {
+        seasonSnap = _seasonCache[_seasonKey(_period, _seasonSort)];
+        final rawSeasonal = seasonSnap?.items ?? const <BangumiSubject>[];
+        filteredByFollow = rawSeasonal.where((s) {
+          final status = app.bangumi.entry(s.id)?.status;
+          return !following ||
+              status == BangumiStatus.watching ||
+              status == BangumiStatus.wish;
+        }).toList();
+        for (final s in filteredByFollow) {
+          final wd = _weekdayOf(s.date);
+          if (wd != null) weekdayCounts[wd] = (weekdayCounts[wd] ?? 0) + 1;
+        }
+        seasonItems = _seasonWeekday == 0
+            ? filteredByFollow
+            : filteredByFollow
+                  .where((s) => _weekdayOf(s.date) == _seasonWeekday)
+                  .toList();
       }
-      final seasonItems = _seasonWeekday == 0
-          ? filteredByFollow
-          : filteredByFollow
-                .where((s) => _weekdayOf(s.date) == _seasonWeekday)
-                .toList();
 
       return RefreshIndicator(
         onRefresh: _mode == _BgmCalendarMode.recent

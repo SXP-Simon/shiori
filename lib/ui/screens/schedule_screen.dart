@@ -36,6 +36,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   int _selectedDayIndex = 1; // Index 1 in next7 = Today (Index 0 = Yesterday)
   bool _useLocalClock = false;
 
+  static const _maxDailyCache = 32;
+  static const _maxSeasonCache = 24;
+
   final Map<String, List<ScheduleEntry>> _cache =
       <String, List<ScheduleEntry>>{};
   bool _loading = false;
@@ -45,11 +48,31 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   // Kazumi-style seasonal browser state.
   late SchedulePeriod _period;
   String _seasonSort = 'POPULARITY_DESC';
-  final Map<String, List<AniListMediaInfo>> _seasonCache =
-      <String, List<AniListMediaInfo>>{};
+  final Map<String, ({List<AniListMediaInfo> items, bool offline})>
+  _seasonCache = <String, ({List<AniListMediaInfo> items, bool offline})>{};
   bool _seasonLoading = false;
   bool _seasonError = false;
   int _seasonRequest = 0;
+
+  void _putDailyCache(String key, List<ScheduleEntry> entries) {
+    _cache.remove(key);
+    _cache[key] = entries;
+    while (_cache.length > _maxDailyCache) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
+
+  void _putSeasonCache(
+    String key,
+    List<AniListMediaInfo> items, {
+    bool offline = false,
+  }) {
+    _seasonCache.remove(key);
+    _seasonCache[key] = (items: items, offline: offline);
+    while (_seasonCache.length > _maxSeasonCache) {
+      _seasonCache.remove(_seasonCache.keys.first);
+    }
+  }
 
   @override
   void initState() {
@@ -110,6 +133,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final key = _dateKey(date);
     final request = ++_request;
     if (!forceRefresh && _cache.containsKey(key)) {
+      final hit = _cache.remove(key)!;
+      _cache[key] = hit;
       if (mounted) {
         setState(() {
           _loading = false;
@@ -130,7 +155,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       final entries = await widget.controller.client.fetchSchedule(date);
       if (!mounted || request != _request) return;
       setState(() {
-        _cache[key] = entries;
+        _putDailyCache(key, entries);
         _loading = false;
         _hasError = false;
       });
@@ -152,6 +177,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final key = _seasonCacheKey(period, _seasonSort);
     final request = ++_seasonRequest;
     if (!forceRefresh && _seasonCache.containsKey(key)) {
+      final hit = _seasonCache.remove(key)!;
+      _seasonCache[key] = hit;
       if (mounted) {
         setState(() {
           _seasonLoading = false;
@@ -176,15 +203,52 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       );
       if (!mounted || request != _seasonRequest) return;
       setState(() {
-        _seasonCache[key] = items;
+        _putSeasonCache(key, items);
         _seasonLoading = false;
         _seasonError = false;
       });
     } catch (_) {
+      // Fall back to the bundled offline TitleIndex so AniList 429 rate-limits
+      // or transient network outages still show seasonal anime.
+      final localRows = await widget.controller.catalog.index.byDateRangeRows(
+        period.startDate,
+        period.endDate,
+        limit: 60,
+      );
       if (!mounted || request != _seasonRequest) return;
+      final fallback = <AniListMediaInfo>[];
+      final seenIds = <int>{};
+      for (final row in localRows) {
+        final alId = row.aniList;
+        if (alId == null || alId <= 0 || !seenIds.add(alId)) continue;
+        final en = row.bestEnglishTitle;
+        fallback.add(
+          AniListMediaInfo(
+            id: alId,
+            idMal: row.mal,
+            siteUrl: 'https://anilist.co/anime/$alId',
+            englishTitle: en,
+            romajiTitle: en.isNotEmpty ? en : row.nameNative,
+            preferredTitle: en.isNotEmpty
+                ? en
+                : (row.nameNative.isNotEmpty ? row.nameNative : row.nameCn),
+            nativeTitle: row.nameNative.isNotEmpty
+                ? row.nameNative
+                : row.nameCn,
+            format: row.format,
+            season: season.aniListName,
+            seasonYear: row.year ?? period.startYear,
+          ),
+        );
+      }
       setState(() {
+        if (fallback.isNotEmpty) {
+          _putSeasonCache(key, fallback, offline: true);
+          _seasonError = false;
+        } else {
+          _seasonError = true;
+        }
         _seasonLoading = false;
-        _seasonError = true;
       });
     }
   }
@@ -305,7 +369,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     final isTodaySelected = selectedDate == _jstToday;
 
     final seasonKey = _seasonCacheKey(_period, _seasonSort);
-    final seasonItems = _seasonCache[seasonKey] ?? const <AniListMediaInfo>[];
+    final seasonSnap = _seasonCache[seasonKey];
+    final seasonItems = seasonSnap?.items ?? const <AniListMediaInfo>[];
+    final seasonOffline = seasonSnap?.offline == true;
 
     return ListenableBuilder(
       listenable: widget.controller,
@@ -537,8 +603,23 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                             ),
                           ),
                         _timeline(entries, activeIndex, lang),
-                      ] else
+                      ] else ...[
+                        if (seasonOffline)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: PrismListRow(
+                                title: context.tr(
+                                  'AniList 暂时不可用，已切换本地离线番库排期',
+                                  'AniList unavailable — showing offline catalog schedule',
+                                ),
+                                trailing: const Icon(Icons.refresh_rounded),
+                                onTap: () => _loadSeason(forceRefresh: true),
+                              ),
+                            ),
+                          ),
                         _seasonGrid(seasonItems, bounds.maxWidth),
+                      ],
                     ],
                   ),
                 ),

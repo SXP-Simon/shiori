@@ -73,7 +73,7 @@ class TitleIndex {
     return result;
   }
 
-  Future<List<BangumiSubject>> search(
+  Future<List<TitleRow>> searchRows(
     String text, {
     int? year,
     int limit = 50,
@@ -83,7 +83,7 @@ class TitleIndex {
       return const [];
     }
     final rows = _ready ?? await _rows;
-    final matches = <BangumiSubject>[], partial = <BangumiSubject>[];
+    final matches = <TitleRow>[], partial = <TitleRow>[];
     final whole = '\t$normalized\t';
     for (var i = rows.normalized.length - 1; i >= 0; i--) {
       final title = rows.normalized[i];
@@ -92,9 +92,8 @@ class TitleIndex {
       if (!exact && partial.length >= limit) continue;
       final record = rows.at(i);
       if (record == null) continue;
-      final subject = record.subject;
-      if (year != null && subject.year != year) continue;
-      (exact ? matches : partial).add(subject);
+      if (year != null && record.year != year) continue;
+      (exact ? matches : partial).add(record);
       if (matches.length >= limit ||
           normalized.isEmpty && partial.length >= limit) {
         break;
@@ -102,6 +101,15 @@ class TitleIndex {
     }
     return [...matches, ...partial.take(limit - matches.length)];
   }
+
+  Future<List<BangumiSubject>> search(
+    String text, {
+    int? year,
+    int limit = 50,
+  }) async =>
+      (await searchRows(text, year: year, limit: limit))
+          .map((row) => row.subject)
+          .toList();
 
   /// The server's weekday is authoritative. When the bundled schedule
   /// disagrees with it, the calendar must not display a precise time.
@@ -141,8 +149,9 @@ class TitleIndex {
   }
 
   /// Offline seasonal / custom-date-range query backed by the bundled
-  /// bangumi-data premiere dates (`YYYY-MM-DD`, inclusive).
-  Future<List<BangumiSubject>> byDateRange(
+  /// bangumi-data premiere dates (`YYYY-MM-DD`, inclusive), returning full
+  /// cross-referenced [TitleRow] records (including `aniList` and `mal` IDs).
+  Future<List<TitleRow>> byDateRangeRows(
     String startIso,
     String endIso, {
     int limit = 160,
@@ -152,7 +161,7 @@ class TitleIndex {
     final startKey = startIso.replaceAll('-', '');
     final endKey = endIso.replaceAll('-', '');
     if (startKey.length != 8 || endKey.length != 8) return const [];
-    final results = <BangumiSubject>[];
+    final results = <TitleRow>[];
     for (var i = rows.normalized.length - 1; i >= 0; i--) {
       final rawDate = rows._columns[3][i];
       if (rawDate.length != 8) continue;
@@ -161,11 +170,22 @@ class TitleIndex {
       }
       final record = rows.at(i);
       if (record == null) continue;
-      results.add(record.subject);
+      results.add(record);
       if (results.length >= limit) break;
     }
     return results;
   }
+
+  /// Offline seasonal / custom-date-range query backed by the bundled
+  /// bangumi-data premiere dates (`YYYY-MM-DD`, inclusive).
+  Future<List<BangumiSubject>> byDateRange(
+    String startIso,
+    String endIso, {
+    int limit = 160,
+  }) async =>
+      (await byDateRangeRows(startIso, endIso, limit: limit))
+          .map((row) => row.subject)
+          .toList();
 
   /// Fallback only. No inferred episode count or "just released" badges.
   Future<Map<int, List<BangumiSubject>>> week(DateTime date) async {
@@ -282,6 +302,32 @@ class TitleRow {
   int? get mal => int.tryParse(_fields[2]);
   int? get start => int.tryParse(_fields[5]);
   int? get end => int.tryParse(_fields[6]);
+  String get format => _fields[4].toUpperCase();
+  String get nameCn => _fields[8];
+  String get nameNative => _fields[9];
+  String get nameEnglish => _fields[10];
+  int? get year =>
+      _fields[3].length >= 4 ? int.tryParse(_fields[3].substring(0, 4)) : null;
+  String get dateIso => _fields[3].length == 8
+      ? '${_fields[3].substring(0, 4)}-${_fields[3].substring(4, 6)}-${_fields[3].substring(6)}'
+      : '';
+
+  /// Best Latin-script title available for English-source queries (prefers
+  /// explicit English title, falling back to Latin-script native/title text).
+  String get bestEnglishTitle {
+    if (nameEnglish.trim().isNotEmpty) return nameEnglish.trim();
+    final hasLatin = RegExp(r'[A-Za-z]{2,}');
+    final hasCjk = RegExp(r'[\u3040-\u30ff\u3400-\u9fff]');
+    for (final candidate in [nameNative, nameCn]) {
+      final trimmed = candidate.trim();
+      if (trimmed.isNotEmpty &&
+          hasLatin.hasMatch(trimmed) &&
+          !hasCjk.hasMatch(trimmed)) {
+        return trimmed;
+      }
+    }
+    return '';
+  }
 
   /// Return an instant within the seven JST calendar days starting today.
   /// An open-ended rule expires after a season, rather than repeating forever.

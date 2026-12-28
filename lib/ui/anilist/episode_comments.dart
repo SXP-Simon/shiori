@@ -46,8 +46,18 @@ typedef _AniListEpisodeBundle = ({
   bool hasMoreComments,
 });
 
+typedef _AniListCachedBundle = ({
+  _AniListEpisodeBundle bundle,
+  DateTime fetchedAt,
+});
+
+final _aniListCommentCaches = Expando<Map<Object, _AniListCachedBundle>>();
+
 class _AniListInlineEpisodeCommentsState
     extends State<AniListInlineEpisodeComments> {
+  static const _maxCacheEntries = 16;
+  static const _cacheTtl = Duration(minutes: 5);
+
   _AniListEpisodeBundle? _bundle;
   Object? _error;
   bool _loading = false;
@@ -59,6 +69,27 @@ class _AniListInlineEpisodeCommentsState
   final _changes = <AniListLikeKey, String?>{};
 
   AppController get controller => widget.controller;
+
+  Map<Object, _AniListCachedBundle> get _cache =>
+      _aniListCommentCaches[controller] ??= <Object, _AniListCachedBundle>{};
+
+  _AniListEpisodeBundle? _readCache(Object key) {
+    final map = _cache;
+    final hit = map.remove(key);
+    if (hit == null) return null;
+    if (DateTime.now().difference(hit.fetchedAt) > _cacheTtl) return null;
+    map[key] = hit;
+    return hit.bundle;
+  }
+
+  void _writeCache(Object key, _AniListEpisodeBundle bundle) {
+    final map = _cache;
+    map.remove(key);
+    map[key] = (bundle: bundle, fetchedAt: DateTime.now());
+    while (map.length > _maxCacheEntries) {
+      map.remove(map.keys.first);
+    }
+  }
 
   Object _requestKey() => (
     controller.aniListSession.epoch,
@@ -112,12 +143,36 @@ class _AniListInlineEpisodeCommentsState
       });
       return;
     }
+    final cached = _readCache(next);
+    if (cached != null) {
+      _generation++;
+      setState(() {
+        _bundle = cached;
+        _error = null;
+        _loading = false;
+      });
+      return;
+    }
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool force = false}) async {
     final media = widget.media;
     if (media == null) return;
+    final key = _requestKey();
+    if (!force) {
+      final cached = _readCache(key);
+      if (cached != null) {
+        if (mounted) {
+          setState(() {
+            _bundle = cached;
+            _error = null;
+            _loading = false;
+          });
+        }
+        return;
+      }
+    }
     final gen = ++_generation;
     setState(() {
       _loading = true;
@@ -177,13 +232,15 @@ class _AniListInlineEpisodeCommentsState
       }
 
       if (!mounted || gen != _generation) return;
+      final bundle = (
+        threads: threads,
+        matchedThread: matched,
+        comments: comments,
+        hasMoreComments: hasMore,
+      );
+      _writeCache(key, bundle);
       setState(() {
-        _bundle = (
-          threads: threads,
-          matchedThread: matched,
-          comments: comments,
-          hasMoreComments: hasMore,
-        );
+        _bundle = bundle;
         _loading = false;
       });
     } catch (e) {
@@ -482,7 +539,7 @@ class _AniListInlineEpisodeCommentsState
             IconButton(
               tooltip: context.tr('刷新评论', 'Refresh comments'),
               visualDensity: VisualDensity.compact,
-              onPressed: _loading ? null : _load,
+              onPressed: _loading ? null : () => _load(force: true),
               icon: const Icon(Icons.refresh_rounded, size: 19),
             ),
           ],
