@@ -6,13 +6,19 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/library.dart';
+import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/settings_subpages.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori/ui/widgets/anilist_icon.dart';
+import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/download_library.dart';
 
 class ShelfScreen extends StatefulWidget {
@@ -141,7 +147,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 final inset = NouveauPosterLayout.inset(constraints.maxWidth);
                 final compact = constraints.maxWidth < 520;
                 return Padding(
-                  padding: EdgeInsets.fromLTRB(inset, topInset + 18, inset, 12),
+                  padding: EdgeInsets.fromLTRB(inset, topInset + 10, inset, 8),
                   child: PrismSectionHeader(
                     title: context.tr('书签匣', 'Library'),
                     large: true,
@@ -198,48 +204,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
   }
 
   Widget _buildBookmarksPane(BuildContext context) {
-    final bookmarks = widget.controller.bookmarks;
-    final lang = widget.controller.titleLanguage;
-
-    if (bookmarks.isEmpty) {
-      return NouveauCrestEmptyState(
-        title: context.tr('暂无追番收藏', 'No bookmarks yet'),
-        subtitle: context.tr(
-          '在番剧详情页点击书签按钮即可加入',
-          'Tap the bookmark on a show’s page to save it here.',
-        ),
-        bottomPadding: 112,
-        actionIcon: Icons.explore_rounded,
-        actionLabel: widget.onGoDiscover != null
-            ? context.tr('去探索', 'Explore')
-            : null,
-        onAction: widget.onGoDiscover,
+    final app = widget.controller;
+    if (app.useBangumi) {
+      return BangumiShelfPane(
+        controller: app,
+        onGoDiscover: widget.onGoDiscover,
+        onOpenLegacyCard: _openDetail,
       );
     }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
-        return GridView.builder(
-          key: const PageStorageKey('shelf.saved'),
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(layout.padding, 6, layout.padding, 112),
-          itemCount: bookmarks.length,
-          gridDelegate: layout.grid,
-          itemBuilder: (context, index) {
-            final item = bookmarks[index];
-            return NouveauPosterCard(
-              title: item.titleFor(lang),
-              posterUrl: item.posterUrl,
-              fallbackUrl: item.backdropUrl,
-              subCount: item.subCount,
-              dubCount: item.dubCount,
-              badgeFallback: item.latestEp,
-              onTap: () => _openDetail(item),
-            );
-          },
-        );
-      },
+    return _AniListShelfPane(
+      controller: app,
+      onGoDiscover: widget.onGoDiscover,
+      onOpenDetail: _openDetail,
     );
   }
 
@@ -1250,5 +1226,208 @@ class _HistoryRecordCard extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _AniListShelfPane extends StatefulWidget {
+  const _AniListShelfPane({
+    required this.controller,
+    this.onGoDiscover,
+    required this.onOpenDetail,
+  });
+
+  final AppController controller;
+  final VoidCallback? onGoDiscover;
+  final ValueChanged<AnimeCardItem> onOpenDetail;
+
+  @override
+  State<_AniListShelfPane> createState() => _AniListShelfPaneState();
+}
+
+class _AniListShelfPaneState extends State<_AniListShelfPane> {
+  bool _showLocal = false;
+
+  AppController get app => widget.controller;
+
+  Widget _buildConnectBanner(BuildContext context, double inset) {
+    final theme = Theme.of(context);
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 6, inset, 10),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: palette.hairline, width: 0.9),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('shelf-connect-anilist'),
+          onTap: () => showAniListConnectSheet(context, app),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                const AniListGlyphBadge(size: 32),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr('同步 AniList 追番列表', 'Sync your AniList'),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        context.tr(
+                          '登录后自动复用在看 / 想看 / 看过 / 搁置 / 抛弃列表',
+                          'Manage Watching, Planning, Completed, Paused & Dropped directly.',
+                        ),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  context.tr('连接', 'Connect'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocalGrid(
+    BuildContext context,
+    List<AnimeCardItem> bookmarks, {
+    bool showConnectBanner = false,
+  }) {
+    final lang = app.titleLanguage;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
+        return CustomScrollView(
+          key: const PageStorageKey('shelf.saved'),
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            if (showConnectBanner)
+              SliverToBoxAdapter(
+                child: _buildConnectBanner(context, layout.padding),
+              ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                layout.padding,
+                6,
+                layout.padding,
+                112,
+              ),
+              sliver: SliverGrid(
+                gridDelegate: layout.grid,
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final item = bookmarks[index];
+                  return NouveauPosterCard(
+                    title: item.titleFor(lang),
+                    posterUrl: item.posterUrl,
+                    fallbackUrl: item.backdropUrl,
+                    subCount: item.subCount,
+                    dubCount: item.dubCount,
+                    badgeFallback: item.latestEp,
+                    onTap: () => widget.onOpenDetail(item),
+                  );
+                }, childCount: bookmarks.length),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bookmarks = app.bookmarks;
+    final viewer = app.anilistUser;
+    final authenticated = app.isAniListAuthenticated && viewer != null;
+
+    if (authenticated) {
+      if (bookmarks.isEmpty) {
+        return AniListLibrary(
+          key: ValueKey('shelf.anilist.${viewer.id}'),
+          controller: app,
+          userId: viewer.id,
+          initialStatus: AniListMediaStatus.current,
+          bottom: 112,
+        );
+      }
+      final x = bgmInset(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BgmUnderlineTabs<bool>(
+            padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
+            options: {
+              false: context.tr('AniList 追番', 'AniList'),
+              true: '${context.tr('本机书签', 'Local')} ${bookmarks.length}',
+            },
+            selected: _showLocal,
+            onSelect: (v) => setState(() => _showLocal = v),
+          ),
+          Expanded(
+            child: _showLocal
+                ? _buildLocalGrid(context, bookmarks)
+                : AniListLibrary(
+                    key: ValueKey('shelf.anilist.${viewer.id}'),
+                    controller: app,
+                    userId: viewer.id,
+                    initialStatus: AniListMediaStatus.current,
+                    bottom: 112,
+                  ),
+          ),
+        ],
+      );
+    }
+
+    if (bookmarks.isEmpty) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final inset = NouveauPosterLayout.inset(constraints.maxWidth);
+          return ListView(
+            key: const PageStorageKey('shelf.saved.empty'),
+            padding: const EdgeInsets.only(bottom: 112),
+            children: [
+              _buildConnectBanner(context, inset),
+              NouveauCrestEmptyState(
+                title: context.tr('暂无追番收藏', 'No anime tracked yet'),
+                subtitle: context.tr(
+                  '连接 AniList 即可直接同步追番列表，或在番剧页加入本机书签',
+                  'Connect AniList to sync your list, or bookmark a show locally.',
+                ),
+                bottomPadding: 24,
+                actionIcon: Icons.explore_rounded,
+                actionLabel: widget.onGoDiscover != null
+                    ? context.tr('去探索', 'Explore')
+                    : null,
+                onAction: widget.onGoDiscover,
+              ),
+            ],
+          );
+        },
+      );
+    }
+    return _buildLocalGrid(context, bookmarks, showConnectBanner: true);
   }
 }

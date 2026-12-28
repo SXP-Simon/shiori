@@ -18,6 +18,7 @@ import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/hub.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
+import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
@@ -388,7 +389,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   isBookmarked: app.isBookmarked(slug),
                   onToggleBookmark: s == null
                       ? null
-                      : () => app.toggleBookmark(s.toCard()),
+                      : () => toggleBangumiBookmark(app, s),
                   bookmarkTooltip: context.tr(
                     '加入 Shiori 书签',
                     'Bookmark in Shiori',

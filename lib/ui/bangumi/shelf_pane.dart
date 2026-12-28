@@ -1,0 +1,595 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/bangumi/account.dart';
+import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/navigation.dart';
+import 'package:shiori/ui/bangumi/tracking.dart';
+import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori/ui/widgets/ecosystem_icons.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+const _localTab = -1;
+
+/// Toggles the local bookmark for [subject] and, when adding an anime not yet
+/// in [AppController.bangumi], automatically adds it to Bangumi's "想看" (wish)
+/// collection so quick-bookmarking stays unified with Bangumi tracking.
+Future<void> toggleBangumiBookmark(
+  AppController app,
+  BangumiSubject subject,
+) async {
+  final adding = !app.isBookmarked(subject.slug);
+  await app.toggleBookmark(subject.toCard());
+  if (adding && subject.type == 2 && app.bangumi.entry(subject.id) == null) {
+    await app.bangumi.save(
+      BangumiEntry(
+        subject: subject,
+        status: BangumiStatus.wish,
+        updatedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      ),
+    );
+  }
+}
+
+/// Animeko-style Bangumi tracking shelf for `书签匣 -> 我的追番`.
+///
+/// Directly backed by [BangumiSession] (both cloud-synced when signed in and
+/// local on-device when signed out) with `想看 / 在看 / 搁置 / 看过 / 抛弃`
+/// status tabs and actionable continue-watching cards.
+class BangumiShelfPane extends StatefulWidget {
+  const BangumiShelfPane({
+    super.key,
+    required this.controller,
+    this.onGoDiscover,
+    this.onOpenLegacyCard,
+  });
+
+  final AppController controller;
+  final VoidCallback? onGoDiscover;
+  final ValueChanged<AnimeCardItem>? onOpenLegacyCard;
+
+  @override
+  State<BangumiShelfPane> createState() => _BangumiShelfPaneState();
+}
+
+class _BangumiShelfPaneState extends State<BangumiShelfPane> {
+  static const _statusOrder = <BangumiStatus>[
+    BangumiStatus.wish,
+    BangumiStatus.watching,
+    BangumiStatus.onHold,
+    BangumiStatus.completed,
+    BangumiStatus.dropped,
+  ];
+
+  int _selectedTab = BangumiStatus.watching.code;
+  bool _userPickedTab = false;
+
+  AppController get app => widget.controller;
+  BangumiSession get session => app.bangumi;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          session.authenticated &&
+          !session.loadedFor(2) &&
+          session.autoSync &&
+          !session.syncing) {
+        unawaited(_load());
+      }
+    });
+  }
+
+  Future<void> _load({bool next = false}) async {
+    if (!session.authenticated || session.syncing) return;
+    await bgmAction(
+      context,
+      () => next ? session.loadMore(type: 2) : session.loadCollection(2),
+    );
+  }
+
+  List<AnimeCardItem> _legacyBookmarks(List<BangumiEntry> bgmEntries) {
+    final trackedSlugs = {for (final e in bgmEntries) e.subject.slug};
+    return [
+      for (final item in app.bookmarks)
+        if (!trackedSlugs.contains(item.slug)) item,
+    ];
+  }
+
+  int _effectiveTab(
+    Map<BangumiStatus, List<BangumiEntry>> grouped,
+    List<AnimeCardItem> legacy,
+  ) {
+    if (_selectedTab == _localTab && legacy.isEmpty) {
+      return BangumiStatus.watching.code;
+    }
+    if (_userPickedTab) return _selectedTab;
+    // Prefer Watching by default (Animeko-style); if empty, fall back to the
+    // first non-empty Bangumi status so signed-in users never land on an empty tab.
+    for (final s in const [
+      BangumiStatus.watching,
+      BangumiStatus.wish,
+      BangumiStatus.onHold,
+      BangumiStatus.completed,
+      BangumiStatus.dropped,
+    ]) {
+      if ((grouped[s] ?? const []).isNotEmpty) return s.code;
+    }
+    if (legacy.isNotEmpty) return _localTab;
+    return BangumiStatus.watching.code;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([app, session]),
+      builder: (context, _) {
+        final allEntries = session.entriesFor(2);
+        final grouped = <BangumiStatus, List<BangumiEntry>>{
+          for (final s in _statusOrder) s: <BangumiEntry>[],
+        };
+        for (final entry in allEntries) {
+          grouped[entry.status]?.add(entry);
+        }
+        final legacy = _legacyBookmarks(allEntries);
+        final activeTab = _effectiveTab(grouped, legacy);
+        final x = bgmInset(context);
+        final more = session.hasMoreFor(2);
+
+        final tabOptions = <int, String>{
+          for (final s in _statusOrder)
+            s.code:
+                '${bangumiStatusLabel(context, s, type: 2)} ${(grouped[s] ?? const []).length}',
+          if (legacy.isNotEmpty)
+            _localTab: '${context.tr('本机书签', 'Local')} ${legacy.length}',
+        };
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BgmUnderlineTabs<int>(
+              key: const ValueKey('bgm-shelf-status-tabs'),
+              padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
+              options: tabOptions,
+              selected: activeTab,
+              onSelect: (v) => setState(() {
+                _selectedTab = v;
+                _userPickedTab = true;
+              }),
+            ),
+            if (session.syncing) const LinearProgressIndicator(minHeight: 2),
+            Expanded(
+              child: activeTab == _localTab
+                  ? _buildLegacyGrid(context, legacy)
+                  : _buildStatusList(
+                      context,
+                      status:
+                          BangumiStatus.parse(activeTab) ??
+                          BangumiStatus.watching,
+                      entries:
+                          grouped[BangumiStatus.parse(activeTab)] ?? const [],
+                      inset: x,
+                      hasMore: more,
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildConnectBanner(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: palette.hairline, width: 0.9),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => showBangumiAccount(context, session),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                const BangumiIcon(size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    context.tr(
+                      '连接 Bangumi 同步云端追番（未登录也可本机记录）',
+                      'Connect Bangumi to sync your list across devices.',
+                    ),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  context.tr('连接', 'Connect'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusList(
+    BuildContext context, {
+    required BangumiStatus status,
+    required List<BangumiEntry> entries,
+    required double inset,
+    required bool hasMore,
+  }) {
+    final statusName = bangumiStatusLabel(context, status, type: 2);
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final twoColumns = bounds.maxWidth >= 720;
+          if (entries.isEmpty) {
+            return ListView(
+              key: PageStorageKey('shelf.bgm.${status.code}'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
+              children: [
+                if (session.viewer == null) _buildConnectBanner(context),
+                if (session.lastError != null && !session.syncing)
+                  BgmMessage(
+                    bgmError(context, session.lastError),
+                    retry: () => showBangumiAccount(context, session),
+                    action: context.tr('查看', 'Review'),
+                  ),
+                NouveauCrestEmptyState(
+                  title: context.tr(
+                    '「$statusName」暂无番剧',
+                    'No anime in $statusName',
+                  ),
+                  subtitle: session.viewer == null
+                      ? context.tr(
+                          '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
+                          'Save shows from any anime page, or connect Bangumi to sync.',
+                        )
+                      : context.tr(
+                          '在番剧页修改追番状态即可自动同步至 Bangumi',
+                          'Update a show’s status on its page to sync with Bangumi.',
+                        ),
+                  bottomPadding: 16,
+                  actionIcon: hasMore
+                      ? Icons.cloud_download_outlined
+                      : Icons.explore_rounded,
+                  actionLabel: hasMore
+                      ? (session.loadedFor(2)
+                            ? context.tr('载入更多云端收藏', 'Load more')
+                            : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
+                      : (widget.onGoDiscover != null
+                            ? context.tr('去探索', 'Explore')
+                            : null),
+                  onAction: hasMore
+                      ? () => _load(next: session.loadedFor(2))
+                      : widget.onGoDiscover,
+                ),
+              ],
+            );
+          }
+
+          return ListView(
+            key: PageStorageKey('shelf.bgm.${status.code}'),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
+            children: [
+              if (session.viewer == null) _buildConnectBanner(context),
+              if (session.lastError != null && !session.syncing)
+                BgmMessage(
+                  bgmError(context, session.lastError),
+                  retry: () => showBangumiAccount(context, session),
+                  action: context.tr('查看', 'Review'),
+                ),
+              if (twoColumns)
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final entry in entries)
+                      SizedBox(
+                        width: (bounds.maxWidth - inset * 2 - 12) / 2,
+                        child: _BangumiTrackingCard(app: app, entry: entry),
+                      ),
+                  ],
+                )
+              else
+                for (final (i, entry) in entries.indexed) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  _BangumiTrackingCard(app: app, entry: entry),
+                ],
+              if (hasMore) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    onPressed: session.syncing
+                        ? null
+                        : () => _load(next: session.loadedFor(2)),
+                    label: Text(
+                      session.loadedFor(2)
+                          ? context.tr('加载更多', 'Load more')
+                          : context.tr('载入云端收藏', 'Load from Bangumi'),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLegacyGrid(BuildContext context, List<AnimeCardItem> items) {
+    final lang = app.titleLanguage;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
+        return GridView.builder(
+          key: const PageStorageKey('shelf.saved.legacy'),
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(layout.padding, 10, layout.padding, 112),
+          itemCount: items.length,
+          gridDelegate: layout.grid,
+          itemBuilder: (context, index) {
+            final item = items[index];
+            return NouveauPosterCard(
+              title: item.titleFor(lang),
+              posterUrl: item.posterUrl,
+              fallbackUrl: item.backdropUrl,
+              subCount: item.subCount,
+              dubCount: item.dubCount,
+              badgeFallback: item.latestEp,
+              onTap: () {
+                final id = bangumiIdFromSlug(item.slug);
+                if (id != null) {
+                  openBgmSubject(
+                    context,
+                    app,
+                    BangumiSubject(
+                      id: id,
+                      name: item.jpTitle,
+                      nameCn: item.enTitle,
+                      coverUrl: item.posterUrl,
+                    ),
+                  );
+                } else {
+                  widget.onOpenLegacyCard?.call(item);
+                }
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _BangumiTrackingCard extends StatelessWidget {
+  const _BangumiTrackingCard({required this.app, required this.entry});
+
+  final AppController app;
+  final BangumiEntry entry;
+
+  String _formatEp(int ep) => ep < 10 ? '0$ep' : '$ep';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final subject = entry.subject;
+    final total = subject.episodeCount;
+    final progress = entry.progress;
+    final pending = app.bangumi.pending(subject.id);
+    final localResume = app.progressFor(bangumiSlug(subject.id));
+
+    final subtitleParts = <String>[
+      if (entry.status == BangumiStatus.completed)
+        context.tr('已看完', 'Completed')
+      else if (progress > 0)
+        context.tr(
+          '看过 ${_formatEp(progress)}',
+          'Watched ${_formatEp(progress)}',
+        )
+      else
+        bangumiStatusLabel(context, entry.status, type: subject.type),
+      if (total > 0)
+        context.tr('全 $total 话', '$total eps')
+      else if (subject.date.isNotEmpty)
+        subject.date,
+      if (entry.rate > 0) '★ ${entry.rate}',
+    ];
+
+    final nextEp = progress > 0
+        ? (total > 0 && progress >= total ? total : progress + 1)
+        : (localResume != null ? localResume.episodeNumber : 0);
+    final ctaLabel = nextEp > 0 && entry.status != BangumiStatus.completed
+        ? context.tr(
+            '继续观看 ${_formatEp(nextEp)}',
+            'Watch Ep ${_formatEp(nextEp)}',
+          )
+        : context.tr('开始观看', 'Watch');
+
+    void openPrimary() {
+      if (localResume != null &&
+          localResume.episodeWatchUrl.isNotEmpty &&
+          entry.status != BangumiStatus.completed) {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TheaterScreen(
+              controller: app,
+              watchUrl: localResume.episodeWatchUrl,
+              infoUrl: localResume.infoUrl,
+              initialProgress: localResume,
+              initialAudio: localResume.audio,
+            ),
+          ),
+        );
+        return;
+      }
+      openBgmSubject(context, app, subject);
+    }
+
+    return Material(
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: palette.hairline, width: 0.8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => openBgmSubject(context, app, subject),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: BgmFace(
+                  url: subject.coverUrl,
+                  size: 76,
+                  poster: true,
+                  name: bgmTitle(app, subject),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 108),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  bgmTitle(app, subject),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 30,
+                                  minHeight: 30,
+                                ),
+                                tooltip: context.tr(
+                                  '编辑追番状态',
+                                  'Edit tracking status',
+                                ),
+                                onPressed: () => showBangumiTracking(
+                                  context,
+                                  app.bangumi,
+                                  subject,
+                                ),
+                                icon: Icon(
+                                  pending
+                                      ? Icons.cloud_upload_outlined
+                                      : Icons.more_vert_rounded,
+                                  size: 19,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitleParts.join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (total > 0 &&
+                              progress > 0 &&
+                              entry.status != BangumiStatus.completed) ...[
+                            const SizedBox(height: 6),
+                            LinearProgressIndicator(
+                              value: (progress / total).clamp(0.0, 1.0),
+                              minHeight: 3,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                            ),
+                            onPressed: () =>
+                                openBgmSubject(context, app, subject),
+                            child: Text(context.tr('选集', 'Episodes')),
+                          ),
+                          FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                            ),
+                            onPressed: openPrimary,
+                            child: Text(ctaLabel),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

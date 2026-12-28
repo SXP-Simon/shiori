@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/bangumi/bangumi_tags.dart';
+import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -10,6 +11,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/front.dart';
+import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/shelf_screen.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
@@ -430,6 +432,157 @@ void main() {
         find.byKey(const ValueKey('first-launch-mode-dialog')),
         findsOneWidget,
       );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ConnectionSettings uses BangumiIcon instead of padlock on Bangumi connection header',
+    (t) async {
+      final app = AppController(titleIndex: TitleIndex(load: () async => ''));
+      addTearDown(app.dispose);
+      await t.runAsync(() => app.bootstrap(fetchRemote: false));
+
+      await t.pumpWidget(_mobileHost(ConnectionSettings(controller: app)));
+      await t.pumpAndSettle();
+
+      expect(find.text('Bangumi 连接'), findsOneWidget);
+      expect(find.byType(BangumiIcon), findsWidgets);
+      expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ShelfScreen Saved pane integrates Bangumi status tabs & Animeko-style cards on 360x780 @ 1.3x',
+    (t) async {
+      t.view.physicalSize = const Size(360, 780);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
+      final session = BangumiSession(client: _FakeBangumiClient());
+      final app = AppController(
+        bangumi: session,
+        titleIndex: TitleIndex(load: () async => ''),
+      );
+      addTearDown(app.dispose);
+      await t.runAsync(() async {
+        await app.bootstrap(fetchRemote: false);
+        await app.setViewingMode(ViewingMode.mainland);
+        await session.save(
+          const BangumiEntry(
+            subject: BangumiSubject(
+              id: 601,
+              name: 'Itsudatte Bokura no Koi wa 10 cm Datta.',
+              nameCn: '我们的爱总是只有10厘米。',
+              eps: 6,
+            ),
+            status: BangumiStatus.watching,
+            progress: 1,
+          ),
+        );
+        await session.save(
+          const BangumiEntry(
+            subject: BangumiSubject(
+              id: 602,
+              name: 'Tsuki ga Kirei',
+              nameCn: '月色真美',
+              eps: 12,
+            ),
+            status: BangumiStatus.wish,
+            progress: 0,
+          ),
+        );
+      });
+
+      final pane = ValueNotifier<int>(0);
+      addTearDown(pane.dispose);
+      await t.pumpWidget(
+        _mobileHost(ShelfScreen(controller: app, paneNotifier: pane)),
+      );
+      await t.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('bgm-shelf-status-tabs')),
+        findsOneWidget,
+      );
+      expect(find.text('在看 1'), findsOneWidget);
+      expect(find.text('想看 1'), findsOneWidget);
+      // Defaults to Watching tab and renders Animeko-style card with Continue Ep 02 CTA.
+      expect(find.text('我们的爱总是只有10厘米。'), findsOneWidget);
+      expect(find.text('继续观看 02'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
+
+      // Switch to Wish tab.
+      await t.tap(find.text('想看 1'));
+      await t.pumpAndSettle();
+      expect(find.text('月色真美'), findsOneWidget);
+      expect(find.text('开始观看'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test(
+    'toggleBangumiBookmark auto-syncs untracked anime to Bangumi wish without overwriting watching status',
+    () async {
+      final session = BangumiSession(client: _FakeBangumiClient());
+      final app = AppController(
+        bangumi: session,
+        titleIndex: TitleIndex(load: () async => ''),
+      );
+      addTearDown(app.dispose);
+      await app.bootstrap(fetchRemote: false);
+
+      const anime = BangumiSubject(
+        id: 701,
+        name: 'Frieren',
+        nameCn: '芙莉莲',
+        eps: 12,
+      );
+      await toggleBangumiBookmark(app, anime);
+      expect(app.isBookmarked(anime.slug), isTrue);
+      expect(session.entry(701)?.status, BangumiStatus.wish);
+
+      // Update Bangumi status to Watching with rating, then toggle bookmark off and back on:
+      // existing Watching status and rating must never be downgraded back to Wish.
+      await session.save(
+        const BangumiEntry(
+          subject: anime,
+          status: BangumiStatus.watching,
+          rate: 9,
+        ),
+      );
+      await toggleBangumiBookmark(app, anime);
+      await toggleBangumiBookmark(app, anime);
+      expect(session.entry(701)?.status, BangumiStatus.watching);
+      expect(session.entry(701)?.rate, 9);
+    },
+  );
+
+  testWidgets(
+    'ShelfScreen Saved pane in English mode surfaces AniList sync banner when signed out',
+    (t) async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_app_language_v1': 'zh',
+        'shiori_viewing_mode_v1': 'english',
+      });
+      final app = AppController(titleIndex: TitleIndex(load: () async => ''));
+      addTearDown(app.dispose);
+      await t.runAsync(() => app.bootstrap(fetchRemote: false));
+
+      final pane = ValueNotifier<int>(0);
+      addTearDown(pane.dispose);
+      await t.pumpWidget(
+        _mobileHost(ShelfScreen(controller: app, paneNotifier: pane)),
+      );
+      await t.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('shelf-connect-anilist')),
+        findsOneWidget,
+      );
+      expect(find.text('同步 AniList 追番列表'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

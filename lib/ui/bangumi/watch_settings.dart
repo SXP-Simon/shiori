@@ -986,24 +986,47 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
               controller: _scroll,
               padding: const EdgeInsets.all(18),
               children: [
-                PrismSectionHeader(
-                  title: context.tr('Bangumi 连接', 'Bangumi connection'),
-                  icon: Icons.lock_outline_rounded,
-                  trailing: IgnorePointer(
-                    ignoring: !ready,
-                    child: PrismSegmentedPill<BangumiConnection>(
-                      options: [
-                        for (final mode in BangumiConnection.values)
-                          PillOption(value: mode, label: _modeName(mode)),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const BangumiIcon(size: 22),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            context.tr('Bangumi 连接', 'Bangumi connection'),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ],
-                      selected: _mode,
-                      onChanged: (mode) {
-                        if (!ready) return;
-                        _mode = mode;
-                        _edit();
-                      },
                     ),
-                  ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: IgnorePointer(
+                        ignoring: !ready,
+                        child: PrismSegmentedPill<BangumiConnection>(
+                          compact: true,
+                          options: [
+                            for (final mode in BangumiConnection.values)
+                              PillOption(value: mode, label: _modeName(mode)),
+                          ],
+                          selected: _mode,
+                          onChanged: (mode) {
+                            if (!ready) return;
+                            _mode = mode;
+                            _edit();
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 Text(_description()),

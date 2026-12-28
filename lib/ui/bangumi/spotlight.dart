@@ -7,6 +7,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
+import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 /// Bangumi supplies a poster, even for wide displays. Use one decoded frame,
@@ -413,7 +414,7 @@ class _FeatureInfo extends StatelessWidget {
                   ),
                 const SizedBox(width: 8),
                 IconButton.outlined(
-                  onPressed: () => app.toggleBookmark(subject.toCard()),
+                  onPressed: () => toggleBangumiBookmark(app, subject),
                   tooltip: bookmarked
                       ? context.tr('移除 Shiori 书签', 'Remove Shiori bookmark')
                       : context.tr('加入 Shiori 书签', 'Bookmark in Shiori'),
