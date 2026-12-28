@@ -1,0 +1,306 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show HttpDate;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shiori/data/reading/lnovel_catalog.dart';
+import 'package:shiori/data/reading/lnovel_client.dart';
+
+Map<String, Object?> _book(int id, String name) => {
+  'nid': id,
+  'name': name,
+  'authors': [
+    {'position': 'author', 'name': '雪原'},
+    {'position': 'illustrator', 'name': '海岸'},
+  ],
+  'labels': ['连载'],
+  'updatedAt': '2026-02-04T01:23:45.000Z',
+  'done': true,
+  'isDeleted': false,
+};
+
+Uint8List _payload(Object data) => utf8.encode(
+  jsonEncode({'ok': true, 'provider': 'bilinovel', 'data': data}),
+);
+
+void main() {
+  final rows = [_book(10, '列车外传'), _book(20, '列车')];
+  final bytes = _payload(rows);
+
+  test(
+    'local aliases and author search rank exact titles ahead of partial matches',
+    () {
+      final catalog = LNovelCatalog.decode(
+        _payload([
+          ...rows,
+          _book(30, 'Ｒｅ：星空'),
+          _book(40, '白夜')..remove('authors'),
+        ]),
+      );
+      expect(catalog.suggestedQuery(['Train', '车', '列车']), '列车');
+      expect(catalog.suggestedQuery(['Unknown', '星空']), '星空');
+      expect(catalog.suggestedQuery(['Something else']), 'Something else');
+      expect(catalog.search(' 列 车 ').map((b) => b.id), [20, 10]);
+      expect(catalog.search('RE: 星空').single.name, 'Ｒｅ：星空');
+      expect(catalog.search('雪原'), hasLength(3));
+      expect(catalog.search('海岸'), isEmpty);
+      expect(catalog.search('白夜').single.authors, isEmpty);
+      expect(catalog.search('列车').first.completed, isFalse);
+      expect(
+        catalog.search('列车').first.updatedAt,
+        DateTime.utc(2026, 2, 4, 1, 23, 45),
+      );
+      expect(catalog.search(''), isEmpty);
+      expect(catalog.search('!?'), isEmpty);
+      expect(catalog.search('x' * 10000), isEmpty);
+    },
+  );
+
+  test(
+    'skips hidden, deleted, unsafe and duplicate rows without promoting an alias to an ID',
+    () {
+      final catalog = LNovelCatalog.decode(
+        _payload([
+          null,
+          {'nid': 1},
+          _book(-2, '列车'),
+          _book(0x80000000, '列车'),
+          _book(3, '列车')..['nid'] = '3',
+          _book(4, '列车')..['isDeleted'] = true,
+          _book(5, '列车')..remove('isDeleted'),
+          _book(6, '列车')..['labels'] = ['限制級'],
+          _book(7, '列车Ｒ－１８'),
+          _book(8, '列车')..['nsfw'] = true,
+          _book(9, '列车')..['labels'] = [false],
+          _book(10, '列车')..['isAdult'] = true,
+          _book(11, '列车')..['labels'] = ['完结'],
+          _book(11, '列车重复'),
+          _book(12, '列车')..['labels'] = [],
+        ]),
+      );
+      final results = catalog.search('列车');
+      expect(results.map((b) => b.id), [11, 12]);
+      expect(results.map((b) => b.completed), [true, null]);
+    },
+  );
+
+  test(
+    'volume links use only confirmed book and volume IDs in source order',
+    () {
+      final data = _book(20, '列车')
+        ..['volumes'] = [
+          {
+            'nid': 20,
+            'vid': 45,
+            'title': '列车 1',
+            'url': 'https://example.org/',
+          },
+          {'nid': 20, 'vid': 45, 'title': '列车 重复项'},
+          {'nid': 20, 'vid': 15, 'title': '列车 1'},
+          {'nid': 20, 'vid': 72, 'volume': '番外'},
+          {'nid': 10, 'vid': 99, 'title': '错书'},
+          {'nid': 20, 'vid': '../88', 'title': '错误 ID'},
+          {'nid': 20, 'vid': 0, 'title': '错误 ID'},
+          {'nid': 20, 'vid': 3, 'title': '隐藏', 'isDeleted': true},
+          {'nid': 20, 'vid': 4, 'title': 'R18 附录'},
+          {
+            'nid': 20,
+            'vid': 5,
+            'title': '附录',
+            'labels': ['18禁'],
+          },
+          {'nid': 20, 'vid': 6, 'title': ''},
+        ];
+      final result = LNovelDetails.decode(_payload(data), 20);
+      expect(
+        result.url.toString(),
+        'https://lnovel.animes.garden/bili/novel/20',
+      );
+      expect(result.volumes.map((v) => v.name), ['列车 1', '列车 1', '番外']);
+      expect(result.volumes.map((v) => v.url.toString()), [
+        for (final id in [45, 15, 72])
+          'https://www.linovelib.com/novel/20/vol_$id.html',
+      ]);
+      expect(
+        () => LNovelDetails.decode(_payload(data), 10),
+        throwsA(LNovelFailure.invalidResponse),
+      );
+      data['volumes'] = [
+        {'nid': 50, 'vid': 11, 'title': '错书'},
+      ];
+      expect(
+        () => LNovelDetails.decode(_payload(data), 20),
+        throwsA(LNovelFailure.unavailable),
+      );
+      data['isDeleted'] = true;
+      expect(
+        () => LNovelDetails.decode(_payload(data), 20),
+        throwsA(LNovelFailure.unavailable),
+      );
+    },
+  );
+
+  test('broken envelopes and empty directories stay distinct', () {
+    for (final invalid in [
+      Uint8List.fromList([0xff]),
+      utf8.encode('<html>Maintenance</html>'),
+      utf8.encode('{"ok":false,"provider":"bilinovel","data":[]}'),
+      utf8.encode('{"ok":true,"provider":"other","data":[]}'),
+      _payload({}),
+      _payload([
+        {'wrong': true},
+      ]),
+    ]) {
+      expect(
+        () => LNovelCatalog.decode(invalid),
+        throwsA(LNovelFailure.invalidResponse),
+      );
+    }
+    expect(LNovelCatalog.decode(_payload([])).search('书'), isEmpty);
+  });
+
+  test(
+    'only asks for a shared directory, then the chosen book, without credentials or queries',
+    () async {
+      final requests = <http.Request>[];
+      final service = LNovelClient(
+        clientFactory: () => MockClient((request) async {
+          requests.add(request);
+          return http.Response.bytes(
+            requests.length == 1
+                ? bytes
+                : _payload({...rows.last, 'volumes': []}),
+            200,
+          );
+        }),
+      );
+      final first = service.catalog();
+      expect(service.catalog(refresh: true), same(first));
+      final catalog = await first;
+      final selected = catalog.search('列车').first;
+      expect(requests, hasLength(1));
+      final details = await service.details(selected);
+      expect(details.volumes, isEmpty);
+      expect(requests.map((r) => r.url.toString()), [
+        'https://lnovel.animes.garden/api/bili/novels',
+        'https://lnovel.animes.garden/api/bili/novel/20',
+      ]);
+      for (final r in requests) {
+        expect(r.method, 'GET');
+        expect(r.followRedirects, isFalse);
+        expect(r.bodyBytes, isEmpty);
+        expect(r.headers.keys.map((v) => v.toLowerCase()).toSet(), {
+          'accept',
+          'user-agent',
+        });
+      }
+    },
+  );
+
+  test(
+    'cache expires after one day, refresh failure preserves a fresh snapshot',
+    () async {
+      var now = DateTime.utc(2026, 5, 14);
+      var hits = 0;
+      final service = LNovelClient(
+        now: () => now,
+        clientFactory: () => MockClient((_) async {
+          ++hits;
+          return http.Response.bytes(bytes, hits == 2 ? 502 : 200);
+        }),
+      );
+      final first = await service.catalog();
+      now = now.add(const Duration(hours: 23));
+      await expectLater(
+        service.catalog(refresh: true),
+        throwsA(LNovelFailure.network),
+      );
+      expect(await service.catalog(), same(first));
+      now = now.add(const Duration(hours: 1));
+      final next = await service.catalog();
+      expect(next, isNot(same(first)));
+      expect(await service.catalog(refresh: true), isNot(same(next)));
+      expect(hits, 4);
+    },
+  );
+
+  test(
+    'honors Retry-After across requests and never retries automatically',
+    () async {
+      final start = DateTime.utc(2026, 5, 14);
+      for (final (retry, seconds) in [
+        ('17', 17),
+        (HttpDate.format(start.add(const Duration(seconds: 23))), 23),
+        ('bad', 60),
+      ]) {
+        var now = start;
+        var hits = 0;
+        final service = LNovelClient(
+          now: () => now,
+          clientFactory: () => MockClient((_) async {
+            if (++hits == 1) {
+              return http.Response('', 429, headers: {'retry-after': retry});
+            }
+            return http.Response.bytes(bytes, 200);
+          }),
+        );
+        await expectLater(service.catalog(), throwsA(LNovelFailure.limited));
+        now = now.add(Duration(seconds: seconds - 1));
+        await expectLater(
+          service.details(LNovelCatalog.decode(bytes).search('列车').first),
+          throwsA(LNovelFailure.limited),
+        );
+        expect(hits, 1);
+        now = now.add(const Duration(seconds: 1));
+        await service.catalog();
+        expect(hits, 2);
+      }
+    },
+  );
+
+  test(
+    'refuses redirection, overlarge streams and malformed replies',
+    () async {
+      for (final (response, error) in [
+        (
+          http.StreamedResponse(
+            const Stream.empty(),
+            302,
+            headers: {'location': 'https://example.org'},
+          ),
+          LNovelFailure.network,
+        ),
+        (
+          http.StreamedResponse(
+            const Stream.empty(),
+            200,
+            contentLength: 5 << 20,
+          ),
+          LNovelFailure.invalidResponse,
+        ),
+        (
+          http.StreamedResponse(
+            Stream.fromIterable([
+              Uint8List(4 << 20),
+              [1],
+            ]),
+            200,
+          ),
+          LNovelFailure.invalidResponse,
+        ),
+        (
+          http.StreamedResponse(Stream.value(utf8.encode('invalid')), 200),
+          LNovelFailure.invalidResponse,
+        ),
+      ]) {
+        final service = LNovelClient(
+          clientFactory: () => MockClient.streaming((_, _) async => response),
+        );
+        await expectLater(service.catalog(), throwsA(error));
+      }
+    },
+  );
+}
