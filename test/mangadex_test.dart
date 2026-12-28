@@ -1,0 +1,406 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shiori/data/reading/mangadex.dart';
+
+const _id = '00000000-0000-4000-8000-000000000001';
+const _chapterId = '00000000-0000-4000-8000-000000000002';
+const _viewer = 'https://mangaplus.shueisha.co.jp/viewer/1234';
+
+Map<String, Object?> _title(
+  String name, {
+  Map<String, Object?> attrs = const {},
+}) => {
+  'id': _id,
+  'type': 'manga',
+  'attributes': {
+    'state': 'published',
+    'title': {'ja-ro': name},
+    'contentRating': 'safe',
+    ...attrs,
+  },
+};
+
+Map<String, Object?> _chapter({
+  Map<String, Object?> attrs = const {},
+  String manga = _id,
+}) => {
+  'id': _chapterId,
+  'type': 'chapter',
+  'attributes': {
+    'isUnavailable': false,
+    'translatedLanguage': 'zh-hk',
+    'volume': '2',
+    'chapter': '3.5',
+    'pages': 24,
+    'readableAt': '2023-02-01T00:00:00+00:00',
+    ...attrs,
+  },
+  'relationships': [
+    {'type': 'manga', 'id': manga},
+    for (final name in ['A', 'B'])
+      {
+        'type': 'scanlation_group',
+        'attributes': {'name': name},
+      },
+  ],
+};
+
+http.Response _page(
+  List<Object?> data, {
+  int limit = 20,
+  int offset = 0,
+  int? total,
+}) => http.Response.bytes(
+  utf8.encode(
+    jsonEncode({
+      'result': 'ok',
+      'response': 'collection',
+      'data': data,
+      'offset': offset,
+      'limit': limit,
+      'total': total ?? data.length,
+    }),
+  ),
+  200,
+);
+
+MangaDexClient _client(MockClientHandler handler) {
+  final client = MangaDexClient(client: MockClient(handler));
+  addTearDown(client.close);
+  return client;
+}
+
+Matcher _fails(MangaDexIssue issue) =>
+    throwsA(isA<MangaDexFailure>().having((e) => e.issue, 'issue', issue));
+
+void main() {
+  test(
+    'search sends only the chosen title and no tracker credentials',
+    () async {
+      final requests = <http.Request>[];
+      final client = _client((request) async {
+        requests.add(request);
+        return _page([], offset: 20, total: 43);
+      });
+      expect(requests, isEmpty);
+      final page = await client.search(
+        ' 星 & Moon #1? ',
+        aniListId: 23,
+        malId: 54,
+        offset: 20,
+      );
+      final request = requests.single;
+      expect(request.method, 'GET');
+      expect(request.url.origin, 'https://api.mangadex.org');
+      expect(request.url.path, '/manga');
+      expect(request.url.queryParameters, {
+        'title': '星 & Moon #1?',
+        'contentRating[]': 'safe',
+        'includes[]': 'author',
+        'offset': '20',
+        'limit': '20',
+      });
+      expect(request.body, isEmpty);
+      expect(request.headers['User-Agent'], contains('Shiori'));
+      expect(request.headers['Authorization'], isNull);
+      expect(request.headers['Cookie'], isNull);
+      expect(request.followRedirects, isFalse);
+      expect(request.maxRedirects, 0);
+      expect(page.nextOffset, 40);
+    },
+  );
+
+  test(
+    'ranks IDs locally, filters conflicts and unknown safety metadata',
+    () async {
+      final client = _client(
+        (_) async => _page([
+          _title('Other 1'),
+          _title('Other 2'),
+          _title(
+            'Color',
+            attrs: {
+              'links': {'mal': '45'},
+            },
+          ),
+          _title(
+            'Different work',
+            attrs: {
+              'links': {'al': '30', 'mal': '45'},
+            },
+          ),
+          _title(
+            'Different edition',
+            attrs: {
+              'links': {'al': '29', 'mal': '46'},
+            },
+          ),
+          {
+            ..._title(
+              'Series',
+              attrs: {
+                'links': {'al': '29', 'mal': '45'},
+                'year': 2024,
+                'availableTranslatedLanguages': [
+                  'zh',
+                  null,
+                  'zh-hk',
+                  'en',
+                  'foo',
+                ],
+                'altTitles': [
+                  {'zh-hk': '書'},
+                  {'zh': '书'},
+                  {'en': 'Book'},
+                ],
+              },
+            ),
+            'relationships': [
+              {
+                'type': 'author',
+                'attributes': {'name': 'Author'},
+              },
+            ],
+          },
+          for (final rating in [null, 'pornographic', 'suggestive', 'unknown'])
+            _title('Filtered', attrs: {'contentRating': rating}),
+          _title('Unlisted', attrs: {'state': 'draft'}),
+          {..._title('Tail'), 'id': '$_id/../wrong'},
+          {..._title('Wrong type'), 'type': 'chapter'},
+          _title(''),
+          null,
+        ]),
+      );
+      final page = await client.search('Book', aniListId: 29, malId: 45);
+      expect(page.items.map((t) => t.name), [
+        'Series',
+        'Color',
+        'Other 1',
+        'Other 2',
+      ]);
+      final title = page.items.first;
+      expect(title.url, 'https://mangadex.org/title/$_id');
+      expect(title.match, MangaDexMatch.aniList);
+      expect(page.items[1].match, MangaDexMatch.mal);
+      expect(page.items.last.match, MangaDexMatch.unverified);
+      expect(title.chineseName, '书');
+      expect(title.englishName, 'Book');
+      expect(title.authors, 'Author');
+      expect(title.year, 2024);
+      expect(title.languages, {
+        MangaDexLanguage.simplified,
+        MangaDexLanguage.traditional,
+        MangaDexLanguage.english,
+      });
+    },
+  );
+
+  test(
+    'chapter feed keeps variants, fractions, credits and publisher rows',
+    () async {
+      final client = _client((request) async {
+        expect(request.url.path, '/manga/$_id/feed');
+        expect(request.url.queryParameters, {
+          'translatedLanguage[]': 'zh-hk',
+          'contentRating[]': 'safe',
+          'order[volume]': 'desc',
+          'order[chapter]': 'desc',
+          'includes[]': 'scanlation_group',
+          'offset': '50',
+          'limit': '50',
+        });
+        return _page(
+          [
+            _chapter(),
+            {
+              ..._chapter(attrs: {'pages': 0, 'externalUrl': _viewer}),
+              'id': _id,
+            },
+            _chapter(manga: _chapterId),
+            _chapter(attrs: {'translatedLanguage': 'zh'}),
+            _chapter(attrs: {'isUnavailable': true}),
+            _chapter(attrs: {'isUnavailable': null}),
+            _chapter(attrs: {'pages': 0}),
+            _chapter(attrs: {'readableAt': '2999-01-01T00:00:00Z'}),
+            _chapter(attrs: {'readableAt': null}),
+            _chapter(attrs: {'publishAt': '2999-01-01T00:00:00Z'}),
+            {
+              ..._chapter(),
+              'relationships': [
+                {'type': 'manga', 'id': _id},
+                {'type': 'manga', 'id': _chapterId},
+              ],
+            },
+            {..._chapter(), 'id': '$_chapterId?url=x'},
+            {..._chapter(), 'relationships': []},
+          ],
+          offset: 50,
+          limit: 50,
+          total: 101,
+        );
+      });
+      final page = await client.chapters(
+        _id,
+        language: MangaDexLanguage.traditional,
+        newestFirst: true,
+        offset: 50,
+      );
+      expect(page.nextOffset, 100);
+      expect(page.items, hasLength(2));
+      final first = page.items.first;
+      expect(first.id, _chapterId);
+      expect(first.number, '3.5');
+      expect(first.volume, '2');
+      expect(first.groups, 'A · B');
+      expect(first.url, 'https://mangadex.org/chapter/$_chapterId');
+      expect(first.mangaPlus, isFalse);
+      expect(page.items.last.url, _viewer);
+      expect(page.items.last.mangaPlus, isTrue);
+    },
+  );
+
+  test('rejects arbitrary and lookalike external destinations', () async {
+    final client = _client(
+      (_) async => _page(
+        [
+          for (final url in [
+            'http://mangaplus.shueisha.co.jp/viewer/1234',
+            'https://mangaplus.shueisha.co.jp.evil.test/viewer/1234',
+            'https://mangaplus.shueisha.co.jp@evil.test/viewer/1234',
+            'https://mangaplus.shueisha.co.jp/viewer/%2e%2e',
+            'https://example.test',
+            'javascript:void(0)',
+            'file:///secret',
+            '$_viewer?token=value',
+            '$_viewer#fragment',
+            '$_viewer/../other',
+            '$_viewer\n',
+            24,
+          ])
+            _chapter(attrs: {'externalUrl': url}),
+        ],
+        limit: 50,
+        offset: 9950,
+        total: 10025,
+      ),
+    );
+    final page = await client.chapters(
+      _id,
+      language: MangaDexLanguage.traditional,
+      offset: 9950,
+    );
+    expect(page.items, isEmpty);
+    expect(page.nextOffset, isNull);
+  });
+
+  test('invalid inputs never reach the network', () async {
+    final client = _client((_) async => fail('unexpected request'));
+    for (final query in [
+      ' ',
+      'a' * 161,
+      'https://anilist.co/manga/42',
+      'bgm.tv/subject/88',
+      'shiori://bangumi/subject/12',
+      'https://outside.test/secret',
+      'access_token=fixture-secret',
+      'Bearer fixture-secret',
+      'access_token%253Dfixture-secret',
+    ]) {
+      await expectLater(client.search(query), _fails(MangaDexIssue.query));
+    }
+    await expectLater(
+      client.search('A', offset: -1),
+      _fails(MangaDexIssue.invalid),
+    );
+    await expectLater(
+      client.search('A', offset: 9981),
+      _fails(MangaDexIssue.invalid),
+    );
+    await expectLater(
+      client.chapters('../$_id', language: MangaDexLanguage.english),
+      _fails(MangaDexIssue.invalid),
+    );
+  });
+
+  test(
+    'refuses redirects, malformed collections and oversized streams',
+    () async {
+      for (final response in [
+        http.Response('not json', 200),
+        _page([], offset: 5),
+        _page([], limit: 100),
+        _page(List.filled(21, null)),
+        _page([], total: -1),
+      ]) {
+        final client = _client((_) async => response);
+        await expectLater(client.search('A'), _fails(MangaDexIssue.invalid));
+      }
+      final redirect = _client(
+        (_) async => http.Response(
+          '',
+          302,
+          headers: {'Location': 'https://example.test'},
+        ),
+      );
+      await expectLater(
+        redirect.search('A'),
+        _fails(MangaDexIssue.unavailable),
+      );
+      final large = MangaDexClient(
+        client: MockClient.streaming(
+          (_, _) async => http.StreamedResponse(
+            Stream.fromIterable([
+              Uint8List(1 << 21),
+              [1],
+            ]),
+            200,
+          ),
+        ),
+      );
+      addTearDown(large.close);
+      await expectLater(large.search('A'), _fails(MangaDexIssue.invalid));
+    },
+  );
+
+  test(
+    'a rate limit blocks repeated requests without automatic retries',
+    () async {
+      var calls = 0;
+      final client = _client((_) async {
+        calls++;
+        return http.Response('', 429, headers: {'retry-after': '120'});
+      });
+      await expectLater(client.search('A'), _fails(MangaDexIssue.limited));
+      await expectLater(client.search('B'), _fails(MangaDexIssue.limited));
+      expect(calls, 1);
+    },
+  );
+
+  test('replacement and closing cancel even if the transport stalls', () async {
+    final first = Completer<http.AbortableRequest>();
+    final second = Completer<http.AbortableRequest>();
+    final client = MangaDexClient(
+      client: MockClient.streaming((request, _) async {
+        (first.isCompleted ? second : first).complete(
+          request as http.AbortableRequest,
+        );
+        await request.abortTrigger;
+        return http.StreamedResponse(const Stream.empty(), 200);
+      }),
+    );
+    final a = expectLater(client.search('A'), _fails(MangaDexIssue.cancelled));
+    final request = await first.future;
+    final b = expectLater(client.search('B'), _fails(MangaDexIssue.cancelled));
+    await request.abortTrigger;
+    await a;
+    await second.future;
+    client.close();
+    await b;
+    await expectLater(client.search('C'), _fails(MangaDexIssue.cancelled));
+  });
+}
