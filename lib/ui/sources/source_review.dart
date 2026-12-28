@@ -356,6 +356,7 @@ class _SourceReviewState extends State<_SourceReview> {
                             title: Text('${e.name} · v${e.version}'),
                             subtitle: Text(
                               [
+                                ?_tierBadge(e),
                                 e.domains.join(' · '),
                                 _kind(e),
                                 if (installed(e))

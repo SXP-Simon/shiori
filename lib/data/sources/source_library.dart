@@ -17,6 +17,8 @@ import 'source_search.dart';
 import 'source_spec.dart';
 
 export 'source_catalog.dart' show SourcePreview;
+export 'source_export.dart'
+    show SourceExportFormat, SourceExportResult, exportSources;
 export 'source_models.dart';
 export 'source_spec.dart'
     show

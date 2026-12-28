@@ -167,8 +167,16 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
 
   Widget _line(SourceRoad road) {
     final numbers = road.episodes.keys.toList()..sort();
-    final label =
+    final episodesText =
         numbers.take(8).join(' · ') + (numbers.length > 8 ? ' …' : '');
+    final tierLabel = road.tier == null
+        ? null
+        : road.demoted
+        ? '${formatSourceTier(road.tier!)} (${context.tr('降权', 'Demoted')})'
+        : formatSourceTier(road.tier!);
+    final label = tierLabel == null
+        ? episodesText
+        : '$tierLabel  ·  $episodesText';
     final pending = _probing == road;
     return PrismListRow(
       title: road.name,

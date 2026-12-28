@@ -1,8 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shiori/core/rules/kazumi_rule.dart';
+import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
@@ -185,6 +190,24 @@ String _kind(SourceEntry e) => switch (e.format) {
         : 'Animeko CSS',
 };
 
+String? _tierBadge(SourceEntry e) =>
+    e.recommendedTier != null || e.upstreamTier != null
+    ? formatSourceTier(e.effectiveTier)
+    : null;
+
+String _uaModeLabel(BuildContext context, SourceUserAgentMode mode) =>
+    switch (mode) {
+      SourceUserAgentMode.auto => context.tr('自动（默认桌面）', 'Auto (Desktop)'),
+      SourceUserAgentMode.desktop => context.tr('桌面 UA', 'Desktop UA'),
+      SourceUserAgentMode.mobile => context.tr('移动 UA', 'Mobile UA'),
+    };
+
+SourceUserAgentMode _nextUaMode(SourceUserAgentMode current) => switch (current) {
+  SourceUserAgentMode.auto => SourceUserAgentMode.desktop,
+  SourceUserAgentMode.desktop => SourceUserAgentMode.mobile,
+  SourceUserAgentMode.mobile => SourceUserAgentMode.auto,
+};
+
 class SourceSettingsScreen extends StatelessWidget {
   const SourceSettingsScreen({
     super.key,
@@ -219,6 +242,15 @@ class SourceSettingsScreen extends StatelessWidget {
       child: const _Input(),
     );
     if (raw != null && context.mounted) await _review(context, raw);
+  }
+
+  Future<void> _export(BuildContext context) async {
+    await showNouveauGlassBottomSheet<void>(
+      context: context,
+      title: context.tr('导出配置文件', 'Export configs'),
+      titleIcon: Icons.ios_share_rounded,
+      child: _ExportSheet(entries: library.entries),
+    );
   }
 
   Future<void> _remove(BuildContext context, SourceEntry e) async {
@@ -269,11 +301,19 @@ class SourceSettingsScreen extends StatelessWidget {
                   if (host.mounted) callback();
                 },
               );
+          final tier = _tierBadge(entry);
+          final nextUa = _nextUaMode(entry.userAgentMode);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${_kind(entry)}  ·  v${entry.version}'),
+              Text(
+                [
+                  ?tier,
+                  _kind(entry),
+                  'v${entry.version}',
+                ].join('  ·  '),
+              ),
               _Guide(entry.domains.join('  ·  ')),
               if (entry.directory != null)
                 SelectableText(
@@ -298,6 +338,14 @@ class SourceSettingsScreen extends StatelessWidget {
                         );
                       },
                     ),
+                  action(
+                    Icons.devices_rounded,
+                    context.tr(
+                      'User-Agent：${_uaModeLabel(context, entry.userAgentMode)} → ${_uaModeLabel(context, nextUa)}',
+                      'User-Agent: ${_uaModeLabel(context, entry.userAgentMode)} → ${_uaModeLabel(context, nextUa)}',
+                    ),
+                    () => _save(host, library.setUserAgentMode(entry.id, nextUa)),
+                  ),
                   if (index > 0) ...[
                     action(
                       Icons.vertical_align_top_rounded,
@@ -351,6 +399,15 @@ class SourceSettingsScreen extends StatelessWidget {
                   title: context.tr('自动选源', 'Automatic selection'),
                   icon: Icons.play_circle_outline_rounded,
                   badge: '${library.enabledCount} / ${entries.length}',
+                  trailing: entries.length > 1
+                      ? TextButton(
+                          onPressed: () =>
+                              _save(context, library.sortByTier()),
+                          child: Text(
+                            context.tr('按等级排序', 'Sort by tier'),
+                          ),
+                        )
+                      : null,
                 ),
                 children: [
                   for (final (i, e) in entries.indexed)
@@ -362,7 +419,13 @@ class SourceSettingsScreen extends StatelessWidget {
                           AnimekoGlyphBadge(muted: !e.enabled),
                       },
                       title: '${i + 1}. ${e.name}',
-                      subtitle: '${e.base.host}  ·  ${_kind(e)}',
+                      subtitle: [
+                        ?_tierBadge(e),
+                        e.base.host,
+                        _kind(e),
+                        if (e.userAgentMode != SourceUserAgentMode.auto)
+                          _uaModeLabel(context, e.userAgentMode),
+                      ].join('  ·  '),
                       trailing: Semantics(
                         label: e.name,
                         child: Switch(
@@ -373,12 +436,24 @@ class SourceSettingsScreen extends StatelessWidget {
                       ),
                       onTap: () => _options(context, e, i),
                     ),
+                  PrismListRow(
+                    leading: const PrismGlyphBadge(
+                      icon: Icons.ios_share_rounded,
+                    ),
+                    title: context.tr('导出配置文件', 'Export configs'),
+                    subtitle: context.tr(
+                      '按 T0–T6 等级导出 Animeko v2 或 Kazumi JSON',
+                      'Export Animeko v2 or Kazumi JSON ranked by tier',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _export(context),
+                  ),
                 ],
               ),
               _Guide(
                 context.tr(
-                  '点击站点可测试或调整优先级。连续观看时，先尝试上一集播成功的线路。',
-                  'Tap a site to test it or change its priority. The next episode tries the last working channel first.',
+                  '点击站点可测试、切换 UA 或调整优先级。连续观看时，先尝试上一集播成功的线路，并优先跳过 T5/T6 降权线路。',
+                  'Tap a site to test it, switch User-Agent, or change its priority. Playback tries the last working line first and defers T5/T6 demoted channels.',
                 ),
               ),
               const SizedBox(height: 12),
@@ -528,4 +603,173 @@ class _InputState extends State<_Input> {
       ),
     ],
   );
+}
+
+class _ExportSheet extends StatefulWidget {
+  const _ExportSheet({required this.entries});
+  final List<SourceEntry> entries;
+
+  @override
+  State<_ExportSheet> createState() => _ExportSheetState();
+}
+
+class _ExportSheetState extends State<_ExportSheet> {
+  late SourceExportFormat _format = _initialFormat();
+  bool _enabledOnly = true;
+  bool _sortByTier = true;
+  bool _sharing = false;
+
+  SourceExportFormat _initialFormat() {
+    final hasAnimeko = widget.entries.any(
+      (e) =>
+          e.format == SourceFormat.animeko || e.format == SourceFormat.jsonApi,
+    );
+    return hasAnimeko ? SourceExportFormat.animeko : SourceExportFormat.kazumi;
+  }
+
+  SourceExportResult _buildExport() => exportSources(
+    widget.entries,
+    format: _format,
+    enabledOnly: _enabledOnly,
+    sortByTier: _sortByTier,
+  );
+
+  Future<void> _copy(BuildContext context, SourceExportResult result) async {
+    await Clipboard.setData(ClipboardData(text: result.json));
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
+    _notice(
+      context,
+      context.tr(
+        '已复制 ${result.exportedCount} 个源配置到剪贴板',
+        'Copied ${result.exportedCount} source(s) to clipboard',
+      ),
+    );
+  }
+
+  Future<void> _shareFile(
+    BuildContext context,
+    SourceExportResult result,
+  ) async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}${Platform.pathSeparator}${result.filename}');
+      await file.writeAsString(result.json);
+      if (!context.mounted) return;
+      final outcome = await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          sharePositionOrigin: ShioriShare.origin(context),
+        ),
+      );
+      if (!context.mounted) return;
+      if (outcome.status == ShareResultStatus.unavailable) {
+        await _copy(context, result);
+      } else {
+        Navigator.of(context).pop();
+      }
+    } catch (_) {
+      if (context.mounted) {
+        _notice(
+          context,
+          context.tr('导出文件失败，请改用复制 JSON', 'File share failed. Copy JSON instead.'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _buildExport();
+    final empty = result.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              avatar: const AnimekoGlyphBadge(size: 18),
+              label: const Text('Animeko JSON'),
+              selected: _format == SourceExportFormat.animeko,
+              onSelected: (_) =>
+                  setState(() => _format = SourceExportFormat.animeko),
+            ),
+            ChoiceChip(
+              avatar: const KazumiGlyphBadge(size: 18),
+              label: const Text('Kazumi JSON'),
+              selected: _format == SourceExportFormat.kazumi,
+              onSelected: (_) =>
+                  setState(() => _format = SourceExportFormat.kazumi),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        PrismGroupedCard(
+          children: [
+            PrismListRow(
+              title: context.tr('仅导出已启用源', 'Enabled sources only'),
+              trailing: Switch(
+                value: _enabledOnly,
+                onChanged: (v) => setState(() => _enabledOnly = v),
+              ),
+              onTap: () => setState(() => _enabledOnly = !_enabledOnly),
+            ),
+            PrismListRow(
+              title: context.tr('按 T0–T6 等级排序', 'Sort by T0–T6 tier'),
+              trailing: Switch(
+                value: _sortByTier,
+                onChanged: (v) => setState(() => _sortByTier = v),
+              ),
+              onTap: () => setState(() => _sortByTier = !_sortByTier),
+            ),
+          ],
+        ),
+        _Guide(
+          empty
+              ? context.tr(
+                  '当前筛选下没有可导出的对应格式规则。请切换格式或关闭「仅导出已启用源」。',
+                  'No matching rules in this format. Switch format or include disabled sources.',
+                )
+              : result.skippedCount > 0
+              ? context.tr(
+                  '将导出 ${result.exportedCount} 个兼容规则（自动跳过 ${result.skippedCount} 个另一格式规则），不含任何令牌或 Cookie。',
+                  'Ready to export ${result.exportedCount} compatible rule(s) (${result.skippedCount} in the other format skipped). No tokens or cookies included.',
+                )
+              : context.tr(
+                  '将导出 ${result.exportedCount} 个规则（${result.filename}），不含任何令牌或 Cookie。',
+                  'Ready to export ${result.exportedCount} rule(s) (${result.filename}). No tokens or cookies included.',
+                ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: empty ? null : () => _copy(context, result),
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: Text(context.tr('复制 JSON', 'Copy JSON')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: NouveauVineButton(
+                label: context.tr('分享文件', 'Share file'),
+                icon: Icons.ios_share_rounded,
+                onPressed: empty || _sharing
+                    ? null
+                    : () => _shareFile(context, result),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
