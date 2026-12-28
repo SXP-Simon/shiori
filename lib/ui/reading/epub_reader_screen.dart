@@ -416,21 +416,43 @@ class _AnchoredList extends StatefulWidget {
   State<_AnchoredList> createState() => _AnchoredListState();
 }
 
-class _AnchoredListState extends State<_AnchoredList> {
+class _AnchoredListState extends State<_AnchoredList>
+    with WidgetsBindingObserver {
   final _viewport = GlobalKey();
   final _before = GlobalKey();
   final _after = GlobalKey();
   final _scroll = ScrollController(keepScrollOffset: false);
   late final _start = widget.start;
+  bool _exiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onStopped != null) WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _interrupted();
+  }
+
+  // A fling can outlive its route. Sample the last painted frame on exit,
+  // without measuring or saving every frame of ordinary scrolling.
+  void _interrupted() {
+    if (_scroll.hasClients && _scroll.position.isScrollingNotifier.value) {
+      _measure();
+    }
+  }
+
   void _measure() {
-    if (!mounted) return;
+    if (!mounted || _exiting) return;
     final viewport = _viewport.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
     var first = _start;
@@ -455,7 +477,20 @@ class _AnchoredListState extends State<_AnchoredList> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.expand(
+  Widget build(BuildContext context) {
+    final view = _view();
+    if (widget.onStopped == null) return view;
+    return PopScope<void>(
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) return;
+        _interrupted();
+        _exiting = true;
+      },
+      child: view,
+    );
+  }
+
+  Widget _view() => SizedBox.expand(
     key: _viewport,
     child: NotificationListener<ScrollEndNotification>(
       onNotification: (event) {
