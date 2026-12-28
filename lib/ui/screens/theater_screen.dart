@@ -453,6 +453,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Timer? _saveTimer;
   Timer? _probeTimer;
+  int _pendingWatchSeconds = 0;
+  double _watchTimeRemainder = 0;
+  DateTime? _lastWatchSampleAt;
   PlaybackWatchdog? _probe;
   late final AppLifecycleListener _lifecycle;
   final _syncedBangumiEpisodes = <(int, int, int)>{};
@@ -1082,12 +1085,32 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
   }
 
+  void _recordWatchTime({required bool playing, required bool buffering}) {
+    if (!playing || buffering) {
+      _lastWatchSampleAt = null;
+      return;
+    }
+    final now = DateTime.now();
+    final prev = _lastWatchSampleAt;
+    _lastWatchSampleAt = now;
+    if (prev == null) return;
+    final deltaSec = now.difference(prev).inMilliseconds / 1000.0;
+    if (deltaSec <= 0 || deltaSec > 5.0) return;
+    _watchTimeRemainder += deltaSec;
+    if (_watchTimeRemainder >= 1.0) {
+      final whole = _watchTimeRemainder.floor();
+      _pendingWatchSeconds += whole;
+      _watchTimeRemainder -= whole;
+    }
+  }
+
   void _observeMotion({
     required Duration position,
     required bool playing,
     required bool buffering,
     required double rate,
   }) {
+    _recordWatchTime(playing: playing, buffering: buffering);
     final attempt = _selection.active;
     if (attempt == null || attempt.motion.confirmed) return;
     final confirmed = _selection.observe(
@@ -1394,6 +1417,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ? _session!.jpTitle
         : (detail?.jpTitle ?? prev?.jpTitle ?? enTitle);
 
+    final deltaWatch = _pendingWatchSeconds;
+    _pendingWatchSeconds = 0;
+    final selected = _selected;
+    final recordedSource =
+        (selected?.road?.sourceName.trim().isNotEmpty == true)
+        ? selected!.road!.sourceName.trim()
+        : (selected != null &&
+              !selected.local &&
+              selected.label.trim().isNotEmpty)
+        ? selected.label.trim()
+        : (prev?.sourceName ?? '');
+
     final progress = WatchProgress(
       slug: slug,
       infoUrl: detail?.infoUrl ?? prev?.infoUrl ?? widget.infoUrl ?? '',
@@ -1408,6 +1443,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       audio: _currentAudio,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       watchedEpisodes: {...?prev?.watchedEpisodes, epNum},
+      viewingMode: _subscriptionOnly
+          ? ViewingMode.mainland
+          : ViewingMode.english,
+      sourceName: recordedSource,
+      watchedSeconds: (prev?.watchedSeconds ?? 0) + deltaWatch,
     );
 
     widget.controller.saveProgress(progress, periodic: periodic);

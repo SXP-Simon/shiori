@@ -575,8 +575,9 @@ void main() {
       await tester.tap(find.text('观看历史'));
       await tester.pump(const Duration(milliseconds: 500));
 
-      final cardFinder = find.byType(GridView);
+      final cardFinder = find.byType(ResumeBackdropCard);
       expect(cardFinder, findsOneWidget);
+      expect(tester.getSize(cardFinder).height, lessThan(280));
       final firstResumeSize = tester.getSize(
         find.text('Frieren: Beyond Journey\'s End').last,
       );

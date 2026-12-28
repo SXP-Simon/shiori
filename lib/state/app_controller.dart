@@ -156,6 +156,24 @@ class AppController extends ChangeNotifier {
     return list;
   }
 
+  /// Watch history filtered by [ViewingMode] (or all records when [mode] is null).
+  List<WatchProgress> resumeListFor({ViewingMode? mode}) {
+    final items = mode == null
+        ? _progressMap.values
+        : _progressMap.values.where((p) => p.effectiveMode == mode);
+    return items.toList()
+      ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+  }
+
+  int totalWatchedSeconds({ViewingMode? mode}) {
+    var total = 0;
+    for (final item in _progressMap.values) {
+      if (mode != null && item.effectiveMode != mode) continue;
+      total += item.watchedSeconds;
+    }
+    return total;
+  }
+
   List<KazumiRule> get rules => List<KazumiRule>.unmodifiable(_rules);
   KazumiRule? get activeRule => _rules.isEmpty
       ? null
@@ -1041,6 +1059,14 @@ class AppController extends ChangeNotifier {
     bool periodic = false,
   }) async {
     final existing = _progressMap[progress.slug];
+    final nextMode = progress.viewingMode ?? existing?.viewingMode;
+    final nextSource = progress.sourceName.trim().isNotEmpty
+        ? progress.sourceName.trim()
+        : (existing?.sourceName ?? '');
+    final prevWatched = existing?.watchedSeconds ?? 0;
+    final nextWatched = progress.watchedSeconds > prevWatched
+        ? progress.watchedSeconds
+        : prevWatched;
     // A paused player still ticks. Skip only an unchanged checkpoint whose
     // write succeeded. Navigation, seeks and metadata changes still save.
     if (periodic &&
@@ -1056,6 +1082,9 @@ class AppController extends ChangeNotifier {
         existing.jpTitle == progress.jpTitle &&
         existing.posterUrl == progress.posterUrl &&
         existing.backdropUrl == progress.backdropUrl &&
+        existing.viewingMode == nextMode &&
+        existing.sourceName == nextSource &&
+        existing.watchedSeconds == nextWatched &&
         existing.watchedEpisodes.containsAll(progress.watchedEpisodes)) {
       return;
     }
@@ -1067,6 +1096,9 @@ class AppController extends ChangeNotifier {
     final next = progress.copyWith(
       watchedEpisodes: mergedWatched,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      viewingMode: nextMode,
+      sourceName: nextSource,
+      watchedSeconds: nextWatched,
     );
     _progressMap[progress.slug] = next;
     notifyListeners();
@@ -1076,6 +1108,21 @@ class AppController extends ChangeNotifier {
 
   Future<void> removeProgress(String slug) async {
     if (_progressMap.remove(slug) == null) return;
+    notifyListeners();
+    await store.saveProgressMap(_progressMap);
+  }
+
+  Future<void> clearProgress({ViewingMode? mode}) async {
+    final before = _progressMap.length;
+    if (mode == null) {
+      _progressMap.clear();
+    } else {
+      _progressMap.removeWhere((_, p) => p.effectiveMode == mode);
+    }
+    if (_progressMap.length == before) return;
+    if (mode == null || _lastStoredProgress?.effectiveMode == mode) {
+      _lastStoredProgress = null;
+    }
     notifyListeners();
     await store.saveProgressMap(_progressMap);
   }

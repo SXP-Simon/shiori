@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shiori/data/bangumi_airing.dart';
-import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -46,9 +45,7 @@ class BangumiFront extends StatelessWidget {
           final date = today ?? bangumiDay(DateTime.now()).date;
           final weekday = date.weekday;
           final airing = data.calendar[weekday] ?? [];
-          final progress = app.resumeList
-              .where((v) => bangumiIdFromSlug(v.slug) != null)
-              .toList();
+          final progress = app.resumeListFor(mode: ViewingMode.mainland);
           final library = app.bangumi.entriesFor(2);
           final following = library
               .where((v) => v.status == BangumiStatus.watching)
@@ -332,13 +329,20 @@ class _Resume extends StatelessWidget {
           separatorBuilder: (_, _) => const SizedBox(width: 14),
           itemBuilder: (context, i) {
             final entry = items[i];
+            final watchedAt = entry.formatWatchedAt(chinese: context.isChinese);
+            final epLabel = context.isChinese
+                ? '第 ${entry.episodeNumber} 集'
+                : 'EP ${entry.episodeNumber}';
+            final status = [
+              '$epLabel · ${entry.formattedProgress}',
+              if (watchedAt.isNotEmpty) watchedAt,
+            ].join(' · ');
             return ResumeBackdropCard(
               width: width,
               title: entry.titleFor(app.titleLanguage),
               posterUrl: entry.posterUrl,
               backdropUrl: entry.backdropUrl,
-              statusLabel:
-                  'EP ${entry.episodeNumber} · ${entry.formattedPosition}',
+              statusLabel: status,
               progressRatio: entry.progressRatio,
               onTap: () => pushBgm<void>(
                 context,

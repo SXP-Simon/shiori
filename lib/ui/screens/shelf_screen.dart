@@ -33,9 +33,12 @@ class ShelfScreen extends StatefulWidget {
   State<ShelfScreen> createState() => _ShelfScreenState();
 }
 
+enum _HistoryModeFilter { all, mainland, english }
+
 class _ShelfScreenState extends State<ShelfScreen> {
   late int _pane;
   final _visited = <int>{};
+  _HistoryModeFilter _historyFilter = _HistoryModeFilter.all;
   late final Future<PackageInfo> _package = PackageInfo.fromPlatform();
 
   @override
@@ -240,25 +243,124 @@ class _ShelfScreenState extends State<ShelfScreen> {
     );
   }
 
-  Widget _buildHistoryPane(BuildContext context) {
-    final history = widget.controller.resumeList;
-    final lang = widget.controller.titleLanguage;
+  ViewingMode? get _selectedHistoryMode => switch (_historyFilter) {
+    _HistoryModeFilter.all => null,
+    _HistoryModeFilter.mainland => ViewingMode.mainland,
+    _HistoryModeFilter.english => ViewingMode.english,
+  };
 
-    if (history.isEmpty) {
+  void _openHistoryDetail(WatchProgress progress) {
+    if (progress.infoUrl.isEmpty) {
+      _openTheater(progress);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AnimeDetailScreen(
+          controller: widget.controller,
+          infoUrl: progress.infoUrl,
+          initialItem: AnimeCardItem(
+            slug: progress.slug,
+            infoUrl: progress.infoUrl,
+            enTitle: progress.enTitle,
+            jpTitle: progress.jpTitle,
+            posterUrl: progress.posterUrl,
+            backdropUrl: progress.backdropUrl,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmClearHistory(ViewingMode? mode) async {
+    final label = switch (mode) {
+      ViewingMode.mainland => context.tr('大陆追番观看历史', 'Mainland watch history'),
+      ViewingMode.english => context.tr('英配动漫观看历史', 'English catalog history'),
+      null => context.tr('全部观看历史', 'all watch history'),
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.tr('清空观看历史', 'Clear watch history')),
+        content: Text(
+          context.tr(
+            '确认清空$label？不会影响追番收藏与离线缓存。',
+            'Clear $label? Bookmarks and offline downloads will stay on this device.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(context.tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(context.tr('确认清空', 'Clear')),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      await widget.controller.clearProgress(mode: mode);
+    }
+  }
+
+  String _bucketLabel(BuildContext context, WatchHistoryBucket bucket) =>
+      switch (bucket) {
+        WatchHistoryBucket.today => context.tr('今天', 'Today'),
+        WatchHistoryBucket.yesterday => context.tr('昨天', 'Yesterday'),
+        WatchHistoryBucket.thisWeek => context.tr('近 7 天', 'Past 7 days'),
+        WatchHistoryBucket.earlier => context.tr('更早', 'Earlier'),
+      };
+
+  Widget _buildHistoryPane(BuildContext context) {
+    final controller = widget.controller;
+    final allHistory = controller.resumeList;
+    final lang = controller.titleLanguage;
+    final scheme = context.nouveau.scheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    if (allHistory.isEmpty) {
       return NouveauCrestEmptyState(
         title: context.tr('暂无观看记录', 'No watch history yet'),
         subtitle: context.tr(
-          '播放过的番剧会自动记录进度，随时续播',
-          'Start an episode and your progress will appear here.',
+          '播放过的番剧会自动记录进度与观看时间，随时续播',
+          'Start an episode to record your progress and watch time here.',
         ),
         bottomPadding: 112,
       );
     }
 
+    final mainlandCount = allHistory.where((p) => p.isMainland).length;
+    final englishCount = allHistory.length - mainlandCount;
+    final mode = _selectedHistoryMode;
+    final history = mode == null
+        ? allHistory
+        : allHistory.where((p) => p.effectiveMode == mode).toList();
+    final totalWatchedSec = controller.totalWatchedSeconds(mode: mode);
+    final totalWatchedLabel = WatchProgress.formatDurationCompact(
+      totalWatchedSec,
+      chinese: context.isChinese,
+    );
+
+    final now = DateTime.now();
+    final grouped = <WatchHistoryBucket, List<WatchProgress>>{};
+    for (final entry in history) {
+      final bucket = entry.historyBucket(now: now);
+      (grouped[bucket] ??= <WatchProgress>[]).add(entry);
+    }
+    const bucketOrder = [
+      WatchHistoryBucket.today,
+      WatchHistoryBucket.yesterday,
+      WatchHistoryBucket.thisWeek,
+      WatchHistoryBucket.earlier,
+    ];
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final hPad = NouveauPosterLayout.inset(width);
+        final compact = width < 520;
         final gridWidth = math.max(200.0, width - hPad * 2);
         final cols = width < 560
             ? 1
@@ -269,36 +371,177 @@ class _ShelfScreenState extends State<ShelfScreen> {
             : 4;
         const spacing = 16.0;
         final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
+        final textScale = MediaQuery.textScalerOf(context).scale(15);
+        final metaHeight =
+            MediaQuery.textScalerOf(context).scale(12) * 3.8 + 14;
         final tileHeight =
-            tileWidth * 9 / 16 +
-            MediaQuery.textScalerOf(context).scale(15) * 1.28 +
-            12;
+            tileWidth * 9 / 16 + textScale * 1.28 + 10 + metaHeight;
 
-        return GridView.builder(
+        return CustomScrollView(
           key: const PageStorageKey('shelf.history'),
           physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 112),
-          itemCount: history.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cols,
-            crossAxisSpacing: spacing,
-            mainAxisSpacing: 16,
-            mainAxisExtent: tileHeight,
-          ),
-          itemBuilder: (context, index) {
-            final progress = history[index];
-            return ResumeBackdropCard(
-              title: progress.titleFor(lang),
-              backdropUrl: progress.backdropUrl,
-              posterUrl: progress.posterUrl,
-              statusLabel:
-                  'EP ${progress.episodeNumber} · ${progress.formattedPosition}',
-              progressRatio: progress.progressRatio,
-              width: double.infinity,
-              onTap: () => _openTheater(progress),
-              onDismiss: () => widget.controller.removeProgress(progress.slug),
-            );
-          },
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: PrismSegmentedPill<_HistoryModeFilter>(
+                        key: const ValueKey('history-mode-filter'),
+                        compact: compact,
+                        selected: _historyFilter,
+                        onChanged: (value) =>
+                            setState(() => _historyFilter = value),
+                        options: [
+                          PillOption(
+                            value: _HistoryModeFilter.all,
+                            label: context.tr(
+                              '全部 (${allHistory.length})',
+                              'All (${allHistory.length})',
+                            ),
+                          ),
+                          PillOption(
+                            value: _HistoryModeFilter.mainland,
+                            label: context.tr(
+                              '大陆追番 ($mainlandCount)',
+                              'Mainland ($mainlandCount)',
+                            ),
+                          ),
+                          PillOption(
+                            value: _HistoryModeFilter.english,
+                            label: context.tr(
+                              '英配动漫 ($englishCount)',
+                              'English ($englishCount)',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 15,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            totalWatchedLabel.isNotEmpty
+                                ? context.tr(
+                                    '共 ${history.length} 部 · 累计观看 $totalWatchedLabel',
+                                    '${history.length} titles · $totalWatchedLabel watched',
+                                  )
+                                : context.tr(
+                                    '共 ${history.length} 部观看记录',
+                                    '${history.length} watch history ${history.length == 1 ? 'entry' : 'entries'}',
+                                  ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (history.isNotEmpty)
+                          TextButton.icon(
+                            key: const ValueKey('history-clear-button'),
+                            onPressed: () => _confirmClearHistory(mode),
+                            icon: const Icon(
+                              Icons.delete_sweep_outlined,
+                              size: 17,
+                            ),
+                            label: Text(context.tr('清空', 'Clear')),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (history.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: NouveauCrestEmptyState(
+                  title: mode == ViewingMode.mainland
+                      ? context.tr('暂无大陆追番记录', 'No Mainland history yet')
+                      : context.tr(
+                          '暂无英配动漫记录',
+                          'No English catalog history yet',
+                        ),
+                  subtitle: context.tr(
+                    '切换上方筛选可查看另一模式的观看记录',
+                    'Switch the filter above to inspect records from the other mode.',
+                  ),
+                  bottomPadding: 112,
+                ),
+              )
+            else ...[
+              for (final bucket in bucketOrder)
+                if (grouped[bucket] case final items?
+                    when items.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 10),
+                      child: Row(
+                        children: [
+                          Text(
+                            _bucketLabel(context, bucket),
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${items.length}',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 8),
+                    sliver: SliverGrid(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final progress = items[index];
+                        return _HistoryRecordCard(
+                          progress: progress,
+                          title: progress.titleFor(lang),
+                          now: now,
+                          onResume: () => _openTheater(progress),
+                          onOpenDetail: progress.infoUrl.isNotEmpty
+                              ? () => _openHistoryDetail(progress)
+                              : null,
+                          onDelete: () =>
+                              controller.removeProgress(progress.slug),
+                        );
+                      }, childCount: items.length),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        crossAxisSpacing: spacing,
+                        mainAxisSpacing: 14,
+                        mainAxisExtent: tileHeight,
+                      ),
+                    ),
+                  ),
+                ],
+              const SliverToBoxAdapter(child: SizedBox(height: 108)),
+            ],
+          ],
         );
       },
     );
@@ -815,6 +1058,197 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _HistoryRecordCard extends StatelessWidget {
+  const _HistoryRecordCard({
+    required this.progress,
+    required this.title,
+    required this.now,
+    required this.onResume,
+    required this.onDelete,
+    this.onOpenDetail,
+  });
+
+  final WatchProgress progress;
+  final String title;
+  final DateTime now;
+  final VoidCallback onResume;
+  final VoidCallback onDelete;
+  final VoidCallback? onOpenDetail;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.nouveau.scheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isMainland = progress.isMainland;
+    final epLabel = context.isChinese
+        ? '第 ${progress.episodeNumber} 集'
+        : 'EP ${progress.episodeNumber}';
+    final progressLabel = progress.isFinished
+        ? context.tr('$epLabel · 已看完', '$epLabel · Watched')
+        : '$epLabel · ${progress.formattedProgress}';
+    final modeLabel = isMainland
+        ? context.tr('大陆追番', 'Mainland')
+        : context.tr(
+            '英配动漫 · ${progress.audio.name.toUpperCase()}',
+            'English · ${progress.audio.name.toUpperCase()}',
+          );
+    final watchedAt = progress.formatWatchedAt(
+      chinese: context.isChinese,
+      now: now,
+    );
+    final watchedDuration = progress.watchedSeconds >= 60
+        ? WatchProgress.formatDurationCompact(
+            progress.watchedSeconds,
+            chinese: context.isChinese,
+          )
+        : '';
+    final timeSummary = [
+      if (watchedAt.isNotEmpty) watchedAt,
+      if (watchedDuration.isNotEmpty)
+        context.tr('已看 $watchedDuration', '$watchedDuration watched'),
+      if (progress.watchedEpisodes.length > 1)
+        context.tr(
+          '${progress.watchedEpisodes.length} 集记录',
+          '${progress.watchedEpisodes.length} eps',
+        ),
+    ].join(' · ');
+
+    Widget badge(
+      String label, {
+      required Color bg,
+      required Color fg,
+      IconData? icon,
+    }) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: fg),
+            const SizedBox(width: 3),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w600,
+                fontSize: 11,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ResumeBackdropCard(
+          title: title,
+          backdropUrl: progress.backdropUrl,
+          posterUrl: progress.posterUrl,
+          statusLabel: progressLabel,
+          progressRatio: progress.progressRatio,
+          width: double.infinity,
+          onTap: onResume,
+          onDismiss: onDelete,
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Flexible(
+              child: badge(
+                modeLabel,
+                icon: isMainland
+                    ? Icons.local_florist_outlined
+                    : Icons.public_rounded,
+                bg: isMainland
+                    ? scheme.primaryContainer.withValues(alpha: .72)
+                    : scheme.secondaryContainer.withValues(alpha: .78),
+                fg: isMainland
+                    ? scheme.onPrimaryContainer
+                    : scheme.onSecondaryContainer,
+              ),
+            ),
+            if (progress.sourceName.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Flexible(
+                child: badge(
+                  progress.sourceName,
+                  bg: scheme.surfaceContainerHighest.withValues(alpha: .85),
+                  fg: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Icon(
+              Icons.access_time_rounded,
+              size: 13,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                timeSummary.isNotEmpty
+                    ? timeSummary
+                    : context.tr('最近观看', 'Recently watched'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (onOpenDetail != null)
+              Tooltip(
+                message: context.tr('查看详情', 'Details'),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onOpenDetail,
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            Tooltip(
+              message: context.tr('删除记录', 'Remove'),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: onDelete,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

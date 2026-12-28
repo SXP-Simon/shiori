@@ -1,9 +1,7 @@
 import 'package:shiori/data/bangumi/bangumi_models.dart';
 import 'package:shiori/models/anime_models.dart';
 
-/// Catalogue and tracker are independent choices. A switch to the mainland
-/// catalogue never destroys the user's English catalogue setting.
-enum ViewingMode { english, mainland }
+export 'package:shiori/models/anime_models.dart' show ViewingMode;
 
 enum TrackingService { aniList, bangumi }
 

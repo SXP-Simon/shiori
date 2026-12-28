@@ -4,6 +4,13 @@ enum TitleLanguage { en, jp }
 
 enum AudioTrack { sub, dub }
 
+/// Catalogue and tracker are independent choices. A switch to the mainland
+/// catalogue never destroys the user's English catalogue setting.
+enum ViewingMode { english, mainland }
+
+/// Chronological time bucket used to group watch history entries.
+enum WatchHistoryBucket { today, yesterday, thisWeek, earlier }
+
 class AnimeCardItem {
   const AnimeCardItem({
     required this.slug,
@@ -490,6 +497,9 @@ class WatchProgress {
     required this.audio,
     required this.updatedAtMs,
     this.watchedEpisodes = const <int>{},
+    this.viewingMode,
+    this.sourceName = '',
+    this.watchedSeconds = 0,
   });
 
   final String slug;
@@ -506,22 +516,154 @@ class WatchProgress {
   final int updatedAtMs;
   final Set<int> watchedEpisodes;
 
+  /// Explicit viewing mode recorded at playback time. Legacy records without
+  /// this field fall back to inferring the mode from [slug] / URLs via
+  /// [effectiveMode].
+  final ViewingMode? viewingMode;
+
+  /// Playback source or server name (e.g. a Mainland subscription source or
+  /// English stream host) last used for this entry.
+  final String sourceName;
+
+  /// Cumulative real viewing time in seconds across sessions for this anime.
+  final int watchedSeconds;
+
+  /// Resolves whether this history item belongs to Mainland China mode or
+  /// English catalog mode, gracefully inferring legacy entries saved before
+  /// [viewingMode] existed.
+  ViewingMode get effectiveMode {
+    if (viewingMode != null) return viewingMode!;
+    if (slug.startsWith('bgm:') ||
+        episodeWatchUrl.startsWith('shiori://bangumi/')) {
+      return ViewingMode.mainland;
+    }
+    final host = Uri.tryParse(infoUrl)?.host.toLowerCase() ?? '';
+    if (host == 'bgm.tv' ||
+        host.endsWith('.bgm.tv') ||
+        host == 'bangumi.tv' ||
+        host.endsWith('.bangumi.tv') ||
+        host == 'chii.in' ||
+        host.endsWith('.chii.in')) {
+      return ViewingMode.mainland;
+    }
+    return ViewingMode.english;
+  }
+
+  bool get isMainland => effectiveMode == ViewingMode.mainland;
+
   double get progressRatio {
     if (durationSeconds <= 0) return 0;
     return (positionSeconds / durationSeconds).clamp(0.0, 1.0);
   }
 
+  bool get isFinished => durationSeconds > 0 && progressRatio >= 0.92;
+
   String titleFor(TitleLanguage language) =>
       language == TitleLanguage.jp && jpTitle.isNotEmpty ? jpTitle : enTitle;
 
-  String get formattedPosition {
-    final s = positionSeconds < 0 ? 0 : positionSeconds;
+  static String formatClock(int seconds) {
+    final s = seconds < 0 ? 0 : seconds;
     final h = s ~/ 3600;
     final m = (s % 3600) ~/ 60;
     final r = s % 60;
     final mm = m.toString().padLeft(2, '0');
     final ss = r.toString().padLeft(2, '0');
     return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
+  }
+
+  String get formattedPosition => formatClock(positionSeconds);
+
+  String get formattedDuration =>
+      durationSeconds > 0 ? formatClock(durationSeconds) : '';
+
+  String get formattedProgress => durationSeconds > 0
+      ? '$formattedPosition / $formattedDuration'
+      : formattedPosition;
+
+  /// Formats cumulative watch duration cleanly (e.g. "1 小时 24 分" / "1h 24m").
+  static String formatDurationCompact(int seconds, {required bool chinese}) {
+    final s = seconds < 0 ? 0 : seconds;
+    if (s <= 0) return '';
+    if (s < 60) return chinese ? '不到 1 分钟' : '< 1m';
+    final totalMinutes = s ~/ 60;
+    final hours = totalMinutes ~/ 60;
+    final minutes = totalMinutes % 60;
+    if (hours <= 0) {
+      return chinese ? '$minutes 分钟' : '${minutes}m';
+    }
+    if (minutes == 0) {
+      return chinese ? '$hours 小时' : '${hours}h';
+    }
+    return chinese ? '$hours 小时 $minutes 分' : '${hours}h ${minutes}m';
+  }
+
+  DateTime? get watchedAt =>
+      updatedAtMs > 0 ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs) : null;
+
+  WatchHistoryBucket historyBucket({DateTime? now}) {
+    final stamp = watchedAt;
+    if (stamp == null) return WatchHistoryBucket.earlier;
+    final ref = now ?? DateTime.now();
+    final todayStart = DateTime(ref.year, ref.month, ref.day);
+    final stampDay = DateTime(stamp.year, stamp.month, stamp.day);
+    final dayDiff = todayStart.difference(stampDay).inDays;
+    if (dayDiff <= 0) return WatchHistoryBucket.today;
+    if (dayDiff == 1) return WatchHistoryBucket.yesterday;
+    if (dayDiff < 7) return WatchHistoryBucket.thisWeek;
+    return WatchHistoryBucket.earlier;
+  }
+
+  /// Human-readable last watched timestamp (Kazumi / Animeko style).
+  String formatWatchedAt({required bool chinese, DateTime? now}) {
+    final stamp = watchedAt;
+    if (stamp == null) return '';
+    final ref = now ?? DateTime.now();
+    final diff = ref.difference(stamp);
+    final hh = stamp.hour.toString().padLeft(2, '0');
+    final mm = stamp.minute.toString().padLeft(2, '0');
+    final hm = '$hh:$mm';
+
+    if (!diff.isNegative) {
+      if (diff.inMinutes < 1) {
+        return chinese ? '刚刚' : 'Just now';
+      }
+      if (diff.inMinutes < 60) {
+        return chinese ? '${diff.inMinutes} 分钟前' : '${diff.inMinutes}m ago';
+      }
+    }
+
+    final todayStart = DateTime(ref.year, ref.month, ref.day);
+    final stampDay = DateTime(stamp.year, stamp.month, stamp.day);
+    final dayDiff = todayStart.difference(stampDay).inDays;
+    if (dayDiff == 0) {
+      return chinese ? '今天 $hm' : 'Today $hm';
+    }
+    if (dayDiff == 1) {
+      return chinese ? '昨天 $hm' : 'Yesterday $hm';
+    }
+    if (stamp.year == ref.year) {
+      if (chinese) {
+        return '${stamp.month}月${stamp.day}日 $hm';
+      }
+      const months = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      return '${months[stamp.month - 1]} ${stamp.day}, $hm';
+    }
+    return chinese
+        ? '${stamp.year}年${stamp.month}月${stamp.day}日'
+        : '${stamp.year}-${stamp.month.toString().padLeft(2, '0')}-${stamp.day.toString().padLeft(2, '0')}';
   }
 
   WatchProgress copyWith({
@@ -532,6 +674,9 @@ class WatchProgress {
     AudioTrack? audio,
     int? updatedAtMs,
     Set<int>? watchedEpisodes,
+    ViewingMode? viewingMode,
+    String? sourceName,
+    int? watchedSeconds,
   }) => WatchProgress(
     slug: slug,
     infoUrl: infoUrl,
@@ -546,6 +691,9 @@ class WatchProgress {
     audio: audio ?? this.audio,
     updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     watchedEpisodes: watchedEpisodes ?? this.watchedEpisodes,
+    viewingMode: viewingMode ?? this.viewingMode,
+    sourceName: sourceName ?? this.sourceName,
+    watchedSeconds: watchedSeconds ?? this.watchedSeconds,
   );
 
   Map<String, dynamic> toJson() => {
@@ -562,36 +710,53 @@ class WatchProgress {
     'audio': audio.name,
     'updatedAtMs': updatedAtMs,
     'watchedEpisodes': watchedEpisodes.toList()..sort(),
+    if (viewingMode != null) 'viewingMode': viewingMode!.name,
+    if (sourceName.isNotEmpty) 'sourceName': sourceName,
+    if (watchedSeconds > 0) 'watchedSeconds': watchedSeconds,
   };
 
-  factory WatchProgress.fromJson(Map<String, dynamic> json) => WatchProgress(
-    slug: (json['slug'] ?? '').toString(),
-    infoUrl: (json['infoUrl'] ?? '').toString(),
-    enTitle: (json['enTitle'] ?? '').toString(),
-    jpTitle: (json['jpTitle'] ?? '').toString(),
-    posterUrl: (json['posterUrl'] ?? '').toString(),
-    backdropUrl: (json['backdropUrl'] ?? '').toString(),
-    episodeNumber: (json['episodeNumber'] is int)
-        ? json['episodeNumber'] as int
-        : int.tryParse('${json['episodeNumber'] ?? 1}') ?? 1,
-    episodeWatchUrl: (json['episodeWatchUrl'] ?? '').toString(),
-    positionSeconds: (json['positionSeconds'] is int)
-        ? json['positionSeconds'] as int
-        : int.tryParse('${json['positionSeconds'] ?? 0}') ?? 0,
-    durationSeconds: (json['durationSeconds'] is int)
-        ? json['durationSeconds'] as int
-        : int.tryParse('${json['durationSeconds'] ?? 0}') ?? 0,
-    audio: json['audio'] == 'dub' ? AudioTrack.dub : AudioTrack.sub,
-    updatedAtMs: (json['updatedAtMs'] is int)
-        ? json['updatedAtMs'] as int
-        : int.tryParse('${json['updatedAtMs'] ?? 0}') ?? 0,
-    watchedEpisodes: (json['watchedEpisodes'] is List)
-        ? (json['watchedEpisodes'] as List)
-              .map((e) => int.tryParse('$e'))
-              .whereType<int>()
-              .toSet()
-        : const <int>{},
-  );
+  factory WatchProgress.fromJson(Map<String, dynamic> json) {
+    final rawMode = json['viewingMode']?.toString();
+    final mode = rawMode == ViewingMode.mainland.name
+        ? ViewingMode.mainland
+        : rawMode == ViewingMode.english.name
+        ? ViewingMode.english
+        : null;
+    final rawWatchedSec = (json['watchedSeconds'] is int)
+        ? json['watchedSeconds'] as int
+        : int.tryParse('${json['watchedSeconds'] ?? 0}') ?? 0;
+    return WatchProgress(
+      slug: (json['slug'] ?? '').toString(),
+      infoUrl: (json['infoUrl'] ?? '').toString(),
+      enTitle: (json['enTitle'] ?? '').toString(),
+      jpTitle: (json['jpTitle'] ?? '').toString(),
+      posterUrl: (json['posterUrl'] ?? '').toString(),
+      backdropUrl: (json['backdropUrl'] ?? '').toString(),
+      episodeNumber: (json['episodeNumber'] is int)
+          ? json['episodeNumber'] as int
+          : int.tryParse('${json['episodeNumber'] ?? 1}') ?? 1,
+      episodeWatchUrl: (json['episodeWatchUrl'] ?? '').toString(),
+      positionSeconds: (json['positionSeconds'] is int)
+          ? json['positionSeconds'] as int
+          : int.tryParse('${json['positionSeconds'] ?? 0}') ?? 0,
+      durationSeconds: (json['durationSeconds'] is int)
+          ? json['durationSeconds'] as int
+          : int.tryParse('${json['durationSeconds'] ?? 0}') ?? 0,
+      audio: json['audio'] == 'dub' ? AudioTrack.dub : AudioTrack.sub,
+      updatedAtMs: (json['updatedAtMs'] is int)
+          ? json['updatedAtMs'] as int
+          : int.tryParse('${json['updatedAtMs'] ?? 0}') ?? 0,
+      watchedEpisodes: (json['watchedEpisodes'] is List)
+          ? (json['watchedEpisodes'] as List)
+                .map((e) => int.tryParse('$e'))
+                .whereType<int>()
+                .toSet()
+          : const <int>{},
+      viewingMode: mode,
+      sourceName: (json['sourceName'] ?? '').toString().trim(),
+      watchedSeconds: rawWatchedSec < 0 ? 0 : rawWatchedSec,
+    );
+  }
 
   static String encodeMap(Map<String, WatchProgress> map) =>
       jsonEncode(map.map((k, v) => MapEntry(k, v.toJson())));

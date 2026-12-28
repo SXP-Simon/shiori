@@ -134,7 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final feed =
             controller.homeFeed ??
             const HomeFeed(featured: [], fresh: [], topWeek: [], topAll: []);
-        final resumeList = controller.resumeList;
+        final resumeList = controller.resumeListFor(mode: ViewingMode.english);
         final lang = controller.titleLanguage;
 
         if (!loading && feed.isEmpty && resumeList.isEmpty) {
@@ -294,13 +294,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const SizedBox(width: 16),
                             itemBuilder: (context, index) {
                               final progress = resumeList[index];
+                              final watchedAt = progress.formatWatchedAt(
+                                chinese: context.isChinese,
+                              );
+                              final status = [
+                                'EP ${progress.episodeNumber} · ${progress.formattedProgress}',
+                                if (watchedAt.isNotEmpty) watchedAt,
+                              ].join(' · ');
                               return ResumeBackdropCard(
                                 width: resumeWidth,
                                 title: progress.titleFor(lang),
                                 backdropUrl: progress.backdropUrl,
                                 posterUrl: progress.posterUrl,
-                                statusLabel:
-                                    'EP ${progress.episodeNumber} · ${progress.formattedPosition}',
+                                statusLabel: status,
                                 progressRatio: progress.progressRatio,
                                 onTap: () => _openResume(progress),
                               );
