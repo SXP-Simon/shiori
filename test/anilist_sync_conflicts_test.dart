@@ -34,9 +34,11 @@ class _Reader {
   late final app = AppController(anilist: f.client);
   final written = <AniListJson>[];
   AniListJson? online = _row;
+  AniListJson series = _series;
   String format = 'POINT_5';
   int total = 12;
   Completer<AniListJson>? gate;
+  final verifying = Completer<void>();
 
   Future<void> boot() async {
     SharedPreferences.setMockInitialValues({});
@@ -50,7 +52,10 @@ class _Reader {
       if (query.contains('ProgressTarget') ||
           query.contains('CheckSavedEntry') ||
           query.contains('CheckNewEntry')) {
-        if (gate != null) return gate!.future;
+        if (gate != null) {
+          verifying.complete();
+          return gate!.future;
+        }
       }
       return {
         'Viewer': {
@@ -63,7 +68,7 @@ class _Reader {
             },
           },
         },
-        'Media': {..._series, 'episodes': total, 'mediaListEntry': online},
+        'Media': {...series, 'episodes': total, 'mediaListEntry': online},
         'MediaList': online,
       };
     };
@@ -73,11 +78,8 @@ class _Reader {
     await app.setAniListAutoSync(true);
   }
 
-  Future<AniListMediaListEntry?> increment() => app.syncAniListProgress(
-    mediaId: 22,
-    episodeNumber: 7,
-    incrementFrom: _item,
-  );
+  Future<AniListMediaListEntry?> increment() =>
+      app.incrementAniListProgress(_item, AniListProgressUnit.episode);
 
   Future<AniListMediaListEntry?> auto() =>
       app.syncAniListProgress(mediaId: 22, episodeNumber: 7, automatic: true);
@@ -107,6 +109,94 @@ class _Reader {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(mockCredentials);
+
+  const book = AniListListItem(
+    entryId: 90,
+    mediaId: 22,
+    kind: AniListKind.manga,
+    title: 'Paper garden',
+    status: AniListMediaStatus.current,
+    progress: 6,
+    progressVolumes: 2,
+    totalVolumes: 3,
+  );
+  const series = <String, dynamic>{'id': 22, 'type': 'MANGA', 'volumes': 3};
+  const entry = {..._row, 'progressVolumes': 2};
+
+  test(
+    'Volume +1 rechecks the owner, progress, media type and total',
+    () async {
+      final c = _Reader()..series = series;
+      await c.boot();
+      Future<void> rejected() => expectLater(
+        c.app.incrementAniListProgress(book, AniListProgressUnit.volume),
+        throwsStateError,
+      );
+      for (final row in <AniListJson?>[
+        null,
+        _row,
+        {...entry, 'userId': 99},
+        {...entry, 'id': 91},
+        {...entry, 'status': 'PAUSED'},
+        {...entry, 'progressVolumes': 3},
+        {...entry, 'progressVolumes': null},
+        {...entry, 'progress': 7},
+      ]) {
+        c.online = row;
+        await rejected();
+      }
+      c.online = entry;
+      for (final media in [
+        {...series, 'type': 'ANIME'},
+        {...series, 'volumes': 2},
+        {...series, 'volumes': -1},
+        {...series, 'volumes': 'unknown'},
+        {...series}..remove('volumes'),
+      ]) {
+        c.series = media;
+        await rejected();
+      }
+      expect(c.written, isEmpty);
+    },
+  );
+
+  test('Volume +1 preserves public settings and cannot apply twice', () async {
+    final c = _Reader()
+      ..series = {...series, 'volumes': null}
+      ..online = entry;
+    await c.boot();
+    final first = c.app.incrementAniListProgress(
+      book,
+      AniListProgressUnit.volume,
+    );
+    final queued = c.app.incrementAniListProgress(
+      book,
+      AniListProgressUnit.volume,
+    );
+    expect((await first)?.progressVolumes, 3);
+    expect(await queued, isNull);
+    expect(c.written.single, {'entryId': 90, 'progressVolumes': 3});
+    expect(c.online!['progress'], 6);
+    expect(c.online!['private'], isFalse);
+  });
+
+  test('Signing out during volume verification cancels the write', () async {
+    final c = _Reader()..series = series;
+    await c.boot();
+    c.gate = Completer<AniListJson>();
+    final next = c.app.incrementAniListProgress(
+      book,
+      AniListProgressUnit.volume,
+    );
+    await c.verifying.future;
+    expect(c.f.query, contains('ProgressTarget'));
+    await c.app.disconnectAniList();
+    c.gate!.complete({
+      'Media': {...series, 'mediaListEntry': entry},
+    });
+    expect(await next, isNull);
+    expect(c.written, isEmpty);
+  });
 
   test(
     'Quick increment stops if another device watched, paused, deleted or re-added the entry',
@@ -389,7 +479,7 @@ void main() {
         await c.boot();
         c.gate = Completer();
         final work = quick ? c.increment() : c.edit({'priority': 5});
-        await Future<void>.delayed(Duration.zero);
+        await c.verifying.future;
         await c.app.disconnectAniList();
         c.gate!.complete({
           'Viewer': {'id': 13},

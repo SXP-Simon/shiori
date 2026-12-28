@@ -342,10 +342,8 @@ void main() {
         original: original,
         draft: AniListMediaListEntry.fromGraphQl({..._record, 'notes': 'new'}),
       );
-      final quick = app.syncAniListProgress(
-        mediaId: 11,
-        episodeNumber: 15,
-        incrementFrom: const AniListListItem(
+      final quick = app.incrementAniListProgress(
+        const AniListListItem(
           entryId: 101,
           mediaId: 11,
           progress: 14,
@@ -353,6 +351,7 @@ void main() {
           title: 'Late tap',
           updatedAt: 100,
         ),
+        AniListProgressUnit.episode,
       );
       expect(writes.single['progress'], 18);
       expect(writes.single['private'], isTrue);
@@ -435,6 +434,94 @@ void main() {
       },
     );
   }
+
+  testWidgets('Book +1 waits for a unit and increments only volumes', (
+    t,
+  ) async {
+    final c = _Library(
+      series: {..._series, 'format': 'NOVEL', 'chapters': null},
+      entry: {..._record, 'userId': 41, 'progress': 0},
+    )..singleEntryList = true;
+    await c.open(t, fromList: true);
+    final before = c.api.calls.length;
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(c.saved, isEmpty);
+    expect(find.text('Add 1 chapter'), findsOneWidget);
+    expect(find.text('Add 1 volume'), findsOneWidget);
+    expect(find.text('2 → 3 / 3'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(c.api.calls, hasLength(before));
+    await _tap(t, find.byTooltip('Progress +1'));
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    final saved = c.app.aniListSession.entry(c.media)!;
+    expect((saved.progress, saved.progressVolumes), (0, 3));
+    expect(saved.status, AniListMediaStatus.current);
+    expect(find.textContaining('3 / 3 vol'), findsOneWidget);
+    expect(find.textContaining('0 ch'), findsNothing);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(find.text('Add 1 chapter'), findsOneWidget);
+    expect(find.text('Add 1 volume'), findsNothing);
+    expect(c.saved, hasLength(1));
+  });
+
+  testWidgets('Book +1 still offers volumes at the chapter limit', (t) async {
+    final c = _Library(entry: {..._record, 'userId': 41, 'progress': 18})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(c.saved, isEmpty);
+    expect(find.text('Add 1 chapter'), findsNothing);
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    expect(find.textContaining('18 / 18 ch'), findsOneWidget);
+    expect(find.textContaining('3 / 3 vol'), findsOneWidget);
+    expect(find.byTooltip('Progress +1'), findsNothing);
+  });
+
+  testWidgets('Book +1 keeps chapter progress during a reread at large text', (
+    t,
+  ) async {
+    final c = _Library(entry: {..._record, 'userId': 41, 'status': 'REPEATING'})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true, size: const Size(320, 680), scale: 1.6);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(find.text('14 → 15 / 18'), findsOneWidget);
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    expect(
+      find.textContaining('Rereading · 14 / 18 ch · 3 / 3 vol'),
+      findsOneWidget,
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Changing sessions cancels an open book +1 choice', (t) async {
+    final c = _Library(entry: {..._record, 'userId': 41})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true);
+    await _tap(t, find.byTooltip('Progress +1'));
+    await c.app.disconnectAniList();
+    await t.pumpAndSettle();
+    final login = c.app.connectAniListWithToken('another');
+    await t.pumpAndSettle();
+    await login;
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved, isEmpty);
+  });
 
   testWidgets(
     'An owner opens a list row directly and updates only the manga volume',

@@ -553,6 +553,21 @@ class AniListMediaInfo {
   }
 }
 
+enum AniListProgressUnit {
+  episode,
+  chapter,
+  volume;
+
+  bool canIncrement(AniListListItem item) {
+    if (item.status == AniListMediaStatus.completed) return false;
+    final kind = this == episode ? AniListKind.anime : AniListKind.manga;
+    if (item.kind != kind) return false;
+    final count = this == volume ? item.progressVolumes : item.progress;
+    final total = this == volume ? item.totalVolumes : item.totalEpisodes;
+    return count >= 0 && (total == null || count < total);
+  }
+}
+
 class AniListListItem {
   const AniListListItem({
     required this.entryId,

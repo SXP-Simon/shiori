@@ -791,6 +791,84 @@ class AppController extends ChangeNotifier {
     await store.saveClipboardLinkDetect(value);
   }
 
+  /// Quick updates are relative to the list row the user saw. Keep them in
+  /// the same queue as editor saves and playback to avoid replaying a tap.
+  Future<AniListMediaListEntry?> incrementAniListProgress(
+    AniListListItem item,
+    AniListProgressUnit unit,
+  ) async {
+    final userId = anilistUser?.id;
+    if (!isAniListAuthenticated ||
+        userId == null ||
+        item.entryId <= 0 ||
+        item.mediaId <= 0 ||
+        !unit.canIncrement(item)) {
+      return null;
+    }
+    return aniListSession.editEntry(item.mediaId, () async {
+      final epoch = aniListSession.epoch;
+      final token = _anilistToken;
+      final volume = unit == AniListProgressUnit.volume;
+      final latest = aniListSession.listItem(item);
+      if (latest == null ||
+          latest.entryId != item.entryId ||
+          latest.progress != item.progress ||
+          volume && latest.progressVolumes != item.progressVolumes ||
+          latest.status != item.status) {
+        return null;
+      }
+      final media = await anilist.fetchProgressTarget(
+        token: token,
+        mediaId: item.mediaId,
+        expectedUserId: userId,
+        checkVolumes: volume,
+      );
+      if (epoch != aniListSession.epoch) return null;
+      final remote = media.mediaListEntry;
+      if (remote == null ||
+          media.kind != item.kind ||
+          remote.id != item.entryId ||
+          remote.status != item.status ||
+          remote.progress != item.progress ||
+          volume && remote.progressVolumes != item.progressVolumes) {
+        throw LocalizedStateError(
+          '记录已变更，请刷新列表',
+          'This entry changed. Refresh the list.',
+        );
+      }
+      final next = (volume ? remote.progressVolumes : remote.progress) + 1;
+      final total = volume ? media.details.volumes : media.total;
+      if (total != null && total > 0 && next > total) {
+        throw LocalizedStateError(
+          '总数已变更，请刷新列表',
+          'The total changed. Refresh the list.',
+        );
+      }
+      // A volume count does not tell us how many chapters were read or
+      // whether the reader considers this title finished.
+      final keepPrivate =
+          remote.isPrivate || latest.isPrivate || !_anilistPublicUpdates;
+      final saved = await anilist.saveMediaListEntry(
+        token: token,
+        mediaId: item.mediaId,
+        original: remote,
+        status: volume
+            ? null
+            : next == total
+            ? AniListMediaStatus.completed
+            : remote.status == AniListMediaStatus.repeating
+            ? AniListMediaStatus.repeating
+            : AniListMediaStatus.current,
+        progress: volume ? null : next,
+        progressVolumes: volume ? next : null,
+        isPrivate: keepPrivate ? true : null,
+      );
+      if (epoch != aniListSession.epoch) return null;
+      aniListSession.recordEntry(item.mediaId, saved, epoch);
+      return saved;
+    });
+  }
+
   Future<AniListMediaListEntry?> syncAniListProgress({
     required int mediaId,
     required int episodeNumber,
@@ -801,57 +879,13 @@ class AppController extends ChangeNotifier {
     bool? isPrivate,
     int? repeat,
     bool automatic = false,
-    AniListListItem? incrementFrom,
   }) async {
     if (!isAniListAuthenticated || mediaId <= 0) return null;
     return aniListSession.editEntry(mediaId, () async {
       final epoch = aniListSession.epoch;
       final token = _anilistToken;
       AniListMediaListEntry? original;
-      if (incrementFrom != null) {
-        // A tap can wait behind a playback update or an edit. Never apply
-        // +1 to a title a second time or rewind the new progress.
-        final latest = aniListSession.listItem(incrementFrom);
-        if (latest == null ||
-            latest.mediaId != mediaId ||
-            latest.entryId != incrementFrom.entryId ||
-            latest.progress != incrementFrom.progress ||
-            latest.status != incrementFrom.status) {
-          return null;
-        }
-        final media = await anilist.fetchProgressTarget(
-          token: token,
-          mediaId: mediaId,
-        );
-        if (epoch != aniListSession.epoch) return null;
-        final remote = media.mediaListEntry;
-        if (remote == null ||
-            media.kind != latest.kind ||
-            remote.id != latest.entryId ||
-            remote.status != latest.status ||
-            remote.progress != latest.progress ||
-            episodeNumber != remote.progress + 1) {
-          throw LocalizedStateError(
-            '记录已变更，请刷新列表',
-            'This entry changed. Refresh the list.',
-          );
-        }
-        original = remote;
-        totalEpisodes = media.total;
-        if ((totalEpisodes ?? 0) > 0 && episodeNumber > totalEpisodes!) {
-          throw LocalizedStateError(
-            '集数已变更，请刷新列表',
-            'The total changed. Refresh the list.',
-          );
-        }
-        if (remote.status == AniListMediaStatus.repeating) {
-          status = episodeNumber == totalEpisodes
-              ? AniListMediaStatus.completed
-              : AniListMediaStatus.repeating;
-        }
-        isPrivate =
-            remote.isPrivate || latest.isPrivate || !_anilistPublicUpdates;
-      } else if (automatic) {
+      if (automatic) {
         if (!_anilistAutoSync || episodeNumber <= 0) return null;
         final media = await anilist.fetchProgressTarget(
           mediaId: mediaId,
@@ -910,7 +944,7 @@ class AppController extends ChangeNotifier {
         score: score,
         // An automatic update must never publish a private entry, even
         // when privacy changed between the read and the mutation.
-        isPrivate: automatic || incrementFrom != null
+        isPrivate: automatic
             ? (isPrivate == true ? true : null)
             : isPrivate ?? !_anilistPublicUpdates,
         notes: notes,
