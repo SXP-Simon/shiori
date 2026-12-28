@@ -21,9 +21,13 @@ enum CbzFailure implements Exception {
 const _maxArchive = 32 * 1024 * 1024;
 const _maxPage = 12 * 1024 * 1024;
 
+typedef _StoredPage = ({int offset, int length});
+
 /// One short volume per reader. Keep the index and archive in one worker.
-/// Only the requested image crosses back, never a view of the entire ZIP.
+/// The display already holds the selected bytes. Only inflated images have
+/// to cross back from the worker.
 class CbzBook {
+  Uint8List? _source;
   Isolate? _worker;
   ReceivePort? _port;
   StreamIterator<dynamic>? _events;
@@ -32,9 +36,12 @@ class CbzBook {
   bool _closed = false;
   bool _reading = false;
 
+  /// The selected archive belongs to this session. As for LocalArchive,
+  /// callers must not modify its contents before [close].
   Future<int> open(Uint8List bytes) async {
     if (_closed || _port != null) throw CbzFailure.closed;
     if (bytes.length > _maxArchive) throw CbzFailure.tooLarge;
+    _source = bytes.asUnmodifiableView();
     final port = _port = ReceivePort();
     _events = StreamIterator(port);
     try {
@@ -69,8 +76,26 @@ class CbzBook {
     _reading = true;
     try {
       _requests!.send(index);
-      final data = await _next() as TransferableTypedData;
-      final image = await _decode(data.materialize().asUint8List());
+      final data = await _next();
+      final source = _source;
+      if (source == null) throw CbzFailure.closed;
+      final Uint8List bytes;
+      if (data is _StoredPage) {
+        if (data.offset < 0 ||
+            data.length <= 0 ||
+            data.length > _maxPage ||
+            data.offset > source.length - data.length) {
+          throw CbzFailure.damagedPage;
+        }
+        bytes = Uint8List.sublistView(
+          source,
+          data.offset,
+          data.offset + data.length,
+        );
+      } else {
+        bytes = (data as TransferableTypedData).materialize().asUint8List();
+      }
+      final image = await _decode(bytes);
       if (_closed) {
         image.dispose();
         throw CbzFailure.closed;
@@ -90,7 +115,9 @@ class CbzBook {
     if (!await events.moveNext() || _closed) throw CbzFailure.closed;
     final event = events.current;
     if (event is CbzFailure) throw event;
-    if (event is TransferableTypedData || event is (SendPort, int)) {
+    if (event is TransferableTypedData ||
+        event is _StoredPage ||
+        event is (SendPort, int)) {
       return event;
     }
     // Unexpected exit or worker error. Do not expose archive names or data.
@@ -101,6 +128,7 @@ class CbzBook {
   void close() {
     if (_closed) return;
     _closed = true;
+    _source = null;
     _port?.close();
     unawaited(_events?.cancel());
     _worker?.kill(priority: Isolate.immediate);
@@ -110,8 +138,9 @@ class CbzBook {
 void _serve((TransferableTypedData, SendPort) input) {
   final (data, output) = input;
   try {
+    final source = data.materialize().asUint8List();
     final archive = LocalArchive.open(
-      data.materialize().asUint8List(),
+      source,
       maxBytes: _maxArchive,
       maxEntryBytes: _maxArchive,
       maxExpandedBytes: 96 * 1024 * 1024,
@@ -133,9 +162,16 @@ void _serve((TransferableTypedData, SendPort) input) {
     output.send((requests.sendPort, pages.length));
     requests.cast<int>().listen((index) {
       try {
-        final bytes = pages[index].$1.read(maxBytes: _maxPage);
+        final entry = pages[index].$1;
+        final bytes = entry.read(maxBytes: _maxPage);
         if (sceneImageType(bytes) == null) throw CbzFailure.damagedPage;
-        output.send(TransferableTypedData.fromList([bytes]));
+        // Obtain a range only from a length- and CRC-verified read backed by
+        // this very archive. Never trust offsets from a ZIP header directly.
+        if (entry.stored && bytes.buffer == source.buffer) {
+          output.send((offset: bytes.offsetInBytes, length: bytes.length));
+        } else {
+          output.send(TransferableTypedData.fromList([bytes]));
+        }
       } catch (error) {
         output.send(
           error == LocalArchiveFailure.tooLarge

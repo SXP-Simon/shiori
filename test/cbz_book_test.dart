@@ -77,6 +77,24 @@ void main() {
     },
   );
 
+  test(
+    'stored page ranges are relative to a selected slice, not its backing buffer',
+    () async {
+      final bytes = _zip([
+        _page('1.png', 13)..compression = CompressionType.none,
+        _page('2.png', 20),
+        _page('3.png', 37)..compression = CompressionType.none,
+      ]);
+      final padded = Uint8List.fromList([1, 2, 3, ...bytes, 4]);
+      final selected = Uint8List.sublistView(padded, 3, 3 + bytes.length);
+      final book = _book();
+      expect(await book.open(selected.asUnmodifiableView()), 3);
+      expect(await _size(book, 2), (37, 4));
+      expect(await _size(book, 1), (20, 4));
+      expect(await _size(book, 0), (13, 4));
+    },
+  );
+
   test('unreadable data and a damaged page do not block later pages', () async {
     final book = _book();
     final bytes = _zip([
