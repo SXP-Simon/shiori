@@ -200,6 +200,119 @@ void main() {
     },
   );
 
+  test('keeps ruby base text together in the contents, heading and body', () {
+    const station = '''
+      <x:ruby xmlns:x="http://www.w3.org/1999/xhtml">
+        <x:rb>東</x:rb>
+        <x:rt>とう</x:rt>
+        <x:rb>京</x:rb>
+        <x:rt>きょう</x:rt>
+      </x:ruby>駅''';
+    final section = parseEpub(
+      _book(
+        manifest:
+            '<item id="ch" properties="nav" href="text/page.xhtml" media-type="application/xhtml+xml"/>',
+        body:
+            '''
+          <nav role="doc-toc"><a href="#station">$station</a></nav>
+          <h1 id="station">$station</h1>
+          <p>$stationを出た。</p>''',
+      ),
+    ).sections.single;
+    expect(section.title, '東京駅');
+    expect(section.paragraphs, ['東京駅', '東京駅を出た。']);
+  });
+
+  test('skips ruby annotations without merging words or halfwidth text', () {
+    final section = parseEpub(
+      _book(
+        body: '''
+        <p>届先は<ruby><rb>白波</rb><rtc><rt>しらなみ</rt></rtc><rtc>白浪</rtc></ruby>町。</p>
+        <p>At <ruby>New York<rt>ニューヨーク</rt></ruby> City.</p>
+        <p>半角 <ruby><rb>ｶﾀｶﾅ</rb> <rt>片仮名</rt></ruby> ABC</p>''',
+      ),
+    ).sections.single;
+    expect(section.paragraphs, ['届先は白波町。', 'At New York City.', '半角 ｶﾀｶﾅ ABC']);
+  });
+
+  test('preserves verse lines and indentation only inside pre', () {
+    final section = parseEpub(
+      _book(
+        body:
+            '<p>第一行\n  第二行</p>'
+            '<pre><code>　潮来。\r\n  <span>风起。</span>\n\n'
+            '<script>hidden</script>月落。<br/>　船归。\u202e</code></pre>'
+            '<p>At\n  sea.</p>',
+      ),
+    ).sections.single;
+    expect(section.paragraphs, [
+      '第一行 第二行',
+      '　潮来。\n  风起。\n\n月落。\n　船归。',
+      'At sea.',
+    ]);
+    expect(
+      () => parseEpub(_book(body: '<pre>　 \n<br/> \r\n</pre>')),
+      throwsA(EpubFailure.noText),
+    );
+  });
+
+  test(
+    'long preformatted text keeps paragraph limits and whole characters',
+    () {
+      final line = '星' * 2046;
+      final parts = parseEpub(
+        _book(body: '<pre>$line\n🌙  海。</pre>'),
+      ).sections.single.paragraphs;
+      expect(parts, ['$line\n', '🌙  海。']);
+    },
+  );
+
+  test('a later heading does not jump ahead of the opening paragraph', () {
+    final section = parseEpub(
+      _book(body: '<p>海边的邮局。</p><h2>第九封来信</h2><p>猫来了。</p>'),
+    ).sections.single;
+    expect(section.title, isEmpty);
+    expect(section.paragraphs, ['海边的邮局。', '第九封来信', '猫来了。']);
+  });
+
+  test(
+    'multi-line headings match their TOC labels but body lines stay separate',
+    () {
+      const body = '<h1>第一巻<em><br/>雨上がり</em></h1><p>海辺。<br/>船。</p>';
+      for (final source in [
+        _book(body: body),
+        _book(
+          manifest: '''
+          <item id="nav" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+          files: {
+            'OPS/toc.xhtml': _html(
+              '''
+          <nav role="doc-toc"><a href="text/page.xhtml">第一巻<br/>雨上がり</a></nav>''',
+            ),
+          },
+          body: body,
+        ),
+        _book(
+          version: '2.0',
+          manifest: '''
+          <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+          files: {
+            'OPS/toc.ncx': '''
+          <ncx><navMap><navPoint><navLabel><text>第一巻 雨上がり</text></navLabel>
+          <content src="text/page.xhtml"/></navPoint></navMap></ncx>''',
+          },
+          body: body,
+        ),
+      ]) {
+        final section = parseEpub(source).sections.single;
+        expect(section.title, '第一巻 雨上がり');
+        expect(section.paragraphs, [section.title, '海辺。', '船。']);
+      }
+    },
+  );
+
   test('keeps book text sharing a spine document with its navigation', () {
     final book = parseEpub(
       _book(
