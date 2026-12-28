@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -151,27 +152,10 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   child: PrismSectionHeader(
                     title: context.tr('书签匣', 'Library'),
                     large: true,
-                    trailing: PrismSegmentedPill<int>(
+                    trailing: _paneTabs(
+                      context,
+                      constraints.maxWidth - inset * 2,
                       compact: compact,
-                      selected: _pane,
-                      onChanged: _setPane,
-                      options: [
-                        PillOption(
-                          value: 0,
-                          icon: Icons.bookmark_rounded,
-                          label: context.tr('我的追番', 'Saved'),
-                        ),
-                        PillOption(
-                          value: 1,
-                          icon: Icons.history_rounded,
-                          label: context.tr('观看历史', 'History'),
-                        ),
-                        PillOption(
-                          value: 2,
-                          icon: Icons.download_done_rounded,
-                          label: context.tr('离线缓存', 'Offline'),
-                        ),
-                      ],
                     ),
                   ),
                 );
@@ -200,6 +184,82 @@ class _ShelfScreenState extends State<ShelfScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _paneTabs(
+    BuildContext context,
+    double width, {
+    required bool compact,
+  }) {
+    const icons = [
+      Icons.bookmark_rounded,
+      Icons.history_rounded,
+      Icons.download_done_rounded,
+    ];
+    var labels = [
+      context.tr('我的追番', 'Saved'),
+      context.tr('观看历史', 'History'),
+      context.tr('离线缓存', 'Offline'),
+    ];
+    var showIcons = true;
+    if (compact) {
+      // PrismSegmentedPill splits the line evenly. Allow 8 px for its frame,
+      // 12 px per slot for padding, and 15 + 4 px for each icon and gap.
+      final available = (width - 8) / labels.length - 12;
+      final style = Theme.of(context).textTheme.labelMedium?.copyWith(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+      );
+      final painter = TextPainter(
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      );
+      double measure(String label) {
+        painter.text = TextSpan(text: label, style: style);
+        painter.layout();
+        return painter.width.ceilToDouble();
+      }
+
+      var widest = labels.map(measure).reduce(math.max);
+      showIcons = widest + 19 <= available;
+      if (widest > available && context.isChinese) {
+        labels = const ['追番', '历史', '离线'];
+        widest = labels.map(measure).reduce(math.max);
+      }
+      painter.dispose();
+      if (widest > available) {
+        return Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (index, label) in labels.indexed)
+              NouveauSelectablePill(
+                label: label,
+                selected: _pane == index,
+                onTap: () {
+                  if (_pane == index) return;
+                  HapticFeedback.selectionClick();
+                  _setPane(index);
+                },
+              ),
+          ],
+        );
+      }
+    }
+    return PrismSegmentedPill<int>(
+      compact: compact,
+      selected: _pane,
+      onChanged: _setPane,
+      options: [
+        for (final (index, label) in labels.indexed)
+          PillOption(
+            value: index,
+            icon: showIcons ? icons[index] : null,
+            label: label,
+          ),
+      ],
     );
   }
 
