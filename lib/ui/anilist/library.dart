@@ -499,6 +499,12 @@ class _AniListLibraryState extends State<AniListLibrary> {
     final progress =
         '${item.progress}${total != null ? ' / $total' : ''} $unit';
     final volumes = item.totalVolumes;
+    final volumeOnly =
+        item.kind == AniListKind.manga &&
+        item.progress == 0 &&
+        item.progressVolumes > 0;
+    final barTotal = volumeOnly ? volumes : total;
+    final barValue = volumeOnly ? item.progressVolumes : item.progress;
     final scale = AniListScoreScale.resolve(
       _mine && item.viewerScore != null
           ? controller.anilistUser?.scoreFormat
@@ -533,7 +539,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 Text(
                   [
                     item.status.labelFor(item.kind, chinese: context.isChinese),
-                    progress,
+                    if (!volumeOnly) progress,
                     if (item.kind == AniListKind.manga &&
                         (item.progressVolumes > 0 || volumes != null))
                       '${item.progressVolumes}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',
@@ -550,10 +556,10 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-                if (total != null && total > 0) ...[
+                if (barTotal != null && barTotal > 0) ...[
                   const SizedBox(height: 8),
                   LinearProgressIndicator(
-                    value: (item.progress / total).clamp(0, 1),
+                    value: (barValue / barTotal).clamp(0, 1),
                     minHeight: 4,
                     borderRadius: BorderRadius.circular(8),
                   ),

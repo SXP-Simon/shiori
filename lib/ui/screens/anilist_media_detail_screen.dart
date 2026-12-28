@@ -387,7 +387,15 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         ? context.tr('连接 AniList', 'Connect AniList')
         : entry == null
         ? context.tr('加入列表', 'Add to list')
-        : '${entry.status.labelFor(media.kind, chinese: context.isChinese)} · ${entry.progress} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}';
+        : [
+            entry.status.labelFor(media.kind, chinese: context.isChinese),
+            if (!media.isManga ||
+                entry.progress > 0 ||
+                entry.progressVolumes == 0)
+              '${entry.progress} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}',
+            if (media.isManga && entry.progressVolumes > 0)
+              '${entry.progressVolumes} ${context.tr('卷', 'vol')}',
+          ].join(' · ');
     Widget padded(Widget child, {double top = 0, double bottom = 0}) => Padding(
       padding: EdgeInsets.fromLTRB(inset, top, inset, bottom),
       child: child,

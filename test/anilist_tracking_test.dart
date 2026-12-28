@@ -120,13 +120,18 @@ class _Library {
             'lists': [
               {
                 'name': 'Reading',
-                'entries': [_row, _other],
+                'entries': singleEntryList
+                    ? [
+                        {...?entry, 'media': series},
+                      ]
+                    : [_row, _other],
               },
-              {
-                'isCustomList': true,
-                'name': 'Book club',
-                'entries': [_row],
-              },
+              if (!singleEntryList)
+                {
+                  'isCustomList': true,
+                  'name': 'Book club',
+                  'entries': [_row],
+                },
             ],
           },
         };
@@ -149,6 +154,7 @@ class _Library {
   final AniListMediaInfo media;
   late AniListJson viewer;
   int reads = 0;
+  bool singleEntryList = false;
   Completer<AniListJson>? settings;
   Completer<AniListJson>? response;
   Completer<AniListJson>? mediaRequest;
@@ -398,6 +404,37 @@ void main() {
       expect(api.variables, {'entryId': 101, 'priority': 0});
     },
   );
+
+  for (final chapters in [0, 14]) {
+    testWidgets(
+      'Book details keep recorded volumes alongside $chapters chapters',
+      (t) async {
+        final c = _Library(
+          series: {
+            ..._series,
+            if (chapters == 0) ...{'format': 'NOVEL', 'chapters': null},
+          },
+          entry: {..._record, 'progress': chapters},
+        )..singleEntryList = true;
+        await c.open(t, fromList: true);
+        expect(find.textContaining('2 / 3 vol'), findsOneWidget);
+        expect(find.textContaining('0 ch'), findsNothing);
+        final bar = t.widget<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        expect(bar.value, chapters == 0 ? 2 / 3 : 14 / 18);
+        await _tap(t, find.text('The paper garden'));
+        expect(
+          find.text(
+            chapters == 0 ? 'Reading · 2 vol' : 'Reading · 14 ch · 2 vol',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Reading · 0 ch'), findsNothing);
+        expect(c.saved, isEmpty);
+      },
+    );
+  }
 
   testWidgets(
     'An owner opens a list row directly and updates only the manga volume',
