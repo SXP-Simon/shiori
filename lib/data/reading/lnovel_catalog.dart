@@ -87,6 +87,12 @@ class LNovelCatalog {
     return partial ?? first ?? '';
   }
 
+  bool hasUniqueTitle(String text) {
+    final query = _key(text);
+    return query.isNotEmpty &&
+        _books.where((book) => book._title == query).take(2).length == 1;
+  }
+
   List<LNovelBook> search(String text) {
     final query = _key(text);
     if (query.isEmpty) return const [];
