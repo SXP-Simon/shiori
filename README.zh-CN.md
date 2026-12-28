@@ -184,4 +184,13 @@ tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
 发版前在[中文更新日志](CHANGELOG.zh-CN.md)和[英文更新日志](CHANGELOG.md)中添加 `## v<版本号>` 小节，按相同顺序逐条写明用户能感受到的变化。应用内摘要最多展示 6 条，每条中英文合计最多显示 140 个字符。运行 `python3 tool/release/notes.py "$tag"` 可预览带全平台安装说明和对应版本下载链接的发布说明。
 
+### 离线番库维护与说明
+
+Shiori 内置了一份轻量离线索引（`assets/catalog/bangumi.tsv.gz`），主数据源为 CC BY 4.0 协议的 [bangumi-data](https://github.com/bangumi-data/bangumi-data)，通过 [`tool/bangumi/build_index.py`](tool/bangumi/build_index.py) 构建，并由 [`.github/workflows/update-bangumi-index.yml`](.github/workflows/update-bangumi-index.yml) 每两周自动检测更新并提交 PR。
+
+- **双模英文/罗马音补全策略（CI 增量为主 + 客户端兜底）**：`bangumi-data` 已覆盖约 92.5% 的 AniList 跨库 ID，但自带英文译名仅约 28%。由于 `manami-project/anime-offline-database` 已于 2026 年 7 月归档且社区第三方聚合库多采用 ODbL-1.0（传染性协议），本仓库不依赖这些第三方聚合库，而是由 CI 增量查询 AniList 公开 GraphQL API（`--sync-anilist`），将结果保存在按 ID 排序、可 diff 审查的 [`tool/bangumi/anilist_titles.tsv`](tool/bangumi/anilist_titles.tsv) 中（内置负缓存 `-`、跨年近期新番重刷、以及遇 429/5xx 与超时软降级保护，绝不阻断 `bangumi-data` 主更新）。对于发版空窗期的新番，客户端 `DiscoverScreen` 在中/日文搜英配源时也会自动按精确 `aniListId` 实时查询一次官方英文名作为兜底。
+- **确定性校验**：运行 `python3 tool/bangumi/build_index.py --verify` 会对照固定版本的 `bangumi-data` 与仓库内 `anilist_titles.tsv` 校验快照字节与 `lib/data/title_index.dart`、`NOTICES` 版本号，校验过程不访问 AniList 网络。
+- **分发方式与条款说明**：本项目仅通过 GitHub Releases 直接分发，不计划上架商业应用商店。需要特别说明的是，AniList 官方 API 使用条款原则上限制未经书面许可的批量持久化缓存与再分发；如下游分支或发行版计划提交至 F-Droid / 应用商店或需要严格遵守 API 条款，只需在构建与工作流中关闭 `--sync-anilist` 并清空 `tool/bangumi/anilist_titles.tsv`，即可产出纯 CC BY 4.0 的 `bangumi-data` 快照并完全依赖客户端按需实时查询。
+- **GitHub Actions 前置权限**：首次启用自动提 PR 前，需在仓库 **Settings → Actions → General → Workflow permissions** 勾选 **Allow GitHub Actions to create and approve pull requests**（另注意 GitHub 在仓库连续 60 天无提交时会自动暂停 `schedule` 定时任务，重新启用即可恢复）。
+
 Shiori 是独立开发的第三方客户端，不托管视频。播放与离线功能的可用性取决于片源。
