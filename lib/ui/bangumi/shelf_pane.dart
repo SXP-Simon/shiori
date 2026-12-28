@@ -8,6 +8,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
@@ -333,14 +334,12 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
               onTap: () {
                 final id = bangumiIdFromSlug(item.slug);
                 if (id != null) {
-                  openBgmSubject(
+                  pushBgm<void>(
                     context,
-                    app,
-                    BangumiSubject(
+                    BangumiDetailScreen(
+                      controller: app,
                       id: id,
-                      name: item.jpTitle,
-                      nameCn: item.enTitle,
-                      coverUrl: item.posterUrl,
+                      initial: bangumiBookmark(id, item),
                     ),
                   );
                 } else {

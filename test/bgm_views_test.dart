@@ -29,6 +29,7 @@ import 'package:shiori/ui/bangumi/hub.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/picks.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
+import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/spotlight.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
@@ -1184,6 +1185,39 @@ void main() {
       hasLength(12),
     );
     expect(f.sources.scans, 1);
+  });
+
+  testWidgets('Opening a saved Bangumi card offline keeps its verified type', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    f.api.fail = true;
+    for (final type in [1, 3, 4, 6, null, 2]) {
+      final subject = BangumiSubject(
+        id: 301,
+        name: 'Local title',
+        type: type ?? 2,
+      );
+      final json = subject.toCard().toJson();
+      if (type == null) json.remove('bangumiType');
+      final item = AnimeCardItem.fromJson(json);
+      await f.app.toggleBookmark(item);
+      await t.pumpWidget(f.host(BangumiShelfPane(controller: f.app)));
+      await _frames(t);
+      await _tap(t, find.byType(NouveauPosterCard));
+      expect(find.byType(BangumiDetailScreen), findsOneWidget);
+      expect(
+        find.text('Add sources'),
+        type == 2 ? findsOneWidget : findsNothing,
+      );
+      if (type == 1) expect(find.text('Books'), findsWidgets);
+      if (type == null) {
+        expect(find.text('Could not load the title.'), findsOneWidget);
+      }
+      expect(f.sources.scans, 0);
+      await f.app.toggleBookmark(item);
+    }
   });
 
   testWidgets('Offline bookmarks do not turn books into playable series', (
