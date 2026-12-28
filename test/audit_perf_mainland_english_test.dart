@@ -251,7 +251,7 @@ void main() {
   });
 
   test(
-    'aniListSourceQuery resolves malId and title-only lookups locally via TitleIndex without browseMedia',
+    'aniListSourceQuery resolves malId locally via TitleIndex while keeping title-only queries authoritative',
     () async {
       final index = TitleIndex(load: () async => _sampleTsv);
       final client = _RecordingAniListClient();
@@ -274,7 +274,8 @@ void main() {
       expect(client.lastFetchMalId, isNull);
       expect(client.browseCalls, 0);
 
-      // Case 2: Title-only source skips AniList browseMedia via exact local hit.
+      // Case 2: Title-only source must NOT trust local TitleIndex alone;
+      // it still verifies uniqueness against AniList's browseMedia.
       final byTitle = aniListSourceQuery(
         detail: const AnimeDetail(
           slug: 'frieren',
@@ -287,8 +288,8 @@ void main() {
         ),
       );
       final media2 = await byTitle.fetch(client, index: index);
-      expect(media2?.id, 154587);
-      expect(client.browseCalls, 0);
+      expect(media2, isNull);
+      expect(client.browseCalls, 1);
     },
   );
 

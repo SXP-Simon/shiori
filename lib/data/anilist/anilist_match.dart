@@ -116,51 +116,14 @@ extension AniListSourceLookup on AniListSourceQuery {
     final sourceTitle = title;
 
     // Fast O(1) local resolution: map MAL ID -> AniList ID from the bundled
-    // TitleIndex when available, avoiding extra remote search/fallback queries.
+    // TitleIndex when available, avoiding an extra remote idMal lookup.
+    // Title-only sources still verify uniqueness against AniList directly so
+    // unverified titles can never authorize a sync or prefill progress.
     if (queryId == null && malId != null && index != null) {
       final local = await index.find(mal: malId);
       if (isCurrent?.call() == false) return null;
       if (local?.aniList case final int resolved when resolved > 0) {
         queryId = resolved;
-      }
-    }
-
-    // For title-only sources, try an exact local title match first to skip
-    // AniList's rate-limited browseMedia GraphQL search. fetchMedia below
-    // still verifies _matchesTitle on the authoritative AniList record.
-    if (queryId == null &&
-        malId == null &&
-        sourceTitle != null &&
-        searchTitle.isNotEmpty &&
-        index != null) {
-      final yearStr = RegExp(
-        r'\b(?:19|20)\d{2}\b',
-      ).firstMatch(sourceTitle.meta)?[0];
-      final localRows = await index.searchRows(
-        searchTitle,
-        year: yearStr == null ? null : int.tryParse(yearStr),
-        limit: 8,
-      );
-      if (isCurrent?.call() == false) return null;
-      final wanted = {
-        sourceTitle.en,
-        sourceTitle.jp,
-      }.map(aniListTitleKey).where((v) => v.isNotEmpty).toSet();
-      final exactIds = <int>{};
-      for (final row in localRows) {
-        final alId = row.aniList;
-        if (alId == null || alId <= 0) continue;
-        final rowKeys = {
-          row.nameEnglish,
-          row.nameNative,
-          row.nameCn,
-        }.map(aniListTitleKey).where((v) => v.isNotEmpty).toSet();
-        if (wanted.isNotEmpty && rowKeys.containsAll(wanted)) {
-          exactIds.add(alId);
-        }
-      }
-      if (exactIds.length == 1) {
-        queryId = exactIds.single;
       }
     }
 
