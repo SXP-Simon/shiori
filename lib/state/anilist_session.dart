@@ -191,6 +191,7 @@ class AniListSession extends ChangeNotifier {
       mediaId: row.mediaId,
       kind: row.kind,
       title: row.title,
+      titleAliases: row.titleAliases,
       coverUrl: row.coverUrl,
       siteUrl: row.siteUrl,
       totalEpisodes: row.totalEpisodes,

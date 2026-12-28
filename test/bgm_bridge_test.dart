@@ -161,6 +161,7 @@ void main() {
     'index resolves verified IDs, does not guess if the season conflicts',
     () async {
       final index = TitleIndex();
+      expect(index.aniListTitleMatcher('葬送的芙莉莲'), isNull);
       final row = await index.find(aniList: 104459, mal: 38474);
       expect(row!.subject.title, show.title);
       expect(row.id, show.id);
@@ -169,6 +170,11 @@ void main() {
       expect((await index.search('葬送的芙莉莲')).first.id, 400602);
       expect((await index.find(bangumi: 400602))!.aniList, 154587);
       expect(index.englishTitle(400602), startsWith('Frieren'));
+      final matches = index.aniListTitleMatcher('葬送的 芙莉莲')!;
+      expect(matches(154587), isTrue);
+      expect(matches(104459), isFalse);
+      expect(matches(99999999), isFalse);
+      expect(index.aniListTitleMatcher(' ! '), isNull);
       for (final title in ['葬送のフリーレン', '葬送的芙莉蓮', 'Frieren']) {
         expect((await index.search(title)).map((s) => s.id), contains(400602));
       }
