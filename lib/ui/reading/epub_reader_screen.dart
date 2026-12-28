@@ -250,6 +250,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final number = extra ? _section - _mainCount + 1 : _section + 1;
     final count = extra ? widget.book.supplements.length : _mainCount;
     final progress = '$number / $count';
+    final scaler = MediaQuery.textScalerOf(context);
     return Scaffold(
       appBar: AppBar(
         title: Tooltip(
@@ -273,7 +274,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: LayoutBuilder(
               builder: (context, bounds) => _AnchoredList(
-                key: ValueKey((_revision, _fontSize, bounds.maxWidth)),
+                key: ValueKey((_revision, _fontSize, bounds.maxWidth, scaler)),
                 start: _offset,
                 count: _current.paragraphs.length,
                 row: _paragraph,
@@ -416,24 +417,53 @@ class _AnchoredList extends StatefulWidget {
   State<_AnchoredList> createState() => _AnchoredListState();
 }
 
-class _AnchoredListState extends State<_AnchoredList> {
+class _AnchoredListState extends State<_AnchoredList>
+    with WidgetsBindingObserver {
   final _viewport = GlobalKey();
   final _before = GlobalKey();
   final _after = GlobalKey();
   final _scroll = ScrollController(keepScrollOffset: false);
   late final _start = widget.start;
+  bool _exiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onStopped != null) WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _interrupted();
+  }
+
+  // Capture the current paragraph before the new viewport reflows the text.
+  @override
+  void didChangeMetrics() => _interrupted();
+
+  @override
+  void didChangeTextScaleFactor() => _interrupted();
+
+  // A fling can outlive its route. Sample the last painted frame on interruption,
+  // without measuring or saving every frame of ordinary scrolling.
+  void _interrupted() {
+    if (_scroll.hasClients && _scroll.position.isScrollingNotifier.value) {
+      _measure();
+    }
+  }
+
   void _measure() {
-    if (!mounted) return;
+    if (!mounted || _exiting) return;
     final viewport = _viewport.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
-    var first = _start;
+    int? first;
     var best = viewport.size.height;
     for (final key in [_before, _after]) {
       final list = key.currentContext?.findRenderObject();
@@ -451,11 +481,24 @@ class _AnchoredListState extends State<_AnchoredList> {
         }
       }
     }
-    widget.onStopped?.call(first);
+    if (first != null) widget.onStopped?.call(first);
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.expand(
+  Widget build(BuildContext context) {
+    final view = _view();
+    if (widget.onStopped == null) return view;
+    return PopScope<void>(
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) return;
+        _interrupted();
+        _exiting = true;
+      },
+      child: view,
+    );
+  }
+
+  Widget _view() => SizedBox.expand(
     key: _viewport,
     child: NotificationListener<ScrollEndNotification>(
       onNotification: (event) {
