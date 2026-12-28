@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.error import HTTPError
 
 from tool.bangumi import build_index
 
@@ -145,7 +146,28 @@ class BuildIndexTests(unittest.TestCase):
             self.assertIn("Source: bangumi-data 0.3.260, by the bangumi-data contributors", notices_out)
             self.assertIn("https://www.npmjs.com/package/bangumi-data/v/0.3.260", notices_out)
 
-    def test_aod_english_enrichment_fills_missing_english_without_overwriting(self):
+    def test_anilist_cache_roundtrip_is_sorted_and_sanitized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / "anilist_titles.tsv"
+            build_index.save_anilist_cache(
+                {
+                    "153518": "Delicious in Dungeon",
+                    "42": "Older\tTitle",
+                    "999999": "纯中文不应写入",
+                    "bad": "Ignored",
+                },
+                path=cache_path,
+            )
+            lines = [
+                line
+                for line in cache_path.read_text(encoding="utf-8").splitlines()
+                if line and not line.startswith("#")
+            ]
+            self.assertEqual(lines, ["42\tOlder Title", "153518\tDelicious in Dungeon"])
+            loaded = build_index.load_anilist_cache(cache_path)
+            self.assertEqual(loaded, {"42": "Older Title", "153518": "Delicious in Dungeon"})
+
+    def test_select_anilist_fetch_ids_prioritizes_newest_and_refreshes_current_year(self):
         items = [
             *SAMPLE_ITEMS,
             {
@@ -157,35 +179,102 @@ class BuildIndexTests(unittest.TestCase):
                 "sites": [
                     {"site": "bangumi", "id": "395491"},
                     {"site": "aniList", "id": "153518"},
-                    {"site": "mal", "id": "52701"},
+                ],
+            },
+            {
+                "title": "新作アニメ",
+                "titleTranslate": {"zh-Hans": ["今年新番"]},
+                "type": "tv",
+                "begin": "2026-10-05T13:30:00.000Z",
+                "end": "",
+                "sites": [
+                    {"site": "bangumi", "id": "500001"},
+                    {"site": "aniList", "id": "190001"},
                 ],
             },
         ]
-        aod_payload = json.dumps(
-            {
-                "data": [
-                    {
-                        "title": "Sousou no Frieren",
-                        "sources": ["https://anilist.co/anime/154587"],
-                    },
-                    {
-                        "title": "Dungeon Meshi",
-                        "sources": [
-                            "https://anilist.co/anime/153518",
-                            "https://myanimelist.net/anime/52701",
-                        ],
-                    },
-                    {
-                        "title": "纯中文标题不应混入",
-                        "sources": ["https://anilist.co/anime/999999"],
-                    },
-                ]
-            }
-        ).encode("utf-8")
-        aod_titles = build_index.extract_aod_english(aod_payload)
-        self.assertEqual(aod_titles["aniList"]["153518"], "Dungeon Meshi")
-        self.assertNotIn("999999", aod_titles["aniList"])
+        # 153518 is cached (old year -> skipped); 190001 is cached (current year -> refreshed).
+        # 154587 already has bangumi-data English title -> never fetched.
+        selected = build_index.select_anilist_fetch_ids(
+            items,
+            cache={"153518": "Delicious in Dungeon", "190001": "Shinsaku Anime"},
+            refresh_since_year=2026,
+        )
+        self.assertEqual(selected, ["190001"])
 
+        # Without cache, newest season (2026) comes before older season (2024).
+        selected_cold = build_index.select_anilist_fetch_ids(
+            items,
+            cache={},
+            refresh_since_year=2026,
+        )
+        self.assertEqual(selected_cold, ["190001", "153518"])
+
+    def test_fetch_anilist_titles_prefers_english_and_soft_degrades_on_429(self):
+        calls = []
+
+        def fake_fetch(batch):
+            calls.append(list(batch))
+            if len(calls) == 1:
+                return {
+                    "data": {
+                        "Page": {
+                            "media": [
+                                {
+                                    "id": 153518,
+                                    "title": {
+                                        "english": "Delicious in Dungeon",
+                                        "romaji": "Dungeon Meshi",
+                                    },
+                                },
+                                {
+                                    "id": 190001,
+                                    "title": {
+                                        "english": None,
+                                        "romaji": "Shinsaku Anime",
+                                    },
+                                },
+                            ]
+                        }
+                    }
+                }
+            raise HTTPError(
+                build_index.ANILIST_GRAPHQL_URL,
+                429,
+                "Too Many Requests",
+                hdrs={},
+                fp=None,
+            )
+
+        resolved, warning = build_index.fetch_anilist_titles(
+            ["153518", "190001", "200001"],
+            batch_size=2,
+            sleep_seconds=0,
+            max_retries=1,
+            fetcher=fake_fetch,
+            sleeper=lambda _: None,
+        )
+        self.assertEqual(
+            resolved,
+            {"153518": "Delicious in Dungeon", "190001": "Shinsaku Anime"},
+        )
+        self.assertIn("HTTP 429", warning)
+
+    def test_build_merges_anilist_titles_without_overwriting_bangumi_en(self):
+        items = [
+            *SAMPLE_ITEMS,
+            {
+                "title": "ダンジョン飯",
+                "titleTranslate": {"zh-Hans": ["迷宫饭"]},
+                "type": "tv",
+                "begin": "2024-01-04T13:30:00.000Z",
+                "end": "",
+                "sites": [
+                    {"site": "bangumi", "id": "395491"},
+                    {"site": "aniList", "id": "153518"},
+                ],
+            },
+        ]
         blob = _make_tarball(items)
         digest = hashlib.sha256(blob).hexdigest()
         raw_plain = build_index.build(blob, expected_digest=digest, broadcast_since="2025")
@@ -193,15 +282,17 @@ class BuildIndexTests(unittest.TestCase):
             blob,
             expected_digest=digest,
             broadcast_since="2025",
-            aod_titles=aod_titles,
+            anilist_titles={
+                "154587": "Should Not Overwrite",
+                "153518": "Delicious in Dungeon",
+            },
         )
         self.assertEqual(len(raw_enriched.decode("utf-8").splitlines()), 12)
         self.assertEqual(build_index.english_title_count(raw_plain), 1)
         self.assertEqual(build_index.english_title_count(raw_enriched), 2)
-        # Preserves existing bangumi-data English title for Frieren.
         self.assertIn(b"Frieren: Beyond Journey's End", raw_enriched)
-        # Fills missing English/Romaji title for Dungeon Meshi.
-        self.assertIn(b"Dungeon Meshi", raw_enriched)
+        self.assertNotIn(b"Should Not Overwrite", raw_enriched)
+        self.assertIn(b"Delicious in Dungeon", raw_enriched)
 
     def test_checked_in_snapshot_is_valid_gzip(self):
         raw = gzip.decompress(build_index.OUTPUT.read_bytes())

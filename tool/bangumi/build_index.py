@@ -2,6 +2,12 @@
 
 Only the data file is read from the npm archive. No installation, extraction of
 paths or evaluation of package code is necessary.
+
+Optionally enriches missing English/Romaji titles directly from AniList's
+official public GraphQL API into the checked-in incremental cache
+(`tool/bangumi/anilist_titles.tsv`), avoiding archived or ODbL-licensed
+third-party aggregator datasets while keeping `--verify` 100% offline and
+deterministic.
 """
 
 import argparse
@@ -16,9 +22,11 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -26,28 +34,39 @@ VERSION = "0.3.242"
 URL = f"https://registry.npmjs.org/bangumi-data/-/bangumi-data-{VERSION}.tgz"
 DIGEST = "461917815274df54396c294fbf455cf32825b8ed0b1976cba8f276be2d31a61a"
 BROADCAST_SINCE = "2025"
-AOD_URL = (
-    "https://github.com/manami-project/anime-offline-database/"
-    "releases/latest/download/anime-offline-database-minified.json"
-)
-AOD_DIGEST = ""
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = Path(__file__).resolve()
 TITLE_INDEX_PATH = ROOT / "lib/data/title_index.dart"
 NOTICES_PATH = ROOT / "NOTICES"
 OUTPUT = ROOT / "assets/catalog/bangumi.tsv.gz"
+ANILIST_CACHE_PATH = SCRIPT_PATH.with_name("anilist_titles.tsv")
+ANILIST_CACHE_HEADER = (
+    "# Incremental AniList English/Romaji title cache for bangumi-data entries.\n"
+    "# Format: <aniListId>\\t<english_or_romaji_title> (sorted numerically by ID).\n"
+)
 
 PLATFORMS = ("bilibili", "acfun", "youku", "qq", "iqiyi", "mgtv")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 TARBALL_PREFIX = "https://registry.npmjs.org/bangumi-data/-/bangumi-data-"
+ANILIST_GRAPHQL_URL = "https://graphql.anilist.co"
 MAX_TARBALL_BYTES = 16 << 20
-MAX_AOD_BYTES = 64 << 20
 USER_AGENT = "shiori-bangumi-index-builder/1.0"
-_ANILIST_SRC_RE = re.compile(r"^https://anilist\.co/anime/([1-9][0-9]{0,8})(?:/|$)")
-_MAL_SRC_RE = re.compile(r"^https://myanimelist\.net/anime/([1-9][0-9]{0,8})(?:/|$)")
 _LATIN_RE = re.compile(r"[A-Za-z]{2,}")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+_ANILIST_QUERY = """
+query ($ids: [Int], $perPage: Int) {
+  Page(page: 1, perPage: $perPage) {
+    media(id_in: $ids, type: ANIME) {
+      id
+      title {
+        english
+        romaji
+      }
+    }
+  }
+}
+""".strip()
 
 
 def number(value):
@@ -82,59 +101,178 @@ def recommended_broadcast_since(items, current_since=BROADCAST_SINCE):
     return str(max(current, target))
 
 
-def extract_aod_english(blob):
-    """Extract unambiguous AniList/MAL -> Latin title mappings from anime-offline-database (MIT).
+def clean_latin_title(value):
+    """Return a clean single-line Latin/English title or empty string."""
+    cleaned = " ".join(str(value or "").split()).replace("\t", " ")
+    if not cleaned or not _LATIN_RE.search(cleaned) or _CJK_RE.search(cleaned):
+        return ""
+    return cleaned
 
-    Only clean single-line Latin-script titles are kept, and any ID referenced by
-    more than one record is dropped to prevent cross-season mismatch.
+
+def load_anilist_cache(path=ANILIST_CACHE_PATH):
+    """Load the checked-in incremental AniList ID -> English/Romaji title cache."""
+    if not path.exists():
+        return {}
+    mapping = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t", 1)
+        if len(parts) != 2:
+            continue
+        al_id = number(parts[0].strip())
+        title = clean_latin_title(parts[1])
+        if al_id and title:
+            mapping[al_id] = title
+    return mapping
+
+
+def save_anilist_cache(mapping, path=ANILIST_CACHE_PATH):
+    """Write the AniList title cache sorted numerically by ID for minimal git diffs."""
+    clean = {}
+    for raw_id, raw_title in mapping.items():
+        al_id = number(raw_id)
+        title = clean_latin_title(raw_title)
+        if al_id and title:
+            clean[al_id] = title
+    lines = [
+        f"{al_id}\t{clean[al_id]}\n"
+        for al_id in sorted(clean, key=int)
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(ANILIST_CACHE_HEADER + "".join(lines), encoding="utf-8")
+
+
+def select_anilist_fetch_ids(items, cache, *, refresh_since_year=None):
+    """Select unique AniList IDs needing English/Romaji titles, newest seasons first.
+
+    Includes:
+    1. Entries whose bangumi-data `en` title is empty and ID is not yet in `cache`.
+    2. Entries whose premiere year >= `refresh_since_year` (rolling refresh so
+       late-announced official English titles replace early romaji).
     """
-    payload = json.loads(blob.decode("utf-8"))
-    rows = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(rows, list):
-        raise ValueError("Invalid anime-offline-database JSON structure")
-    al_counts, mal_counts = Counter(), Counter()
-    parsed = []
-    for entry in rows:
-        if not isinstance(entry, dict):
+    counts = Counter(i for item in items for i in identifiers(item, "aniList"))
+    candidates = []
+    seen = set()
+    for item in items:
+        translations = item.get("titleTranslate", {})
+        existing_en = " ".join((translations.get("en") or [""])[0].split())
+        if existing_en:
             continue
-        raw_title = " ".join(str(entry.get("title") or "").split())
-        if not raw_title or not _LATIN_RE.search(raw_title) or _CJK_RE.search(raw_title):
+        ids = identifiers(item, "aniList")
+        if len(ids) != 1:
             continue
-        sources = entry.get("sources") or []
-        al_ids, mal_ids = set(), set()
-        for src in sources:
-            if not isinstance(src, str):
+        al_id = next(iter(ids))
+        if counts[al_id] != 1 or al_id in seen:
+            continue
+        begin = str(item.get("begin") or "")
+        year = int(begin[:4]) if re.fullmatch(r"[0-9]{4}", begin[:4]) else 0
+        needs_refresh = refresh_since_year is not None and year >= refresh_since_year
+        if al_id in cache and not needs_refresh:
+            continue
+        seen.add(al_id)
+        candidates.append((begin[:10], int(al_id), al_id))
+    # Prioritize newest anime first so partial/rate-limited runs cover recent seasons first.
+    candidates.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    return [row[2] for row in candidates]
+
+
+def _post_anilist_batch(batch_ids):
+    body = json.dumps(
+        {
+            "query": _ANILIST_QUERY,
+            "variables": {"ids": [int(i) for i in batch_ids], "perPage": len(batch_ids)},
+        }
+    ).encode("utf-8")
+    req = Request(
+        ANILIST_GRAPHQL_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        },
+        method="POST",
+    )
+    with urlopen(req, timeout=30) as response:
+        data = response.read(2 << 20)
+    return json.loads(data.decode("utf-8"))
+
+
+def fetch_anilist_titles(
+    ids,
+    *,
+    batch_size=50,
+    max_batches=None,
+    sleep_seconds=2.2,
+    max_retries=2,
+    fetcher=None,
+    sleeper=time.sleep,
+):
+    """Fetch official English (fallback Romaji) titles from AniList in batches.
+
+    Soft-degrades on HTTP 429 / Cloudflare / transient network failures by
+    returning all batches collected so far plus a human-readable warning string,
+    so a temporary AniList outage never blocks bangumi-data updates.
+    """
+    call = fetcher or _post_anilist_batch
+    resolved = {}
+    warning = ""
+    batches = [ids[i : i + batch_size] for i in range(0, len(ids), batch_size)]
+    if max_batches is not None and max_batches >= 0:
+        batches = batches[:max_batches]
+
+    for idx, batch in enumerate(batches):
+        if idx > 0 and sleep_seconds > 0:
+            sleeper(sleep_seconds)
+        payload = None
+        for attempt in range(max_retries + 1):
+            try:
+                payload = call(batch)
+                break
+            except HTTPError as err:
+                if err.code == 429 and attempt < max_retries:
+                    raw_wait = err.headers.get("Retry-After") if err.headers else None
+                    try:
+                        wait = min(max(float(raw_wait), 2.0), 65.0) if raw_wait else 15.0 * (attempt + 1)
+                    except ValueError:
+                        wait = 15.0 * (attempt + 1)
+                    sleeper(wait)
+                    continue
+                warning = f"AniList HTTP {err.code} after {idx}/{len(batches)} batches (kept existing + partial cache)"
+                return resolved, warning
+            except (URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as err:
+                if attempt < max_retries:
+                    sleeper(3.0 * (attempt + 1))
+                    continue
+                warning = f"AniList request failed ({type(err).__name__}) after {idx}/{len(batches)} batches"
+                return resolved, warning
+
+        media_list = ((payload or {}).get("data") or {}).get("Page", {}).get("media")
+        if not isinstance(media_list, list):
+            warning = f"Unexpected AniList payload at batch {idx + 1}/{len(batches)}"
+            return resolved, warning
+        for media in media_list:
+            if not isinstance(media, dict):
                 continue
-            if m := _ANILIST_SRC_RE.match(src):
-                al_ids.add(m.group(1))
-            elif m := _MAL_SRC_RE.match(src):
-                mal_ids.add(m.group(1))
-        for aid in al_ids:
-            al_counts[aid] += 1
-        for mid in mal_ids:
-            mal_counts[mid] += 1
-        parsed.append((al_ids, mal_ids, raw_title))
-    by_al, by_mal = {}, {}
-    for al_ids, mal_ids, title in parsed:
-        if len(al_ids) == 1:
-            aid = next(iter(al_ids))
-            if al_counts[aid] == 1:
-                by_al[aid] = title
-        if len(mal_ids) == 1:
-            mid = next(iter(mal_ids))
-            if mal_counts[mid] == 1:
-                by_mal[mid] = title
-    return {"aniList": by_al, "mal": by_mal}
+            al_id = number(media.get("id"))
+            title_obj = media.get("title") or {}
+            chosen = clean_latin_title(title_obj.get("english")) or clean_latin_title(
+                title_obj.get("romaji")
+            )
+            if al_id and chosen:
+                resolved[al_id] = chosen
+
+    return resolved, warning
 
 
-def records(items, broadcast_since=BROADCAST_SINCE, aod_titles=None):
+def records(items, broadcast_since=BROADCAST_SINCE, anilist_titles=None):
     """An ID shared by several seasons is never evidence for an automatic match."""
     counts = {
         site: Counter(i for item in items for i in identifiers(item, site))
         for site in ("bangumi", "mal", "aniList")
     }
-    by_al = (aod_titles or {}).get("aniList", {})
-    by_mal = (aod_titles or {}).get("mal", {})
+    en_by_al = anilist_titles or {}
 
     def unique(item, key):
         values = identifiers(item, key)
@@ -152,8 +290,8 @@ def records(items, broadcast_since=BROADCAST_SINCE, aod_titles=None):
         al_id = unique(item, "aniList")
         mal_id = unique(item, "mal")
         en_title = (translations.get("en") or [""])[0]
-        if not " ".join(en_title.split()):
-            en_title = by_al.get(al_id) or by_mal.get(mal_id) or ""
+        if not " ".join(en_title.split()) and al_id:
+            en_title = en_by_al.get(al_id, "")
         # Keep a single native spelling and the first credited translations.
         # Never infer a title or transliteration from a different season.
         names = {title}
@@ -206,7 +344,7 @@ def extract_items(blob):
     return source["items"]
 
 
-def build(blob, expected_digest=DIGEST, broadcast_since=BROADCAST_SINCE, aod_titles=None):
+def build(blob, expected_digest=DIGEST, broadcast_since=BROADCAST_SINCE, anilist_titles=None):
     if expected_digest is not None and hashlib.sha256(blob).hexdigest() != expected_digest:
         raise ValueError("Unexpected bangumi-data package digest")
     items = extract_items(blob)
@@ -216,7 +354,14 @@ def build(blob, expected_digest=DIGEST, broadcast_since=BROADCAST_SINCE, aod_tit
     )
     # Group like fields so gzip can reuse matches across many more titles.
     writer.writerows(
-        zip(*records(items, broadcast_since=broadcast_since, aod_titles=aod_titles), strict=True)
+        zip(
+            *records(
+                items,
+                broadcast_since=broadcast_since,
+                anilist_titles=anilist_titles,
+            ),
+            strict=True,
+        )
     )
     return buf.getvalue().encode("utf-8")
 
@@ -304,7 +449,6 @@ def update_pinned_files(
     new_version,
     new_digest,
     new_broadcast_since,
-    new_aod_digest=None,
     script_path=SCRIPT_PATH,
     title_index_path=TITLE_INDEX_PATH,
     notices_path=NOTICES_PATH,
@@ -329,13 +473,6 @@ def update_pinned_files(
         f'BROADCAST_SINCE = "{new_broadcast_since}"',
         "BROADCAST_SINCE in build_index.py",
     )
-    if new_aod_digest is not None:
-        script_text = _replace_once(
-            script_text,
-            r'^AOD_DIGEST = "[0-9a-f]*"$',
-            f'AOD_DIGEST = "{new_aod_digest}"',
-            "AOD_DIGEST in build_index.py",
-        )
 
     title_text = title_index_path.read_text(encoding="utf-8")
     title_text = _replace_once(
@@ -384,7 +521,10 @@ def _format_summary(
     new_bytes,
     digest,
     broadcast_since,
-    aod_digest="",
+    anilist_queried=0,
+    anilist_updated=0,
+    anilist_cache_size=0,
+    anilist_warning="",
 ):
     entry_delta = new_entries - old_entries
     english_delta = new_english - old_english
@@ -406,23 +546,11 @@ def _format_summary(
         f"- Tarball SHA-256: `{digest}`",
         f"- Upstream package: https://www.npmjs.com/package/bangumi-data/v/{new_version}",
         "- License: CC BY 4.0 (`NOTICES` updated automatically)",
+        f"- AniList incremental title cache (`tool/bangumi/anilist_titles.tsv`): {anilist_cache_size} entries (queried {anilist_queried}, updated {anilist_updated})",
     ]
-    if aod_digest:
-        lines.append(
-            f"- English enrichment: `manami-project/anime-offline-database` (MIT, SHA-256 `{aod_digest}`)"
-        )
+    if anilist_warning:
+        lines.append(f"- AniList sync note (soft-degraded): {anilist_warning}")
     return "\n".join(lines) + "\n"
-
-
-def _load_aod_titles(aod_file=None, expected_digest=None):
-    if aod_file is not None:
-        aod_blob = aod_file.read_bytes()
-    else:
-        aod_blob = _http_get(AOD_URL, max_bytes=MAX_AOD_BYTES)
-    digest = hashlib.sha256(aod_blob).hexdigest()
-    if expected_digest and digest != expected_digest:
-        raise ValueError("Unexpected anime-offline-database digest")
-    return extract_aod_english(aod_blob), digest
 
 
 def main():
@@ -439,14 +567,15 @@ def main():
         help="Recreate the compact checked-in gzip with Zopfli (if installed)",
     )
     parser.add_argument(
-        "--enrich-english",
+        "--sync-anilist",
         action="store_true",
-        help="Fill missing English/Romaji titles from manami-project/anime-offline-database (MIT)",
+        help="Incrementally fetch missing/current-year English/Romaji titles from AniList GraphQL into anilist_titles.tsv",
     )
     parser.add_argument(
-        "--aod-file",
-        type=Path,
-        help="Optional local anime-offline-database-minified.json path for offline enrichment/verification",
+        "--anilist-max-batches",
+        type=int,
+        default=None,
+        help="Optional cap on AniList GraphQL batches (50 IDs/batch) per run",
     )
     parser.add_argument(
         "--json",
@@ -503,15 +632,36 @@ def main():
         new_digest = hashlib.sha256(blob).hexdigest()
         items = extract_items(blob)
         new_broadcast_since = recommended_broadcast_since(items, BROADCAST_SINCE)
-        aod_titles = None
-        new_aod_digest = ""
-        if args.enrich_english or args.aod_file is not None:
-            aod_titles, new_aod_digest = _load_aod_titles(aod_file=args.aod_file)
+
+        anilist_cache = load_anilist_cache(ANILIST_CACHE_PATH)
+        anilist_queried = 0
+        anilist_updated = 0
+        anilist_warning = ""
+        if args.sync_anilist:
+            refresh_year = datetime.now(UTC).year
+            fetch_ids = select_anilist_fetch_ids(
+                items,
+                anilist_cache,
+                refresh_since_year=refresh_year,
+            )
+            anilist_queried = len(fetch_ids)
+            if fetch_ids:
+                fetched, anilist_warning = fetch_anilist_titles(
+                    fetch_ids,
+                    max_batches=args.anilist_max_batches,
+                )
+                for aid, title in fetched.items():
+                    if anilist_cache.get(aid) != title:
+                        anilist_cache[aid] = title
+                        anilist_updated += 1
+                if anilist_updated > 0 or not ANILIST_CACHE_PATH.exists():
+                    save_anilist_cache(anilist_cache, ANILIST_CACHE_PATH)
+
         raw = build(
             blob,
             expected_digest=new_digest,
             broadcast_since=new_broadcast_since,
-            aod_titles=aod_titles,
+            anilist_titles=anilist_cache,
         )
         OUTPUT.parent.mkdir(exist_ok=True, parents=True)
         use_zopfli = args.zopfli and shutil.which("zopfli") is not None
@@ -523,7 +673,6 @@ def main():
             new_version=new_version,
             new_digest=new_digest,
             new_broadcast_since=new_broadcast_since,
-            new_aod_digest=new_aod_digest,
         )
         new_entries = entry_count(raw)
         new_english = english_title_count(raw)
@@ -539,7 +688,10 @@ def main():
             new_bytes=new_bytes,
             digest=new_digest,
             broadcast_since=new_broadcast_since,
-            aod_digest=new_aod_digest,
+            anilist_queried=anilist_queried,
+            anilist_updated=anilist_updated,
+            anilist_cache_size=len(anilist_cache),
+            anilist_warning=anilist_warning,
         )
         if args.summary_file:
             args.summary_file.parent.mkdir(parents=True, exist_ok=True)
@@ -551,13 +703,10 @@ def main():
         blob = args.archive.read_bytes()
     else:
         blob = _http_get(URL)
-    aod_titles = None
-    if AOD_DIGEST or args.enrich_english or args.aod_file is not None:
-        aod_titles, _ = _load_aod_titles(
-            aod_file=args.aod_file,
-            expected_digest=AOD_DIGEST or None,
-        )
-    raw = build(blob, aod_titles=aod_titles)
+    # Deterministic offline verification: always reads the checked-in cache
+    # without calling AniList over the network.
+    anilist_cache = load_anilist_cache(ANILIST_CACHE_PATH)
+    raw = build(blob, anilist_titles=anilist_cache)
     if args.verify:
         if gzip.decompress(OUTPUT.read_bytes()) != raw:
             raise SystemExit("Snapshot does not match the pinned upstream release")

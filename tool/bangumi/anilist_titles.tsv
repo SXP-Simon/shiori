@@ -1,0 +1,2 @@
+# Incremental AniList English/Romaji title cache for bangumi-data entries.
+# Format: <aniListId>\t<english_or_romaji_title> (sorted numerically by ID).

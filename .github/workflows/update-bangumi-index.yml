@@ -21,11 +21,16 @@ on:
         required: false
         default: false
         type: boolean
-      enrich_english:
-        description: Fill missing English/Romaji titles from anime-offline-database (MIT)
+      sync_anilist:
+        description: Incrementally fetch missing/current-year English & Romaji titles from AniList GraphQL (soft-degrades on 429)
         required: false
-        default: false
+        default: true
         type: boolean
+      anilist_max_batches:
+        description: Optional max AniList GraphQL batches (50 IDs/batch) per run (default 60)
+        required: false
+        default: '60'
+        type: string
 
 permissions:
   contents: write
@@ -38,7 +43,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,18 +68,19 @@ jobs:
           PY
 
       - name: Install Zopfli
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zopfli
 
       - name: Rebuild snapshot and sync pinned metadata
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true
         env:
           TARGET_VERSION: ${{ steps.check.outputs.latest }}
-          ENRICH_ENGLISH: ${{ inputs.enrich_english == true && 'true' || 'false' }}
+          SYNC_ANILIST: ${{ github.event_name == 'schedule' && 'true' || (inputs.sync_anilist == true && 'true' || 'false') }}
+          ANILIST_MAX_BATCHES: ${{ inputs.anilist_max_batches || '60' }}
         run: |
           EXTRA_ARGS=()
-          if [ "$ENRICH_ENGLISH" = "true" ]; then
-            EXTRA_ARGS+=(--enrich-english)
+          if [ "$SYNC_ANILIST" = "true" ]; then
+            EXTRA_ARGS+=(--sync-anilist --anilist-max-batches "$ANILIST_MAX_BATCHES")
           fi
           python3 tool/bangumi/build_index.py \
             --update \
@@ -84,13 +90,13 @@ jobs:
             --summary-file "$RUNNER_TEMP/summary.md"
 
       - name: Verify snapshot reproducibility and Python builder tests
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true
         run: |
           python3 tool/bangumi/build_index.py --verify
           python3 -m unittest discover -s tool/bangumi -p 'test_*.py' -v
 
       - name: Run Flutter TitleIndex, Bangumi, and English-bridge tests
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true
         env:
           FLUTTER_VERSION: ${{ steps.check.outputs.flutter_version }}
         run: |
@@ -110,7 +116,7 @@ jobs:
             test/audit_perf_mainland_english_test.dart
 
       - name: Open or update pull request
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true
         env:
           GH_TOKEN: ${{ github.token }}
           NEW_VERSION: ${{ steps.check.outputs.latest }}
@@ -130,6 +136,7 @@ jobs:
             assets/catalog/bangumi.tsv.gz \
             lib/data/title_index.dart \
             tool/bangumi/build_index.py \
+            tool/bangumi/anilist_titles.tsv \
             NOTICES
           git commit -m "chore(catalog): update offline bangumi-data index to ${NEW_VERSION}"
           git push --force-with-lease origin "HEAD:${BRANCH}"
