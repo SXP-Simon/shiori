@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,13 +18,21 @@ class LNovelHistory {
   final Future<SharedPreferences> Function() _preferences;
   final _pending = <int, ({int volume, Object token})>{};
   Map<int, int>? _confirmed;
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
 
   // Serialize storage, but never hold up a clear behind a browser prompt.
-  Future<T> _ordered<T>(Future<T> Function() task) {
-    final result = _tail.then((_) => task());
-    _tail = result.then<void>((_) {}, onError: (Object _) {});
-    return result;
+  // Keep only in-flight work. A completed Future retains its caller's zone.
+  Future<T> _ordered<T>(Future<T> Function() task) async {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    try {
+      if (previous != null) await previous;
+      return await task();
+    } finally {
+      if (_tail == done.future) _tail = null;
+      done.complete();
+    }
   }
 
   /// Only a newly validated listing can make a saved ID visible. A missing

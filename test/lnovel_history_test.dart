@@ -84,6 +84,23 @@ void main() {
     }
   });
 
+  test('finished storage work releases the previous async zone', () async {
+    var finished = false;
+    var scheduledAfterExit = 0;
+    await runZoned(
+      () async => expect(await opened(7, 90), LNovelRecordResult.saved),
+      zoneSpecification: ZoneSpecification(
+        scheduleMicrotask: (self, parent, zone, task) {
+          if (finished) scheduledAfterExit++;
+          parent.scheduleMicrotask(zone, task);
+        },
+      ),
+    );
+    finished = true;
+    expect(await history.lastFor(7, [90]), 90);
+    expect(scheduledAfterExit, 0);
+  });
+
   test('clear all follows any storage write already in flight', () async {
     prefs.pause = Completer<bool>();
     final saving = opened(7, 91);
