@@ -495,14 +495,18 @@ class _DiscussionState extends State<_Discussion> {
                 children: [
                   Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary),
                   const SizedBox(width: 5),
-                  Text(
-                    context.tr(
-                      '链接指向回复 · #${match.floor}',
-                      'Linked reply · #${match.floor}',
-                    ),
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: scheme.primary,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      context.tr(
+                        '链接指向回复 · #${match.floor}',
+                        'Linked reply · #${match.floor}',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
@@ -900,7 +904,9 @@ class _PostRowState extends State<_PostRow> {
   void didUpdateWidget(covariant _PostRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.post.id != widget.post.id ||
-        oldWidget.highlightPostId != widget.highlightPostId) {
+        oldWidget.highlightPostId != widget.highlightPostId ||
+        (oldWidget.post.children.length != widget.post.children.length &&
+            widget.highlightPostId != null)) {
       _inlineLimit = _computeInitialLimit();
     }
   }

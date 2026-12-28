@@ -10,6 +10,7 @@ import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/services/clipboard_link_service.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -667,6 +668,7 @@ class _ExportSheetState extends State<_ExportSheet> {
   );
 
   Future<void> _copy(BuildContext context, SourceExportResult result) async {
+    ClipboardLinkDetector.ignoreText(result.json);
     await Clipboard.setData(ClipboardData(text: result.json));
     if (!context.mounted) return;
     Navigator.of(context).pop();

@@ -60,6 +60,8 @@ class ShioriShare {
     String? title,
     Rect? origin,
   }) async {
+    // Suppress self-bounce if the user chooses "Copy" inside the OS share sheet.
+    ClipboardLinkDetector.ignoreText(text);
     try {
       await SharePlus.instance.share(
         ShareParams(text: text, title: title, sharePositionOrigin: origin),
@@ -121,14 +123,16 @@ class ShioriShare {
     VoidCallback? onPostToAniList,
     VoidCallback? onOpenAniList,
     String? subject,
+    bool showClipboardHint = true,
   }) async {
     subject ??= context.tr('番剧', 'anime');
     final shareUrl = (anilistUrl != null && anilistUrl.isNotEmpty)
         ? anilistUrl
         : primaryUrl;
     final supportsClipboardJump =
-        BangumiLink.parse(shareUrl) != null ||
-        AniListLink.parse(shareUrl) != null;
+        showClipboardHint &&
+        (BangumiLink.parse(shareUrl) != null ||
+            AniListLink.parse(shareUrl) != null);
     final formattedText = formatAnimeShareText(
       title: title,
       episodeLabel: episodeLabel,
@@ -139,8 +143,10 @@ class ShioriShare {
 
     Future<void> copy(BuildContext sheet, String value, String message) async {
       try {
-        await Clipboard.setData(ClipboardData(text: value));
+        // Register before writing so an immediate lifecycle/focus hop never
+        // races ahead of self-copy suppression.
         ClipboardLinkDetector.ignoreText(value);
+        await Clipboard.setData(ClipboardData(text: value));
         if (!sheet.mounted) return;
         Navigator.of(sheet).pop();
         if (context.mounted) _toast(context, message);

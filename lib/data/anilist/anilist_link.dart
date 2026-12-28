@@ -53,14 +53,14 @@ class AniListSearchInput {
   // Single-line text fields may remove the newline before a shared URL.
   // Match the entire URL (including its authority) before checking its host.
   static final _urls = RegExp(
-    r'''(?:(?:https?|shiori):[/\\]{1,2}|(?<![\w./@:-])(?://)?(?:www\.)?anilist\.co(?=[/?#:\s]|$))[^\s<>"'“”‘’《》【】（）「」，。]*''',
+    r'''(?:(?:https?|shiori):[/\\]{1,2}|(?<![\w./@:-])(?://)?(?:www\.)?anilist\.co(?=[/?#:\s]|$))[^\s<>"'“”‘’《》【】（）「」『』〔〕，。、：；！？]*''',
     caseSensitive: false,
   );
   static final _ambiguousHost = RegExp(
     r'(?:anilist\.co|bgm\.tv|bangumi\.tv|chii\.in)(?:[/?#]|(?:\.[\w-]+)+/)',
     caseSensitive: false,
   );
-  static final _trailing = RegExp(r'[\])},.;；]+$');
+  static final _trailing = RegExp(r'[\])},.;；!?！？、：]+$');
 
   factory AniListSearchInput.parse(String raw, {bool mediaOnly = false}) {
     final text = raw.trim();
@@ -142,7 +142,10 @@ class AniListLink {
     return (kind: kind, group: group);
   }
 
-  static final _commentFragment = RegExp(r'^comment[_-]?([1-9]\d{0,9})$');
+  static final _commentFragment = RegExp(
+    r'^comment[_-]?([1-9]\d{0,9})$',
+    caseSensitive: false,
+  );
 
   /// Extracts a single safe [AniListLink] from shared text or a raw URL.
   static AniListLink? fromText(String raw) =>
@@ -172,6 +175,7 @@ class AniListLink {
       }
       final page = parts.first.toLowerCase();
       final argument = parts.length > 1 ? parts[1] : '';
+      final argLower = argument.toLowerCase();
       final section = parts.length > 2 ? parts.last.toLowerCase() : '';
       int? positive(String s) {
         if (!RegExp(r'^[0-9]{1,10}$').hasMatch(s)) return null;
@@ -189,14 +193,13 @@ class AniListLink {
           stats: tab == 'stats' ? _stats(parts) : null,
         );
       }
-      if (page == 'forum' && argument == 'thread' && parts.length >= 3) {
+      if (page == 'forum' && argLower == 'thread' && parts.length >= 3) {
         final id = positive(parts[2]);
         if (id == null) return null;
-        final commentIdx = parts.indexWhere(
+        final commentIdx = parts.lastIndexWhere(
           (p) => p.toLowerCase() == 'comment',
-          3,
         );
-        if (commentIdx != -1) {
+        if (commentIdx >= 3) {
           final target = commentIdx + 1 < parts.length
               ? positive(parts[commentIdx + 1])
               : null;
@@ -217,10 +220,10 @@ class AniListLink {
             'recent',
             'new',
             'search',
-          ].contains(argument)) {
+          ].contains(argLower)) {
         return AniListLink(
           'forum',
-          section: argument,
+          section: argLower,
           query: uri.queryParameters,
         );
       }
@@ -234,7 +237,7 @@ class AniListLink {
         return AniListLink(page);
       }
       if (page == 'search') {
-        final category = argument;
+        final category = argLower;
         final kind = AniListKind.values
             .where((k) => k.collection == category || k.name == category)
             .firstOrNull;

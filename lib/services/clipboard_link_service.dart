@@ -225,10 +225,35 @@ class ResolvedClipboardLink {
     'recommendations',
   };
 
+  static const _allowedQueryKeys = {
+    'search',
+    'category',
+    'sort',
+    'year',
+    'season',
+    'format',
+    'status',
+    'genres',
+    'tags',
+    'country',
+    'source',
+    'isAdult',
+    'page',
+  };
+
   static String _canonicalAniListUrl(AniListLink link) {
     final isMediaTab =
         (link.page == 'anime' || link.page == 'manga') &&
         _aniListMediaTabs.contains(link.section);
+    final stats = link.page == 'user' && link.section == 'stats'
+        ? link.stats
+        : null;
+    final statsKind = stats?.kind;
+    final statsGroup = stats?.group;
+    final statsSuffix = statsKind != null
+        ? '/${statsKind.name}'
+              '${statsGroup != null ? '/${statsGroup.name.toLowerCase()}' : ''}'
+        : '';
     final base = switch (link.page) {
       'thread' =>
         link.commentId != null
@@ -238,7 +263,7 @@ class ResolvedClipboardLink {
       'user' =>
         link.section.isEmpty
             ? '/user/${Uri.encodeComponent(link.name)}'
-            : '/user/${Uri.encodeComponent(link.name)}/${link.section}',
+            : '/user/${Uri.encodeComponent(link.name)}/${link.section}$statsSuffix',
       'search' =>
         '/search/${link.name}'
             '${link.section.isEmpty ? '' : '/${link.section}'}',
@@ -252,11 +277,14 @@ class ResolvedClipboardLink {
       _ => '/${link.page}/${link.id}',
     };
     if (link.query.isEmpty) return 'https://anilist.co$base';
+    final filteredKeys =
+        link.query.keys.where(_allowedQueryKeys.contains).toList()..sort();
+    if (filteredKeys.isEmpty) return 'https://anilist.co$base';
     return Uri(
       scheme: 'https',
       host: 'anilist.co',
       path: base,
-      queryParameters: link.query,
+      queryParameters: {for (final k in filteredKeys) k: link.query[k]!},
     ).toString();
   }
 }
@@ -322,10 +350,10 @@ class ClipboardLinkDetector {
   static void clearIgnoredCopies() => _ignoredSelfCopies.clear();
 
   static final _candidateUrl = RegExp(
-    r'''(?:(?:https?|shiori)://|(?<![\w./@:-])(?:(?:www|m|next)\.)?(?:bgm\.tv|bangumi\.tv|chii\.in|anilist\.co)/)[^\s<>"'“”‘’《》【】（）「」，。]+''',
+    r'''(?:(?:https?|shiori)://|(?<![\w./@:-])(?:(?:www|m|next)\.)?(?:bgm\.tv|bangumi\.tv|chii\.in|anilist\.co)/)[^\s<>"'“”‘’《》【】（）「」『』〔〕，。、：；！？]+''',
     caseSensitive: false,
   );
-  static final _trailingPunct = RegExp(r'[\])},.;；!?！？]+$');
+  static final _trailingPunct = RegExp(r'[\])},.;；!?！？、：]+$');
 
   static bool _mightContainSupportedHost(String raw) {
     final lower = raw.toLowerCase();

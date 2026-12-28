@@ -48,16 +48,32 @@ Widget bangumiPage(AppController app, BangumiLink link) => switch (link.page) {
     username: link.key,
     initialSection: link.section,
   ),
-  'person' || 'character' => BgmPersonPage(
-    controller: app,
-    initial: BangumiPerson(id: link.id, isCharacter: link.page == 'character'),
-  ),
+  'person' || 'character' =>
+    link.postId != null
+        ? BgmComments(
+            controller: app,
+            person: BangumiPerson(
+              id: link.id,
+              isCharacter: link.page == 'character',
+            ),
+            highlightPostId: link.postId,
+          )
+        : BgmPersonPage(
+            controller: app,
+            initial: BangumiPerson(
+              id: link.id,
+              isCharacter: link.page == 'character',
+            ),
+          ),
   'topic' || 'blog' => BgmPostPage(
     controller: app,
     id: link.id,
     isReview: link.page == 'blog',
     highlightPostId: link.postId,
   ),
-  'subject' => AnimeDetailScreen(controller: app, infoUrl: link.siteUrl),
+  'subject' => AnimeDetailScreen(
+    controller: app,
+    infoUrl: 'https://bgm.tv/subject/${link.id}',
+  ),
   _ => throw ArgumentError.value(link.page, 'page'),
 };
