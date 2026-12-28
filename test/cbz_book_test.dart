@@ -1,11 +1,12 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/reading/cbz_book.dart';
+
+import 'support/comic_page.dart';
 
 Uint8List _zip(List<ArchiveFile> entries) {
   final archive = Archive();
@@ -15,26 +16,8 @@ Uint8List _zip(List<ArchiveFile> entries) {
   return ZipEncoder().encodeBytes(archive);
 }
 
-// A one-bit page can describe a large display surface in a tiny archive.
-Uint8List _png(int width, int height) {
-  final bytes = BytesBuilder()..add([137, 80, 78, 71, 13, 10, 26, 10]);
-  Uint8List word(int n) => (ByteData(4)..setUint32(0, n)).buffer.asUint8List();
-  void chunk(String name, List<int> data) {
-    final payload = [...ascii.encode(name), ...data];
-    bytes
-      ..add(word(data.length))
-      ..add(payload)
-      ..add(word(getCrc32(payload)));
-  }
-
-  chunk('IHDR', [...word(width), ...word(height), 1, 0, 0, 0, 0]);
-  chunk('IDAT', zlib.encode(Uint8List(height * (1 + (width + 7) ~/ 8))));
-  chunk('IEND', []);
-  return bytes.takeBytes();
-}
-
 ArchiveFile _page(String name, int width, [int height = 4]) =>
-    ArchiveFile.bytes(name, _png(width, height));
+    ArchiveFile.bytes(name, comicPageBytes(width, height));
 
 Future<(int, int)> _size(CbzBook book, int index) async {
   final image = await book.page(index);
