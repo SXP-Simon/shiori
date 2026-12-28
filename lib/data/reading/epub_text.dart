@@ -22,6 +22,7 @@ const _skip = {
   'video',
   'nav',
   'rt',
+  'rtc',
   'rp',
 };
 const _headings = {'h1', 'h2', 'h3', 'h4', 'h5', 'h6'};
@@ -49,12 +50,27 @@ bool _hidden(XmlElement element) =>
     element.getAttribute('hidden') != null ||
     element.getAttribute('aria-hidden') == 'true';
 
+final _rubyIndent = RegExp(r'^[ \t\r\n]+$');
+
+// Whitespace between ruby tags can be XML indentation. Keep spaces within
+// the base text, and the author's word boundaries on either side of the ruby.
+String _text(XmlNode node) {
+  final text = node.value ?? '';
+  final parent = node.parent;
+  if (parent is XmlElement &&
+      parent.name.local.toLowerCase() == 'ruby' &&
+      _rubyIndent.hasMatch(text)) {
+    return '';
+  }
+  return text;
+}
+
 String _label(XmlElement? element) {
   if (element == null) return '';
   final buffer = StringBuffer();
   void collect(XmlNode node) {
     if (node is XmlText || node is XmlCDATA) {
-      buffer.write(node.value);
+      buffer.write(_text(node));
     } else if (node is XmlElement && !_hidden(node)) {
       if (node.name.local.toLowerCase() == 'br') buffer.write(' ');
       node.children.forEach(collect);
@@ -97,7 +113,7 @@ Iterable<EpubSection> _sections(
 
   void visit(XmlNode node, {bool inHeading = false}) {
     if (node is XmlText || node is XmlCDATA) {
-      buffer.write(node.value);
+      buffer.write(_text(node));
       return;
     }
     if (node is! XmlElement || _hidden(node)) return;

@@ -200,6 +200,41 @@ void main() {
     },
   );
 
+  test('keeps ruby base text together in the contents, heading and body', () {
+    const station = '''
+      <x:ruby xmlns:x="http://www.w3.org/1999/xhtml">
+        <x:rb>東</x:rb>
+        <x:rt>とう</x:rt>
+        <x:rb>京</x:rb>
+        <x:rt>きょう</x:rt>
+      </x:ruby>駅''';
+    final section = parseEpub(
+      _book(
+        manifest:
+            '<item id="ch" properties="nav" href="text/page.xhtml" media-type="application/xhtml+xml"/>',
+        body:
+            '''
+          <nav role="doc-toc"><a href="#station">$station</a></nav>
+          <h1 id="station">$station</h1>
+          <p>$stationを出た。</p>''',
+      ),
+    ).sections.single;
+    expect(section.title, '東京駅');
+    expect(section.paragraphs, ['東京駅', '東京駅を出た。']);
+  });
+
+  test('skips ruby annotations without merging words or halfwidth text', () {
+    final section = parseEpub(
+      _book(
+        body: '''
+        <p>届先は<ruby><rb>白波</rb><rtc><rt>しらなみ</rt></rtc><rtc>白浪</rtc></ruby>町。</p>
+        <p>At <ruby>New York<rt>ニューヨーク</rt></ruby> City.</p>
+        <p>半角 <ruby><rb>ｶﾀｶﾅ</rb> <rt>片仮名</rt></ruby> ABC</p>''',
+      ),
+    ).sections.single;
+    expect(section.paragraphs, ['届先は白波町。', 'At New York City.', '半角 ｶﾀｶﾅ ABC']);
+  });
+
   test('a later heading does not jump ahead of the opening paragraph', () {
     final section = parseEpub(
       _book(body: '<p>海边的邮局。</p><h2>第九封来信</h2><p>猫来了。</p>'),
