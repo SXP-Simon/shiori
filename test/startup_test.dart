@@ -556,4 +556,60 @@ void main() {
       expect(app.downloads.allTasks, isEmpty);
     },
   );
+
+  testWidgets(
+    'Fresh install prompts for viewing mode once and persists the chosen mode',
+    (t) async {
+      prepare();
+      await launch(t);
+      store.opening.complete();
+      home.response.complete(_empty);
+      await t.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('first-launch-mode-dialog')),
+        findsOneWidget,
+      );
+      expect(app.needsViewingModeSelection, isTrue);
+
+      // Switch dialog UI to Chinese and pick Mainland mode.
+      await t.tap(find.text('中文'));
+      await t.pumpAndSettle();
+      expect(find.text('选择追番模式'), findsOneWidget);
+
+      await t.tap(find.text('大陆追番'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('first-launch-mode-confirm')));
+      await t.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('first-launch-mode-dialog')),
+        findsNothing,
+      );
+      expect(app.viewingMode, ViewingMode.mainland);
+      expect(app.needsViewingModeSelection, isFalse);
+      expect(store.hasSavedMode(), isTrue);
+      expect(store.loadMode().$1, ViewingMode.mainland);
+    },
+  );
+
+  testWidgets(
+    'Existing installations skip the first-launch viewing mode dialog',
+    (t) async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_cached_home_v1': jsonEncode(_cached),
+      });
+      prepare();
+      await launch(t);
+      store.opening.complete();
+      home.response.complete(_cached);
+      await t.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('first-launch-mode-dialog')),
+        findsNothing,
+      );
+      expect(app.needsViewingModeSelection, isFalse);
+    },
+  );
 }

@@ -105,6 +105,10 @@ class LocalShelfStore {
     return value is T ? value : null;
   }
 
+  bool hasSavedMode() => _read<List>(_kMode) != null;
+
+  bool isFreshInstall() => _store.getKeys().isEmpty;
+
   (ViewingMode, TrackingService) loadMode() {
     final values = _read<List>(_kMode);
     return (

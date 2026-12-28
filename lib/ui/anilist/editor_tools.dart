@@ -249,8 +249,6 @@ class _LinkInputState extends State<_LinkInput> {
         autofocus: true,
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.done,
-        enableIMEPersonalizedLearning: false,
-        enableSuggestions: false,
         autocorrect: false,
         onSubmitted: (_) => _accept(),
         decoration: InputDecoration(

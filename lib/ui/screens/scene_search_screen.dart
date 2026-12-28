@@ -535,7 +535,6 @@ class _ImageLinkDialogState extends State<_ImageLinkDialog> {
           onSubmitted: (_) => _preview(),
           keyboardType: TextInputType.url,
           autocorrect: false,
-          enableSuggestions: false,
           textInputAction: TextInputAction.go,
           decoration: const InputDecoration(hintText: 'https://'),
         ),

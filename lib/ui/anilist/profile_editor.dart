@@ -577,7 +577,6 @@ class _ProfileFormState extends State<_ProfileForm> {
             TextField(
               key: const ValueKey('anilist-about'),
               controller: _about,
-              enableIMEPersonalizedLearning: false,
               focusNode: _focus,
               minLines: 4,
               maxLines: 12,

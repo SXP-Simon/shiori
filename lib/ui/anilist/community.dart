@@ -22,6 +22,7 @@ import 'rich_text.dart';
 
 part 'compose.dart';
 part 'discussion.dart';
+part 'episode_comments.dart';
 part 'messages.dart';
 part 'own_content.dart';
 part 'reviews.dart';

@@ -783,10 +783,7 @@ void main() {
       final a = _Account();
       await a.start(t);
       await _tap(t, find.text('编辑资料'));
-      expect(
-        t.widget<TextField>(_about).enableIMEPersonalizedLearning,
-        isFalse,
-      );
+      expect(t.widget<TextField>(_about).enableIMEPersonalizedLearning, isTrue);
       await t.enterText(_about, 'img(https://example.org/image.png)');
       await _tap(t, find.byTooltip('预览'));
       expect(find.text('加载外部图片'), findsOneWidget);

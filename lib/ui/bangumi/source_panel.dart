@@ -10,6 +10,7 @@ import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
@@ -234,6 +235,316 @@ class BangumiSourcePanel extends StatelessWidget {
       );
     },
   );
+}
+
+/// Kazumi-style inline per-episode Bangumi comments panel rendered directly
+/// below the video player without pausing playback or leaving the theater.
+class BgmInlineEpisodeComments extends StatefulWidget {
+  const BgmInlineEpisodeComments({
+    super.key,
+    required this.controller,
+    required this.detail,
+    required this.slug,
+    required this.currentEpisode,
+    required this.watchUrl,
+    this.beforeOpen,
+  });
+
+  final AppController controller;
+  final AnimeDetail? detail;
+  final String slug;
+  final int currentEpisode;
+  final String watchUrl;
+  final Future<void> Function()? beforeOpen;
+
+  @override
+  State<BgmInlineEpisodeComments> createState() =>
+      _BgmInlineEpisodeCommentsState();
+}
+
+typedef _BgmEpisodeCommentsBundle = ({
+  BangumiRecord record,
+  BangumiEpisode? episode,
+  List<BangumiPost> comments,
+});
+
+class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
+  _BgmEpisodeCommentsBundle? _data;
+  Object? _error;
+  bool _loading = false;
+  bool _latest = false;
+  int _generation = 0;
+  Object? _lastKey;
+
+  int? get _subjectId => widget.controller.bangumiSubjectFor(widget.slug);
+
+  Object _requestKey() => (_subjectId, widget.currentEpisode, widget.watchUrl);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _scheduleLoadIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(BgmInlineEpisodeComments oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _scheduleLoadIfNeeded();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    _scheduleLoadIfNeeded();
+  }
+
+  void _scheduleLoadIfNeeded() {
+    final next = _requestKey();
+    if (next == _lastKey) return;
+    _lastKey = next;
+    if (_subjectId == null) {
+      _generation++;
+      setState(() {
+        _data = null;
+        _error = null;
+        _loading = false;
+      });
+      return;
+    }
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final id = _subjectId;
+    if (id == null) return;
+    final gen = ++_generation;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final controller = widget.controller;
+      final value = await controller.catalog.playbackInfo(
+        id,
+        number: bangumiWatch(widget.watchUrl)?.episode == 0
+            ? 0
+            : widget.currentEpisode,
+      );
+      final subject =
+          value?.subject ??
+          controller.bangumi.entry(id)?.subject ??
+          (await controller.catalog.index.find(bangumi: id))?.subject;
+      if (subject == null) {
+        throw StateError('Missing subject');
+      }
+      final record = (
+        subject: subject,
+        episodes: value?.episodes ?? const <BangumiEpisode>[],
+      );
+      final episode = linkedEpisode(
+        id,
+        record.episodes,
+        widget.currentEpisode,
+        widget.watchUrl,
+      );
+      final comments = episode == null
+          ? const <BangumiPost>[]
+          : await controller.bangumi.client.episodeComments(episode.id);
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _data = (record: record, episode: episode, comments: comments);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _linkBangumi() async {
+    final detail = widget.detail;
+    if (detail == null) return;
+    await widget.beforeOpen?.call();
+    if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+      await pushBgm<void>(context, _FindMatch(widget.controller, detail));
+    }
+  }
+
+  Future<void> _openFullDiscussion(
+    BangumiRecord record,
+    BangumiEpisode episode,
+  ) async {
+    await widget.beforeOpen?.call();
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    await pushBgm<void>(
+      context,
+      BgmEpisodeDiscussion(
+        controller: widget.controller,
+        episode: episode,
+        record: record,
+        fromPlayer: true,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = _subjectId;
+    final theme = Theme.of(context);
+    final scheme = context.nouveau.scheme;
+
+    if (id == null) {
+      if (widget.detail == null) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: BgmMessage(
+            context.tr(
+              '尚未关联 Bangumi 条目，无法加载本集评论。',
+              'Link a Bangumi entry to view episode comments.',
+            ),
+            icon: Icons.forum_outlined,
+          ),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(Icons.link_rounded),
+            title: Text(
+              context.tr('关联 Bangumi 查看本集评论', 'Link Bangumi for comments'),
+            ),
+            subtitle: Text(
+              context.tr(
+                '确认对应的 Bangumi 条目后，即可在这里边看边刷每集吐槽。',
+                'Match this show on Bangumi to browse per-episode comments right here.',
+              ),
+            ),
+            onTap: _linkBangumi,
+          ),
+        ),
+      );
+    }
+
+    final data = _data;
+    final episode = data?.episode;
+    final comments = data?.comments ?? const <BangumiPost>[];
+    final rows = _latest
+        ? (comments.toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
+        : comments;
+    final epNum = widget.currentEpisode;
+    final epTitle = episode == null
+        ? ''
+        : (episode.nameCn.isNotEmpty ? episode.nameCn : episode.name);
+    final heading = epNum > 0
+        ? (epTitle.isNotEmpty
+              ? context.tr('第 $epNum 话 · $epTitle', 'EP $epNum · $epTitle')
+              : context.tr('第 $epNum 话讨论', 'EP $epNum discussion'))
+        : context.tr('本集评论', 'Episode comments');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                comments.isNotEmpty ? '$heading (${comments.length})' : heading,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            if (comments.length >= 2)
+              TextButton.icon(
+                onPressed: () => setState(() => _latest = !_latest),
+                icon: const Icon(Icons.sort_rounded, size: 17),
+                label: Text(
+                  _latest
+                      ? context.tr('最新优先', 'Newest')
+                      : context.tr('默认顺序', 'Default'),
+                ),
+              ),
+            IconButton(
+              tooltip: context.tr('刷新评论', 'Refresh comments'),
+              onPressed: _loading ? null : _load,
+              icon: const Icon(Icons.refresh_rounded, size: 19),
+            ),
+          ],
+        ),
+        if (episode != null && data != null) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              NouveauTheaterRoutePill(
+                icon: Icons.open_in_full_rounded,
+                label: context.tr('全屏讨论', 'Full discussion'),
+                onTap: () => _openFullDiscussion(data.record, episode),
+              ),
+              BgmWebAction(
+                episode.siteUrl,
+                label: context.tr('在 Bangumi 回复', 'Reply on Bangumi'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_error != null)
+          BgmMessage(bgmError(context, _error), retry: _load)
+        else if (_loading && data == null)
+          const BgmDiscussionSkeleton()
+        else if (episode == null && data != null)
+          BgmMessage(
+            context.tr(
+              '未在 Bangumi 剧集列表中找到当前分集，可切换集数或前往条目页查看。',
+              'Could not match this episode in the Bangumi episode list.',
+            ),
+            icon: Icons.forum_outlined,
+          )
+        else if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: BgmMessage(
+              episode != null && episode.comments > 0
+                  ? context.tr(
+                      '暂无可展示的评论，请前往 Bangumi 查看',
+                      'See replies on Bangumi',
+                    )
+                  : context.tr(
+                      '本集还没有吐槽，来看看下一集吧',
+                      'No comments on this episode yet',
+                    ),
+              icon: Icons.forum_outlined,
+            ),
+          )
+        else
+          BgmPostColumn(controller: widget.controller, items: rows),
+        if (_loading && data != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(minHeight: 2, color: scheme.primary),
+          ),
+      ],
+    );
+  }
 }
 
 Future<void> _open(

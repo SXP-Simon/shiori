@@ -91,12 +91,15 @@ class AppController extends ChangeNotifier {
   late final BangumiCatalog catalog;
   ViewingMode _viewingMode = ViewingMode.english;
   TrackingService _englishTracker = TrackingService.aniList;
+  bool _hasSavedViewingMode = false;
+  bool _needsViewingModeSelection = false;
   Map<String, int> _bangumiLinks = {};
   late Future<void> _bindings = Future.value();
   bool _disposed = false;
 
   ViewingMode get viewingMode => _viewingMode;
   TrackingService get englishTracker => _englishTracker;
+  bool get needsViewingModeSelection => _needsViewingModeSelection;
   bool get isMainland => _viewingMode == ViewingMode.mainland;
   bool get useBangumi =>
       isMainland || _englishTracker == TrackingService.bangumi;
@@ -213,6 +216,9 @@ class AppController extends ChangeNotifier {
       _themeMode = ThemeMode.values[tIdx];
     }
     final (mode, tracker) = store.loadMode();
+    _hasSavedViewingMode = store.hasSavedMode();
+    _needsViewingModeSelection =
+        !_hasSavedViewingMode && store.isFreshInstall();
     _viewingMode = mode;
     _englishTracker = tracker;
     store.restoreNetwork(network);
@@ -381,10 +387,16 @@ class AppController extends ChangeNotifier {
     TrackingService? tracker,
   }) async {
     final next = tracker ?? _englishTracker;
-    if (mode == _viewingMode && next == _englishTracker) return;
+    if (_hasSavedViewingMode &&
+        mode == _viewingMode &&
+        next == _englishTracker) {
+      return;
+    }
     await store.saveMode(mode, next);
     if (_disposed) return;
     final changed = mode != _viewingMode;
+    _hasSavedViewingMode = true;
+    _needsViewingModeSelection = false;
     _viewingMode = mode;
     _englishTracker = next;
     notifyListeners();

@@ -35,6 +35,8 @@ import 'package:shiori/services/player/subscription_probe.dart';
 import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/community.dart'
+    show AniListInlineEpisodeComments;
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/source_recommendations.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
@@ -53,6 +55,8 @@ import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 enum _PauseReason { navigation, sleepTimer }
+
+enum _TheaterPanelTab { episodes, comments }
 
 // Only same-episode handoffs have a known, previously playing timeline.
 // Restored history still waits for the new media to report its duration.
@@ -456,8 +460,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   final _syncedAniListEpisodes = <(int, int, int)>{};
   DateTime? _nextSyncAttempt;
 
-  // Episode list state
+  // Episode list & inline comments panel state
   bool _sidebarOpen = true;
+  _TheaterPanelTab _panelTab = _TheaterPanelTab.episodes;
 
   @override
   void initState() {
@@ -4051,12 +4056,27 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 onTap: _openServerSheet,
               ),
               NouveauTheaterRoutePill(
+                icon: Icons.forum_outlined,
+                iconColor: scheme.primary,
+                highlighted:
+                    _sidebarOpen && _panelTab == _TheaterPanelTab.comments,
+                label: context.tr('评论', 'Comments'),
+                onTap: () => setState(() {
+                  if (_sidebarOpen && _panelTab == _TheaterPanelTab.comments) {
+                    _panelTab = _TheaterPanelTab.episodes;
+                  } else {
+                    _sidebarOpen = true;
+                    _panelTab = _TheaterPanelTab.comments;
+                  }
+                }),
+              ),
+              NouveauTheaterRoutePill(
                 icon: Icons.view_sidebar_rounded,
                 iconColor: scheme.primary,
                 highlighted: _sidebarOpen,
                 label: _sidebarOpen
-                    ? context.tr('收起选集', 'Hide episodes')
-                    : context.tr('展开选集', 'Show episodes'),
+                    ? context.tr('收起侧栏', 'Hide panel')
+                    : context.tr('展开侧栏', 'Show panel'),
                 onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
               ),
             ],
@@ -4260,199 +4280,248 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 color: scheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
           ],
 
-          // App-styled Theater Console Card
-          NouveauTheaterConsoleCard(
-            radius: 24,
-            children: [
-              // Imported sources do not assert that they contain an English dub.
-              if (!_subscriptionOnly)
-                NouveauTheaterConsoleRow(
-                  icon: Icons.graphic_eq_rounded,
-                  label: context.tr('音轨', 'Audio'),
-                  trailing: PrismSegmentedPill<AudioTrack>(
-                    compact: true,
-                    selected: _currentAudio,
-                    onChanged: _switchAudio,
-                    options: [
-                      PillOption(
-                        value: AudioTrack.sub,
-                        label: context.tr('SUB 原声', 'Sub'),
-                      ),
-                      PillOption(
-                        value: AudioTrack.dub,
-                        label: context.tr('DUB 配音', 'Dub'),
-                      ),
-                    ],
-                  ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: PrismSegmentedPill<_TheaterPanelTab>(
+              key: const ValueKey('theater-panel-tabs'),
+              compact: true,
+              selected: _panelTab,
+              onChanged: (tab) => setState(() => _panelTab = tab),
+              options: [
+                PillOption(
+                  value: _TheaterPanelTab.episodes,
+                  label: context.tr('选集与详情', 'Episodes'),
                 ),
-
-              ?_mediaAudioMenu(context),
-              _sourceRow(context),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
+                PillOption(
+                  value: _TheaterPanelTab.comments,
+                  label: epNum > 0
+                      ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
+                      : context.tr('本集评论', 'Comments'),
                 ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (_subscriptionOnly &&
-                          widget.controller.sources.enabledCount == 0)
-                        NouveauTheaterRoutePill(
-                          icon: Icons.tune_rounded,
-                          highlighted: true,
-                          label: context.tr('管理订阅源', 'Manage sources'),
-                          onTap: _editSources,
-                        ),
-                      if (nextUrl.isNotEmpty)
-                        NouveauTheaterRoutePill(
-                          icon: Icons.playlist_play_rounded,
-                          label: context.tr('自动连播', 'Autoplay'),
-                          highlighted: _autoNext,
-                          onTap: () => _setAutoNext(!_autoNext),
-                        ),
-                      if (_webViewActive && _sniffedM3u8 != null)
-                        NouveauTheaterRoutePill(
-                          label: context.tr('切回原生 HLS', 'Use direct HLS'),
-                          goldAccent: true,
-                          onTap: () => _openSniffedNative(
-                            _sniffedM3u8!,
-                            referer: _selected?.embedUrl ?? _currentWatchUrl,
-                          ),
-                        ),
-                      if (_effectiveSlug.isNotEmpty && epNum > 0)
-                        _buildDownloadPill(epNum, epTitle, showTitle),
-                      NouveauTheaterRoutePill(
-                        icon: Icons.share_rounded,
-                        label: context.tr('分享', 'Share'),
-                        onTap: () {
-                          final alId = _aniListId;
-                          final alUrl = _trackBangumi
-                              ? ''
-                              : alId != null && alId > 0
-                              ? 'https://anilist.co/anime/$alId'
-                              : (_detail?.anilistUrl ?? '');
-                          ShioriShare.showShareSheet(
-                            context,
-                            title: showTitle.isNotEmpty ? showTitle : 'Shiori',
-                            episodeLabel: epNum > 0
-                                ? (context.isChinese
-                                      ? '第 $epNum 集'
-                                      : 'Episode $epNum')
-                                : null,
-                            primaryUrl: _subscriptionOnly
-                                ? _resolveInfoUrl()
-                                : _detail?.infoUrl ??
-                                      widget.infoUrl ??
-                                      _currentWatchUrl,
-                            anilistUrl: alUrl.isNotEmpty ? alUrl : null,
-                            onOpenAniList: alUrl.isEmpty
-                                ? null
-                                : () {
-                                    unawaited(_pauseForNavigation());
-                                    openAniListUrl(
-                                      context,
-                                      widget.controller,
-                                      alUrl,
-                                    );
-                                  },
-                            malUrl: (_detail?.malUrl.isNotEmpty ?? false)
-                                ? _detail!.malUrl
-                                : null,
-                            onPostToAniList:
-                                !_trackBangumi &&
-                                    widget.controller.isAniListAuthenticated &&
-                                    epNum > 0
-                                ? () => showAniListPostActivitySheet(
-                                    context,
-                                    widget.controller,
-                                    defaultText: alUrl.isNotEmpty
-                                        ? 'Watching [$showTitle]($alUrl) — EP $epNum'
-                                        : 'Watching $showTitle — EP $epNum',
-                                  )
-                                : null,
-                          );
-                        },
-                      ),
-                      if (nextUrl.isNotEmpty)
-                        NouveauTheaterPrimaryPill(
-                          label: context.tr('下一集', 'Next episode'),
-                          onTap: () => _switchEpisode(nextUrl),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
 
-          if (rawEpisodes.isNotEmpty) ...[
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: NouveauWaveDivider(),
-            ),
-            NouveauEpisodePillGrid(
-              episodes: rawEpisodes
-                  .map(
-                    (ep) => NouveauEpisodeItem(
-                      number: ep.number,
-                      title: ep.title,
-                      data: ep,
+          if (_panelTab == _TheaterPanelTab.comments)
+            if (_trackBangumi)
+              BgmInlineEpisodeComments(
+                controller: widget.controller,
+                detail: _detail,
+                slug: _effectiveSlug,
+                currentEpisode: _currentEpisodeNumber,
+                watchUrl: _currentWatchUrl,
+                beforeOpen: _pauseForNavigation,
+              )
+            else
+              AniListInlineEpisodeComments(
+                controller: widget.controller,
+                media: _aniListMatch.media,
+                currentEpisode: _currentEpisodeNumber,
+                resolving: _aniListMatch.loading,
+                onRetry: _aniListMatch.failed
+                    ? _loadAniListRecommendations
+                    : null,
+                beforeOpen: _pauseForNavigation,
+              )
+          else ...[
+            // App-styled Theater Console Card
+            NouveauTheaterConsoleCard(
+              radius: 24,
+              children: [
+                // Imported sources do not assert that they contain an English dub.
+                if (!_subscriptionOnly)
+                  NouveauTheaterConsoleRow(
+                    icon: Icons.graphic_eq_rounded,
+                    label: context.tr('音轨', 'Audio'),
+                    trailing: PrismSegmentedPill<AudioTrack>(
+                      compact: true,
+                      selected: _currentAudio,
+                      onChanged: _switchAudio,
+                      options: [
+                        PillOption(
+                          value: AudioTrack.sub,
+                          label: context.tr('SUB 原声', 'Sub'),
+                        ),
+                        PillOption(
+                          value: AudioTrack.dub,
+                          label: context.tr('DUB 配音', 'Dub'),
+                        ),
+                      ],
                     ),
-                  )
-                  .toList(),
-              currentEpisodeNumber: epNum,
-              watchedEpisodes: watchedSet,
-              sectionIcon: Icons.playlist_play_rounded,
-              badgeText: (context.isChinese
-                  ? '共 ${rawEpisodes.length} 集'
-                  : '${rawEpisodes.length} episodes'),
-              enableSearch: false,
-              maxColumns: 6,
-              onSelectEpisode: (item) =>
-                  _switchEpisode((item.data as EpisodeItem).watchUrl),
-            ),
-          ],
+                  ),
 
-          if (_trackBangumi)
-            BangumiSourcePanel(
-              controller: widget.controller,
-              detail: _detail,
-              slug: _effectiveSlug,
-              currentEpisode: _currentEpisodeNumber,
-              watchUrl: _currentWatchUrl,
-              beforeOpen: _pauseForNavigation,
-            )
-          else
-            AniListSourceRecommendations(
-              controller: widget.controller,
-              media: _aniListMatch.media,
-              fallback: _detail?.similar ?? const [],
-              sourceTitle: showTitle,
-              resolving: _aniListMatch.loading,
-              compact: true,
-              onRetry: _aniListMatch.failed
-                  ? _loadAniListRecommendations
-                  : null,
-              beforeOpen: _pauseForNavigation,
-              onOpenSource: (item) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => AnimeDetailScreen(
-                    controller: widget.controller,
-                    infoUrl: item.infoUrl,
-                    initialItem: item,
+                ?_mediaAudioMenu(context),
+                _sourceRow(context),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (_subscriptionOnly &&
+                            widget.controller.sources.enabledCount == 0)
+                          NouveauTheaterRoutePill(
+                            icon: Icons.tune_rounded,
+                            highlighted: true,
+                            label: context.tr('管理订阅源', 'Manage sources'),
+                            onTap: _editSources,
+                          ),
+                        if (nextUrl.isNotEmpty)
+                          NouveauTheaterRoutePill(
+                            icon: Icons.playlist_play_rounded,
+                            label: context.tr('自动连播', 'Autoplay'),
+                            highlighted: _autoNext,
+                            onTap: () => _setAutoNext(!_autoNext),
+                          ),
+                        if (_webViewActive && _sniffedM3u8 != null)
+                          NouveauTheaterRoutePill(
+                            label: context.tr('切回原生 HLS', 'Use direct HLS'),
+                            goldAccent: true,
+                            onTap: () => _openSniffedNative(
+                              _sniffedM3u8!,
+                              referer: _selected?.embedUrl ?? _currentWatchUrl,
+                            ),
+                          ),
+                        if (_effectiveSlug.isNotEmpty && epNum > 0)
+                          _buildDownloadPill(epNum, epTitle, showTitle),
+                        NouveauTheaterRoutePill(
+                          icon: Icons.share_rounded,
+                          label: context.tr('分享', 'Share'),
+                          onTap: () {
+                            final alId = _aniListId;
+                            final alUrl = _trackBangumi
+                                ? ''
+                                : alId != null && alId > 0
+                                ? 'https://anilist.co/anime/$alId'
+                                : (_detail?.anilistUrl ?? '');
+                            ShioriShare.showShareSheet(
+                              context,
+                              title: showTitle.isNotEmpty
+                                  ? showTitle
+                                  : 'Shiori',
+                              episodeLabel: epNum > 0
+                                  ? (context.isChinese
+                                        ? '第 $epNum 集'
+                                        : 'Episode $epNum')
+                                  : null,
+                              primaryUrl: _subscriptionOnly
+                                  ? _resolveInfoUrl()
+                                  : _detail?.infoUrl ??
+                                        widget.infoUrl ??
+                                        _currentWatchUrl,
+                              anilistUrl: alUrl.isNotEmpty ? alUrl : null,
+                              onOpenAniList: alUrl.isEmpty
+                                  ? null
+                                  : () {
+                                      unawaited(_pauseForNavigation());
+                                      openAniListUrl(
+                                        context,
+                                        widget.controller,
+                                        alUrl,
+                                      );
+                                    },
+                              malUrl: (_detail?.malUrl.isNotEmpty ?? false)
+                                  ? _detail!.malUrl
+                                  : null,
+                              onPostToAniList:
+                                  !_trackBangumi &&
+                                      widget
+                                          .controller
+                                          .isAniListAuthenticated &&
+                                      epNum > 0
+                                  ? () => showAniListPostActivitySheet(
+                                      context,
+                                      widget.controller,
+                                      defaultText: alUrl.isNotEmpty
+                                          ? 'Watching [$showTitle]($alUrl) — EP $epNum'
+                                          : 'Watching $showTitle — EP $epNum',
+                                    )
+                                  : null,
+                            );
+                          },
+                        ),
+                        if (nextUrl.isNotEmpty)
+                          NouveauTheaterPrimaryPill(
+                            label: context.tr('下一集', 'Next episode'),
+                            onTap: () => _switchEpisode(nextUrl),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            if (rawEpisodes.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: NouveauWaveDivider(),
+              ),
+              NouveauEpisodePillGrid(
+                episodes: rawEpisodes
+                    .map(
+                      (ep) => NouveauEpisodeItem(
+                        number: ep.number,
+                        title: ep.title,
+                        data: ep,
+                      ),
+                    )
+                    .toList(),
+                currentEpisodeNumber: epNum,
+                watchedEpisodes: watchedSet,
+                sectionIcon: Icons.playlist_play_rounded,
+                badgeText: (context.isChinese
+                    ? '共 ${rawEpisodes.length} 集'
+                    : '${rawEpisodes.length} episodes'),
+                enableSearch: false,
+                maxColumns: 6,
+                onSelectEpisode: (item) =>
+                    _switchEpisode((item.data as EpisodeItem).watchUrl),
+              ),
+            ],
+
+            if (_trackBangumi)
+              BangumiSourcePanel(
+                controller: widget.controller,
+                detail: _detail,
+                slug: _effectiveSlug,
+                currentEpisode: _currentEpisodeNumber,
+                watchUrl: _currentWatchUrl,
+                beforeOpen: _pauseForNavigation,
+              )
+            else
+              AniListSourceRecommendations(
+                controller: widget.controller,
+                media: _aniListMatch.media,
+                fallback: _detail?.similar ?? const [],
+                sourceTitle: showTitle,
+                resolving: _aniListMatch.loading,
+                compact: true,
+                onRetry: _aniListMatch.failed
+                    ? _loadAniListRecommendations
+                    : null,
+                beforeOpen: _pauseForNavigation,
+                onOpenSource: (item) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AnimeDetailScreen(
+                      controller: widget.controller,
+                      infoUrl: item.infoUrl,
+                      initialItem: item,
+                    ),
                   ),
                 ),
               ),
-            ),
+          ],
         ],
       ),
     );

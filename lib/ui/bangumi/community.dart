@@ -478,6 +478,36 @@ class BgmPostList extends StatelessWidget {
   );
 }
 
+/// Non-sliver counterpart of [BgmPostList] for embedding comments inline
+/// inside scrollable panels such as the player's below-stage discussion tab.
+class BgmPostColumn extends StatelessWidget {
+  const BgmPostColumn({
+    super.key,
+    required this.controller,
+    required this.items,
+    this.isReview,
+  });
+  final AppController controller;
+  final List<BangumiPost> items;
+  final bool? isReview;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < items.length; i++) ...[
+        if (i > 0) const Divider(height: 1),
+        _PostRow(
+          key: ValueKey((items[i].siteUrl, items[i].id)),
+          controller: controller,
+          post: items[i],
+          isReview: isReview,
+        ),
+      ],
+    ],
+  );
+}
+
 class _Author extends StatelessWidget {
   const _Author({required this.controller, required this.post});
   final AppController controller;

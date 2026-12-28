@@ -341,13 +341,12 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             const SizedBox(height: 10),
             NouveauPillFieldSurface(
               child: TextField(
+                key: const ValueKey('anilist-token'),
                 controller: _tokenCtrl,
                 enabled: !_busy,
-                obscureText: true,
-                enableIMEPersonalizedLearning: false,
-                keyboardType: TextInputType.visiblePassword,
+                autofillHints: null,
+                keyboardType: TextInputType.text,
                 autocorrect: false,
-                enableSuggestions: false,
                 onSubmitted: (_) => _submit(),
                 style: textTheme.labelSmall?.copyWith(
                   fontFamily: 'monospace',
@@ -1287,8 +1286,6 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
                 controller: _textCtrl,
                 focusNode: _focus,
                 enabled: !_posting,
-                enableIMEPersonalizedLearning: !widget.privateMessage,
-                enableSuggestions: !widget.privateMessage,
                 autocorrect: !widget.privateMessage,
                 maxLines: null,
                 expands: true,

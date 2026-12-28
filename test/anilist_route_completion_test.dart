@@ -128,9 +128,11 @@ void main() {
       final home = await flow.mount(t, 'Viewer');
       final result = showAniListConnectSheet(home, flow.app);
       await t.pumpAndSettle();
-      final token = find.byWidgetPredicate(
-        (w) => w is TextField && w.obscureText,
-      );
+      final token = find.byKey(const ValueKey('anilist-token'));
+      final field = t.widget<TextField>(token);
+      expect(field.obscureText, isFalse);
+      expect(field.enableSuggestions, isTrue);
+      expect(field.keyboardType, TextInputType.text);
       await t.enterText(token, 'sensitive-fixture');
       await _tap(t, 'Connect');
       expect(flow.started.isCompleted, isTrue);

@@ -202,7 +202,7 @@ void main() {
   );
 
   testWidgets(
-    'Token is masked, validated and disconnected without copying guest records',
+    'Token uses standard keyboard, is validated and disconnected without copying guest records',
     (t) async {
       final session = await _mount(t, scale: 1.35);
       await session.save(const BangumiEntry(subject: _show));
@@ -210,10 +210,11 @@ void main() {
       await _tap(t, find.text('Connect Bangumi'));
       final token = _key('bangumi-token');
       final input = t.widget<TextField>(token);
-      expect(input.obscureText, isTrue);
+      expect(input.obscureText, isFalse);
       expect(input.autocorrect, isFalse);
-      expect(input.enableSuggestions, isFalse);
-      expect(input.enableIMEPersonalizedLearning, isFalse);
+      expect(input.enableSuggestions, isTrue);
+      expect(input.enableIMEPersonalizedLearning, isTrue);
+      expect(input.keyboardType, TextInputType.text);
       await t.enterText(token, 'https://example.invalid/secret');
       await _tap(t, find.text('Connect'));
       expect(find.textContaining('Paste your personal token'), findsOneWidget);

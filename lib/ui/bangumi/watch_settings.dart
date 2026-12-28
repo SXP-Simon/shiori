@@ -49,6 +49,26 @@ Future<void> showViewingPreferences(
   );
 }
 
+/// First-install prompt letting new users pick between Mainland China
+/// (Bangumi + local playback sources) and English catalog (9anime + AniList/Bangumi).
+Future<void> showFirstLaunchModeDialog(
+  BuildContext context,
+  AppController app,
+) async {
+  final saved = await showDialog<bool>(
+    context: context,
+    barrierDismissible: true,
+    builder: (_) => _FirstLaunchModeDialog(app: app),
+  );
+  if (saved != true && app.needsViewingModeSelection) {
+    try {
+      await app.setViewingMode(app.viewingMode, tracker: app.englishTracker);
+    } catch (_) {
+      // Do not block startup if persistence fails on dismissal.
+    }
+  }
+}
+
 /// The same control is used in the phone header and the desktop rail.
 class ViewingBrand extends StatelessWidget {
   const ViewingBrand({super.key, required this.controller});
@@ -417,6 +437,222 @@ class _ViewingPickerState extends State<_ViewingPicker> {
   }
 }
 
+class _FirstLaunchModeDialog extends StatefulWidget {
+  const _FirstLaunchModeDialog({required this.app});
+  final AppController app;
+
+  @override
+  State<_FirstLaunchModeDialog> createState() => _FirstLaunchModeDialogState();
+}
+
+class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
+  late ViewingMode _mode = widget.app.viewingMode;
+  late TrackingService _service = widget.app.englishTracker;
+  bool _saving = false;
+  bool _failed = false;
+
+  Future<void> _confirm() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _failed = false;
+    });
+    try {
+      await widget.app.setViewingMode(
+        _mode,
+        tracker: _mode == ViewingMode.english ? _service : null,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _failed = true;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.app,
+      builder: (context, _) {
+        final scheme = context.nouveau.scheme;
+        final textTheme = Theme.of(context).textTheme;
+        final isMainland = _mode == ViewingMode.mainland;
+
+        Widget optionCard({
+          required ViewingMode value,
+          required IconData icon,
+          required String title,
+          required String subtitle,
+        }) {
+          final active = _mode == value;
+          return Material(
+            color: active
+                ? scheme.primaryContainer.withValues(alpha: .42)
+                : scheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: active ? scheme.primary : scheme.outlineVariant,
+                width: active ? 1.5 : 1,
+              ),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: _saving ? null : () => setState(() => _mode = value),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      icon,
+                      color: active ? scheme.primary : scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            subtitle,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (active)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 20,
+                        color: scheme.primary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return AlertDialog(
+          key: const ValueKey('first-launch-mode-dialog'),
+          scrollable: true,
+          titlePadding: const EdgeInsets.fromLTRB(24, 22, 20, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.tr('选择追番模式', 'Choose watching mode'),
+                  style: textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(width: 8),
+              PrismSegmentedPill<AppLanguage>(
+                key: const ValueKey('first-launch-language-toggle'),
+                compact: true,
+                selected: widget.app.appLanguage,
+                onChanged: (lang) => unawaited(widget.app.setAppLanguage(lang)),
+                options: const [
+                  PillOption(value: AppLanguage.zh, label: '中文'),
+                  PillOption(value: AppLanguage.en, label: 'EN'),
+                ],
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  context.tr(
+                    '欢迎使用 Shiori，先选择适合你的番剧目录与追番生态，之后随时可在左上角标题或设置中切换。',
+                    'Welcome to Shiori. Pick the catalog and tracking ecosystem you prefer. You can switch anytime from the header or Settings.',
+                  ),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                optionCard(
+                  value: ViewingMode.mainland,
+                  icon: Icons.local_florist_outlined,
+                  title: context.tr('大陆追番', 'Mainland'),
+                  subtitle: context.tr(
+                    'Bangumi 放送表、每集评论区与追番动漫源，国内网络直连可用。',
+                    'Bangumi schedule, per-episode comments and your own playback sources.',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                optionCard(
+                  value: ViewingMode.english,
+                  icon: Icons.public_rounded,
+                  title: context.tr('英配动漫', 'English catalog'),
+                  subtitle: context.tr(
+                    '9anime 原声与英配目录，支持 AniList 或 Bangumi 同步与讨论。',
+                    '9anime sub & dub catalog with AniList or Bangumi tracking and discussions.',
+                  ),
+                ),
+                if (!isMainland) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    context.tr('追番服务', 'Tracking service'),
+                    style: textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final v in TrackingService.values)
+                        NouveauSelectablePill(
+                          label: v == TrackingService.aniList
+                              ? 'AniList'
+                              : 'Bangumi',
+                          selected: v == _service,
+                          onTap: () => setState(() => _service = v),
+                        ),
+                    ],
+                  ),
+                ],
+                if (_failed) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    context.tr('无法保存设置，请重试。', 'Could not save. Please retry.'),
+                    style: TextStyle(color: scheme.error),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              key: const ValueKey('first-launch-mode-confirm'),
+              onPressed: _saving ? null : _confirm,
+              child: Text(context.tr('开始使用', 'Get started')),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class ConnectionSettings extends StatefulWidget {
   const ConnectionSettings({super.key, required this.controller});
   final AppController controller;
@@ -612,7 +848,6 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     controller: controller,
     enabled: ready,
     autocorrect: false,
-    enableSuggestions: false,
     keyboardType: TextInputType.url,
     onChanged: (_) => _edit(),
     decoration: InputDecoration(
@@ -953,7 +1188,6 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   controller: _address,
                   enabled: ready,
                   autocorrect: false,
-                  enableSuggestions: false,
                   keyboardType: TextInputType.url,
                   onChanged: (_) => _edit(),
                   decoration: InputDecoration(

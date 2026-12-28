@@ -462,7 +462,7 @@ void main() {
         t
             .widget<TextField>(find.byType(TextField))
             .enableIMEPersonalizedLearning,
-        isFalse,
+        isTrue,
       );
       await t.enterText(find.byType(TextField), 'A private draft');
       await _tap(t, find.byTooltip('预览'));
@@ -610,7 +610,7 @@ void main() {
     await _tap(t, find.widgetWithText(TextButton, '回复').first);
     expect(
       t.widget<TextField>(find.byType(TextField)).enableIMEPersonalizedLearning,
-      isFalse,
+      isTrue,
     );
     await t.enterText(find.byType(TextField), 'A private reply');
     final pending = Completer<AniListJson>();

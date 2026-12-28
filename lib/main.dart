@@ -11,6 +11,8 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/bangumi_licenses.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/ui/bangumi/network_image.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart'
+    show showFirstLaunchModeDialog;
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
@@ -57,10 +59,12 @@ class ShioriApp extends StatefulWidget {
     required this.controller,
     this.initialLink,
     this.initialize = false,
+    this.promptModeOnFirstLaunch = true,
   });
 
   /// Hosts that provide an already prepared controller can skip startup.
   final bool initialize;
+  final bool promptModeOnFirstLaunch;
   final String? initialLink;
   final AppController controller;
 
@@ -74,6 +78,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   BotanicalPalette? _palette;
   Brightness? _brightness;
   bool _restored = false;
+  bool _modePrompted = false;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
 
@@ -122,6 +127,18 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     unawaited(controller.refreshHome());
     _phase.value = _StartupPhase.ready;
     unawaited(controller.updates.initialize());
+    if (widget.promptModeOnFirstLaunch &&
+        widget.initialLink == null &&
+        controller.needsViewingModeSelection &&
+        !_modePrompted) {
+      _modePrompted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !controller.needsViewingModeSelection) return;
+        final navContext = _navigator.currentContext;
+        if (navContext == null) return;
+        unawaited(showFirstLaunchModeDialog(navContext, controller));
+      });
+    }
   }
 
   // iOS registers the whole shiori scheme. WidgetsApp drops the authority

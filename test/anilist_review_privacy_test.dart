@@ -320,8 +320,9 @@ void main() {
       await flow.open(t);
       await _tap(t, find.text('Edit review'));
       for (final field in t.widgetList<TextField>(find.byType(TextField))) {
-        expect(field.enableIMEPersonalizedLearning, isFalse);
-        expect(field.enableSuggestions, isFalse);
+        expect(field.obscureText, isFalse);
+        expect(field.enableIMEPersonalizedLearning, isTrue);
+        expect(field.enableSuggestions, isTrue);
         expect(field.autocorrect, isFalse);
       }
       await _tap(t, find.byType(Switch));

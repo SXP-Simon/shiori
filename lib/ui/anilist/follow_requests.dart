@@ -112,7 +112,6 @@ Future<void> showAniListFollowAction({
                       enabled: !busy,
                       minLines: 2,
                       maxLines: 4,
-                      enableIMEPersonalizedLearning: false,
                       decoration: InputDecoration(
                         labelText: context.tr('申请备注（选填）', 'Note (optional)'),
                       ),

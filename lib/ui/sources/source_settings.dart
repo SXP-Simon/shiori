@@ -511,7 +511,6 @@ class _InputState extends State<_Input> {
         minLines: 3,
         maxLines: 6,
         autocorrect: false,
-        enableSuggestions: false,
         keyboardType: TextInputType.multiline,
         decoration: InputDecoration(
           hintText: 'https://…/index.json',
