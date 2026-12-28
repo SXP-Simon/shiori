@@ -235,6 +235,38 @@ void main() {
     expect(section.paragraphs, ['届先は白波町。', 'At New York City.', '半角 ｶﾀｶﾅ ABC']);
   });
 
+  test('preserves verse lines and indentation only inside pre', () {
+    final section = parseEpub(
+      _book(
+        body:
+            '<p>第一行\n  第二行</p>'
+            '<pre><code>　潮来。\r\n  <span>风起。</span>\n\n'
+            '<script>hidden</script>月落。<br/>　船归。\u202e</code></pre>'
+            '<p>At\n  sea.</p>',
+      ),
+    ).sections.single;
+    expect(section.paragraphs, [
+      '第一行 第二行',
+      '　潮来。\n  风起。\n\n月落。\n　船归。',
+      'At sea.',
+    ]);
+    expect(
+      () => parseEpub(_book(body: '<pre>　 \n<br/> \r\n</pre>')),
+      throwsA(EpubFailure.noText),
+    );
+  });
+
+  test(
+    'long preformatted text keeps paragraph limits and whole characters',
+    () {
+      final line = '星' * 2046;
+      final parts = parseEpub(
+        _book(body: '<pre>$line\n🌙  海。</pre>'),
+      ).sections.single.paragraphs;
+      expect(parts, ['$line\n', '🌙  海。']);
+    },
+  );
+
   test('a later heading does not jump ahead of the opening paragraph', () {
     final section = parseEpub(
       _book(body: '<p>海边的邮局。</p><h2>第九封来信</h2><p>猫来了。</p>'),

@@ -82,6 +82,8 @@ String _label(XmlElement? element) {
   return text.length <= 256 ? text : '';
 }
 
+enum _TextMode { prose, heading, pre }
+
 /// Collect only text. In particular, an image, CSS URL, script or anchor in a
 /// book never becomes an executable resource, a network call or a tap target.
 Iterable<EpubSection> _sections(
@@ -92,10 +94,17 @@ Iterable<EpubSection> _sections(
   final starts = <int, String>{0: labels[''] ?? ''};
   final buffer = StringBuffer();
 
-  void flush() {
+  void flush(_TextMode mode) {
     if (buffer.isEmpty) return;
-    final text = _clean(buffer.toString());
+    final raw = buffer.toString();
     buffer.clear();
+    final text = mode == _TextMode.pre
+        ? raw
+              .replaceAll(_controls, '')
+              .replaceAll('\r\n', '\n')
+              .replaceAll('\r', '\n')
+        : _clean(raw);
+    if (text.trim().isEmpty) return;
     // Avoid laying out a single very long unbroken Text widget. Preserve
     // surrogate pairs even when an author omitted paragraph boundaries.
     var from = 0;
@@ -111,7 +120,7 @@ Iterable<EpubSection> _sections(
     }
   }
 
-  void visit(XmlNode node, {bool inHeading = false}) {
+  void visit(XmlNode node, _TextMode mode) {
     if (node is XmlText || node is XmlCDATA) {
       buffer.write(_text(node));
       return;
@@ -119,22 +128,27 @@ Iterable<EpubSection> _sections(
     if (node is! XmlElement || _hidden(node)) return;
     final tag = node.name.local.toLowerCase();
     final heading = _headings.contains(tag);
-    final join = inHeading && tag == 'br';
+    final join = mode != _TextMode.prose && tag == 'br';
     final block = _blocks.contains(tag) && !join;
-    if (block) flush();
+    if (block) flush(mode);
     final beginning = paragraphs.length;
     final id =
         node.getAttribute('id', namespaceUri: '*') ??
         (tag == 'a' ? node.getAttribute('name') : null);
     if (id != null && id.isNotEmpty && labels.containsKey(id)) {
-      flush();
+      flush(mode);
       starts[paragraphs.length] = labels[id]!;
     }
-    if (join) buffer.write(' ');
+    if (join) buffer.write(mode == _TextMode.pre ? '\n' : ' ');
+    final childMode = switch (tag) {
+      'pre' => _TextMode.pre,
+      _ when heading => _TextMode.heading,
+      _ => mode,
+    };
     for (final child in node.children) {
-      visit(child, inHeading: inHeading || heading);
+      visit(child, childMode);
     }
-    if (block) flush();
+    if (block) flush(childMode);
     // Only promote the opening paragraph. A later heading belongs where the
     // author put it, after any introductory prose.
     if (heading &&
@@ -147,8 +161,8 @@ Iterable<EpubSection> _sections(
     }
   }
 
-  visit(body);
-  flush();
+  visit(body, _TextMode.prose);
+  flush(_TextMode.prose);
   final offsets = starts.keys.toList();
   for (var i = 0; i < offsets.length; i++) {
     final start = offsets[i];
