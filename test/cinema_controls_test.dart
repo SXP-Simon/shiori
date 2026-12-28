@@ -83,6 +83,7 @@ void main() {
               onStyle: () {},
             ),
             next: NouveauCinemaNextButton(onPressed: () {}),
+            onEpisodes: (_) {},
             seek: seeks.add,
             capture: (_) => captures++,
             float: (_) => floated++,
@@ -138,20 +139,55 @@ void main() {
           await tester.pump(const Duration(milliseconds: 180));
           expect(tester.takeException(), isNull);
           final videoRect = tester.getRect(find.byType(Video));
-          if (platform == TargetPlatform.android) {
-            final play = tester.getRect(find.byType(MaterialPlayOrPauseButton));
-            final cue = tester.getRect(captions);
-            final scrub = tester.getTopLeft(find.byType(MaterialSeekBar));
-            expect(
-              cue.top,
-              greaterThanOrEqualTo(play.bottom),
-              reason: 'play at $width',
-            );
-            expect(
-              cue.bottom,
-              lessThanOrEqualTo(scrub.dy),
-              reason: 'seek at $width',
-            );
+          final mobile = platform == TargetPlatform.android;
+          final play = find.byType(
+            mobile
+                ? MaterialPlayOrPauseButton
+                : MaterialDesktopPlayOrPauseButton,
+          );
+          final time = find.byType(
+            mobile
+                ? MaterialPositionIndicator
+                : MaterialDesktopPositionIndicator,
+          );
+          final full = find.byType(
+            mobile ? MaterialFullscreenButton : MaterialDesktopFullscreenButton,
+          );
+          final scrub = tester.getRect(
+            find.byType(mobile ? MaterialSeekBar : MaterialDesktopSeekBar),
+          );
+          final transport = tester.getRect(find.byType(CinemaTransport));
+          final next = tester.getCenter(find.byIcon(Icons.skip_next_rounded));
+          expect(play.hitTestable(), findsOneWidget);
+          expect(transport.contains(tester.getCenter(play)), isTrue);
+          expect(transport.contains(next), isTrue);
+          expect(next.dx, greaterThan(tester.getCenter(play).dx));
+          expect(next.dx, lessThan(tester.getTopLeft(time).dx));
+          expect(
+            tester.getCenter(full).dx,
+            greaterThan(
+              tester.getCenter(find.byIcon(Icons.closed_caption_rounded)).dx,
+            ),
+          );
+          expect(
+            tester.getBottomLeft(captions).dy,
+            lessThanOrEqualTo(scrub.top),
+          );
+          expect(scrub.bottom, closeTo(transport.top, 0.1));
+          expect(transport.height, lessThanOrEqualTo(44));
+          if (mobile && width >= 600) {
+            final theme = tester
+                .widget<MaterialVideoControlsTheme>(
+                  find.byType(MaterialVideoControlsTheme).first,
+                )
+                .normal;
+            final track =
+                scrub.center.dy +
+                theme.seekBarAlignment.y *
+                    (scrub.height - theme.seekBarHeight) /
+                    2;
+            expect(scrub.height, greaterThanOrEqualTo(36));
+            expect(transport.center.dy - track, lessThanOrEqualTo(31));
           }
           for (final icon in [
             Icons.photo_camera_outlined,

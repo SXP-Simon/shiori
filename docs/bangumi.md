@@ -66,6 +66,8 @@ The page may request third-party resources and use existing first-party cookies 
 
 Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
 
+The bottom bar groups play/pause, next episode and playback time on the left. Episodes, speed, subtitles and fullscreen are on the right. On wider screens, use the buttons beside the time to jump back or forward 10 seconds.
+
 Tap the video, including the top or bottom edge, to show or hide controls. Double-tap the center to pause or resume. On supported phones, swipe vertically on the left for brightness or on the right for volume. Hold to speed up and release to restore the previous speed. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
 
 On desktop, move the mouse to show controls, click to pause or resume, double-click to toggle fullscreen and scroll to adjust volume. These default shortcuts work while the player has focus.

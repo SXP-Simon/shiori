@@ -481,25 +481,17 @@ class _CinemaControlsState extends State<CinemaControls> {
         final width = math.max(0.0, box.maxWidth - safe.horizontal);
         final height = math.max(0.0, box.maxHeight - safe.vertical);
         final compact = width < (desktop ? 560 : 424) || height < 260;
-        final (barHeight, seekHeight, primaryHeight) = switch (height) {
-          < 140 => (height * .23, height * .13, height * .22),
-          < 170 => (36.0, 20.0, 35.0),
-          < 194 => (42.0, 22.0, 40.0),
-          _ when compact => (44.0, 26.0, 46.0),
-          _ => (52.0, 36.0, 64.0),
-        };
-        // Reserve the scrubber's own hit area between the controls and the
-        // clock. Keep a separate strip for bilingual cues below play/pause.
-        final middle = height - 2 * barHeight - seekHeight;
-        double inset(double space) =>
-            math.max(0.0, (space - primaryHeight) / 2 - 22);
-        final captionTop =
-            safe.top +
-            barHeight +
-            (desktop ? 0 : inset(middle) + primaryHeight + 2);
+        // Leave room above the track for a finger without pushing the
+        // transport away from it. The two hit regions never overlap.
+        final barHeight = (height * .23).clamp(0.0, compact ? 40.0 : 44.0);
+        final seekHeight = desktop
+            ? math.min(20.0, height * .13)
+            : math.min(compact ? 26.0 : 36.0, height * .14);
+        final captionTop = safe.top + barHeight;
         final captionBottom = safe.bottom + barHeight + seekHeight + 2;
-        final margin = EdgeInsets.symmetric(horizontal: compact ? 6 : 14);
-        final moveNext = width < (desktop ? 414 : 286);
+        final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
+        final showSeekButtons = width >= (desktop ? 720 : 560);
+        final iconOnlyEpisodes = width < (desktop ? 560 : 450);
         final moveVolume = desktop && width < 490;
         final skip = NouveauCinemaSkipButton(onTap: () => widget.seek(85));
         final moreButton = widget.onMore == null
@@ -516,7 +508,6 @@ class _CinemaControlsState extends State<CinemaControls> {
         final actions = <Widget>[
           if (moveVolume) _DesktopVolume(widget.player, width: 40),
           skip,
-          if (moveNext) widget.next,
           if (widget.sources != null && isFullscreen(context))
             IconButton(
               tooltip: context.tr('播放线路', 'Playback sources'),
@@ -544,30 +535,73 @@ class _CinemaControlsState extends State<CinemaControls> {
           fontFamily: kNouveauCjkFont,
           color: Colors.white,
           height: 1.1,
-          fontSize: 13.5,
+          fontSize: 13,
           fontWeight: FontWeight.w500,
           fontFeatures: [FontFeature.tabularFigures()],
         );
         final bottom = CinemaTransport(
+          // Reserve room for the clock plus an optional 44px episode picker.
+          minWidth: widget.onEpisodes == null ? 320 : 364,
           position: desktop
               ? const MaterialDesktopPositionIndicator(style: time)
               : const MaterialPositionIndicator(style: time),
           leading: [
-            if (desktop) const MaterialDesktopPlayOrPauseButton(),
+            SizedBox(
+              width: 44,
+              child: desktop
+                  ? const MaterialDesktopPlayOrPauseButton(iconSize: 27)
+                  : const MaterialPlayOrPauseButton(iconSize: 27),
+            ),
+            widget.next,
             if (desktop && !moveVolume) _DesktopVolume(widget.player),
+            const SizedBox(width: 4),
+          ],
+          afterTime: [
+            if (showSeekButtons) ...[
+              const SizedBox(width: 10),
+              IconButton(
+                tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
+                icon: const Icon(
+                  Icons.replay_10_rounded,
+                  color: Colors.white,
+                  size: 21,
+                ),
+                onPressed: () => widget.seek(-10),
+              ),
+              IconButton(
+                tooltip: context.tr('前进 10 秒', 'Forward 10 seconds'),
+                icon: const Icon(
+                  Icons.forward_10_rounded,
+                  color: Colors.white,
+                  size: 21,
+                ),
+                onPressed: () => widget.seek(10),
+              ),
+            ],
           ],
           trailing: [
             if (widget.onEpisodes != null)
-              NouveauCinemaEpisodesButton(
-                onTap: () => widget.onEpisodes!(context),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: iconOnlyEpisodes ? 44 : 104,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: NouveauCinemaEpisodesButton(
+                    label: iconOnlyEpisodes ? '' : null,
+                    tooltip: context.tr('选集', 'Episodes'),
+                    onTap: () => widget.onEpisodes!(context),
+                  ),
+                ),
               ),
             widget.speed,
             widget.subtitles,
-            if (!moveNext) widget.next,
-            if (desktop)
-              const MaterialDesktopFullscreenButton()
-            else
-              const MaterialFullscreenButton(),
+            SizedBox(
+              width: 44,
+              child: desktop
+                  ? const MaterialDesktopFullscreenButton(iconSize: 26)
+                  : const MaterialFullscreenButton(iconSize: 26),
+            ),
           ],
         );
         final duration = MediaQuery.disableAnimationsOf(context)
@@ -583,42 +617,10 @@ class _CinemaControlsState extends State<CinemaControls> {
           seekBarThumbColor: accent,
           seekBarBufferColor: accent.withValues(alpha: 0.30),
           seekBarContainerHeight: seekHeight,
-          seekBarAlignment: Alignment.center,
+          seekBarAlignment: const Alignment(0, .58),
+          seekBarHeight: 2.4,
+          seekBarThumbSize: 11,
           seekBarMargin: const EdgeInsets.symmetric(horizontal: 14),
-        );
-        final primary = Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: EdgeInsets.only(top: inset(middle)),
-            child: SizedBox(
-              height: primaryHeight,
-              child: Row(
-                children: [
-                  const Spacer(flex: 2),
-                  IconButton(
-                    tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
-                    icon: const Icon(
-                      Icons.replay_10_rounded,
-                      color: Colors.white,
-                    ),
-                    onPressed: () => widget.seek(-10),
-                  ),
-                  const Spacer(),
-                  MaterialPlayOrPauseButton(iconSize: compact ? 36 : 48),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: context.tr('前进 10 秒', 'Forward 10 seconds'),
-                    icon: const Icon(
-                      Icons.forward_10_rounded,
-                      color: Colors.white,
-                    ),
-                    onPressed: () => widget.seek(10),
-                  ),
-                  const Spacer(flex: 2),
-                ],
-              ),
-            ),
-          ),
         );
         final desktopTheme = MaterialDesktopVideoControlsThemeData(
           seekBarContainerHeight: seekHeight,
@@ -626,7 +628,7 @@ class _CinemaControlsState extends State<CinemaControls> {
           seekBarThumbColor: accent,
           seekBarColor: const Color(0x4DFFFFFF),
           seekBarBufferColor: accent.withValues(alpha: 0.30),
-          seekBarHeight: 3,
+          seekBarHeight: 2.4,
           seekBarHoverHeight: 5,
         );
 
@@ -691,24 +693,22 @@ class _CinemaControlsState extends State<CinemaControls> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      IgnorePointer(
-                        child: desktop
-                            ? const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Color(0x61000000),
-                                      Colors.transparent,
-                                      Colors.transparent,
-                                      Color(0x61000000),
-                                    ],
-                                    stops: [0, .2, .5, 1],
-                                  ),
-                                ),
-                              )
-                            : const ColoredBox(color: Color(0x66000000)),
+                      const IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color(0x99000000),
+                                Colors.transparent,
+                                Colors.transparent,
+                                Color(0xAC000000),
+                              ],
+                              stops: [0, .32, .56, 1],
+                            ),
+                          ),
+                        ),
                       ),
                       Padding(
                         padding: safe,
@@ -726,13 +726,11 @@ class _CinemaControlsState extends State<CinemaControls> {
                                 margin: margin,
                                 child: top,
                               ),
-                              if (desktop) ...[
-                                const Spacer(),
-                                const MaterialDesktopSeekBar(),
-                              ] else ...[
-                                Expanded(child: primary),
+                              const Spacer(),
+                              if (desktop)
+                                const MaterialDesktopSeekBar()
+                              else
                                 const MaterialSeekBar(),
-                              ],
                               Container(
                                 height: barHeight,
                                 margin: margin,
@@ -1430,19 +1428,22 @@ class _LivePlayerInfoCardState extends State<_LivePlayerInfoCard> {
 class CinemaTransport extends StatelessWidget {
   const CinemaTransport({
     super.key,
+    required this.minWidth,
     required this.position,
+    required this.afterTime,
     required this.leading,
     required this.trailing,
   });
 
+  final double minWidth;
   final Widget position;
+  final List<Widget> afterTime;
   final List<Widget> leading;
   final List<Widget> trailing;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final minWidth = leading.isEmpty ? 248.0 : 292.0;
       return FittedBox(
         fit: BoxFit.scaleDown,
         child: SizedBox(
@@ -1452,9 +1453,13 @@ class CinemaTransport extends StatelessWidget {
             children: [
               ...leading,
               Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FittedBox(fit: BoxFit.scaleDown, child: position),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: position),
+                    ),
+                    ...afterTime,
+                  ],
                 ),
               ),
               ...trailing,

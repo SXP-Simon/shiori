@@ -365,6 +365,38 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets('bottom play, next and seek have independent hit areas', (
+    tester,
+  ) async {
+    var next = 0;
+    final rig = await _mount(
+      tester,
+      next: NouveauCinemaNextButton(onPressed: () => next++),
+    );
+    await tester.tapAt(const Offset(300, 359));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.pumpAndSettle();
+    final play = find.byType(MaterialPlayOrPauseButton);
+    for (final playing in [true, false, true]) {
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(rig.backend.state.playing, playing);
+    }
+    expect(next, 0);
+    expect(rig.backend.seeks, isEmpty);
+    await tester.tap(find.byIcon(Icons.skip_next_rounded));
+    await tester.pumpAndSettle();
+    expect(next, 1);
+    await tester.tap(find.byType(MaterialSeekBar));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.pumpAndSettle();
+    expect(rig.backend.seeks, isNotEmpty);
+    expect(next, 1);
+    expect(rig.backend.toggles, 3);
+    expect(play, findsOneWidget);
+    await _settle(tester);
+  });
+
   testWidgets('edge taps toggle the HUD, controls and drags do not leak taps', (
     tester,
   ) async {
