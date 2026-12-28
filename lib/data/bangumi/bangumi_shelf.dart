@@ -32,6 +32,10 @@ BangumiJson _fields(BangumiEntry e) => {
   'rate': e.rate,
   'tags': e.tags,
   'comment': e.comment,
+  if (e.subject.type == 1) ...{
+    'ep_status': e.progress,
+    'vol_status': ?e.volumeProgress,
+  },
 };
 bool _equal(Object? a, Object? b) =>
     a == b || a is List && b is List && listEquals(a, b);
@@ -39,6 +43,7 @@ bool _equal(Object? a, Object? b) =>
 bool sameBangumiFields(BangumiEntry? a, BangumiEntry? b) {
   if (a == null || b == null) return a == b;
   return a.subjectId == b.subjectId &&
+      a.subject.type == b.subject.type &&
       a.status == b.status &&
       a.isPrivate == b.isPrivate &&
       a.rate == b.rate &&
@@ -123,6 +128,13 @@ class BangumiPending {
   // the individual episode IDs on the separate episode-collection endpoint.
   BangumiJson edits(BangumiEntry desired) {
     final values = _fields(desired);
+    if (before == null && desired.subject.type == 1) {
+      // A new collection or an imported legacy bookmark has no baseline.
+      // Zero defaults must not overwrite progress already on Bangumi.
+      for (final key in ['ep_status', 'vol_status']) {
+        if (values[key] == 0) values.remove(key);
+      }
+    }
     if (before != null) {
       final old = _fields(before!);
       values.removeWhere((k, v) => !submitted.contains(k) && _equal(v, old[k]));
@@ -143,7 +155,9 @@ class BangumiPending {
                 remote.status == BangumiStatus.wish
         ? draft.status
         : remote.status;
-    return draft.copyWith(
+    return remote.copyWith(
+      subject: draft.subject,
+      updatedAt: draft.updatedAt,
       status: status,
       rate: status == BangumiStatus.wish
           ? 0
@@ -155,7 +169,12 @@ class BangumiPending {
       isPrivate: changes.containsKey('private') || draft.isPrivate
           ? draft.isPrivate
           : remote.isPrivate,
-      progress: episodes.isNotEmpty ? draft.progress : remote.progress,
+      progress: episodes.isNotEmpty || changes.containsKey('ep_status')
+          ? draft.progress
+          : remote.progress,
+      volumeProgress: changes.containsKey('vol_status')
+          ? draft.volumeProgress
+          : remote.volumeProgress,
     );
   }
 
