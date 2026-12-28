@@ -25,13 +25,15 @@ class AniListProfileScreen extends StatefulWidget {
 class _AniListProfileScreenState extends State<AniListProfileScreen> {
   late AniListCreditType _type;
   late String _sort;
+  AniListKind? _medium;
   String _language = 'JAPANESE';
   bool _aliases = false;
   bool _selectedType = false;
   AppController get controller => widget.controller;
-  bool get _pairedCredits =>
-      _type == AniListCreditType.appearances ||
-      _type == AniListCreditType.voice;
+  AniListKind? get _mediaFilter => _type.supportsMediaType ? _medium : null;
+  bool get _showLanguage =>
+      _type == AniListCreditType.appearances && _medium != AniListKind.manga;
+  bool get _pairedCredits => _showLanguage || _type == AniListCreditType.voice;
 
   @override
   void initState() {
@@ -47,12 +49,20 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
   }
 
   Future<AniListProfile> _load() async {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
     final profile = await controller.anilist.fetchProfile(
       kind: widget.initial.kind,
       id: widget.initial.id,
       token: controller.anilistToken,
     );
-    if (mounted && !_selectedType && profile.ref.kind == AniListKind.staff) {
+    // AniListResource drops stale results after this method returns. Guard
+    // the profile's choice of credits before it can affect the new session.
+    if (mounted &&
+        session == controller.aniListSession &&
+        epoch == session.epoch &&
+        !_selectedType &&
+        profile.ref.kind == AniListKind.staff) {
       final role = widget.initial.subtitle;
       final fromProduction =
           role.isNotEmpty &&
@@ -113,6 +123,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                   ref.key,
                   _sort,
                   _type,
+                  _mediaFilter,
                   _language,
                   controller.aniListSession.epoch,
                 ),
@@ -120,6 +131,10 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                 keepHeaderPosition: true,
                 columns: true,
                 emptyLabel: switch (_type) {
+                  _ when _mediaFilter != null => context.tr(
+                    '暂无这类作品，可切回「全部类型」',
+                    'No titles of this type. Try All media.',
+                  ),
                   AniListCreditType.voice => context.tr(
                     '暂无配音记录，可切换到「参与制作」',
                     'No voice roles found. Check staff credits.',
@@ -181,7 +196,23 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (_type == AniListCreditType.appearances)
+                          if (_type.supportsMediaType)
+                            AniListPicker(
+                              title: context.tr('作品类型', 'Media type'),
+                              icon: Icons.filter_alt_outlined,
+                              values: {
+                                '': context.tr('全部类型', 'All media'),
+                                'ANIME': context.tr('动画', 'Anime'),
+                                'MANGA': context.tr('漫画与小说', 'Manga & novels'),
+                              },
+                              selected: _medium?.type ?? '',
+                              onChanged: (v) => setState(() {
+                                _medium = v.isEmpty
+                                    ? null
+                                    : AniListKind.media(v);
+                              }),
+                            ),
+                          if (_showLanguage)
                             AniListLanguagePicker(
                               selected: _language,
                               onChanged: (v) => setState(() => _language = v),
@@ -211,6 +242,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                 load: (page) => controller.anilist.fetchCredits(
                   person: ref,
                   type: _type,
+                  mediaType: _mediaFilter,
                   sort: _sort,
                   language: _language.isEmpty ? null : _language,
                   page: page,

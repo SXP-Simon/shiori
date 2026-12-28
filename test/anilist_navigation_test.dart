@@ -257,6 +257,7 @@ class _Catalog extends AniListClient {
   Future<AniListPage<AniListCredit>> fetchCredits({
     required AniListRef person,
     required AniListCreditType type,
+    AniListKind? mediaType,
     String sort = 'START_DATE_DESC',
     String? language = 'JAPANESE',
     int page = 1,
