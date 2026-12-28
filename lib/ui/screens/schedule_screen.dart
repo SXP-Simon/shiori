@@ -1,15 +1,26 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/schedule_period.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/anilist_media_detail_screen.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/widgets/schedule_period_sheet.dart';
+
+enum _ScheduleTab { recent, seasonal }
+
+enum _DayWindow { past7, next7 }
 
 class ScheduleScreen extends StatefulWidget {
-  const ScheduleScreen({super.key, required this.controller});
+  const ScheduleScreen({super.key, required this.controller, this.today});
 
   final AppController controller;
+  final DateTime? today;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
@@ -20,8 +31,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   static const _weekdaysZh = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
   late final DateTime _jstToday;
-  late final List<DateTime> _days;
-  int _selectedDayIndex = 1; // Index 1 = Today (Index 0 = Yesterday)
+  _ScheduleTab _tab = _ScheduleTab.recent;
+  _DayWindow _window = _DayWindow.next7;
+  int _selectedDayIndex = 1; // Index 1 in next7 = Today (Index 0 = Yesterday)
   bool _useLocalClock = false;
 
   final Map<String, List<ScheduleEntry>> _cache =
@@ -30,18 +42,37 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   bool _hasError = false;
   int _request = 0;
 
+  // Kazumi-style seasonal browser state.
+  late SchedulePeriod _period;
+  String _seasonSort = 'POPULARITY_DESC';
+  final Map<String, List<AniListMediaInfo>> _seasonCache =
+      <String, List<AniListMediaInfo>>{};
+  bool _seasonLoading = false;
+  bool _seasonError = false;
+  int _seasonRequest = 0;
+
   @override
   void initState() {
     super.initState();
-    final nowJst = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final nowJst =
+        widget.today ?? DateTime.now().toUtc().add(const Duration(hours: 9));
     // Calendar arithmetic in UTC avoids local daylight saving transitions.
     _jstToday = DateTime.utc(nowJst.year, nowJst.month, nowJst.day);
-    _days = List<DateTime>.generate(
-      7,
-      (i) => _jstToday.add(Duration(days: i - 1)),
-    );
-    _loadForDay(_days[_selectedDayIndex]);
+    _period = SchedulePeriod.current(_jstToday);
+    _loadForDay(_activeDays[_selectedDayIndex]);
   }
+
+  /// Animeko-style 15-day coverage: Past 7 days (-7..-1) and Yesterday/Today + Next 7 days (-1..+7).
+  List<DateTime> get _activeDays => switch (_window) {
+    _DayWindow.past7 => List<DateTime>.generate(
+      7,
+      (i) => _jstToday.subtract(Duration(days: 7 - i)),
+    ),
+    _DayWindow.next7 => List<DateTime>.generate(
+      9,
+      (i) => _jstToday.add(Duration(days: i - 1)),
+    ),
+  };
 
   String _dateKey(DateTime dt) {
     final y = dt.year.toString().padLeft(4, '0');
@@ -50,10 +81,29 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return '$y-$m-$d';
   }
 
-  String _dayPillLabel(int index, DateTime day, {required bool compact}) {
-    if (index == 0) return context.tr('昨日', compact ? 'Yest.' : 'Yesterday');
-    if (index == 1) return context.tr('今日', 'Today');
+  String _dayPillLabel(DateTime day, {required bool compact}) {
+    final diff = day.difference(_jstToday).inDays;
+    if (diff == 0) return context.tr('今日', 'Today');
+    if (diff == -1) return context.tr('昨日', compact ? 'Yest.' : 'Yesterday');
+    if (diff == 1) return context.tr('明日', compact ? 'Tmrw' : 'Tomorrow');
     return (context.isChinese ? _weekdaysZh : _weekdays)[day.weekday - 1];
+  }
+
+  String _dateCaption(DateTime day) {
+    final diff = day.difference(_jstToday).inDays;
+    final wd = (context.isChinese ? _weekdaysZh : _weekdays)[day.weekday - 1];
+    final datePart = context.isChinese
+        ? '${day.month}月${day.day}日 $wd'
+        : '${day.month}/${day.day} $wd';
+    if (diff == 0) return context.tr('$datePart · 今日', '$datePart · Today');
+    if (diff == -1) {
+      return context.tr('$datePart · 昨天', '$datePart · Yesterday');
+    }
+    if (diff == 1) return context.tr('$datePart · 明天', '$datePart · Tomorrow');
+    if (diff < 0) {
+      return context.tr('$datePart · ${-diff} 天前', '$datePart · ${-diff}d ago');
+    }
+    return context.tr('$datePart · $diff 天后', '$datePart · in ${diff}d');
   }
 
   Future<void> _loadForDay(DateTime date, {bool forceRefresh = false}) async {
@@ -93,10 +143,101 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
   }
 
+  String _seasonCacheKey(SchedulePeriod period, String sort) =>
+      '${period.startDate}:${period.endDate}:$sort';
+
+  Future<void> _loadSeason({bool forceRefresh = false}) async {
+    final period = _period;
+    final season = period.season ?? AnimeSeason.fromMonth(period.startMonth);
+    final key = _seasonCacheKey(period, _seasonSort);
+    final request = ++_seasonRequest;
+    if (!forceRefresh && _seasonCache.containsKey(key)) {
+      if (mounted) {
+        setState(() {
+          _seasonLoading = false;
+          _seasonError = false;
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _seasonLoading = true;
+        _seasonError = false;
+      });
+    }
+    try {
+      final items = await widget.controller.anilist.browseAnime(
+        season: season.aniListName,
+        seasonYear: period.startYear,
+        sort: _seasonSort,
+        perPage: 36,
+        token: widget.controller.anilistToken,
+      );
+      if (!mounted || request != _seasonRequest) return;
+      setState(() {
+        _seasonCache[key] = items;
+        _seasonLoading = false;
+        _seasonError = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _seasonRequest) return;
+      setState(() {
+        _seasonLoading = false;
+        _seasonError = true;
+      });
+    }
+  }
+
+  void _switchWindow(_DayWindow window) {
+    if (window == _window) return;
+    setState(() {
+      _window = window;
+      // Past 7 days focuses Yesterday (index 6); Next 7 days focuses Today (index 1).
+      _selectedDayIndex = window == _DayWindow.past7 ? 6 : 1;
+    });
+    _loadForDay(_activeDays[_selectedDayIndex]);
+  }
+
   void _selectDay(int index) {
     if (index == _selectedDayIndex) return;
     setState(() => _selectedDayIndex = index);
-    _loadForDay(_days[index]);
+    _loadForDay(_activeDays[index]);
+  }
+
+  void _jumpToToday() {
+    setState(() {
+      _tab = _ScheduleTab.recent;
+      _window = _DayWindow.next7;
+      _selectedDayIndex = 1;
+    });
+    _loadForDay(_jstToday);
+  }
+
+  void _switchTab(_ScheduleTab tab) {
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+    if (tab == _ScheduleTab.seasonal) {
+      unawaited(_loadSeason());
+    }
+  }
+
+  void _setPeriod(SchedulePeriod next) {
+    if (next == _period) return;
+    setState(() => _period = next);
+    unawaited(_loadSeason());
+  }
+
+  Future<void> _pickPeriod() async {
+    final picked = await showSchedulePeriodPicker(
+      context,
+      current: _period,
+      today: _jstToday,
+      allowCustomRange: false,
+    );
+    if (picked != null && mounted) {
+      _setPeriod(picked);
+    }
   }
 
   int _activeSlotIndex(List<ScheduleEntry> entries) {
@@ -131,112 +272,273 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     );
   }
 
+  void _openAniListMedia(AniListMediaInfo media) {
+    final title =
+        widget.controller.titleLanguage == TitleLanguage.en &&
+            media.englishTitle.isNotEmpty
+        ? media.englishTitle
+        : (media.romajiTitle.isNotEmpty
+              ? media.romajiTitle
+              : media.englishTitle);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AniListMediaDetailScreen(
+          controller: widget.controller,
+          mediaId: media.id,
+          initialTitle: title,
+          initialCoverUrl: media.coverUrl,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.nouveau.scheme;
-
-    final selectedDate = _days[_selectedDayIndex];
+    final textTheme = Theme.of(context).textTheme;
+    final days = _activeDays;
+    final safeIdx = _selectedDayIndex.clamp(0, days.length - 1);
+    final selectedDate = days[safeIdx];
     final selectedKey = _dateKey(selectedDate);
     final entries = _cache[selectedKey] ?? const <ScheduleEntry>[];
     final activeIndex = _activeSlotIndex(entries);
+    final isTodaySelected = selectedDate == _jstToday;
+
+    final seasonKey = _seasonCacheKey(_period, _seasonSort);
+    final seasonItems = _seasonCache[seasonKey] ?? const <AniListMediaInfo>[];
 
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
         final lang = widget.controller.titleLanguage;
+        final zh = context.isChinese;
 
         final header = ColoredBox(
           color: Theme.of(context).scaffoldBackgroundColor,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
                 child: PrismSectionHeader(
                   title: context.tr('每日放送表', 'Airing schedule'),
                   large: true,
-                  trailing: PrismSegmentedPill<bool>(
-                    compact: true,
-                    selected: _useLocalClock,
-                    onChanged: (value) {
-                      setState(() => _useLocalClock = value);
-                    },
-                    options: [
-                      PillOption(
-                        value: false,
-                        label: context.tr('东京 JST', 'Tokyo (JST)'),
+                  trailing: _tab == _ScheduleTab.recent
+                      ? PrismSegmentedPill<bool>(
+                          compact: true,
+                          selected: _useLocalClock,
+                          onChanged: (value) {
+                            setState(() => _useLocalClock = value);
+                          },
+                          options: [
+                            PillOption(
+                              value: false,
+                              label: context.tr('东京 JST', 'Tokyo (JST)'),
+                            ),
+                            PillOption(
+                              value: true,
+                              label: context.tr('本地', 'Local'),
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Row(
+                  children: [
+                    PrismSegmentedPill<_ScheduleTab>(
+                      key: const ValueKey('schedule-mode-tabs'),
+                      compact: true,
+                      selected: _tab,
+                      onChanged: _switchTab,
+                      options: [
+                        PillOption(
+                          value: _ScheduleTab.recent,
+                          label: context.tr('近期 ±7天', '±7 days'),
+                        ),
+                        PillOption(
+                          value: _ScheduleTab.seasonal,
+                          label: context.tr('季度番表', 'Seasons'),
+                        ),
+                      ],
+                    ),
+                    if (_tab == _ScheduleTab.recent) ...[
+                      const SizedBox(width: 8),
+                      PrismSegmentedPill<_DayWindow>(
+                        key: const ValueKey('schedule-day-window'),
+                        compact: true,
+                        selected: _window,
+                        onChanged: _switchWindow,
+                        options: [
+                          PillOption(
+                            value: _DayWindow.past7,
+                            label: context.tr('前 7 天', 'Past 7d'),
+                          ),
+                          PillOption(
+                            value: _DayWindow.next7,
+                            label: context.tr('后 7 天', 'Next 7d'),
+                          ),
+                        ],
                       ),
-                      PillOption(value: true, label: context.tr('本地', 'Local')),
+                      if (!isTodaySelected) ...[
+                        const SizedBox(width: 6),
+                        TextButton.icon(
+                          onPressed: _jumpToToday,
+                          icon: const Icon(Icons.today_rounded, size: 16),
+                          label: Text(context.tr('回到今日', 'Today')),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              if (_tab == _ScheduleTab.recent) ...[
+                LayoutBuilder(
+                  builder: (context, bounds) {
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(12) / 12;
+                    return NouveauDayPillStrip(
+                      height: 66,
+                      items: List<NouveauDayPillItem>.generate(
+                        days.length,
+                        (i) => NouveauDayPillItem(
+                          label: _dayPillLabel(
+                            days[i],
+                            compact: bounds.maxWidth < 620 * scale,
+                          ),
+                          isToday: days[i] == _jstToday,
+                          dateLabel: days[i].day.toString().padLeft(2, '0'),
+                          semanticLabel: MaterialLocalizations.of(
+                            context,
+                          ).formatFullDate(days[i]),
+                        ),
+                      ),
+                      selectedIndex: safeIdx,
+                      onSelect: _selectDay,
+                    );
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                  child: Text(
+                    _dateCaption(selectedDate),
+                    style: textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ] else ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: context.tr('上一季', 'Previous season'),
+                        onPressed: () => _setPeriod(_period.previous()),
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: FilledButton.tonalIcon(
+                            key: const ValueKey('schedule-period-button'),
+                            onPressed: _pickPeriod,
+                            icon: const Icon(
+                              Icons.calendar_month_rounded,
+                              size: 18,
+                            ),
+                            label: Text(_period.label(chinese: zh)),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: context.tr('下一季', 'Next season'),
+                        onPressed: () => _setPeriod(_period.next()),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
                     ],
                   ),
                 ),
-              ),
-              LayoutBuilder(
-                builder: (context, bounds) {
-                  final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-                  return NouveauDayPillStrip(
-                    height: 66,
-                    items: List<NouveauDayPillItem>.generate(
-                      _days.length,
-                      (i) => NouveauDayPillItem(
-                        label: _dayPillLabel(
-                          i,
-                          _days[i],
-                          compact: bounds.maxWidth < 620 * scale,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final (key, label) in [
+                        ('POPULARITY_DESC', context.tr('按人气', 'Popular')),
+                        ('SCORE_DESC', context.tr('按评分', 'Top rated')),
+                        ('TRENDING_DESC', context.tr('按热度', 'Trending')),
+                      ])
+                        NouveauSelectablePill(
+                          label: label,
+                          selected: _seasonSort == key,
+                          onTap: () {
+                            if (_seasonSort == key) return;
+                            setState(() => _seasonSort = key);
+                            unawaited(_loadSeason());
+                          },
                         ),
-                        isToday: i == 1,
-                        dateLabel: _days[i].day.toString().padLeft(2, '0'),
-                        semanticLabel: MaterialLocalizations.of(
-                          context,
-                        ).formatFullDate(_days[i]),
-                      ),
-                    ),
-                    selectedIndex: _selectedDayIndex,
-                    onSelect: _selectDay,
-                  );
-                },
-              ),
-              const SizedBox(height: 6),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         );
+
         return SafeArea(
           bottom: false,
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
+              constraints: const BoxConstraints(maxWidth: 960),
               child: LayoutBuilder(
                 builder: (context, bounds) => RefreshIndicator(
                   color: scheme.primary,
                   backgroundColor: scheme.surfaceContainerLow,
-                  onRefresh: () =>
-                      _loadForDay(selectedDate, forceRefresh: true),
+                  onRefresh: _tab == _ScheduleTab.recent
+                      ? () => _loadForDay(selectedDate, forceRefresh: true)
+                      : () => _loadSeason(forceRefresh: true),
                   child: CustomScrollView(
-                    key: PageStorageKey(selectedKey),
+                    key: PageStorageKey(
+                      _tab == _ScheduleTab.recent ? selectedKey : seasonKey,
+                    ),
                     physics: const BouncingScrollPhysics(
                       parent: AlwaysScrollableScrollPhysics(),
                     ),
                     slivers: [
-                      if (bounds.maxHeight >= 500)
+                      if (bounds.maxHeight >= 680)
                         PinnedHeaderSliver(child: header)
                       else
                         SliverToBoxAdapter(child: header),
-                      if (_hasError && entries.isNotEmpty)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                            child: PrismListRow(
-                              title: context.tr(
-                                '无法刷新放送表，正在显示上次排期',
-                                'Could not refresh the schedule. Showing previous listings.',
+                      if (_tab == _ScheduleTab.recent) ...[
+                        if (_hasError && entries.isNotEmpty)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: PrismListRow(
+                                title: context.tr(
+                                  '无法刷新放送表，正在显示上次排期',
+                                  'Could not refresh the schedule. Showing previous listings.',
+                                ),
+                                trailing: const Icon(Icons.refresh_rounded),
+                                onTap: () => _loadForDay(
+                                  selectedDate,
+                                  forceRefresh: true,
+                                ),
                               ),
-                              trailing: const Icon(Icons.refresh_rounded),
-                              onTap: () =>
-                                  _loadForDay(selectedDate, forceRefresh: true),
                             ),
                           ),
-                        ),
-                      _timeline(entries, activeIndex, lang),
+                        _timeline(entries, activeIndex, lang),
+                      ] else
+                        _seasonGrid(seasonItems, bounds.maxWidth),
                     ],
                   ),
                 ),
@@ -245,6 +547,57 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _seasonGrid(List<AniListMediaInfo> items, double maxWidth) {
+    if (_seasonLoading && items.isEmpty) {
+      return const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: NouveauPosterGridSkeleton(shrinkWrap: true),
+        ),
+      );
+    }
+    if (items.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: NouveauCrestEmptyState(
+          title: _seasonError
+              ? context.tr('暂时无法加载季度番表', 'Could not load seasonal schedule')
+              : context.tr('该季度暂无收录番剧', 'No anime found for this season'),
+          bottomPadding: 112,
+          actionIcon: Icons.refresh_rounded,
+          actionLabel: _seasonError ? context.tr('重新加载', 'Retry') : null,
+          onAction: _seasonError ? () => _loadSeason(forceRefresh: true) : null,
+        ),
+      );
+    }
+    final layout = NouveauPosterLayout.of(context, maxWidth);
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(layout.padding, 10, layout.padding, 112),
+      sliver: SliverGrid(
+        gridDelegate: layout.grid,
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final item = items[index];
+          final title =
+              widget.controller.titleLanguage == TitleLanguage.en &&
+                  item.englishTitle.isNotEmpty
+              ? item.englishTitle
+              : (item.romajiTitle.isNotEmpty
+                    ? item.romajiTitle
+                    : item.englishTitle);
+          return NouveauPosterCard(
+            title: title,
+            posterUrl: item.coverUrl,
+            fallbackUrl: item.bannerUrl,
+            badgeFallback: item.averageScore != null
+                ? '★ ${(item.averageScore! / 10).toStringAsFixed(1)}'
+                : (item.episodes != null ? '${item.episodes} EP' : ''),
+            onTap: () => _openAniListMedia(item),
+          );
+        }, childCount: items.length),
+      ),
     );
   }
 
@@ -269,7 +622,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           actionIcon: Icons.refresh_rounded,
           actionLabel: _hasError ? context.tr('重新加载', 'Retry') : null,
           onAction: _hasError
-              ? () => _loadForDay(_days[_selectedDayIndex], forceRefresh: true)
+              ? () => _loadForDay(
+                  _activeDays[_selectedDayIndex],
+                  forceRefresh: true,
+                )
               : null,
         ),
       );

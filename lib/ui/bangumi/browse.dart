@@ -80,7 +80,39 @@ typedef _Filter = ({int? year, int? month, String tag, int rating, int votes});
 const _none = (year: null, month: null, tag: '', rating: 0, votes: 0);
 const _character = 10, _staff = 11, _user = 12, _offline = 13;
 
+typedef _SearchPreset = ({
+  String id,
+  String zh,
+  String en,
+  IconData icon,
+  _Filter filter,
+  String sort,
+});
+
+const _quickTags = <(String zh, String en)>[
+  ('TV', 'TV'),
+  ('剧场版', 'Movie'),
+  ('OVA', 'OVA'),
+  ('原创', 'Original'),
+  ('漫改', 'Manga'),
+  ('轻改', 'Light novel'),
+  ('日常', 'Slice of life'),
+  ('治愈', 'Healing'),
+  ('恋爱', 'Romance'),
+  ('校园', 'School'),
+  ('奇幻', 'Fantasy'),
+  ('科幻', 'Sci-fi'),
+  ('悬疑', 'Mystery'),
+  ('战斗', 'Action'),
+  ('喜剧', 'Comedy'),
+  ('运动', 'Sports'),
+  ('音乐', 'Music'),
+  ('百合', 'Yuri'),
+];
+
 class _BgmBrowseState extends State<BgmBrowse> {
+  static final List<String> _recentQueries = <String>[];
+
   AppController get app => widget.controller;
   final text = TextEditingController();
   final focus = FocusNode();
@@ -191,11 +223,130 @@ class _BgmBrowseState extends State<BgmBrowse> {
       openBgmUser(context, app, user);
       return;
     }
+    if (raw.isNotEmpty) {
+      _recentQueries.remove(raw);
+      _recentQueries.insert(0, raw);
+      if (_recentQueries.length > 8) _recentQueries.removeLast();
+    }
     setState(() {
       query = raw;
       revision++;
       if (query.isNotEmpty && subjects) sort = 'match';
       if (query.isEmpty && sort == 'match') sort = 'rank';
+    });
+  }
+
+  List<_SearchPreset> _buildPresets() {
+    final now = DateTime.now();
+    final seasonMonth = now.month <= 3
+        ? 1
+        : now.month <= 6
+        ? 4
+        : now.month <= 9
+        ? 7
+        : 10;
+    return [
+      (
+        id: 'season',
+        zh: '本季新番',
+        en: 'This season',
+        icon: Icons.calendar_today_rounded,
+        filter: (
+          year: now.year,
+          month: seasonMonth,
+          tag: '',
+          rating: 0,
+          votes: 0,
+        ),
+        sort: 'heat',
+      ),
+      (
+        id: 'top',
+        zh: '高分神作 ≥8★',
+        en: 'Top 8★+',
+        icon: Icons.star_rounded,
+        filter: (year: null, month: null, tag: '', rating: 8, votes: 1000),
+        sort: 'rank',
+      ),
+      (
+        id: 'this_year',
+        zh: '${now.year} 新作',
+        en: '${now.year} new',
+        icon: Icons.bolt_rounded,
+        filter: (year: now.year, month: null, tag: '', rating: 0, votes: 0),
+        sort: 'heat',
+      ),
+      (
+        id: 'movie',
+        zh: '剧场版',
+        en: 'Movies',
+        icon: Icons.movie_outlined,
+        filter: (year: null, month: null, tag: '剧场版', rating: 0, votes: 0),
+        sort: 'rank',
+      ),
+      (
+        id: 'original',
+        zh: '原创动画',
+        en: 'Original',
+        icon: Icons.auto_awesome_outlined,
+        filter: (year: null, month: null, tag: '原创', rating: 0, votes: 0),
+        sort: 'rank',
+      ),
+      (
+        id: 'healing',
+        zh: '日常治愈',
+        en: 'Slice of life',
+        icon: Icons.local_florist_outlined,
+        filter: (year: null, month: null, tag: '日常', rating: 0, votes: 0),
+        sort: 'heat',
+      ),
+      (
+        id: 'romance',
+        zh: '恋爱校园',
+        en: 'Romance',
+        icon: Icons.favorite_outline_rounded,
+        filter: (year: null, month: null, tag: '恋爱', rating: 0, votes: 0),
+        sort: 'heat',
+      ),
+      (
+        id: 'fantasy',
+        zh: '奇幻异世界',
+        en: 'Fantasy',
+        icon: Icons.explore_outlined,
+        filter: (year: null, month: null, tag: '奇幻', rating: 0, votes: 0),
+        sort: 'heat',
+      ),
+      (
+        id: 'scifi',
+        zh: '科幻悬疑',
+        en: 'Sci-fi',
+        icon: Icons.science_outlined,
+        filter: (year: null, month: null, tag: '科幻', rating: 0, votes: 0),
+        sort: 'heat',
+      ),
+      (
+        id: 'action',
+        zh: '热血战斗',
+        en: 'Action',
+        icon: Icons.local_fire_department_outlined,
+        filter: (year: null, month: null, tag: '战斗', rating: 0, votes: 0),
+        sort: 'heat',
+      ),
+    ];
+  }
+
+  void _togglePreset(_SearchPreset preset) {
+    focus.unfocus();
+    final active = filter == preset.filter && sort == preset.sort;
+    setState(() {
+      if (active) {
+        filter = _none;
+        sort = query.isEmpty ? 'rank' : 'match';
+      } else {
+        filter = preset.filter;
+        sort = preset.sort;
+      }
+      revision++;
     });
   }
 
@@ -286,6 +437,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
   Widget build(BuildContext context) {
     final x = bgmInset(context);
     final gap = EdgeInsets.symmetric(horizontal: x);
+    final presets = type == 2 ? _buildPresets() : const <_SearchPreset>[];
     final selector = BgmTabs<int>(
       padding: gap,
       selected: type,
@@ -322,6 +474,42 @@ class _BgmBrowseState extends State<BgmBrowse> {
     final controls = <Widget>[
       const SizedBox(height: 4),
       selector,
+      if (presets.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        BgmStrip(
+          key: const ValueKey('bgm-search-presets'),
+          padding: gap,
+          children: [
+            for (final preset in presets)
+              NouveauSelectablePill(
+                icon: preset.icon,
+                label: context.tr(preset.zh, preset.en),
+                selected: filter == preset.filter && sort == preset.sort,
+                onTap: () => _togglePreset(preset),
+              ),
+          ],
+        ),
+      ],
+      if (query.isEmpty &&
+          _recentQueries.isNotEmpty &&
+          (subjects || local)) ...[
+        const SizedBox(height: 6),
+        BgmStrip(
+          padding: gap,
+          children: [
+            for (final item in _recentQueries)
+              InputChip(
+                avatar: const Icon(Icons.history_rounded, size: 15),
+                label: Text(item),
+                onPressed: () {
+                  text.text = item;
+                  _submit(item);
+                },
+                onDeleted: () => setState(() => _recentQueries.remove(item)),
+              ),
+          ],
+        ),
+      ],
       if (subjects || local) ...[
         Padding(
           padding: EdgeInsets.fromLTRB(x, 10, x, 4),
@@ -607,16 +795,44 @@ class _FiltersState extends State<_Filters> {
       rating = widget.initial.rating,
       votes = widget.initial.votes;
   late final tag = TextEditingController(text: widget.initial.tag);
+
   @override
   void dispose() {
     tag.dispose();
     super.dispose();
   }
 
+  List<String> _parsedTags() => tag.text
+      .split(RegExp(r'[,，]'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  void _toggleTag(String value) {
+    final current = _parsedTags();
+    if (current.contains(value)) {
+      current.remove(value);
+    } else if (current.length < 6) {
+      current.add(value);
+    }
+    setState(() {
+      tag.text = current.join(', ');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now().year;
+    final today = DateTime.now();
+    final now = today.year;
     final all = context.tr('不限', 'Any');
+    final selectedTags = _parsedTags().toSet();
+    final curSeasonMonth = today.month <= 3
+        ? 1
+        : today.month <= 6
+        ? 4
+        : today.month <= 9
+        ? 7
+        : 10;
     return SafeArea(
       child: ListView(
         shrinkWrap: true,
@@ -657,6 +873,35 @@ class _FiltersState extends State<_Filters> {
             }),
           ),
           if (!widget.local) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                NouveauSelectablePill(
+                  label: context.tr('本季新番', 'This season'),
+                  selected: year == now && month == curSeasonMonth,
+                  onTap: () => setState(() {
+                    year = now;
+                    month = curSeasonMonth;
+                  }),
+                ),
+                for (final (m, zh, en) in [
+                  (1, '1月冬', 'Winter'),
+                  (4, '4月春', 'Spring'),
+                  (7, '7月夏', 'Summer'),
+                  (10, '10月秋', 'Fall'),
+                ])
+                  NouveauSelectablePill(
+                    label: context.tr(zh, en),
+                    selected: year > 0 && month == m,
+                    onTap: () => setState(() {
+                      if (year == 0) year = now;
+                      month = month == m ? 0 : m;
+                    }),
+                  ),
+              ],
+            ),
             if (year > 0) ...[
               BgmLabel(context.tr('月份', 'Month')),
               BgmTabs<int>(
@@ -665,15 +910,29 @@ class _FiltersState extends State<_Filters> {
                 onSelect: (n) => setState(() => month = n),
               ),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             TextField(
               controller: tag,
               maxLength: 96,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: context.tr('标签，用逗号分隔', 'Tags, separated by commas'),
                 counterText: '',
                 hintText: '日常, 治愈',
               ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (zh, en) in _quickTags)
+                  NouveauSelectablePill(
+                    label: context.tr(zh, en),
+                    selected: selectedTags.contains(zh),
+                    onTap: () => _toggleTag(zh),
+                  ),
+              ],
             ),
             BgmLabel(context.tr('最低评分', 'Minimum rating')),
             BgmTabs<int>(

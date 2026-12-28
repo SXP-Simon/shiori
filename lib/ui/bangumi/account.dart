@@ -4,6 +4,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
+import 'package:shiori/ui/widgets/ecosystem_icons.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 part 'account_sync.dart';
@@ -86,10 +87,7 @@ class BangumiAccountCard extends StatelessWidget {
                         shape: BoxShape.circle,
                         color: context.nouveau.accentFill,
                       ),
-                      child: Icon(
-                        Icons.bookmarks_outlined,
-                        color: context.nouveau.accentInk,
-                      ),
+                      child: const Center(child: BangumiIcon(size: 26)),
                     ),
                   ),
                 ),

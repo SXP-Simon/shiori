@@ -1,0 +1,348 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/title_index.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/schedule_period.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/bangumi/front.dart';
+import 'package:shiori/ui/bangumi/watch_settings.dart';
+import 'package:shiori/ui/screens/shelf_screen.dart';
+import 'package:shiori/ui/widgets/ecosystem_icons.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+class _FakeBangumiClient extends BangumiClient {
+  final List<List<String>> airDateQueries = [];
+  final List<List<String>> tagQueries = [];
+
+  @override
+  Future<Map<int, List<BangumiSubject>>> calendar() async => {
+    for (var wd = 1; wd <= 7; wd++)
+      wd: [
+        BangumiSubject(
+          id: 100 + wd,
+          name: 'Show $wd',
+          nameCn: '星期$wd新番',
+          date: '2026-10-0$wd',
+        ),
+      ],
+  };
+
+  @override
+  Future<BangumiPage<BangumiSubject>> trending({
+    int offset = 0,
+    int limit = 20,
+  }) async => const BangumiPage(items: [], total: 0);
+
+  @override
+  Future<BangumiPage<BangumiSubject>> browse({
+    String sort = 'rank',
+    int type = 2,
+    int? category,
+    int? year,
+    int? month,
+    int offset = 0,
+    int limit = 20,
+  }) async => const BangumiPage(
+    items: [
+      BangumiSubject(
+        id: 201,
+        name: 'Ranked Anime',
+        nameCn: '排行榜动画',
+        date: '2026-04-05',
+      ),
+    ],
+    total: 1,
+  );
+
+  @override
+  Future<BangumiPage<BangumiSubject>> search(
+    String keyword, {
+    String sort = 'match',
+    List<String> tags = const [],
+    List<String> airDates = const [],
+    List<String> metaTags = const [],
+    List<String> rating = const [],
+    List<String> ratingCount = const [],
+    List<String> rank = const [],
+    int type = 2,
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    airDateQueries.add(airDates);
+    tagQueries.add(tags);
+    if (offset > 0) return const BangumiPage(items: [], total: 2);
+    return const BangumiPage(
+      items: [
+        BangumiSubject(
+          id: 301,
+          name: 'Autumn Highlight',
+          nameCn: '秋季亮点番',
+          date: '2026-10-05',
+        ),
+        BangumiSubject(
+          id: 302,
+          name: 'Autumn Mystery',
+          nameCn: '秋季悬疑番',
+          date: '2026-10-09',
+        ),
+      ],
+      total: 2,
+    );
+  }
+}
+
+Widget _mobileHost(Widget child, {double textScale = 1.3}) => MaterialApp(
+  locale: AppLanguage.zh.locale,
+  supportedLocales: AppLanguage.supportedLocales,
+  localizationsDelegates: AppLanguage.localizationsDelegates,
+  theme: buildNouveauTheme(BotanicalPalette.defaultPalette, Brightness.light),
+  builder: (context, body) => MediaQuery(
+    data: MediaQuery.of(
+      context,
+    ).copyWith(textScaler: TextScaler.linear(textScale)),
+    child: body!,
+  ),
+  home: Scaffold(body: child),
+);
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
+  });
+
+  group('SchedulePeriod and offline TitleIndex date range', () {
+    test(
+      'SchedulePeriod computes exact dates, leap years, and season stepping',
+      () {
+        final winter2024 = SchedulePeriod.season(2024, AnimeSeason.winter);
+        expect(winter2024.startDate, '2024-01-01');
+        expect(winter2024.endDate, '2024-03-31');
+        expect(winter2024.label(chinese: true), '2024年1月冬');
+        expect(
+          winter2024.previous(),
+          SchedulePeriod.season(2023, AnimeSeason.fall),
+        );
+        expect(
+          winter2024.next(),
+          SchedulePeriod.season(2024, AnimeSeason.spring),
+        );
+
+        final custom = SchedulePeriod.custom(
+          startYear: 2024,
+          startMonth: 2,
+          endYear: 2024,
+          endMonth: 2,
+        );
+        expect(custom.startDate, '2024-02-01');
+        expect(custom.endDate, '2024-02-29');
+
+        // Reversed custom endpoints normalize automatically.
+        final swapped = SchedulePeriod.custom(
+          startYear: 2026,
+          startMonth: 10,
+          endYear: 2025,
+          endMonth: 4,
+        );
+        expect(swapped.startDate, '2025-04-01');
+        expect(swapped.endDate, '2026-10-31');
+      },
+    );
+
+    test(
+      'TitleIndex.byDateRange filters bundled records inclusively',
+      () async {
+        final index = TitleIndex(
+          load: () async => [
+            '10\t\t\t20250405\ttv\t\t\t\t春番A\tSpring A\t\t',
+            '11\t\t\t20251010\ttv\t\t\t\t秋番B\tFall B\t\t',
+            '12\t\t\t20260103\ttv\t\t\t\t冬番C\tWinter C\t\t',
+          ].join('\n'),
+        );
+        final spring = await index.byDateRange('2025-04-01', '2025-06-30');
+        expect(spring.map((s) => s.id), [10]);
+        final crossYear = await index.byDateRange('2025-10-01', '2026-03-31');
+        expect(crossYear.map((s) => s.id), [12, 11]);
+      },
+    );
+  });
+
+  testWidgets(
+    'Lightweight ecosystem brand icons paint cleanly in light and dark themes',
+    (t) async {
+      for (final brightness in Brightness.values) {
+        await t.pumpWidget(
+          MaterialApp(
+            theme: buildNouveauTheme(
+              BotanicalPalette.defaultPalette,
+              brightness,
+            ),
+            home: const Scaffold(
+              body: Wrap(
+                spacing: 12,
+                children: [
+                  BangumiGlyphBadge(),
+                  KazumiGlyphBadge(),
+                  KazumiGlyphBadge(cdn: true),
+                  AnimekoGlyphBadge(),
+                  SourceEcosystemGlyphBadge(),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'BangumiCalendar supports ±7 days and Kazumi seasonal/custom period on 360x780 mobile at 1.3x scale',
+    (t) async {
+      t.view.physicalSize = const Size(360, 780);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      final api = _FakeBangumiClient();
+      final app = AppController(
+        bangumi: BangumiSession(client: api),
+        titleIndex: TitleIndex(load: () async => ''),
+      );
+      addTearDown(app.dispose);
+      await t.runAsync(() async {
+        await app.bootstrap(fetchRemote: false);
+        await app.catalog.refresh();
+      });
+
+      await t.pumpWidget(
+        _mobileHost(
+          BangumiCalendar(controller: app, today: DateTime.utc(2026, 12, 28)),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      // Default Next 7 days shows Today + 7 days ahead (8 pills total).
+      final nextStrip = t.widget<NouveauDayPillStrip>(
+        find.byType(NouveauDayPillStrip),
+      );
+      expect(nextStrip.items, hasLength(8));
+      expect(nextStrip.items.first.isToday, isTrue);
+
+      // Switch to Past 7 days (-7..-1 -> 7 pills total).
+      await t.tap(find.text('前 7 天'));
+      await t.pumpAndSettle();
+      final pastStrip = t.widget<NouveauDayPillStrip>(
+        find.byType(NouveauDayPillStrip),
+      );
+      expect(pastStrip.items, hasLength(7));
+      expect(find.text('回到今天'), findsOneWidget);
+
+      // Switch to Seasons & Custom Period tab.
+      await t.tap(find.text('季度与时间段'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bgm-period-button')), findsOneWidget);
+      expect(find.text('秋季亮点番'), findsOneWidget);
+      expect(api.airDateQueries.last, ['>=2026-10-01', '<=2026-12-31']);
+
+      // Open period picker sheet and switch to Full Year cleanly without overflow.
+      await t.tap(find.byKey(const ValueKey('bgm-period-button')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('按全年'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('schedule-period-confirm')));
+      await t.pumpAndSettle();
+      expect(find.text('2026 全年'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'BgmBrowse presets and quick filter tags work cleanly on 360x780 mobile at 1.3x scale',
+    (t) async {
+      t.view.physicalSize = const Size(360, 780);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      final api = _FakeBangumiClient();
+      final app = AppController(
+        bangumi: BangumiSession(client: api),
+        titleIndex: TitleIndex(load: () async => ''),
+      );
+      addTearDown(app.dispose);
+      await t.runAsync(() => app.bootstrap(fetchRemote: false));
+
+      await t.pumpWidget(_mobileHost(BgmBrowse(controller: app)));
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('bgm-search-presets')), findsOneWidget);
+      expect(find.text('本季新番'), findsOneWidget);
+      expect(find.text('高分神作 ≥8★'), findsOneWidget);
+
+      // Scroll horizontal preset strip on 360px screen, then tap "剧场版".
+      await t.ensureVisible(find.text('剧场版'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('剧场版'));
+      await t.pumpAndSettle();
+      expect(api.tagQueries.last, contains('剧场版'));
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Mobile layout safety (360x780 @ 1.3x): first-launch dialog and history cards have zero overflow',
+    (t) async {
+      t.view.physicalSize = const Size(360, 780);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+
+      final now = DateTime.now();
+      SharedPreferences.setMockInitialValues({
+        'shiori_app_language_v1': 'zh',
+        'shiori_progress_v1': WatchProgress.encodeMap({
+          'bgm:400602': WatchProgress(
+            slug: 'bgm:400602',
+            infoUrl: 'https://bgm.tv/subject/400602',
+            enTitle: '葬送的芙莉莲 第二季超长标题溢出检查测试',
+            jpTitle: '葬送のフリーレン',
+            posterUrl: '',
+            episodeNumber: 12,
+            episodeWatchUrl: 'shiori://bangumi/400602/ep/1012/12',
+            positionSeconds: 1120,
+            durationSeconds: 1440,
+            audio: AudioTrack.sub,
+            updatedAtMs: now.millisecondsSinceEpoch,
+            watchedEpisodes: const {1, 2, 12},
+            viewingMode: ViewingMode.mainland,
+            sourceName: '漫岛动漫超长源名称测试',
+            watchedSeconds: 5400,
+          ),
+        }),
+      });
+      final app = AppController(titleIndex: TitleIndex(load: () async => ''));
+      addTearDown(app.dispose);
+      await t.runAsync(() => app.bootstrap(fetchRemote: false));
+
+      final pane = ValueNotifier<int>(1);
+      addTearDown(pane.dispose);
+      await t.pumpWidget(
+        _mobileHost(ShelfScreen(controller: app, paneNotifier: pane)),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('大陆追番'), findsOneWidget);
+      expect(t.takeException(), isNull);
+
+      // Also verify first-launch mode dialog fits cleanly on 360x780 @ 1.3x.
+      final ctx = t.element(find.byType(ShelfScreen));
+      showFirstLaunchModeDialog(ctx, app);
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('first-launch-mode-dialog')),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+}

@@ -468,6 +468,10 @@ class _AniListInlineEpisodeCommentsState
                   setState(() => _newest = !_newest);
                   _scheduleLoadIfNeeded();
                 },
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 icon: const Icon(Icons.sort_rounded, size: 17),
                 label: Text(
                   _newest
@@ -477,6 +481,7 @@ class _AniListInlineEpisodeCommentsState
               ),
             IconButton(
               tooltip: context.tr('刷新评论', 'Refresh comments'),
+              visualDensity: VisualDensity.compact,
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh_rounded, size: 19),
             ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:shiori/data/bangumi_airing.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/schedule_period.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
@@ -15,6 +17,7 @@ import 'package:shiori/ui/bangumi/spotlight.dart';
 import 'package:shiori/ui/bangumi/up_next.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori/ui/widgets/schedule_period_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 export 'package:shiori/data/bangumi_airing.dart' show bangumiDay;
@@ -381,6 +384,12 @@ class _OfflineInfo extends StatelessWidget {
   }
 }
 
+enum _BgmCalendarMode { recent, seasonal }
+
+enum _BgmDayWindow { past7, next7 }
+
+typedef _SeasonalSnapshot = ({List<BangumiSubject> items, bool offline});
+
 class BangumiCalendar extends StatefulWidget {
   const BangumiCalendar({super.key, required this.controller, this.today});
   final AppController controller;
@@ -392,8 +401,22 @@ class BangumiCalendar extends StatefulWidget {
 class _BangumiCalendarState extends State<BangumiCalendar> {
   AppController get app => widget.controller;
   BangumiCatalog get data => app.catalog;
+  _BgmCalendarMode _mode = _BgmCalendarMode.recent;
+  _BgmDayWindow _window = _BgmDayWindow.next7;
   DateTime? selectedDate;
   bool following = false, byTime = false;
+
+  // Kazumi-style seasonal / custom date-range state.
+  late SchedulePeriod _period = SchedulePeriod.current(
+    widget.today ?? bangumiDay(DateTime.now()).date,
+  );
+  int _seasonWeekday = 0; // 0 = All weekdays, 1..7 = Mon..Sun
+  String _seasonSort = 'rank'; // 'rank', 'heat', 'date'
+  final Map<String, _SeasonalSnapshot> _seasonCache =
+      <String, _SeasonalSnapshot>{};
+  bool _seasonLoading = false;
+  int _seasonRequest = 0;
+
   @override
   void initState() {
     super.initState();
@@ -402,28 +425,175 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     });
   }
 
+  String _seasonKey(SchedulePeriod period, String sort) =>
+      '${period.startDate}:${period.endDate}:$sort';
+
+  Future<void> _loadSeason({bool forceRefresh = false}) async {
+    final period = _period;
+    final sort = _seasonSort;
+    final key = _seasonKey(period, sort);
+    final req = ++_seasonRequest;
+    if (!forceRefresh && _seasonCache.containsKey(key)) {
+      if (mounted) setState(() => _seasonLoading = false);
+      return;
+    }
+    if (mounted) setState(() => _seasonLoading = true);
+
+    final apiSort = sort == 'date' ? 'match' : sort;
+    final merged = <int, BangumiSubject>{};
+    var offline = false;
+    try {
+      for (var page = 0; page < 3; page++) {
+        final result = await app.bangumi.client.search(
+          '',
+          sort: apiSort,
+          airDates: ['>=${period.startDate}', '<=${period.endDate}'],
+          offset: page * 20,
+          limit: 20,
+        );
+        for (final item in result.items) {
+          merged.putIfAbsent(item.id, () => item);
+        }
+        if (result.items.length < 20 || merged.length >= result.total) break;
+      }
+    } catch (_) {
+      offline = true;
+    }
+
+    if (merged.isEmpty) {
+      final local = await data.index.byDateRange(
+        period.startDate,
+        period.endDate,
+      );
+      for (final item in local) {
+        merged.putIfAbsent(item.id, () => item);
+      }
+      if (local.isNotEmpty) offline = true;
+    }
+
+    final list = merged.values.toList();
+    if (sort == 'date') {
+      list.sort((a, b) {
+        final cmp = b.date.compareTo(a.date);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    }
+
+    if (!mounted || req != _seasonRequest) return;
+    setState(() {
+      _seasonCache[key] = (items: list, offline: offline);
+      _seasonLoading = false;
+    });
+  }
+
+  void _switchMode(_BgmCalendarMode mode) {
+    if (mode == _mode) return;
+    setState(() => _mode = mode);
+    if (mode == _BgmCalendarMode.seasonal) {
+      unawaited(_loadSeason());
+    }
+  }
+
+  void _switchWindow(_BgmDayWindow window, DateTime now) {
+    if (window == _window) return;
+    setState(() {
+      _window = window;
+      selectedDate = window == _BgmDayWindow.past7
+          ? now.subtract(const Duration(days: 1))
+          : null;
+    });
+  }
+
+  void _setPeriod(SchedulePeriod next) {
+    if (next == _period) return;
+    setState(() {
+      _period = next;
+      _seasonWeekday = 0;
+    });
+    unawaited(_loadSeason());
+  }
+
+  Future<void> _pickPeriod(DateTime now) async {
+    final picked = await showSchedulePeriodPicker(
+      context,
+      current: _period,
+      today: now,
+      allowCustomRange: true,
+    );
+    if (picked != null && mounted) {
+      _setPeriod(picked);
+    }
+  }
+
+  static int? _weekdayOf(String isoDate) {
+    if (isoDate.length < 10) return null;
+    return DateTime.tryParse(isoDate.substring(0, 10))?.weekday;
+  }
+
+  String _dateCaption(BuildContext context, DateTime date, DateTime now) {
+    final diff = date.difference(now).inDays;
+    final wd = _day(context, date.weekday);
+    final base = context.isChinese
+        ? '${date.month}月${date.day}日 $wd'
+        : '${date.month}/${date.day} $wd';
+    if (diff == 0) return context.tr('$base · 今天', '$base · Today');
+    if (diff == -1) return context.tr('$base · 昨天', '$base · Yesterday');
+    if (diff == 1) return context.tr('$base · 明天', '$base · Tomorrow');
+    if (diff < 0) {
+      return context.tr('$base · ${-diff} 天前', '$base · ${-diff}d ago');
+    }
+    return context.tr('$base · $diff 天后', '$base · in ${diff}d');
+  }
+
+  String _pillLabel(BuildContext context, DateTime d, DateTime now) {
+    final diff = d.difference(now).inDays;
+    if (diff == 0) return context.tr('今天', 'Today');
+    if (diff == -1) return context.tr('昨天', 'Yest.');
+    return _day(context, d.weekday);
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([data, app, app.bangumi]),
     builder: (context, _) {
       final now = widget.today ?? bangumiDay(DateTime.now()).date;
-      final dates = List.generate(7, (i) => now.add(Duration(days: i)));
-      // A chosen date stays selected while it belongs to this week. When
-      // it passes, fall back to today instead of jumping ahead seven days.
-      final selected = math.max(0, dates.indexWhere((v) => v == selectedDate));
-      final day = dates[selected].weekday;
+      final x = bgmInset(context);
+      final zh = context.isChinese;
+
+      // Recent ±7 days view data (Animeko-style 15-day coverage).
+      final dates = _window == _BgmDayWindow.past7
+          ? List<DateTime>.generate(
+              7,
+              (i) => now.subtract(Duration(days: 7 - i)),
+            )
+          : List<DateTime>.generate(8, (i) => now.add(Duration(days: i)));
+      // A chosen date stays selected while it belongs to the active window.
+      // When it passes, fall back to Today (index 0 in next7) or Yesterday.
+      final defaultIdx = _window == _BgmDayWindow.past7 ? 6 : 0;
+      final foundIdx = selectedDate == null
+          ? -1
+          : dates.indexWhere((v) => v == selectedDate);
+      final selected = foundIdx >= 0 ? foundIdx : defaultIdx;
+      final activeDate = dates[selected];
+      final day = activeDate.weekday;
+      final isTodaySelected = _window == _BgmDayWindow.next7 && selected == 0;
+
       final items = (data.calendar[day] ?? const <BangumiSubject>[]).where((s) {
         final status = app.bangumi.entry(s.id)?.status;
         return !following ||
             status == BangumiStatus.watching ||
             status == BangumiStatus.wish;
       }).toList();
-      final x = bgmInset(context);
       final times = <int, DateTime>{};
-      if (byTime) {
-        final instant = now.subtract(bangumiJstOffset);
+      if (_mode == _BgmCalendarMode.recent && byTime) {
         for (final item in items) {
-          final time = data.index.broadcast(item.id, day, instant);
+          final time =
+              data.index.broadcastForDate(item.id, activeDate) ??
+              data.index.broadcast(
+                item.id,
+                day,
+                now.subtract(bangumiJstOffset),
+              );
           if (time != null) times[item.id] = time;
         }
         items.sort((a, b) {
@@ -434,34 +604,67 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
           return ta.compareTo(tb);
         });
       }
+
+      // Seasonal / custom period data (Kazumi-style).
+      final seasonSnap = _seasonCache[_seasonKey(_period, _seasonSort)];
+      final rawSeasonal = seasonSnap?.items ?? const <BangumiSubject>[];
+      final filteredByFollow = rawSeasonal.where((s) {
+        final status = app.bangumi.entry(s.id)?.status;
+        return !following ||
+            status == BangumiStatus.watching ||
+            status == BangumiStatus.wish;
+      }).toList();
+      final weekdayCounts = <int, int>{};
+      for (final s in filteredByFollow) {
+        final wd = _weekdayOf(s.date);
+        if (wd != null) weekdayCounts[wd] = (weekdayCounts[wd] ?? 0) + 1;
+      }
+      final seasonItems = _seasonWeekday == 0
+          ? filteredByFollow
+          : filteredByFollow
+                .where((s) => _weekdayOf(s.date) == _seasonWeekday)
+                .toList();
+
       return RefreshIndicator(
-        onRefresh: app.refreshHome,
+        onRefresh: _mode == _BgmCalendarMode.recent
+            ? app.refreshHome
+            : () => _loadSeason(forceRefresh: true),
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
-                padding: bgmPadding(context, bottom: 10),
+                padding: bgmPadding(context, bottom: 8),
                 child: PrismSectionHeader(
-                  title: context.tr('每周放送', 'Weekly schedule'),
+                  title: _mode == _BgmCalendarMode.recent
+                      ? context.tr('每周放送', 'Weekly schedule')
+                      : context.tr('季度番表', 'Seasonal schedule'),
                   large: true,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: byTime
-                            ? context.tr('查看封面', 'Show posters')
-                            : context.tr('查看放送时刻', 'Show airtimes'),
-                        onPressed: () => setState(() => byTime = !byTime),
-                        icon: Icon(
-                          byTime
-                              ? Icons.grid_view_rounded
-                              : Icons.schedule_rounded,
+                      if (_mode == _BgmCalendarMode.recent)
+                        IconButton(
+                          tooltip: byTime
+                              ? context.tr('查看封面', 'Show posters')
+                              : context.tr('查看放送时刻', 'Show airtimes'),
+                          onPressed: () => setState(() => byTime = !byTime),
+                          icon: Icon(
+                            byTime
+                                ? Icons.grid_view_rounded
+                                : Icons.schedule_rounded,
+                          ),
                         ),
-                      ),
                       IconButton(
                         tooltip: context.tr('刷新', 'Refresh'),
-                        onPressed: data.loading ? null : app.refreshHome,
+                        onPressed:
+                            (_mode == _BgmCalendarMode.recent
+                                ? data.loading
+                                : _seasonLoading)
+                            ? null
+                            : (_mode == _BgmCalendarMode.recent
+                                  ? app.refreshHome
+                                  : () => _loadSeason(forceRefresh: true)),
                         icon: const Icon(Icons.refresh_rounded),
                       ),
                     ],
@@ -470,144 +673,339 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
               ),
             ),
             SliverToBoxAdapter(
-              child: NouveauDayPillStrip(
-                height: 66,
-                padding: EdgeInsets.symmetric(horizontal: x),
-                items: [
-                  for (final (i, d) in dates.indexed)
-                    NouveauDayPillItem(
-                      label: i == 0
-                          ? context.tr('今天', 'Today')
-                          : _day(context, d.weekday),
-                      isToday: i == 0,
-                      dateLabel: d.day.toString().padLeft(2, '0'),
-                      semanticLabel: MaterialLocalizations.of(
-                        context,
-                      ).formatFullDate(d),
-                    ),
-                ],
-                selectedIndex: selected,
-                onSelect: (n) =>
-                    setState(() => selectedDate = n == 0 ? null : dates[n]),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: bgmPadding(context, bottom: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.fromLTRB(x, 0, x, 10),
+                child: Row(
                   children: [
-                    BgmTabs<bool>(
-                      selected: following,
-                      options: {
-                        false: context.tr('全部', 'All'),
-                        true: context.tr('在看与想看', 'Watching & planned'),
-                      },
-                      onSelect: (v) => setState(() => following = v),
+                    PrismSegmentedPill<_BgmCalendarMode>(
+                      key: const ValueKey('bgm-calendar-mode'),
+                      compact: true,
+                      selected: _mode,
+                      onChanged: _switchMode,
+                      options: [
+                        PillOption(
+                          value: _BgmCalendarMode.recent,
+                          label: context.tr('近期 ±7天', '±7 days'),
+                        ),
+                        PillOption(
+                          value: _BgmCalendarMode.seasonal,
+                          label: context.tr('季度与时间段', 'Seasons'),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      byTime
-                          ? context.tr(
-                              '按日本日期分组，时刻来自 bangumi-data。仅供参考，实际更新以片源为准。',
-                              'Grouped by date in Japan. Airtimes from bangumi-data may differ from releases on each site.',
-                            )
-                          : context.tr(
-                              '按日本时间排列 · 每周计划，实际更新以片源为准',
-                              'Weekly schedule in JST · Actual release times vary by source.',
-                            ),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    if (data.weekOffline) _OfflineInfo(app: app),
+                    if (_mode == _BgmCalendarMode.recent) ...[
+                      const SizedBox(width: 8),
+                      PrismSegmentedPill<_BgmDayWindow>(
+                        key: const ValueKey('bgm-day-window'),
+                        compact: true,
+                        selected: _window,
+                        onChanged: (w) => _switchWindow(w, now),
+                        options: [
+                          PillOption(
+                            value: _BgmDayWindow.past7,
+                            label: context.tr('前 7 天', 'Past 7d'),
+                          ),
+                          PillOption(
+                            value: _BgmDayWindow.next7,
+                            label: context.tr('后 7 天', 'Next 7d'),
+                          ),
+                        ],
+                      ),
+                      if (!isTodaySelected) ...[
+                        const SizedBox(width: 6),
+                        TextButton.icon(
+                          onPressed: () => setState(() {
+                            _window = _BgmDayWindow.next7;
+                            selectedDate = null;
+                          }),
+                          icon: const Icon(Icons.today_rounded, size: 16),
+                          label: Text(context.tr('回到今天', 'Today')),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
             ),
-            if (items.isNotEmpty && byTime)
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: x, vertical: 8),
-                sliver: SliverList.separated(
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final s = items[i], time = times[s.id];
-                    return Card(
-                      margin: EdgeInsets.zero,
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => openBgmSubject(context, app, s),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Row(
-                            children: [
-                              BgmFace(url: s.coverUrl, poster: true, size: 53),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      bgmTitle(app, s),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleMedium,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      time == null
-                                          ? context.tr(
-                                              '时刻待定',
-                                              'Time unavailable',
-                                            )
-                                          : bgmBroadcastTime(context, time),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                            color: time == null
-                                                ? null
-                                                : Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(Icons.chevron_right_rounded),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              )
-            else if (items.isNotEmpty)
-              BgmPosterGrid(
-                controller: app,
-                items: items,
-                onOpen: (s) => openBgmSubject(context, app, s),
-              )
-            else if (data.weekLoading && data.calendar.isEmpty)
-              const SliverToBoxAdapter(
-                child: NouveauPosterGridSkeleton(shrinkWrap: true),
-              )
-            else
+            if (_mode == _BgmCalendarMode.recent) ...[
               SliverToBoxAdapter(
-                child: NouveauCrestEmptyState(
-                  title: following
-                      ? context.tr(
-                          '这天没有追看的作品',
-                          'Nothing on your list this day.',
-                        )
-                      : context.tr('这天还没有排期', 'No shows scheduled this day.'),
-                  actionLabel: context.tr('查找动画', 'Find anime'),
-                  onAction: () => openBangumiSearch(context, app),
+                child: NouveauDayPillStrip(
+                  height: 66,
+                  padding: EdgeInsets.symmetric(horizontal: x),
+                  items: [
+                    for (final d in dates)
+                      NouveauDayPillItem(
+                        label: _pillLabel(context, d, now),
+                        isToday: d == now,
+                        dateLabel: d.day.toString().padLeft(2, '0'),
+                        semanticLabel: MaterialLocalizations.of(
+                          context,
+                        ).formatFullDate(d),
+                      ),
+                  ],
+                  selectedIndex: selected,
+                  onSelect: (n) => setState(
+                    () => selectedDate =
+                        (_window == _BgmDayWindow.next7 && n == 0)
+                        ? null
+                        : dates[n],
+                  ),
                 ),
               ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: bgmPadding(context, bottom: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: BgmTabs<bool>(
+                              selected: following,
+                              options: {
+                                false: context.tr('全部', 'All'),
+                                true: context.tr('在看与想看', 'Watching & planned'),
+                              },
+                              onSelect: (v) => setState(() => following = v),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${_dateCaption(context, activeDate, now)} · '
+                        '${byTime ? context.tr('时刻来自 bangumi-data，实际更新以片源为准', 'Airtimes from bangumi-data; actual release times vary') : context.tr('按日本时间排列 · 覆盖前 7 天至后 7 天', 'JST weekly plan · Covers past 7 to next 7 days')}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (data.weekOffline) _OfflineInfo(app: app),
+                    ],
+                  ),
+                ),
+              ),
+              if (items.isNotEmpty && byTime)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: x, vertical: 8),
+                  sliver: SliverList.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) {
+                      final s = items[i], time = times[s.id];
+                      return Card(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => openBgmSubject(context, app, s),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Row(
+                              children: [
+                                BgmFace(
+                                  url: s.coverUrl,
+                                  poster: true,
+                                  size: 53,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        bgmTitle(app, s),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        time == null
+                                            ? context.tr(
+                                                '时刻待定',
+                                                'Time unavailable',
+                                              )
+                                            : bgmBroadcastTime(context, time),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: time == null
+                                                  ? null
+                                                  : Theme.of(
+                                                      context,
+                                                    ).colorScheme.primary,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right_rounded),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                )
+              else if (items.isNotEmpty)
+                BgmPosterGrid(
+                  controller: app,
+                  items: items,
+                  onOpen: (s) => openBgmSubject(context, app, s),
+                )
+              else if (data.weekLoading && data.calendar.isEmpty)
+                const SliverToBoxAdapter(
+                  child: NouveauPosterGridSkeleton(shrinkWrap: true),
+                )
+              else
+                SliverToBoxAdapter(
+                  child: NouveauCrestEmptyState(
+                    title: following
+                        ? context.tr(
+                            '这天没有追看的作品',
+                            'Nothing on your list this day.',
+                          )
+                        : context.tr('这天还没有排期', 'No shows scheduled this day.'),
+                    actionLabel: context.tr('查找动画', 'Find anime'),
+                    onAction: () => openBangumiSearch(context, app),
+                  ),
+                ),
+            ] else ...[
+              // Kazumi-style Year / Season / Custom Date Range controls.
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(x, 0, x, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: context.tr('上一时间段', 'Previous period'),
+                            onPressed: () => _setPeriod(_period.previous()),
+                            icon: const Icon(Icons.chevron_left_rounded),
+                          ),
+                          Expanded(
+                            child: Center(
+                              child: FilledButton.tonalIcon(
+                                key: const ValueKey('bgm-period-button'),
+                                onPressed: () => _pickPeriod(now),
+                                icon: const Icon(
+                                  Icons.calendar_month_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(_period.label(chinese: zh)),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('下一时间段', 'Next period'),
+                            onPressed: () => _setPeriod(_period.next()),
+                            icon: const Icon(Icons.chevron_right_rounded),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            NouveauSelectablePill(
+                              label: context.tr(
+                                '全部 (${filteredByFollow.length})',
+                                'All (${filteredByFollow.length})',
+                              ),
+                              selected: _seasonWeekday == 0,
+                              onTap: () => setState(() => _seasonWeekday = 0),
+                            ),
+                            for (var wd = 1; wd <= 7; wd++) ...[
+                              const SizedBox(width: 6),
+                              NouveauSelectablePill(
+                                label: weekdayCounts[wd] != null
+                                    ? '${_day(context, wd)} (${weekdayCounts[wd]})'
+                                    : _day(context, wd),
+                                selected: _seasonWeekday == wd,
+                                onTap: () =>
+                                    setState(() => _seasonWeekday = wd),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          BgmTabs<bool>(
+                            selected: following,
+                            options: {
+                              false: context.tr('全部', 'All'),
+                              true: context.tr('在看与想看', 'Watching & planned'),
+                            },
+                            onSelect: (v) => setState(() => following = v),
+                          ),
+                          for (final (sortKey, sortLabel) in [
+                            ('rank', context.tr('按评分', 'Top rated')),
+                            ('heat', context.tr('按热度', 'Popular')),
+                            ('date', context.tr('按开播日', 'Premiere')),
+                          ])
+                            NouveauSelectablePill(
+                              label: sortLabel,
+                              selected: _seasonSort == sortKey,
+                              onTap: () {
+                                if (_seasonSort == sortKey) return;
+                                setState(() => _seasonSort = sortKey);
+                                unawaited(_loadSeason());
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        seasonSnap?.offline == true
+                            ? context.tr(
+                                '${_period.startDate} ~ ${_period.endDate} · 当前为离线番库结果',
+                                '${_period.startDate} – ${_period.endDate} · Offline index results',
+                              )
+                            : '${_period.startDate} ~ ${_period.endDate}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_seasonLoading && seasonItems.isEmpty)
+                const SliverToBoxAdapter(
+                  child: NouveauPosterGridSkeleton(shrinkWrap: true),
+                )
+              else if (seasonItems.isNotEmpty)
+                BgmPosterGrid(
+                  controller: app,
+                  items: seasonItems,
+                  onOpen: (s) => openBgmSubject(context, app, s),
+                )
+              else
+                SliverToBoxAdapter(
+                  child: NouveauCrestEmptyState(
+                    title: context.tr(
+                      '该时间段暂无符合条件的番剧',
+                      'No anime found in this period.',
+                    ),
+                    actionLabel: context.tr('选择其他时间段', 'Pick another period'),
+                    onAction: () => _pickPeriod(now),
+                  ),
+                ),
+            ],
             const SliverToBoxAdapter(child: SizedBox(height: 124)),
           ],
         ),

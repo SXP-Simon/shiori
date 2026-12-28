@@ -11,6 +11,7 @@ import 'package:shiori/ui/screens/settings_subpages.dart'
     show RuleSourcesSettingsScreen;
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
+import 'package:shiori/ui/widgets/ecosystem_icons.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 String modeName(BuildContext context, AppController app) => app.isMainland
@@ -160,7 +161,7 @@ class ServicesCard extends StatelessWidget {
                           ),
                         ),
                       )
-                    : const PrismGlyphBadge(icon: Icons.live_tv_rounded),
+                    : const BangumiGlyphBadge(),
                 title: context.tr('Bangumi 生态', 'Bangumi'),
                 subtitle: app.bangumi.authorizationExpired
                     ? context.tr(
@@ -243,7 +244,7 @@ class ServicesCard extends StatelessWidget {
                 trailing: next,
               ),
             PrismListRow(
-              leading: const PrismGlyphBadge(icon: Icons.dynamic_feed_rounded),
+              leading: const SourceEcosystemGlyphBadge(),
               title: context.tr('追番动漫源', 'Playback sources'),
               subtitle: app.isMainland
                   ? (app.sources.enabledCount == 0
@@ -484,7 +485,7 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
 
         Widget optionCard({
           required ViewingMode value,
-          required IconData icon,
+          required Widget leading,
           required String title,
           required String subtitle,
         }) {
@@ -508,9 +509,9 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      icon,
-                      color: active ? scheme.primary : scheme.onSurfaceVariant,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: leading,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -549,15 +550,21 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
         return AlertDialog(
           key: const ValueKey('first-launch-mode-dialog'),
           scrollable: true,
-          titlePadding: const EdgeInsets.fromLTRB(24, 22, 20, 8),
-          contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 4, 24, 18),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 16, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
           title: Row(
             children: [
               Expanded(
                 child: Text(
                   context.tr('选择追番模式', 'Choose watching mode'),
-                  style: textTheme.titleLarge,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -591,7 +598,7 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                 const SizedBox(height: 14),
                 optionCard(
                   value: ViewingMode.mainland,
-                  icon: Icons.local_florist_outlined,
+                  leading: BangumiIcon(size: 22, muted: !isMainland),
                   title: context.tr('大陆追番', 'Mainland'),
                   subtitle: context.tr(
                     'Bangumi 放送表、每集评论区与追番动漫源，国内网络直连可用。',
@@ -601,7 +608,13 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                 const SizedBox(height: 10),
                 optionCard(
                   value: ViewingMode.english,
-                  icon: Icons.public_rounded,
+                  leading: Icon(
+                    Icons.public_rounded,
+                    size: 22,
+                    color: !isMainland
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                  ),
                   title: context.tr('英配动漫', 'English catalog'),
                   subtitle: context.tr(
                     '9anime 原声与英配目录，支持 AniList 或 Bangumi 同步与讨论。',
@@ -1021,6 +1034,25 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                     for (final p in orderedProbes)
                       PrismListRow(
                         keepTrailingInline: true,
+                        leading: switch (p) {
+                          WatchProbe.bangumi ||
+                          WatchProbe.recommendations ||
+                          WatchProbe.bangumiCover => const BangumiGlyphBadge(
+                            size: 34,
+                          ),
+                          WatchProbe.animekoSubs => const AnimekoGlyphBadge(
+                            size: 34,
+                          ),
+                          WatchProbe.kazumiRules => const KazumiGlyphBadge(
+                            size: 34,
+                          ),
+                          WatchProbe.aniList => const AniListGlyphBadge(
+                            size: 34,
+                          ),
+                          WatchProbe.nineAnime => const PrismGlyphBadge(
+                            icon: Icons.public_rounded,
+                          ),
+                        },
                         title: probeTitle(p),
                         subtitle: [
                           ?_route(p, network),
@@ -1080,7 +1112,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 PrismGroupedCard(
                   children: [
                     PrismListRow(
-                      leading: const PrismGlyphBadge(icon: Icons.dns_outlined),
+                      leading: const BangumiGlyphBadge(),
                       title: context.tr(
                         '自定义 Bangumi 端点',
                         'Custom Bangumi endpoints',

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/widgets/ecosystem_icons.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 part 'source_match.dart';
@@ -45,7 +46,7 @@ class SourceSetupCard extends StatelessWidget {
       return PrismGroupedCard(
         children: [
           PrismListRow(
-            leading: const PrismGlyphBadge(icon: Icons.playlist_add_rounded),
+            leading: const SourceEcosystemGlyphBadge(),
             title: library.entries.isEmpty
                 ? context.tr('添加播放源', 'Add playback sources')
                 : context.tr('启用播放源', 'Enable playback sources'),
@@ -354,12 +355,12 @@ class SourceSettingsScreen extends StatelessWidget {
                 children: [
                   for (final (i, e) in entries.indexed)
                     PrismListRow(
-                      leading: PrismGlyphBadge(
-                        icon: Icons.dns_rounded,
-                        color: e.enabled
-                            ? null
-                            : Theme.of(context).colorScheme.outline,
-                      ),
+                      leading: switch (e.format) {
+                        SourceFormat.api || SourceFormat.xpath =>
+                          KazumiGlyphBadge(muted: !e.enabled),
+                        SourceFormat.animeko || SourceFormat.jsonApi =>
+                          AnimekoGlyphBadge(muted: !e.enabled),
+                      },
                       title: '${i + 1}. ${e.name}',
                       subtitle: '${e.base.host}  ·  ${_kind(e)}',
                       trailing: Semantics(
@@ -418,9 +419,7 @@ class SourceSettingsScreen extends StatelessWidget {
                     '从 GitHub 官方仓库选择规则',
                     'Choose rules from the official GitHub repository',
                   ),
-                  leading: const PrismGlyphBadge(
-                    icon: Icons.auto_stories_outlined,
-                  ),
+                  leading: const KazumiGlyphBadge(),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _review(context, kazumiDirectory),
                 ),
@@ -430,7 +429,7 @@ class SourceSettingsScreen extends StatelessWidget {
                     '国内网络推荐，无需连接 GitHub，更新可能稍有延迟',
                     'An alternate CDN. Updates may arrive later.',
                   ),
-                  leading: const PrismGlyphBadge(icon: Icons.cloud_outlined),
+                  leading: const KazumiGlyphBadge(cdn: true),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _review(context, kazumiCdnDirectory),
                 ),
@@ -440,7 +439,7 @@ class SourceSettingsScreen extends StatelessWidget {
                     'creamycake-anime · 国内可直连的分级片源目录',
                     'creamycake-anime · T0–T4 tiered feed',
                   ),
-                  leading: const PrismGlyphBadge(icon: Icons.layers_outlined),
+                  leading: const AnimekoGlyphBadge(),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _review(context, animekoSubsDirectory),
                 ),

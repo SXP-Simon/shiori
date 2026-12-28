@@ -475,6 +475,10 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
             if (comments.length >= 2)
               TextButton.icon(
                 onPressed: () => setState(() => _latest = !_latest),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 icon: const Icon(Icons.sort_rounded, size: 17),
                 label: Text(
                   _latest
@@ -484,6 +488,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
               ),
             IconButton(
               tooltip: context.tr('刷新评论', 'Refresh comments'),
+              visualDensity: VisualDensity.compact,
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh_rounded, size: 19),
             ),

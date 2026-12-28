@@ -117,6 +117,56 @@ class TitleIndex {
     return time;
   }
 
+  /// Resolves the exact broadcast UTC instant for [targetJstDate] (any day in
+  /// the past 7 days through next 7 days window) when the weekday matches.
+  DateTime? broadcastForDate(int id, DateTime targetJstDate) {
+    final rows = _ready;
+    if (rows == null) return null;
+    final i = rows.byBangumi[id];
+    if (i == null) return null;
+    final instant = DateTime.utc(
+      targetJstDate.year,
+      targetJstDate.month,
+      targetJstDate.day,
+    ).subtract(const Duration(hours: 9));
+    final time = rows.at(i)?.broadcastThisWeek(instant);
+    if (time == null) return null;
+    final jst = time.add(const Duration(hours: 9));
+    if (jst.year != targetJstDate.year ||
+        jst.month != targetJstDate.month ||
+        jst.day != targetJstDate.day) {
+      return null;
+    }
+    return time;
+  }
+
+  /// Offline seasonal / custom-date-range query backed by the bundled
+  /// bangumi-data premiere dates (`YYYY-MM-DD`, inclusive).
+  Future<List<BangumiSubject>> byDateRange(
+    String startIso,
+    String endIso, {
+    int limit = 160,
+  }) async {
+    if (limit < 1) return const [];
+    final rows = _ready ?? await _rows;
+    final startKey = startIso.replaceAll('-', '');
+    final endKey = endIso.replaceAll('-', '');
+    if (startKey.length != 8 || endKey.length != 8) return const [];
+    final results = <BangumiSubject>[];
+    for (var i = rows.normalized.length - 1; i >= 0; i--) {
+      final rawDate = rows._columns[3][i];
+      if (rawDate.length != 8) continue;
+      if (rawDate.compareTo(startKey) < 0 || rawDate.compareTo(endKey) > 0) {
+        continue;
+      }
+      final record = rows.at(i);
+      if (record == null) continue;
+      results.add(record.subject);
+      if (results.length >= limit) break;
+    }
+    return results;
+  }
+
   /// Fallback only. No inferred episode count or "just released" badges.
   Future<Map<int, List<BangumiSubject>>> week(DateTime date) async {
     final rows = _ready ?? await _rows;

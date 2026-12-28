@@ -4325,23 +4325,26 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
-            child: PrismSegmentedPill<_TheaterPanelTab>(
-              key: const ValueKey('theater-panel-tabs'),
-              compact: true,
-              selected: _panelTab,
-              onChanged: (tab) => setState(() => _panelTab = tab),
-              options: [
-                PillOption(
-                  value: _TheaterPanelTab.episodes,
-                  label: context.tr('选集与详情', 'Episodes'),
-                ),
-                PillOption(
-                  value: _TheaterPanelTab.comments,
-                  label: epNum > 0
-                      ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
-                      : context.tr('本集评论', 'Comments'),
-                ),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: PrismSegmentedPill<_TheaterPanelTab>(
+                key: const ValueKey('theater-panel-tabs'),
+                compact: true,
+                selected: _panelTab,
+                onChanged: (tab) => setState(() => _panelTab = tab),
+                options: [
+                  PillOption(
+                    value: _TheaterPanelTab.episodes,
+                    label: context.tr('选集与详情', 'Episodes'),
+                  ),
+                  PillOption(
+                    value: _TheaterPanelTab.comments,
+                    label: epNum > 0
+                        ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
+                        : context.tr('本集评论', 'Comments'),
+                  ),
+                ],
+              ),
             ),
           ),
 
