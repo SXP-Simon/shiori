@@ -54,16 +54,16 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 选择追番模式
 
-点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式**。切换后保留已有书签、播放历史和缓存。
+首次启动应用时会弹窗引导选择追番模式；之后可点首页左上角的 **Shiori ▾**，或打开 **设置 → 追番与生态 → 追番模式** 切换。切换后保留已有书签、播放历史和缓存。
 
 | 模式 | 发现与播放 | 进度 |
 | --- | --- | --- |
-| 英配动漫 | 沿用 9anime 目录，选择原声或英语配音 | 默认 AniList，也可改用 Bangumi。切换到 Bangumi 后，在番剧页确认对应季度 |
+| 英配动漫 | 沿用 9anime 目录，选择原声或英语配音，支持用中文/日文番名直接检索 | 默认 AniList，也可改用 Bangumi。切换到 Bangumi 后，在番剧页确认对应季度 |
 | 大陆追番 | 从 Bangumi 放送表、探索或离线番库选番，聚合已启用的片源 | 直接保存在本机，需要跨设备同步时再连接 Bangumi |
 
 使用大陆追番模式时，打开 **设置 → 追番与生态 → 聚合片源**，浏览 KazumiRules 或 Animeko 订阅源。核对域名后，只启用你信任且有权使用的站点。切集会优先尝试本次观看中播通的线路。查找、连接、换源和缓冲时，画面中央会显示对应的图标。
 
-使用代理时，内置目录支持虚拟 IP。也可以在 **连接与诊断** 里单独为订阅目录设置代理。GitHub 加载失败时，可选择 **通过 jsDelivr 浏览**。
+使用代理时，内置目录支持虚拟 IP。也可以在 **连接与诊断** 里单独为订阅目录设置代理。访问内置 KazumiRules 目录失败或超时时会自动尝试 jsDelivr / Fastly 镜像，也可以手动选择 **通过 jsDelivr 浏览**。
 
 两种模式访问 Bangumi 都默认使用自动连接。若资料、推荐或图片加载慢，可到 **设置 → 播放与连接 → 连接与诊断**，分别测试 Bangumi API、推荐索引和番剧封面。可先试用 **ECH**，确认可用后再保存。
 
@@ -84,10 +84,10 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 在 Shiori 看番
 
-- **找到想看的番剧**　放送表可以切换东京时间和本地时间。也可以搜索片名，按题材、类型和音轨筛选。
+- **找到想看的番剧**　放送表支持前后 7 天与年份/季度/自定义区间切换，可对照东京时间和本地时间，弱网或限流时可回退离线排期。也可以搜索片名，使用快捷预设或按题材、类型和音轨筛选。
 - **以图搜番**　在搜索框左侧点图片图标，选择截图或输入公开图片直链。确认预览后点 **开始识别**，Shiori 才会将处理后的图片发送给 [trace.moe](https://trace.moe/)。点候选画面对照原图，也可以打开对应的 Bangumi 或 AniList 条目。
-- **接着上次看**　把番剧收藏进书签匣，从观看历史继续播放。点线路旁的图钉，可以为这部番固定优先播放的线路。
-- **离线观看**　在详情页点 **选集缓存** 可批量选择剧集。在播放器里点 **缓存本集** 会预选当前集和音轨。到 **书签匣 → 离线缓存** 按番剧播放、暂停下载、继续或重试。
+- **接着上次看**　把番剧收藏进书签匣，从按追番模式分区的观看历史（含观看时间与时长）继续播放。点线路旁的图钉，可以为这部番固定优先播放的线路。
+- **边看边聊与离线观看**　播放器内支持直接展开查看 Bangumi / AniList 本集评论。在详情页点 **选集缓存** 可批量选择剧集，在播放器里点 **缓存本集** 会预选当前集和音轨；到 **书签匣 → 离线缓存** 按番剧播放、暂停下载、继续或重试。
 - **播放控制**　在 **播放线路** 中选择可用线路。原生播放器支持直连 HLS 流、离线缓存，以及拖动进度条、0.5× 至 2× 倍速、全屏、下一集、字幕轨道和样式设置。在触屏上横滑可预览前进或后退的秒数和目标时间。短距离滑动微调，松手跳转，上滑取消。双击画面左右两侧可跳过 10 秒，长按以 2× 播放。控制栏会随窗口宽度调整，页面和图片加载时会显示流光占位。
 - **视频截图与小窗**　在原生播放器中点相机按钮，可以预览、保存或分享 PNG，可选择原画或带字幕版本。Android 8 及以上设备在系统支持且允许时会显示 **小窗播放** 按钮。
 - **外观与片源**　四套配色均支持浅色、深色和跟随系统。规则源管理支持导入和测试兼容 `KazumiRules` 的规则。
@@ -186,7 +186,7 @@ tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
 ### 离线番库维护与说明
 
-Shiori 内置了一份轻量离线索引（`assets/catalog/bangumi.tsv.gz`），主数据源为 CC BY 4.0 协议的 [bangumi-data](https://github.com/bangumi-data/bangumi-data)，通过 [`tool/bangumi/build_index.py`](tool/bangumi/build_index.py) 构建，并由 [`.github/workflows/update-bangumi-index.yml`](.github/workflows/update-bangumi-index.yml) 每两周自动检测更新并提交 PR。
+Shiori 内置了一份轻量离线索引（`assets/catalog/bangumi.tsv.gz`），主数据源为 CC BY 4.0 协议的 [bangumi-data](https://github.com/bangumi-data/bangumi-data)，通过 [`tool/bangumi/build_index.py`](tool/bangumi/build_index.py) 构建，并由 [`.github/workflows/update-bangumi-index.yml`](.github/workflows/update-bangumi-index.yml) 每两周自动检测更新并提交 PR。日常审核合并、手动触发与本地排障步骤详见[离线番库索引维护指南](tool/bangumi/README.md)。
 
 - **双模英文/罗马音补全策略（CI 增量为主 + 客户端兜底）**：`bangumi-data` 已覆盖约 92.5% 的 AniList 跨库 ID，但自带英文译名仅约 28%。由于 `manami-project/anime-offline-database` 已于 2026 年 7 月归档且社区第三方聚合库多采用 ODbL-1.0（传染性协议），本仓库不依赖这些第三方聚合库，而是由 CI 增量查询 AniList 公开 GraphQL API（`--sync-anilist`），将结果保存在按 ID 排序、可 diff 审查的 [`tool/bangumi/anilist_titles.tsv`](tool/bangumi/anilist_titles.tsv) 中（内置负缓存 `-`、跨年近期新番重刷、以及遇 429/5xx 与超时软降级保护，绝不阻断 `bangumi-data` 主更新）。对于发版空窗期的新番，客户端 `DiscoverScreen` 在中/日文搜英配源时也会自动按精确 `aniListId` 实时查询一次官方英文名作为兜底。
 - **确定性校验**：运行 `python3 tool/bangumi/build_index.py --verify` 会对照固定版本的 `bangumi-data` 与仓库内 `anilist_titles.tsv` 校验快照字节与 `lib/data/title_index.dart`、`NOTICES` 版本号，校验过程不访问 AniList 网络。

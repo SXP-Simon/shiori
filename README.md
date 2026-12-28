@@ -54,16 +54,16 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 
 ## Choose a viewing mode
 
-Tap **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads.
+Shiori asks you to pick a viewing mode on first launch. Switch anytime by tapping **Shiori ▾** on Home, or open **Settings → Watching & ecosystem → Viewing mode**. Switching keeps your bookmarks, watch history and downloads.
 
 | Mode | Find and play | Track |
 | --- | --- | --- |
-| English catalog | Browse 9anime and choose original or dubbed audio | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
+| English catalog | Browse 9anime and choose original or dubbed audio, including Chinese/Japanese title search | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
 | Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
 
 For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
 
-Built-in catalogs support virtual IPs from VPNs. You can also set a proxy just for these catalogs under **Connections**. If GitHub is unavailable, choose **Browse via jsDelivr**.
+Built-in catalogs support virtual IPs from VPNs. You can also set a proxy just for these catalogs under **Connections**. Built-in KazumiRules automatically fail over to jsDelivr and Fastly mirrors if GitHub is unreachable, or you can choose **Browse via jsDelivr** directly.
 
 Both modes use Auto for Bangumi by default. If titles, recommendations or artwork load slowly, open **Settings → Playback & system → Connections** to test each service. You can try **ECH** before saving the change.
 
@@ -84,10 +84,10 @@ These sample lineups illustrate the layout. Today's schedule and recommendations
 
 ## Watching in Shiori
 
-- **Find a show.** Browse the schedule in Tokyo time or local time, search by title, or filter by genre, format and audio.
+- **Find a show.** Browse schedules across the past and next 7 days or switch to seasonal, yearly and custom ranges in Tokyo or local time (with offline schedule fallback during rate limits or weak connections). Search by title, use quick presets, or filter by genre, format and audio.
 - **Search by image.** Tap the image icon in the search bar and choose a screenshot or paste a public image link. Shiori sends the processed image to [trace.moe](https://trace.moe/) only when you tap **Find matches**. Tap a frame to compare it with your screenshot, or open a match in Bangumi or AniList.
-- **Keep your place.** Save shows to your library and resume from your watch history. Tap the pin beside an available source to prefer it for that series.
-- **Watch offline.** Choose **Download episodes** on a show’s page to queue several episodes. In the player, **Download** preselects the current episode and audio. Open **Library → Offline** to play saved episodes or pause, resume and retry downloads by show.
+- **Keep your place.** Save shows to your library and resume from your mode-separated watch history (with watch timestamps and duration). Tap the pin beside an available source to prefer it for that series.
+- **Episode comments & offline viewing.** Expand inline Bangumi or AniList episode comments right in the player. Choose **Download episodes** on a show’s page to queue several episodes, or **Download** in the player for the current episode; open **Library → Offline** to play, pause, resume and retry downloads by show.
 - **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touchscreens, swipe to see how far you will move and where you will land. Use a short swipe for fine adjustments. Release to seek or slide up to cancel. Double-tap either side to jump 10 seconds or hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
 - **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
@@ -186,7 +186,7 @@ For a release, add a `## v<version>` section to [CHANGELOG.md](CHANGELOG.md) and
 
 ### Offline title index & maintenance
 
-Shiori bundles a compact offline index (`assets/catalog/bangumi.tsv.gz`) built from [bangumi-data](https://github.com/bangumi-data/bangumi-data) (CC BY 4.0) via [`tool/bangumi/build_index.py`](tool/bangumi/build_index.py) and maintained automatically on a bi-weekly schedule by [`.github/workflows/update-bangumi-index.yml`](.github/workflows/update-bangumi-index.yml).
+Shiori bundles a compact offline index (`assets/catalog/bangumi.tsv.gz`) built from [bangumi-data](https://github.com/bangumi-data/bangumi-data) (CC BY 4.0) via [`tool/bangumi/build_index.py`](tool/bangumi/build_index.py) and maintained automatically on a bi-weekly schedule by [`.github/workflows/update-bangumi-index.yml`](.github/workflows/update-bangumi-index.yml). See the [offline index maintenance runbook](tool/bangumi/README.md) for review checklists, manual workflow triggers and local commands.
 
 - **Hybrid English/Romaji title coverage:** `bangumi-data` already provides cross-reference IDs for ~92.5% of AniList entries, while its built-in English title column covers ~28%. Rather than depending on archived or ODbL-1.0 Share-Alike third-party aggregators (such as `manami-project/anime-offline-database`, archived in July 2026), the maintenance workflow optionally queries AniList’s public GraphQL API incrementally (`--sync-anilist`) into a sorted, reviewable cache (`tool/bangumi/anilist_titles.tsv`, with negative caching for unavailable IDs, recent-year refreshes, and automatic soft-degradation on HTTP 429/5xx). At runtime, `DiscoverScreen` also falls back to a single on-demand `AniList.fetchMedia(id:)` lookup for newly aired titles not yet in the bundled snapshot.
 - **Deterministic verification:** `python3 tool/bangumi/build_index.py --verify` checks `assets/catalog/bangumi.tsv.gz`, `lib/data/title_index.dart`, and `NOTICES` deterministically against the pinned `bangumi-data` tarball and checked-in `anilist_titles.tsv` without calling AniList.
