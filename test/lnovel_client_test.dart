@@ -119,6 +119,7 @@ void main() {
         result.url.toString(),
         'https://lnovel.animes.garden/bili/novel/20',
       );
+      expect(result.volumes.map((v) => v.id), [45, 15, 72]);
       expect(result.volumes.map((v) => v.name), ['列车 1', '列车 1', '番外']);
       expect(result.volumes.map((v) => v.url.toString()), [
         for (final id in [45, 15, 72])
