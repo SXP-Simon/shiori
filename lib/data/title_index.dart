@@ -37,6 +37,19 @@ class TitleIndex {
     if (_ready == null) await _rows;
   }
 
+  /// Filter an existing anime list by ID. Normalize once per query and
+  /// reuse the packed index without scanning the catalog or unpacking rows.
+  bool Function(int aniListId)? aniListTitleMatcher(String query) {
+    final rows = _ready;
+    if (rows == null) return null;
+    final text = _normalize(query);
+    if (text.isEmpty) return null;
+    return (id) {
+      final i = rows.byAniList[id];
+      return i != null && rows.normalized[i].contains(text);
+    };
+  }
+
   static _Rows _unpack(Uint8List bytes) =>
       _Rows(const LineSplitter().convert(utf8.decode(gzip.decode(bytes))));
   static Future<_Rows> _read() async {

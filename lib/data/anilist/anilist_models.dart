@@ -569,6 +569,7 @@ class AniListListItem {
     this.score = 0,
     this.viewerScore,
     required this.title,
+    this.titleAliases = const [],
     this.coverUrl = '',
     this.totalEpisodes,
     this.siteUrl = '',
@@ -589,10 +590,15 @@ class AniListListItem {
   final double score;
   final double? viewerScore;
   final String title;
+  final List<String> titleAliases;
   final String coverUrl;
   final int? totalEpisodes;
   final String siteUrl;
   final int updatedAt;
+
+  bool matchesTitle(String lowerCaseQuery) =>
+      title.toLowerCase().contains(lowerCaseQuery) ||
+      titleAliases.any((name) => name.toLowerCase().contains(lowerCaseQuery));
 }
 
 int _asInt(Object? v) {
