@@ -452,14 +452,14 @@ class _BgmBrowseState extends State<BgmBrowse> {
       NouveauSelectablePill(
         key: const ValueKey('bgm-preset-season'),
         icon: Icons.calendar_today_rounded,
-        label: context.tr('本季新番', 'This season'),
+        label: context.tr('本季', 'Season'),
         selected: seasonActive,
         onTap: _toggleThisSeason,
       ),
       NouveauSelectablePill(
         key: const ValueKey('bgm-preset-top'),
         icon: Icons.star_rounded,
-        label: context.tr('高分 ≥8★', 'Top 8★+'),
+        label: context.tr('≥8分', '8★+'),
         selected: topActive,
         onTap: _toggleTopRated,
       ),

@@ -133,7 +133,7 @@ class BgmScaffold extends StatelessWidget {
   );
 }
 
-class BgmStrip extends StatelessWidget {
+class BgmStrip extends StatefulWidget {
   const BgmStrip({
     super.key,
     required this.children,
@@ -141,21 +141,103 @@ class BgmStrip extends StatelessWidget {
   });
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
+
   @override
-  Widget build(BuildContext context) => NouveauDragScroll(
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: padding,
-      child: Row(
-        children: [
-          for (final (i, v) in children.indexed) ...[
-            if (i > 0) const SizedBox(width: 8),
-            v,
-          ],
-        ],
+  State<BgmStrip> createState() => _BgmStripState();
+}
+
+class _BgmStripState extends State<BgmStrip> {
+  final _controller = ScrollController();
+  bool _canScrollLeft = false;
+  bool _canScrollRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncEdges);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
+  }
+
+  @override
+  void didUpdateWidget(covariant BgmStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.children.length != widget.children.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeListener(_syncEdges)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _syncEdges() {
+    if (!mounted || !_controller.hasClients) return;
+    final pos = _controller.position;
+    if (!pos.hasContentDimensions) return;
+    final left = pos.pixels > 2;
+    final right = pos.pixels < pos.maxScrollExtent - 2;
+    if (left != _canScrollLeft || right != _canScrollRight) {
+      setState(() {
+        _canScrollLeft = left;
+        _canScrollRight = right;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scroll = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        _syncEdges();
+        return false;
+      },
+      child: NouveauDragScroll(
+        child: SingleChildScrollView(
+          controller: _controller,
+          scrollDirection: Axis.horizontal,
+          padding: widget.padding,
+          child: Row(
+            children: [
+              for (final (i, v) in widget.children.indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                v,
+              ],
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+    if (!_canScrollLeft && !_canScrollRight) return scroll;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) {
+        final fade = bounds.width > 0
+            ? (26.0 / bounds.width).clamp(0.0, 0.25)
+            : 0.0;
+        final stops = <double>[
+          0,
+          if (_canScrollLeft) fade,
+          if (_canScrollRight) 1 - fade,
+          1,
+        ];
+        final colors = <Color>[
+          _canScrollLeft ? Colors.transparent : Colors.black,
+          if (_canScrollLeft) Colors.black,
+          if (_canScrollRight) Colors.black,
+          _canScrollRight ? Colors.transparent : Colors.black,
+        ];
+        return LinearGradient(
+          colors: colors,
+          stops: stops,
+        ).createShader(bounds);
+      },
+      child: scroll,
+    );
+  }
 }
 
 class BgmTabs<T> extends StatefulWidget {
