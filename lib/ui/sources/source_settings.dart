@@ -340,7 +340,7 @@ class SourceSettingsScreen extends StatelessWidget {
           .where((e) => !e.builtIn)
           .toList();
       return _SourcePage(
-        title: context.tr('播放源', 'Playback sources'),
+        title: context.tr('追番动漫源', 'Playback sources'),
         body: ListView(
           padding: _padding,
           children: [

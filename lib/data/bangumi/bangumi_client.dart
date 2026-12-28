@@ -128,6 +128,16 @@ class BangumiClient {
 
   final Dio _dio;
   final bool _ownsDio;
+
+  String get apiHost {
+    final adapter = _dio.httpClientAdapter;
+    if (adapter is BangumiAdapter) {
+      final custom = adapter.transport().endpoints.api;
+      if (custom.isNotEmpty) return Uri.parse(custom).host;
+    }
+    return 'api.bgm.tv';
+  }
+
   final _blocked = <String, DateTime>{};
   DateTime? _webPreferredUntil;
   final _reads = <String, Future<Object?>>{};

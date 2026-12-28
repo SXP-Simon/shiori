@@ -682,11 +682,11 @@ void main() {
       expect(find.byType(NouveauBotanicalOrb), findsNWidgets(4));
 
       await tester.scrollUntilVisible(
-        find.text('规则源管理'),
+        find.text('英配动漫源'),
         240,
         scrollable: find.byType(Scrollable).last,
       );
-      await tester.tap(find.text('规则源管理'));
+      await tester.tap(find.text('英配动漫源'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 450));
 

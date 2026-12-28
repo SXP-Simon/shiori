@@ -378,9 +378,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text('Bangumi 生态'), findsOneWidget);
-        expect(find.text('聚合片源'), findsOneWidget);
+        expect(find.text('追番动漫源'), findsOneWidget);
         expect(find.text('AniList 生态'), findsNothing);
-        expect(find.text('规则源管理'), findsNothing);
+        expect(find.text('英配动漫源'), findsNothing);
         expect(find.textContaining('SUB · EN'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -400,8 +400,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(find.text('AniList 生态'), findsOneWidget);
-        expect(find.text('规则源管理'), findsOneWidget);
-        expect(find.text('聚合片源'), findsOneWidget);
+        expect(find.text('英配动漫源'), findsOneWidget);
+        expect(find.text('追番动漫源'), findsOneWidget);
         expect(find.text('Bangumi 生态'), findsNothing);
         expect(find.textContaining('SUB · EN'), findsOneWidget);
         expect(tester.takeException(), isNull);

@@ -394,10 +394,31 @@ void main() {
       expect(restored.services, isEmpty);
       expect(restored.bangumiConnection, BangumiConnection.ech);
 
-      // Editing a proxy alone must not reset the chosen Bangumi connection.
+      // Editing a proxy alone must not reset the chosen Bangumi connection or
+      // custom Bangumi endpoints.
+      const custom = BangumiEndpoints(
+        api: 'https://bgm-api.example.com',
+        next: 'https://bgm-next.example.com/p',
+        image: 'https://bgm-img.example.com',
+      );
+      await app.setNetwork(
+        '',
+        {},
+        bangumiConnection: BangumiConnection.ech,
+        bangumiEndpoints: custom,
+      );
       await app.setNetwork('localhost:3128', {NetworkService.nineAnime});
       app.store.restoreNetwork(restored);
       expect(restored.bangumiConnection, BangumiConnection.ech);
+      expect(restored.bangumiEndpoints, custom);
+      expect(
+        restored.service(Uri.parse('https://bgm-api.example.com/v0/me')),
+        NetworkService.bangumi,
+      );
+      expect(
+        restored.service(Uri.parse('https://bgm-next.example.com/other')),
+        isNull,
+      );
       expect(restored.services, {NetworkService.nineAnime});
       expect(api.calls, 0);
       expect(english.hits, 0);

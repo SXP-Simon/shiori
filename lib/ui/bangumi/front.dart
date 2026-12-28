@@ -103,7 +103,7 @@ class BangumiFront extends StatelessWidget {
                           ),
                         ),
                       IconButton(
-                        tooltip: context.tr('聚合片源', 'Playback sources'),
+                        tooltip: context.tr('追番动漫源', 'Playback sources'),
                         icon: const Icon(Icons.dynamic_feed_rounded),
                         onPressed: () => openSources(context, app),
                       ),

@@ -184,7 +184,7 @@ void main() {
         preferences: const {'shiori_app_language_v1': 'zh'},
       );
       await _dock(tester, '设置');
-      await _tap(tester, '规则源管理');
+      await _tap(tester, '英配动漫源');
       await _tap(tester, '+ 导入规则');
       expect(find.text('导入 KazumiRules 规则'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'in progress');

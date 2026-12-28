@@ -10,7 +10,8 @@ import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
 import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
 import 'package:shiori/services/bangumi_transport.dart';
 
-export 'package:shiori/services/bangumi_transport.dart' show BangumiConnection;
+export 'package:shiori/services/bangumi_transport.dart'
+    show BangumiConnection, BangumiEndpoints;
 
 enum NetworkService {
   bangumi,
@@ -60,10 +61,13 @@ class WatchNetwork extends HttpOverrides {
 
   BangumiConnection _bangumiConnection = BangumiConnection.auto;
   BangumiConnection get bangumiConnection => _bangumiConnection;
+  BangumiEndpoints _bangumiEndpoints = const BangumiEndpoints();
+  BangumiEndpoints get bangumiEndpoints => _bangumiEndpoints;
   BangumiTransport? _transport;
 
   BangumiTransport _createTransport() => BangumiTransport(
     mode: bangumiConnection,
+    endpoints: bangumiEndpoints,
     proxyFor: (uri) => findProxyFromEnvironment(uri, null),
   );
 
@@ -73,12 +77,17 @@ class WatchNetwork extends HttpOverrides {
     String address,
     Set<NetworkService> services, {
     BangumiConnection bangumiConnection = BangumiConnection.auto,
+    BangumiEndpoints bangumiEndpoints = const BangumiEndpoints(),
   }) {
     final previous = _bangumiProxy;
     _address = parse(address) ?? '';
     _services = _address.isEmpty ? const {} : Set.unmodifiable(services);
-    if (_bangumiConnection != bangumiConnection || _bangumiProxy != previous) {
+    final normalized = bangumiEndpoints.normalized();
+    if (_bangumiConnection != bangumiConnection ||
+        _bangumiProxy != previous ||
+        _bangumiEndpoints != normalized) {
       _bangumiConnection = bangumiConnection;
+      _bangumiEndpoints = normalized;
       dispose();
       return true;
     }
@@ -146,7 +155,10 @@ class WatchNetwork extends HttpOverrides {
       return null;
     }
     bool under(String name) => url.host == name || url.host.endsWith('.$name');
-    if (under('bgm.tv') || under('bangumi.tv') || under('chii.in')) {
+    if (under('bgm.tv') ||
+        under('bangumi.tv') ||
+        under('chii.in') ||
+        _bangumiEndpoints.matches(url)) {
       return NetworkService.bangumi;
     }
     if (under('anilist.co') || under('anili.st')) return NetworkService.aniList;
@@ -272,7 +284,25 @@ enum WatchProbe {
         status = result.status;
         final bytes = result.bytes;
         if (this == WatchProbe.bangumiCover && status == 200) {
-          return bytes.length > 100 && bytes[0] == 0xff && bytes[1] == 0xd8
+          final isJpeg =
+              bytes.length > 100 && bytes[0] == 0xff && bytes[1] == 0xd8;
+          final isPng =
+              bytes.length > 100 &&
+              bytes[0] == 0x89 &&
+              bytes[1] == 0x50 &&
+              bytes[2] == 0x4e &&
+              bytes[3] == 0x47;
+          final isWebp =
+              bytes.length > 100 &&
+              bytes[0] == 0x52 &&
+              bytes[1] == 0x49 &&
+              bytes[2] == 0x46 &&
+              bytes[3] == 0x46 &&
+              bytes[8] == 0x57 &&
+              bytes[9] == 0x45 &&
+              bytes[10] == 0x42 &&
+              bytes[11] == 0x50;
+          return isJpeg || isPng || isWebp
               ? ProbeState.reachable
               : ProbeState.invalid;
         }

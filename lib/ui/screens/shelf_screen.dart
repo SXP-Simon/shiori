@@ -406,14 +406,19 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     icon: Icons.network_check_rounded,
                   ),
                   title: context.tr('连接与诊断', 'Connections'),
-                  subtitle: controller.network.address.isEmpty
+                  subtitle: controller.network.address.isNotEmpty
                       ? context.tr(
-                          '检测服务可用性，配置 HTTP 代理',
-                          'Check availability or set an HTTP proxy',
-                        )
-                      : context.tr(
                           '已为 ${controller.network.services.length} 项服务设置代理',
                           'Proxy for ${controller.network.services.length} services',
+                        )
+                      : controller.network.bangumiEndpoints.hasCustom
+                      ? context.tr(
+                          '已启用自定义 Bangumi 端点',
+                          'Custom Bangumi endpoints active',
+                        )
+                      : context.tr(
+                          '检测服务可用性，配置代理与自定义端点',
+                          'Check availability, proxy or custom endpoints',
                         ),
                   onTap: () => openConnections(context, controller),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 18),

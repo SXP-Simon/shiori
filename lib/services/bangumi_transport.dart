@@ -6,10 +6,105 @@ import 'package:dio/dio.dart';
 import 'package:ech_http/ech_http.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
+import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
 
 import 'bangumi_transport_error.dart';
 
 enum BangumiConnection { auto, direct, ech }
+
+/// Optional user-configured HTTPS mirrors/reverse proxies for Bangumi's three
+/// origins (`api.bgm.tv`, `next.bgm.tv`, `lain.bgm.tv`). Empty fields keep the
+/// official hosts and continue using the selected [BangumiConnection] policy.
+class BangumiEndpoints {
+  const BangumiEndpoints({this.api = '', this.next = '', this.image = ''});
+
+  final String api;
+  final String next;
+  final String image;
+
+  bool get isEmpty => api.isEmpty && next.isEmpty && image.isEmpty;
+  bool get hasCustom => !isEmpty;
+
+  /// Accepts empty (official default), a bare public hostname, or an explicit
+  /// `https://` base URL with an optional path prefix. Rejects plain HTTP,
+  /// credentials, query strings, fragments, IP literals and local hostnames.
+  static String? parse(String raw, {String? defaultHost}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.contains('#') || trimmed.contains('..')) return null;
+    final candidate = trimmed.contains('://') ? trimmed : 'https://$trimmed';
+    final Uri uri;
+    try {
+      uri = publicSourceUri(candidate);
+    } on SourceFailure {
+      return null;
+    }
+    if (uri.hasQuery || uri.hasFragment) return null;
+    final basePath = uri.path.replaceFirst(RegExp(r'/+$'), '');
+    if (basePath.length > 128) return null;
+    if (defaultHost != null && uri.host == defaultHost && basePath.isEmpty) {
+      return '';
+    }
+    return 'https://${uri.host}$basePath';
+  }
+
+  static BangumiEndpoints? tryParse({
+    String api = '',
+    String next = '',
+    String image = '',
+  }) {
+    final a = parse(api, defaultHost: 'api.bgm.tv');
+    final n = parse(next, defaultHost: 'next.bgm.tv');
+    final i = parse(image, defaultHost: 'lain.bgm.tv');
+    if (a == null || n == null || i == null) return null;
+    return BangumiEndpoints(api: a, next: n, image: i);
+  }
+
+  BangumiEndpoints normalized() => BangumiEndpoints(
+    api: parse(api, defaultHost: 'api.bgm.tv') ?? '',
+    next: parse(next, defaultHost: 'next.bgm.tv') ?? '',
+    image: parse(image, defaultHost: 'lain.bgm.tv') ?? '',
+  );
+
+  String customForHost(String host) => switch (host) {
+    'api.bgm.tv' => api,
+    'next.bgm.tv' => next,
+    'lain.bgm.tv' => image,
+    _ => '',
+  };
+
+  Uri resolve(Uri uri) {
+    final base = customForHost(uri.host);
+    if (base.isEmpty) return uri;
+    final raw = uri.toString();
+    final suffix = raw.substring(uri.origin.length);
+    return Uri.parse('$base$suffix');
+  }
+
+  bool matches(Uri url) {
+    final full = url.toString();
+    for (final base in [api, next, image]) {
+      if (base.isEmpty) continue;
+      if (full == base ||
+          full.startsWith('$base/') ||
+          full.startsWith('$base?')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is BangumiEndpoints &&
+      other.api == api &&
+      other.next == next &&
+      other.image == image;
+
+  @override
+  int get hashCode => Object.hash(api, next, image);
+}
 
 typedef BangumiResponse = ({
   int status,
@@ -24,6 +119,7 @@ class BangumiTransport {
   BangumiTransport({
     required this.mode,
     required this.proxyFor,
+    this.endpoints = const BangumiEndpoints(),
     http.Client? direct,
     http.Client? encrypted,
     this.fallbackDelay = const Duration(milliseconds: 1800),
@@ -32,6 +128,7 @@ class BangumiTransport {
 
   final BangumiConnection mode;
   final String Function(Uri) proxyFor;
+  final BangumiEndpoints endpoints;
   final Duration fallbackDelay;
   http.Client? _direct;
   http.Client? _encrypted;
@@ -105,14 +202,17 @@ class BangumiTransport {
     if (account && uri.host != 'api.bgm.tv') {
       throw StateError('Invalid Bangumi account origin');
     }
-    final proxy = proxyFor(uri) != 'DIRECT';
-    final auto = mode == BangumiConnection.auto && !proxy;
+    final target = endpoints.resolve(uri);
+    final custom = target != uri;
+    final proxy = proxyFor(target) != 'DIRECT';
+    final auto = !custom && mode == BangumiConnection.auto && !proxy;
     final read = _read(method, uri);
     final preferEch =
         auto &&
         ((_preferEchUntil?.isAfter(DateTime.now()) ?? false) ||
             (!read && _echConfirmed));
-    final primary = !proxy && (mode == BangumiConnection.ech || preferEch)
+    final primary =
+        !custom && !proxy && (mode == BangumiConnection.ech || preferEch)
         ? BangumiConnection.ech
         : BangumiConnection.direct;
     final secondary = preferEch
@@ -142,7 +242,7 @@ class BangumiTransport {
       int? status;
       try {
         final req =
-            http.AbortableRequest(method, uri, abortTrigger: stop.future)
+            http.AbortableRequest(method, target, abortTrigger: stop.future)
               ..followRedirects = false
               ..headers.addAll(requestHeaders);
         if (requestBody != null) req.bodyBytes = requestBody;
@@ -171,7 +271,7 @@ class BangumiTransport {
             status: status,
             retryAfter: response.headers['retry-after'],
             bytes: Uint8List(0),
-            route: proxy ? null : route,
+            route: proxy || custom ? null : route,
           );
           // A 403 or 404 may explain scope or collection state. All other
           // error bodies are unused, including 401 and 429.
@@ -204,7 +304,7 @@ class BangumiTransport {
           status: status,
           retryAfter: response.headers['retry-after'],
           bytes: bytes.takeBytes(),
-          route: proxy ? null : route,
+          route: proxy || custom ? null : route,
         ));
       } catch (error, stack) {
         if (ignore(route)) return;

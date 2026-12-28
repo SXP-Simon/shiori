@@ -215,7 +215,7 @@ class ServicesCard extends StatelessWidget {
                   ),
                 ),
                 leading: const PrismGlyphBadge(icon: Icons.extension_rounded),
-                title: context.tr('规则源管理', 'Source rules'),
+                title: context.tr('英配动漫源', 'English anime sources'),
                 subtitle: context.tr(
                   '${app.activeRule?.name ?? '默认规则'} · 共 ${app.rules.length} 条',
                   '${app.activeRule?.name ?? 'Default'} · ${app.rules.length} ${app.rules.length == 1 ? 'rule' : 'rules'}',
@@ -224,7 +224,7 @@ class ServicesCard extends StatelessWidget {
               ),
             PrismListRow(
               leading: const PrismGlyphBadge(icon: Icons.dynamic_feed_rounded),
-              title: context.tr('聚合片源', 'Playback sources'),
+              title: context.tr('追番动漫源', 'Playback sources'),
               subtitle: app.isMainland
                   ? (app.sources.enabledCount == 0
                         ? context.tr(
@@ -383,7 +383,7 @@ class _ViewingPickerState extends State<_ViewingPicker> {
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   icon: const Icon(Icons.add_rounded),
-                  label: Text(context.tr('添加聚合片源', 'Add playback sources')),
+                  label: Text(context.tr('添加追番动漫源', 'Add playback sources')),
                   onPressed: () async {
                     await openSources(context, widget.app);
                     if (mounted) setState(() {});
@@ -426,6 +426,17 @@ class ConnectionSettings extends StatefulWidget {
 
 class _ConnectionSettingsState extends State<ConnectionSettings> {
   late BangumiConnection _mode = widget.controller.network.bangumiConnection;
+  late final _bgmApi = TextEditingController(
+    text: widget.controller.network.bangumiEndpoints.api,
+  );
+  late final _bgmNext = TextEditingController(
+    text: widget.controller.network.bangumiEndpoints.next,
+  );
+  late final _bgmImage = TextEditingController(
+    text: widget.controller.network.bangumiEndpoints.image,
+  );
+  late bool _showEndpoints =
+      widget.controller.network.bangumiEndpoints.hasCustom;
   late final _address = TextEditingController(
     text: widget.controller.network.address,
   );
@@ -444,6 +455,9 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
   @override
   void dispose() {
     _scroll.dispose();
+    _bgmApi.dispose();
+    _bgmNext.dispose();
+    _bgmImage.dispose();
     _address.dispose();
     super.dispose();
   }
@@ -463,13 +477,26 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       _failed = false;
     });
     try {
+      final endpoints = BangumiEndpoints.tryParse(
+        api: _bgmApi.text,
+        next: _bgmNext.text,
+        image: _bgmImage.text,
+      );
+      if (endpoints == null) {
+        _failed = true;
+        return;
+      }
       await widget.controller.setNetwork(
         _address.text,
         _selected,
         bangumiConnection: _mode,
+        bangumiEndpoints: endpoints,
       );
       if (!mounted) return;
       _address.text = widget.controller.network.address;
+      _bgmApi.text = widget.controller.network.bangumiEndpoints.api;
+      _bgmNext.text = widget.controller.network.bangumiEndpoints.next;
+      _bgmImage.text = widget.controller.network.bangumiEndpoints.image;
       _changed = false;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -540,6 +567,13 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     if (network.service(probe.uri) != NetworkService.bangumi) {
       return network.routed(probe.uri) ? proxy : context.tr('默认', 'Default');
     }
+    final target = network.bangumiEndpoints.resolve(probe.uri);
+    final custom = target != probe.uri;
+    if (custom) {
+      return network.routed(target)
+          ? context.tr('自定义 · 代理', 'Custom · Proxy')
+          : context.tr('自定义', 'Custom');
+    }
     final result = _results[probe];
     if (result == null) {
       return network.routed(probe.uri)
@@ -568,13 +602,73 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     ].join(' · ');
   }
 
+  Widget _endpointField({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    required bool invalid,
+    required bool ready,
+  }) => TextField(
+    controller: controller,
+    enabled: ready,
+    autocorrect: false,
+    enableSuggestions: false,
+    keyboardType: TextInputType.url,
+    onChanged: (_) => _edit(),
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      errorText: invalid
+          ? context.tr(
+              '请输入公开 HTTPS 地址，不含参数或账号信息',
+              'Enter a public HTTPS URL without query or credentials',
+            )
+          : null,
+      suffixIcon: controller.text.isEmpty
+          ? null
+          : IconButton(
+              tooltip: context.tr('恢复官方地址', 'Reset to official'),
+              onPressed: ready
+                  ? () {
+                      controller.clear();
+                      _edit();
+                    }
+                  : null,
+              icon: const Icon(Icons.clear_rounded),
+            ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final ready = _pending.isEmpty && !_saving;
     final parsed = WatchNetwork.parse(_address.text);
     final invalid = _changed && parsed == null;
+    final parsedApi = BangumiEndpoints.parse(
+      _bgmApi.text,
+      defaultHost: 'api.bgm.tv',
+    );
+    final parsedNext = BangumiEndpoints.parse(
+      _bgmNext.text,
+      defaultHost: 'next.bgm.tv',
+    );
+    final parsedImage = BangumiEndpoints.parse(
+      _bgmImage.text,
+      defaultHost: 'lain.bgm.tv',
+    );
+    final invalidApi = _changed && parsedApi == null;
+    final invalidNext = _changed && parsedNext == null;
+    final invalidImage = _changed && parsedImage == null;
+    final invalidEndpoints = invalidApi || invalidNext || invalidImage;
     final noServices = _address.text.trim().isNotEmpty && _selected.isEmpty;
-    final checkable = !_saving && !invalid && !noServices;
+    final checkable = !_saving && !invalid && !invalidEndpoints && !noServices;
+    final draftEndpoints = invalidEndpoints
+        ? widget.controller.network.bangumiEndpoints
+        : BangumiEndpoints(
+            api: parsedApi ?? '',
+            next: parsedNext ?? '',
+            image: parsedImage ?? '',
+          );
     final orderedProbes = widget.controller.isMainland
         ? const [
             WatchProbe.bangumi,
@@ -594,6 +688,15 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             WatchProbe.animekoSubs,
             WatchProbe.kazumiRules,
           ];
+    // A trial must never reconfigure the active account or player transports.
+    final network = _changed && checkable
+        ? (WatchNetwork()..configure(
+            parsed!,
+            _selected,
+            bangumiConnection: _mode,
+            bangumiEndpoints: draftEndpoints,
+          ))
+        : widget.controller.network;
     String probeTitle(WatchProbe p) {
       final name = switch (p) {
         WatchProbe.bangumi => context.tr('Bangumi API', 'Bangumi API'),
@@ -604,14 +707,17 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
         WatchProbe.aniList => 'AniList',
         WatchProbe.nineAnime => '9anime',
       };
-      return '$name · ${p.uri.host}';
+      final host = network.service(p.uri) == NetworkService.bangumi
+          ? network.bangumiEndpoints.resolve(p.uri).host
+          : p.uri.host;
+      return '$name · $host';
     }
 
-    // A trial must never reconfigure the active account or player transports.
-    final network = _changed && checkable
-        ? (WatchNetwork()
-            ..configure(parsed!, _selected, bangumiConnection: _mode))
-        : widget.controller.network;
+    final customSummary = [
+      if (draftEndpoints.api.isNotEmpty) Uri.parse(draftEndpoints.api).host,
+      if (draftEndpoints.next.isNotEmpty) Uri.parse(draftEndpoints.next).host,
+      if (draftEndpoints.image.isNotEmpty) Uri.parse(draftEndpoints.image).host,
+    ];
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -712,7 +818,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                     iconAlignment: IconAlignment.end,
                     label: Text(
                       context.tr(
-                        '已安装的 Kazumi 规则仍可使用。可在「播放源」选择「通过 jsDelivr 浏览」。',
+                        '已安装的 Kazumi 规则仍可使用。可在「追番动漫源」选择「通过 jsDelivr 浏览」。',
                         'Installed Kazumi rules still work. Open Playback sources and choose “Browse via jsDelivr”.',
                       ),
                     ),
@@ -734,6 +840,101 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                     icon: const Icon(Icons.network_ping_rounded),
                     label: Text(context.tr('检测全部', 'Test all')),
                   ),
+                ),
+                const SizedBox(height: 18),
+                PrismGroupedCard(
+                  children: [
+                    PrismListRow(
+                      leading: const PrismGlyphBadge(icon: Icons.dns_outlined),
+                      title: context.tr(
+                        '自定义 Bangumi 端点',
+                        'Custom Bangumi endpoints',
+                      ),
+                      subtitle: customSummary.isEmpty
+                          ? context.tr(
+                              '默认使用官方 API 与图床，可填写自建 HTTPS 反代或镜像',
+                              'Uses official API and image host. Tap to set HTTPS mirrors.',
+                            )
+                          : customSummary.join(' · '),
+                      trailing: Icon(
+                        _showEndpoints
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                      ),
+                      onTap: () =>
+                          setState(() => _showEndpoints = !_showEndpoints),
+                    ),
+                    if (_showEndpoints)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              context.tr(
+                                '仅填写你自建或完全信任的 HTTPS 反代/镜像，留空恢复官方地址。自定义端点不走 ECH，个人令牌只会发往 API 端点。',
+                                'Only enter HTTPS mirrors you run or trust. Leave blank for official hosts. Custom endpoints bypass ECH; your token is sent only to the API endpoint.',
+                              ),
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 12),
+                            _endpointField(
+                              controller: _bgmApi,
+                              label: context.tr(
+                                'Bangumi API (api.bgm.tv)',
+                                'Bangumi API (api.bgm.tv)',
+                              ),
+                              hint: 'https://bgm-api.example.com',
+                              invalid: invalidApi,
+                              ready: ready,
+                            ),
+                            const SizedBox(height: 12),
+                            _endpointField(
+                              controller: _bgmNext,
+                              label: context.tr(
+                                '推荐与社区接口 (next.bgm.tv)',
+                                'Public web API (next.bgm.tv)',
+                              ),
+                              hint: 'https://bgm-next.example.com',
+                              invalid: invalidNext,
+                              ready: ready,
+                            ),
+                            const SizedBox(height: 12),
+                            _endpointField(
+                              controller: _bgmImage,
+                              label: context.tr(
+                                'Bangumi 图床 (lain.bgm.tv)',
+                                'Bangumi image host (lain.bgm.tv)',
+                              ),
+                              hint: 'https://bgm-img.example.com',
+                              invalid: invalidImage,
+                              ready: ready,
+                            ),
+                            if (_bgmApi.text.trim().isNotEmpty ||
+                                _bgmNext.text.trim().isNotEmpty ||
+                                _bgmImage.text.trim().isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: ready
+                                      ? () {
+                                          _bgmApi.clear();
+                                          _bgmNext.clear();
+                                          _bgmImage.clear();
+                                          _edit();
+                                        }
+                                      : null,
+                                  child: Text(
+                                    context.tr('恢复官方默认', 'Reset to official'),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 18),
                 PrismSectionHeader(

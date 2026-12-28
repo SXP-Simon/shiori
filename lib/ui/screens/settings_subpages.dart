@@ -181,7 +181,7 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
             backgroundColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
-            title: Text(context.tr('规则源管理', 'Source rules')),
+            title: Text(context.tr('英配动漫源', 'English anime sources')),
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 12),

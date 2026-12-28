@@ -211,4 +211,55 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('custom image host rewrites Bangumi cover requests', (
+    tester,
+  ) async {
+    final calls = <Uri>[];
+    final transport = BangumiTransport(
+      mode: BangumiConnection.auto,
+      endpoints: const BangumiEndpoints(
+        image: 'https://img-mirror.example.com/bgm',
+      ),
+      proxyFor: (_) => 'DIRECT',
+      direct: MockClient((r) async {
+        calls.add(r.url);
+        return MockClient.pngResponse();
+      }),
+    );
+    addTearDown(transport.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NouveauNetworkImageScope(
+          resolve: transport.imageResolver,
+          child: const Center(
+            child: SizedBox(
+              width: 80,
+              height: 120,
+              child: NouveauNetworkImage(
+                url: 'https://lain.bgm.tv/pic/cover/l/0f/50/262897.jpg',
+                decodeToDisplaySize: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 8)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      final image = tester
+          .widgetList<RawImage>(find.byType(RawImage))
+          .firstOrNull;
+      if (image?.image != null) break;
+    }
+    expect(
+      calls.single.toString(),
+      'https://img-mirror.example.com/bgm/pic/cover/l/0f/50/262897.jpg',
+    );
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
 }

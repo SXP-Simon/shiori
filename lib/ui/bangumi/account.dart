@@ -275,10 +275,15 @@ class _AccountState extends State<_AccountSheet> {
         ),
         const SizedBox(height: 10),
         Text(
-          context.tr(
-            '令牌由系统保护，只发往 api.bgm.tv。不同账号的收藏相互独立，本机记录需手动导入。',
-            'Your device protects the token. It only goes to api.bgm.tv. Accounts stay separate. Import local titles manually.',
-          ),
+          session.client.apiHost == 'api.bgm.tv'
+              ? context.tr(
+                  '令牌由系统保护，只发往 api.bgm.tv。不同账号的收藏相互独立，本机记录需手动导入。',
+                  'Your device protects the token. It only goes to api.bgm.tv. Accounts stay separate. Import local titles manually.',
+                )
+              : context.tr(
+                  '令牌由系统保护，当前将发往自定义 API 端点 ${session.client.apiHost}，请确认其可信。',
+                  'Your device protects the token. It is sent to your custom API endpoint ${session.client.apiHost}—make sure you trust it.',
+                ),
           style: text.bodySmall?.copyWith(
             color: context.nouveau.scheme.onSurfaceVariant,
           ),

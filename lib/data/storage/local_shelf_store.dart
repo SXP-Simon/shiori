@@ -128,6 +128,15 @@ class LocalShelfStore {
         _read<List>(_kNetwork)?.whereType<String>().toList() ??
         const <String>[];
     final settings = values.skip(1);
+    String readEndpoint(String prefix, String defaultHost) {
+      final entry = settings
+          .where((s) => s.startsWith(prefix))
+          .firstOrNull
+          ?.substring(prefix.length);
+      if (entry == null) return '';
+      return BangumiEndpoints.parse(entry, defaultHost: defaultHost) ?? '';
+    }
+
     network.configure(
       values.firstOrNull ?? '',
       {
@@ -138,6 +147,11 @@ class LocalShelfStore {
         (mode) => settings.contains('bangumi:${mode.name}'),
         orElse: () => BangumiConnection.auto,
       ),
+      bangumiEndpoints: BangumiEndpoints(
+        api: readEndpoint('bgm-api:', 'api.bgm.tv'),
+        next: readEndpoint('bgm-next:', 'next.bgm.tv'),
+        image: readEndpoint('bgm-image:', 'lain.bgm.tv'),
+      ),
     );
   }
 
@@ -145,13 +159,18 @@ class LocalShelfStore {
     String address,
     Set<NetworkService> services, {
     BangumiConnection bangumiConnection = BangumiConnection.auto,
+    BangumiEndpoints bangumiEndpoints = const BangumiEndpoints(),
   }) async {
+    final normalized = bangumiEndpoints.normalized();
     if (!await _store.setStringList(_kNetwork, [
       address,
       for (final service in services) service.name,
       // Older builds ignore unknown service names. Keep this single write
       // atomic even when no proxy address is configured.
       'bangumi:${bangumiConnection.name}',
+      if (normalized.api.isNotEmpty) 'bgm-api:${normalized.api}',
+      if (normalized.next.isNotEmpty) 'bgm-next:${normalized.next}',
+      if (normalized.image.isNotEmpty) 'bgm-image:${normalized.image}',
     ])) {
       throw LocalizedStateError(
         '无法保存连接设置',

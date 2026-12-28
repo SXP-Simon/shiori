@@ -518,4 +518,79 @@ void main() {
       expect(result.bytes, stall ? [2] : [3, 4, 5]);
     }
   });
+
+  test('custom Bangumi endpoints validate, rewrite, and bypass ECH', () async {
+    expect(BangumiEndpoints.parse(''), '');
+    expect(
+      BangumiEndpoints.parse('https://api.bgm.tv/', defaultHost: 'api.bgm.tv'),
+      '',
+    );
+    expect(
+      BangumiEndpoints.parse('bgm-api.example.com/'),
+      'https://bgm-api.example.com',
+    );
+    expect(
+      BangumiEndpoints.parse('https://mirror.example.com/bgm-api/'),
+      'https://mirror.example.com/bgm-api',
+    );
+    for (final bad in [
+      'http://bgm-api.example.com',
+      'https://127.0.0.1/bgm',
+      'https://localhost/bgm',
+      'https://user:pass@bgm-api.example.com',
+      'https://bgm-api.example.com:8443',
+      'https://bgm-api.example.com?token=1',
+      'https://bgm-api.example.com#frag',
+      'https://bgm-api.example.com/../secret',
+    ]) {
+      expect(BangumiEndpoints.parse(bad), isNull, reason: bad);
+    }
+
+    final customDirect = _Client(_ok);
+    final customEch = _Client(_secure);
+    final endpoints = BangumiEndpoints.tryParse(
+      api: 'https://mirror.example.com/bgm-api/',
+      image: 'bgm-img.example.com',
+    )!;
+    final transport = BangumiTransport(
+      mode: BangumiConnection.ech,
+      endpoints: endpoints,
+      proxyFor: (_) => 'DIRECT',
+      direct: customDirect,
+      encrypted: customEch,
+    );
+    addTearDown(transport.close);
+
+    // Custom API endpoint rewrites path/query and stays on standard HTTPS.
+    final apiRes = await transport.request(
+      Uri.parse('https://api.bgm.tv/v0/users/a%20b?limit=5'),
+      headers: const {'Authorization': 'Bearer fixture'},
+    );
+    expect(apiRes.route, isNull);
+    expect(
+      customDirect.requests.single.url.toString(),
+      'https://mirror.example.com/bgm-api/v0/users/a%20b?limit=5',
+    );
+    expect(
+      customDirect.requests.single.headers['authorization'],
+      'Bearer fixture',
+    );
+
+    // Custom image host rewrites lain.bgm.tv and still rejects Authorization.
+    await expectLater(
+      transport.request(_cover, headers: const {'Authorization': 'Bearer x'}),
+      throwsStateError,
+    );
+    final imgRes = await transport.request(_cover);
+    expect(imgRes.route, isNull);
+    expect(
+      customDirect.requests.last.url.toString(),
+      'https://bgm-img.example.com/pic/cover/l/a/1.jpg',
+    );
+
+    // Unconfigured next.bgm.tv still follows the BangumiConnection.ech policy.
+    final webRes = await transport.request(_web);
+    expect(webRes.route, BangumiConnection.ech);
+    expect(customEch.requests.single.url, _web);
+  });
 }

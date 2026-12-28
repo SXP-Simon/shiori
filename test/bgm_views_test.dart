@@ -1050,6 +1050,53 @@ void main() {
     },
   );
 
+  testWidgets('Custom Bangumi API and image endpoints validate and persist', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t, size: const Size(495, 1900));
+    final app = f.app;
+    f.api.calls.clear();
+    await t.pumpWidget(f.host(ConnectionSettings(controller: app)));
+    await _frames(t);
+
+    await _tap(t, find.text('Custom Bangumi endpoints'));
+    final apiField = find.widgetWithText(TextField, 'Bangumi API (api.bgm.tv)');
+    final imgField = find.widgetWithText(
+      TextField,
+      'Bangumi image host (lain.bgm.tv)',
+    );
+    await t.enterText(apiField, 'http://insecure.example.com');
+    await _frames(t);
+    expect(find.textContaining('public HTTPS URL'), findsOneWidget);
+    expect(find.text('Test without saving'), findsNothing);
+
+    await t.enterText(apiField, 'https://bgm-api.example.com/v');
+    await t.enterText(imgField, 'bgm-img.example.com');
+    await _frames(t);
+    expect(
+      find.widgetWithText(PrismListRow, 'Bangumi API · bgm-api.example.com'),
+      findsOneWidget,
+    );
+    final coverRow = find.widgetWithText(
+      PrismListRow,
+      'Covers · bgm-img.example.com',
+    );
+    expect(coverRow, findsOneWidget);
+    expect(t.widget<PrismListRow>(coverRow).subtitle, 'Custom');
+    expect(app.network.bangumiEndpoints.isEmpty, isTrue);
+
+    await _tap(t, find.text('Save'));
+    expect(app.network.bangumiEndpoints.api, 'https://bgm-api.example.com/v');
+    expect(app.network.bangumiEndpoints.image, 'https://bgm-img.example.com');
+    expect(f.api.calls, ['calendar', 'trending']);
+
+    await _tap(t, find.text('Reset to official'));
+    await _tap(t, find.text('Save'));
+    expect(app.network.bangumiEndpoints.isEmpty, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'A route change retries a pending Home after saving, without blocking it',
     (t) async {

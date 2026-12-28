@@ -402,6 +402,7 @@ class AppController extends ChangeNotifier {
     String address,
     Set<NetworkService> services, {
     BangumiConnection? bangumiConnection,
+    BangumiEndpoints? bangumiEndpoints,
   }) async {
     final parsed = WatchNetwork.parse(address);
     if (parsed == null) {
@@ -410,14 +411,33 @@ class AppController extends ChangeNotifier {
         'Check the proxy host and port.',
       );
     }
+    final endpoints = bangumiEndpoints == null
+        ? network.bangumiEndpoints
+        : BangumiEndpoints.tryParse(
+            api: bangumiEndpoints.api,
+            next: bangumiEndpoints.next,
+            image: bangumiEndpoints.image,
+          );
+    if (endpoints == null) {
+      throw LocalizedArgumentError(
+        '请检查自定义 Bangumi 端点地址',
+        'Check your custom Bangumi endpoint URLs.',
+      );
+    }
     final mode = bangumiConnection ?? network.bangumiConnection;
     final selected = Set<NetworkService>.unmodifiable(services);
-    await store.saveNetwork(parsed, selected, bangumiConnection: mode);
+    await store.saveNetwork(
+      parsed,
+      selected,
+      bangumiConnection: mode,
+      bangumiEndpoints: endpoints,
+    );
     if (_disposed) return;
     final changed = network.configure(
       parsed,
       selected,
       bangumiConnection: mode,
+      bangumiEndpoints: endpoints,
     );
     notifyListeners();
     if (changed && isMainland) {
