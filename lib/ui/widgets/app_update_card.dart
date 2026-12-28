@@ -120,34 +120,40 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  context.tr(
-                                    '更新日志 · ${release!.tagName}',
-                                    'Release notes · ${release.tagName}',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              Text(
+                                context.tr(
+                                  '更新日志 · ${release!.tagName}',
+                                  'Release notes · ${release.tagName}',
+                                ),
+                                style: textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              if (fullNotes.isNotEmpty &&
-                                  highlights.isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                NouveauSectionLinkPill(
-                                  label: _showFullNotes
-                                      ? context.tr('收起详情', 'Show less')
-                                      : context.tr('完整日志', 'Full notes'),
-                                  onTap: () => setState(
+                              if (fullNotes.isNotEmpty && highlights.isNotEmpty)
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: palette.accentInk,
+                                    backgroundColor: palette.accentFill,
+                                    side: BorderSide(
+                                      color: palette.accentStroke,
+                                    ),
+                                  ),
+                                  onPressed: () => setState(
                                     () => _showFullNotes = !_showFullNotes,
                                   ),
+                                  child: Text(
+                                    _showFullNotes
+                                        ? context.tr('收起详情', 'Show less')
+                                        : context.tr('完整日志', 'Full notes'),
+                                    textAlign: TextAlign.center,
+                                  ),
                                 ),
-                              ],
                             ],
                           ),
                           const SizedBox(height: 8),
