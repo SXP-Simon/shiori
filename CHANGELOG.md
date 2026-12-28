@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.8-pre.1
+
+- Add custom Bangumi API/image endpoints and automatic KazumiRules mirror failover.
+- Add inline Bangumi/AniList episode comments, first-launch mode prompt, and keyboard fix.
+- Separate watch history by viewing mode and record watch timestamps, source, and duration.
+- Upgrade schedules to ±7 days and seasonal ranges, add Bangumi search presets and ecosystem icons.
+- Expand offline catalog to 94% English coverage for CJK English-mode search and schedule fallback.
+- Cache comments and schedules, refine mobile layouts, and automate bi-weekly catalog updates.
+
 ## v0.0.7
 
 - Support Fake-IP VPN tunnels for playback sources and streams after verifying public DNS over HTTPS.
