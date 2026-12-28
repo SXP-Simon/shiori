@@ -56,6 +56,77 @@ class BgmInfo extends StatelessWidget {
   }
 }
 
+String bgmCreditsLabel(BuildContext context, bool characters) => characters
+    ? context.tr('角色与配音', 'Characters & voices')
+    : context.tr('制作人员', 'Staff');
+
+class BgmCreditsPage extends StatelessWidget {
+  const BgmCreditsPage({
+    super.key,
+    required this.controller,
+    required this.subjectId,
+    required this.characters,
+    this.initial,
+  });
+
+  final AppController controller;
+  final int subjectId;
+  final bool characters;
+  final List<BangumiPerson>? initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = bgmCreditsLabel(context, characters);
+    final section = characters ? 'characters' : 'persons';
+    Widget frame(Widget child, {String? name}) => BgmScaffold(
+      title: name == null ? label : '$label · $name',
+      url: 'https://bgm.tv/subject/$subjectId/$section',
+      child: child,
+    );
+    Widget roster(List<BangumiPerson> items) => items.isEmpty
+        ? ListView(
+            children: [
+              NouveauCrestEmptyState(
+                title: characters
+                    ? context.tr('暂无角色', 'No characters')
+                    : context.tr('暂无制作人员', 'No staff credits'),
+              ),
+            ],
+          )
+        : BgmCreditsList(
+            controller: controller,
+            characters: characters,
+            items: items,
+          );
+    if (initial case final items?) return frame(roster(items));
+
+    // A shared section link skips the detail page. Check the public subject
+    // first, without loading episodes or touching the viewer's collection.
+    final client = controller.bangumi.client;
+    return BgmRead<BangumiSubject>(
+      identity: (client, subjectId),
+      load: () => client.subject(subjectId),
+      placeholder: frame(const NouveauParagraphSkeleton()),
+      onError: (error, retry) => frame(
+        ListView(
+          padding: bgmPadding(context),
+          children: [BgmMessage(bgmError(context, error), retry: retry)],
+        ),
+      ),
+      builder: (subject) => frame(
+        BgmRead<List<BangumiPerson>>(
+          identity: (client, subjectId, characters),
+          load: () => characters
+              ? client.characters(subjectId)
+              : client.persons(subjectId),
+          builder: roster,
+        ),
+        name: bgmTitle(controller, subject),
+      ),
+    );
+  }
+}
+
 /// The full credits are already loaded for the subject preview. Filter those
 /// rows locally, retaining the role and ID of each appearance.
 class BgmCreditsList extends StatefulWidget {
@@ -542,7 +613,9 @@ class _SliverReadState<T> extends State<_SliverRead<T>> {
           child: snapshot.hasError
               ? BgmMessage(
                   bgmError(context, snapshot.error),
-                  retry: () => setState(() => future = widget.load()),
+                  retry: () => setState(() {
+                    future = widget.load();
+                  }),
                 )
               : snapshot.hasData
               ? BgmMessage(context.tr('暂无关联', 'No related entries.'))

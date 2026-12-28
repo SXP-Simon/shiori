@@ -71,6 +71,12 @@ Widget bangumiPage(AppController app, BangumiLink link) => switch (link.page) {
     isReview: link.page == 'blog',
     highlightPostId: link.postId,
   ),
+  'subject' when link.section == 'characters' || link.section == 'persons' =>
+    BgmCreditsPage(
+      controller: app,
+      subjectId: link.id,
+      characters: link.section == 'characters',
+    ),
   'subject' => AnimeDetailScreen(
     controller: app,
     infoUrl: 'https://bgm.tv/subject/${link.id}',
