@@ -642,6 +642,24 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   onTap: () => openConnections(context, controller),
                   trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 ),
+                PrismListRow(
+                  keepTrailingInline: true,
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.content_paste_go_rounded,
+                  ),
+                  title: context.tr('剪贴板链接直达', 'Clipboard quick jump'),
+                  subtitle: context.tr(
+                    '打开时自动识别 Bangumi / AniList 链接并跳转',
+                    'Detect copied Bangumi or AniList links on open',
+                  ),
+                  onTap: () => controller.setClipboardLinkDetect(
+                    !controller.clipboardLinkDetect,
+                  ),
+                  trailing: Switch(
+                    value: controller.clipboardLinkDetect,
+                    onChanged: controller.setClipboardLinkDetect,
+                  ),
+                ),
                 ListenableBuilder(
                   listenable: controller.updates,
                   builder: (context, _) {

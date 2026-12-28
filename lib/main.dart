@@ -10,6 +10,7 @@ import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/bangumi_licenses.dart';
+import 'package:shiori/services/clipboard_link_service.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/ui/bangumi/network_image.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart'
@@ -17,6 +18,7 @@ import 'package:shiori/ui/bangumi/watch_settings.dart'
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
+import 'package:shiori/ui/widgets/clipboard_link_sheet.dart';
 import 'package:shiori/ui/widgets/startup_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -65,6 +67,39 @@ Future<void> _configureSystemBars() async {
 
 enum _StartupPhase { loading, failed, ready }
 
+class _TopRouteTracker extends NavigatorObserver {
+  final List<Route<dynamic>> _stack = <Route<dynamic>>[];
+
+  String? get topName => _stack.isEmpty ? null : _stack.last.settings.name;
+  bool get hasPopupOnTop => _stack.isNotEmpty && _stack.last is PopupRoute;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.add(route);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final idx = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (idx != -1 && newRoute != null) {
+      _stack[idx] = newRoute;
+    } else {
+      if (oldRoute != null) _stack.remove(oldRoute);
+      if (newRoute != null) _stack.add(newRoute);
+    }
+  }
+}
+
 class ShioriApp extends StatefulWidget {
   const ShioriApp({
     super.key,
@@ -72,6 +107,9 @@ class ShioriApp extends StatefulWidget {
     this.initialLink,
     this.initialize = false,
     this.promptModeOnFirstLaunch = true,
+    this.clipboardHasStrings,
+    this.clipboardReadText,
+    this.clipboardCheckDelay = const Duration(milliseconds: 200),
   });
 
   /// Hosts that provide an already prepared controller can skip startup.
@@ -79,6 +117,9 @@ class ShioriApp extends StatefulWidget {
   final bool promptModeOnFirstLaunch;
   final String? initialLink;
   final AppController controller;
+  final Future<bool> Function()? clipboardHasStrings;
+  final Future<String?> Function()? clipboardReadText;
+  final Duration clipboardCheckDelay;
 
   @override
   State<ShioriApp> createState() => _ShioriAppState();
@@ -86,7 +127,12 @@ class ShioriApp extends StatefulWidget {
 
 class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final _routeTracker = _TopRouteTracker();
   final _phase = ValueNotifier(_StartupPhase.loading);
+  late final ClipboardLinkDetector _clipboardDetector;
+  Timer? _clipboardTimer;
+  bool _clipboardSheetOpen = false;
   BotanicalPalette? _palette;
   ThemeMode? _themeMode;
   AppLanguage? _appLanguage;
@@ -101,6 +147,13 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _clipboardDetector = ClipboardLinkDetector(
+      hasStrings: widget.clipboardHasStrings,
+      readText: widget.clipboardReadText,
+    );
+    if (widget.initialLink != null) {
+      _clipboardDetector.markHandled(widget.initialLink!);
+    }
     _home = _page((_) => RootShell(controller: widget.controller));
     _syncAppearanceFields();
     widget.controller.addListener(_onControllerChanged);
@@ -109,6 +162,11 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
         if (!mounted) return;
         if (Platform.isMacOS) unawaited(_acceptDesktopLinks());
         unawaited(_start());
+      });
+    } else if (widget.initialLink == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _scheduleClipboardCheck();
       });
     }
   }
@@ -195,8 +253,130 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
         if (!mounted || !controller.needsViewingModeSelection) return;
         final navContext = _navigator.currentContext;
         if (navContext == null) return;
-        unawaited(showFirstLaunchModeDialog(navContext, controller));
+        unawaited(
+          showFirstLaunchModeDialog(navContext, controller).whenComplete(() {
+            if (mounted) _scheduleClipboardCheck();
+          }),
+        );
       });
+    } else if (widget.initialLink == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleClipboardCheck();
+      });
+    }
+  }
+
+  bool get _readyForClipboard =>
+      mounted &&
+      widget.controller.clipboardLinkDetect &&
+      (!widget.initialize || _phase.value == _StartupPhase.ready) &&
+      !_clipboardSheetOpen;
+
+  void _scheduleClipboardCheck() {
+    if (!_readyForClipboard) return;
+    _clipboardTimer?.cancel();
+    final delay = widget.clipboardCheckDelay;
+    if (delay <= Duration.zero) {
+      unawaited(_runClipboardCheck());
+    } else {
+      // Wait briefly so Android 10+ Activity regains window focus before
+      // reading the clipboard on app resume.
+      _clipboardTimer = Timer(delay, () => unawaited(_runClipboardCheck()));
+    }
+  }
+
+  Future<void> _runClipboardCheck() async {
+    if (!_readyForClipboard || _routeTracker.hasPopupOnTop) return;
+    final links = await _clipboardDetector.checkClipboard();
+    if (links.isEmpty || !_readyForClipboard || _routeTracker.hasPopupOnTop) {
+      return;
+    }
+    if (links.length == 1) {
+      await _openClipboardLink(links.first);
+      return;
+    }
+    final navContext = _navigator.currentContext;
+    if (navContext == null || !navContext.mounted) return;
+    _clipboardSheetOpen = true;
+    try {
+      await showClipboardLinksSheet(
+        navContext,
+        controller: widget.controller,
+        links: links,
+        onSelect: (picked) => unawaited(_openClipboardLink(picked)),
+      );
+    } finally {
+      _clipboardSheetOpen = false;
+    }
+  }
+
+  Future<void> _openClipboardLink(ResolvedClipboardLink link) async {
+    if (!mounted) return;
+    final nav = _navigator.currentState;
+    if (nav == null) return;
+    if (_routeTracker.topName == link.canonicalRoute) return;
+
+    final controller = widget.controller;
+    final page = link.isBangumi
+        ? bangumiPage(controller, link.bangumi!)
+        : aniListLinkPage(controller, link.anilist!);
+    unawaited(
+      nav.push<void>(
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: link.canonicalRoute),
+          builder: _page((_) => page),
+        ),
+      ),
+    );
+
+    final hostContext = _navigator.currentContext;
+    if (hostContext == null || !hostContext.mounted) return;
+    final preferChinese = hostContext.isChinese;
+    final offlineTitle = await link
+        .resolveOfflineTitle(
+          controller.catalog.index,
+          preferChinese: preferChinese,
+        )
+        .catchError((_) => null);
+    if (!mounted) return;
+    final messenger = _messenger.currentState;
+    final feedbackContext = _navigator.currentContext;
+    if (messenger == null ||
+        feedbackContext == null ||
+        !feedbackContext.mounted) {
+      return;
+    }
+    final summary =
+        offlineTitle ??
+        '${link.kindLabel(feedbackContext)} ${link.fallbackTargetLabel(feedbackContext)}';
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            feedbackContext.tr(
+              '已从剪贴板直达 · $summary',
+              'Opened from clipboard · $summary',
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(milliseconds: 2200),
+        ),
+      );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _scheduleClipboardCheck();
+    } else {
+      _clipboardTimer?.cancel();
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden) {
+        _clipboardDetector.onBackgrounded();
+      }
     }
   }
 
@@ -208,10 +388,11 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     RouteInformation routeInformation,
   ) async {
     final uri = routeInformation.uri;
+    final raw = uri.toString();
+    if (raw.isNotEmpty) _clipboardDetector.markHandled(raw);
     // /character/:id and /user/:id are valid on both sites. Preserve the
     // original authority until the route has been assigned to its tracker.
     if (isBangumiOrigin(uri)) {
-      final raw = uri.toString();
       if (BangumiLink.parse(raw) != null) {
         void open() {
           if (mounted) _navigator.currentState?.pushNamed<void>(raw);
@@ -232,6 +413,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _clipboardTimer?.cancel();
     widget.controller.removeListener(_onControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _phase.dispose();
@@ -275,6 +457,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     if (_phase.value == _StartupPhase.ready) _restored = true;
     return MaterialApp(
       navigatorKey: _navigator,
+      scaffoldMessengerKey: _messenger,
+      navigatorObservers: [_routeTracker],
       title: 'Shiori',
       locale: controller.appLanguage.locale,
       supportedLocales: AppLanguage.supportedLocales,
@@ -308,7 +492,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           ),
           if (bgm != null)
             MaterialPageRoute<void>(
-              settings: RouteSettings(name: name),
+              settings: RouteSettings(name: bgm.siteUrl),
               builder: _page((_) => bangumiPage(controller, bgm)),
             )
           else if (link != null)
