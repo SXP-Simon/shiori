@@ -244,34 +244,6 @@ class _ChaptersState extends State<_Chapters> {
             : MangaDexLanguage.english);
   }
 
-  String _label(MangaDexLanguage language) => switch (language) {
-    MangaDexLanguage.chinese => context.tr('简繁合看', 'Chinese (both)'),
-    MangaDexLanguage.simplified => context.tr('简中', 'Simplified Chinese'),
-    MangaDexLanguage.traditional => context.tr('繁中', 'Traditional Chinese'),
-    MangaDexLanguage.english => context.tr('英文', 'English'),
-    MangaDexLanguage.japanese => context.tr('日文', 'Japanese'),
-  };
-
-  Widget _chapter(MangaDexChapter item) {
-    final title = [
-      if (item.volume.isNotEmpty)
-        context.tr('第 ${item.volume} 卷', 'Vol. ${item.volume}'),
-      if (item.number.isNotEmpty)
-        context.tr('第 ${item.number} 话', 'Ch. ${item.number}'),
-      if (item.title.isNotEmpty) item.title,
-    ].join(' · ');
-    return _ResultRow(
-      title: title.isEmpty ? context.tr('未命名章节', 'Untitled chapter') : title,
-      subtitle: [
-        if (_language == MangaDexLanguage.chinese) _label(item.language),
-        item.mangaPlus ? 'MANGA Plus' : 'MangaDex',
-        if (item.groups.isNotEmpty) item.groups,
-      ].join(' · '),
-      trailing: Icons.open_in_new_rounded,
-      onTap: () => ShioriShare.openWithFeedback(context, item.url),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final language = _language ??= _preferredLanguage();
@@ -290,7 +262,22 @@ class _ChaptersState extends State<_Chapters> {
           title: context.tr('章节', 'Chapters'),
           icon: Icons.format_list_bulleted_rounded,
           trailing: Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
+              NouveauTheaterRoutePill(
+                icon: Icons.search_rounded,
+                label: context.tr('按话查找', 'Find chapter'),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => _ChapterLookup(
+                      title: title,
+                      language: language,
+                      createClient: widget.createClient,
+                    ),
+                  ),
+                ),
+              ),
               NouveauTheaterRoutePill(
                 icon: Icons.swap_vert_rounded,
                 label: _descending
@@ -302,36 +289,24 @@ class _ChaptersState extends State<_Chapters> {
           ),
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final value in MangaDexLanguage.values)
-              Semantics(
-                selected: value == language,
-                child: NouveauTheaterRoutePill(
-                  label: _label(value),
-                  highlighted: value == language,
-                  onTap: () => setState(() => _language = value),
-                ),
-              ),
-          ],
+        _languages(
+          context,
+          language,
+          (value) => setState(() => _language = value),
         ),
         const SizedBox(height: 12),
-        Text(
-          context.tr(
-            '目录来自 MangaDex。点选章节在原站阅读，进度需手动记录。',
-            'Chapters from MangaDex open on the listed site. Update your progress manually.',
-          ),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+        _sourceNote(context),
       ],
       results: _Results<MangaDexChapter>(
         key: ValueKey((title.id, language, _descending)),
         createClient: widget.createClient,
         load: (client, offset) => _load(client, language, _descending, offset),
         id: (item) => item.id,
-        row: _chapter,
+        row: (item) => _chapter(
+          context,
+          item,
+          showLanguage: language == MangaDexLanguage.chinese,
+        ),
         empty: context.tr(
           '该语言暂无可用章节。试试其他语言或查看原站。',
           'No available chapters in this language. Try another language or check MangaDex.',
@@ -339,6 +314,181 @@ class _ChaptersState extends State<_Chapters> {
       ),
     );
   }
+}
+
+// Keep the full directory mounted so returning restores all loaded pages.
+class _ChapterLookup extends StatefulWidget {
+  const _ChapterLookup({
+    required this.title,
+    required this.language,
+    required this.createClient,
+  });
+  final MangaDexTitle title;
+  final MangaDexLanguage language;
+  final MangaDexClient Function() createClient;
+
+  @override
+  State<_ChapterLookup> createState() => _ChapterLookupState();
+}
+
+class _ChapterLookupState extends State<_ChapterLookup> {
+  final _text = TextEditingController();
+  late MangaDexLanguage _language = widget.language;
+  String? _number;
+  int _search = 0;
+  bool _invalid = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _edit(String _) {
+    if (_number == null && !_invalid) return;
+    setState(() {
+      _number = null;
+      _invalid = false;
+    });
+  }
+
+  void _submit() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _search++;
+      _number = MangaDexChapter.parseNumber(_text.text);
+      _invalid = _number == null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final number = _number;
+    final language = _language;
+    return _Page(
+      title: _name(context, widget.title),
+      header: [
+        PrismSectionHeader(
+          title: context.tr('按话查找', 'Find chapter'),
+          icon: Icons.tag_rounded,
+        ),
+        const SizedBox(height: 12),
+        NouveauSearchBar(
+          controller: _text,
+          hintText: context.tr('话数，如 76.2', 'Chapter, e.g. 76.2'),
+          onChanged: _edit,
+          onSubmitted: (_) => _submit(),
+          leadingAction: const SizedBox(width: 4),
+          trailingAction: IconButton.filled(
+            tooltip: context.tr('搜索', 'Search'),
+            icon: const Icon(Icons.search_rounded),
+            onPressed: _submit,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _languages(
+          context,
+          language,
+          (value) => setState(() => _language = value),
+        ),
+        const SizedBox(height: 12),
+        if (number == null)
+          NouveauNoticeBanner(
+            icon: _invalid ? Icons.edit_outlined : Icons.info_outline_rounded,
+            message: _invalid
+                ? context.tr(
+                    '请输入不超过 8 个字符的话数，如 0、76.2 或 12a。',
+                    'Enter a chapter number of up to 8 characters, such as 0, 76.2 or 12a.',
+                  )
+                : context.tr(
+                    '在 MangaDex 上按话数查找当前版本。可用的译本会分别列出。',
+                    'Look up a chapter in this edition on MangaDex. Each available translation is listed separately.',
+                  ),
+          )
+        else
+          _sourceNote(context),
+      ],
+      results: number == null
+          ? null
+          : _Results<MangaDexChapter>(
+              key: ValueKey((_search, language)),
+              createClient: widget.createClient,
+              load: (client, offset) => client.chapters(
+                widget.title.id,
+                language: language,
+                chapter: number,
+                offset: offset,
+              ),
+              id: (item) => item.id,
+              row: (item) => _chapter(context, item, showLanguage: true),
+              empty: context.tr(
+                '没有找到这一话。试试其他语言或返回查看目录。',
+                'Chapter not found. Try another language or go back to the directory.',
+              ),
+            ),
+    );
+  }
+}
+
+Widget _languages(
+  BuildContext context,
+  MangaDexLanguage language,
+  ValueChanged<MangaDexLanguage> change,
+) => Wrap(
+  spacing: 8,
+  runSpacing: 8,
+  children: [
+    for (final value in MangaDexLanguage.values)
+      Semantics(
+        selected: value == language,
+        child: NouveauTheaterRoutePill(
+          label: _label(context, value),
+          highlighted: value == language,
+          onTap: () => change(value),
+        ),
+      ),
+  ],
+);
+
+Widget _sourceNote(BuildContext context) => Text(
+  context.tr(
+    '目录来自 MangaDex。点选章节在原站阅读，进度需手动记录。',
+    'Chapters from MangaDex open on the listed site. Update your progress manually.',
+  ),
+  style: Theme.of(context).textTheme.bodySmall,
+);
+
+String _label(BuildContext context, MangaDexLanguage language) =>
+    switch (language) {
+      MangaDexLanguage.chinese => context.tr('简繁合看', 'Chinese (both)'),
+      MangaDexLanguage.simplified => context.tr('简中', 'Simplified Chinese'),
+      MangaDexLanguage.traditional => context.tr('繁中', 'Traditional Chinese'),
+      MangaDexLanguage.english => context.tr('英文', 'English'),
+      MangaDexLanguage.japanese => context.tr('日文', 'Japanese'),
+    };
+
+Widget _chapter(
+  BuildContext context,
+  MangaDexChapter item, {
+  required bool showLanguage,
+}) {
+  final title = [
+    if (item.volume.isNotEmpty)
+      context.tr('第 ${item.volume} 卷', 'Vol. ${item.volume}'),
+    if (item.number.isNotEmpty)
+      context.tr('第 ${item.number} 话', 'Ch. ${item.number}'),
+    if (item.title.isNotEmpty) item.title,
+  ].join(' · ');
+  return _ResultRow(
+    title: title.isEmpty ? context.tr('未命名章节', 'Untitled chapter') : title,
+    subtitle: [
+      if (showLanguage) _label(context, item.language),
+      item.mangaPlus ? 'MANGA Plus' : 'MangaDex',
+      if (item.groups.isNotEmpty) item.groups,
+    ].join(' · '),
+    trailing: Icons.open_in_new_rounded,
+    onTap: () => ShioriShare.openWithFeedback(context, item.url),
+  );
 }
 
 // Edition names often share a long prefix. Keep the suffix and the

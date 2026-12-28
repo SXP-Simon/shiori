@@ -303,6 +303,98 @@ void main() {
     },
   );
 
+  test(
+    'chapter lookup stays within one edition, language and exact label',
+    () async {
+      final requests = <Uri>[];
+      final client = _client((request) async {
+        requests.add(request.url);
+        return _page(
+          [
+            _chapter(),
+            {
+              ..._chapter(attrs: {'translatedLanguage': 'zh'}),
+              'id': _id,
+            },
+            _chapter(manga: _chapterId),
+            for (final number in ['3', '3.50', '3.5b', null])
+              _chapter(attrs: {'chapter': number}),
+            _chapter(attrs: {'translatedLanguage': 'ja'}),
+            _chapter(attrs: {'externalUrl': 'https://example.org'}),
+            _chapter(attrs: {'isUnavailable': true}),
+          ],
+          limit: 50,
+          offset: 50,
+          total: 103,
+        );
+      });
+      final page = await client.chapters(
+        _id,
+        language: MangaDexLanguage.chinese,
+        chapter: ' 3.5 ',
+        offset: 50,
+      );
+      final uri = requests.single;
+      expect(uri.path, '/chapter');
+      expect(uri.queryParametersAll, {
+        'manga': [_id],
+        'chapter': ['3.5'],
+        'translatedLanguage[]': ['zh', 'zh-hk'],
+        'contentRating[]': ['safe'],
+        'includes[]': ['scanlation_group'],
+        'order[volume]': ['asc'],
+        'order[chapter]': ['asc'],
+        'limit': ['50'],
+        'offset': ['50'],
+      });
+      expect(page.items.map((item) => item.id), [_chapterId, _id]);
+      expect(page.nextOffset, 100);
+    },
+  );
+
+  test(
+    'lookup accepts chapter zero and suffixes without sending arbitrary input',
+    () async {
+      final numbers = <String?>[];
+      final client = _client((request) async {
+        numbers.add(request.url.queryParameters['chapter']);
+        return _page([], limit: 50);
+      });
+      for (final number in [
+        '',
+        '01',
+        '-1',
+        '12 .5',
+        '1.',
+        '1.2.3',
+        '12abc',
+        '1&foo=1',
+        '1/2',
+        '123456789',
+        'https://bgm.tv',
+        'access_token=foo',
+      ]) {
+        await expectLater(
+          client.chapters(
+            _id,
+            language: MangaDexLanguage.english,
+            chapter: number,
+          ),
+          _fails(MangaDexIssue.query),
+        );
+      }
+      expect(numbers, isEmpty);
+      for (final number in ['0', '12A', '1.20', '12345.6z']) {
+        await client.chapters(
+          _id,
+          language: MangaDexLanguage.english,
+          chapter: number,
+        );
+      }
+      expect(numbers, ['0', '12a', '1.20', '12345.6z']);
+    },
+  );
+
   test('rejects arbitrary and lookalike external destinations', () async {
     final client = _client(
       (_) async => _page(

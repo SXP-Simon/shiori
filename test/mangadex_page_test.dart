@@ -33,14 +33,20 @@ Map<String, Object?> _edition(
   },
 };
 
-Map<String, Object?> _chapter(String language, {bool external = false}) => {
-  'id': external ? _work : _variant,
+Map<String, Object?> _chapter(
+  String language, {
+  bool external = false,
+  String? id,
+  String? number,
+  String group = 'Team A',
+}) => {
+  'id': id ?? (external ? _work : _variant),
   'type': 'chapter',
   'attributes': {
     'isUnavailable': false,
     'translatedLanguage': language,
     'volume': '1',
-    'chapter': external ? '3' : '2',
+    'chapter': number ?? (external ? '3' : '2'),
     'pages': external ? 0 : 10,
     'readableAt': '2021-01-01T00:00:00Z',
     if (external) 'externalUrl': _viewer,
@@ -50,7 +56,7 @@ Map<String, Object?> _chapter(String language, {bool external = false}) => {
     if (!external)
       {
         'type': 'scanlation_group',
-        'attributes': {'name': 'Team A'},
+        'attributes': {'name': group},
       },
   ],
 };
@@ -262,6 +268,108 @@ void main() {
       await _tap(tester, find.text('倒序'));
       expect(app.calls, hasLength(6));
       expect(find.text('第 1 卷 · 第 2 话'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'lookup waits for submission, retries and returns to the loaded directory',
+    (tester) async {
+      final app = _Harness();
+      var failed = false;
+      app.reply = (uri) async {
+        if (uri.path == '/manga') return _page(uri, [_edition('Series')]);
+        if (uri.path != '/chapter') {
+          return _page(uri, [
+            _chapter('en', external: uri.queryParameters['offset'] == '50'),
+          ], total: 51);
+        }
+        if (!failed) {
+          failed = true;
+          return http.Response('busy', 503);
+        }
+        return _page(uri, [
+          _chapter('en', number: '80'),
+          _chapter('en', number: '80', id: _work, group: 'Team B'),
+        ]);
+      };
+      await app.show(tester, size: const Size(1100, 800));
+      await _tap(tester, find.byTooltip('Search'));
+      await _tap(tester, find.text('Series'));
+      await _tap(tester, find.text('Load more'));
+      expect(find.text('MANGA Plus'), findsOneWidget);
+      await _tap(tester, find.text('Find chapter'));
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'https://bgm.tv/subject/1');
+      await _tap(tester, find.byTooltip('Search'));
+      expect(find.textContaining('8 characters'), findsOneWidget);
+      await tester.enterText(field, '80');
+      expect(app.calls, hasLength(3));
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Retry'));
+      expect(app.calls[3], app.calls[4]);
+      expect(app.calls.last.queryParameters['chapter'], '80');
+      expect(app.calls.last.queryParameters['manga'], _work);
+      expect(find.text('Vol. 1 · Ch. 80'), findsNWidgets(2));
+      expect(find.text('English · MangaDex · Team A'), findsOneWidget);
+      expect(app.opened, isEmpty);
+      await _tap(tester, find.text('English · MangaDex · Team B'));
+      expect(app.opened, ['https://mangadex.org/chapter/$_work']);
+      await _tap(tester, find.byType(BackButton));
+      expect(find.text('MANGA Plus'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+      expect(app.calls, hasLength(5));
+    },
+  );
+
+  testWidgets(
+    'editing cancels lookup, then a language change reuses the submitted number',
+    (tester) async {
+      final app = _Harness();
+      final late = Completer<http.Response>();
+      app.reply = (uri) async {
+        if (uri.path == '/manga') return _page(uri, [_edition('作品')]);
+        if (uri.path != '/chapter') return _page(uri, []);
+        if (uri.queryParameters['chapter'] == '1') return late.future;
+        final codes = uri.queryParametersAll['translatedLanguage[]']!;
+        if (codes.contains('en')) return _page(uri, []);
+        return _page(uri, [
+          _chapter('zh', number: '0'),
+          _chapter('zh-hk', number: '0', id: _work),
+        ]);
+      };
+      await app.show(
+        tester,
+        language: AppLanguage.zh,
+        size: const Size(390, 790),
+      );
+      await _tap(tester, find.byTooltip('搜索'));
+      await _tap(tester, find.text('作品'));
+      await _tap(tester, find.text('按话查找'));
+      await _tap(tester, find.text('英文'));
+      expect(app.calls, hasLength(2));
+      final field = find.byType(TextField);
+      await tester.enterText(field, '1');
+      await tester.tap(find.byTooltip('搜索'));
+      await tester.pump();
+      final previous = app.calls.last;
+      expect(previous.queryParameters['chapter'], '1');
+      await tester.enterText(field, '0');
+      await _tap(tester, find.byTooltip('搜索'));
+      expect(find.textContaining('没有找到这一话'), findsOneWidget);
+      await _tap(tester, find.text('简繁合看'));
+      expect(app.calls.last.queryParameters['chapter'], '0');
+      expect(app.calls.last.queryParametersAll['translatedLanguage[]'], [
+        'zh',
+        'zh-hk',
+      ]);
+      late.complete(_page(previous, [_chapter('en', number: '1')]));
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 卷 · 第 0 话'), findsNWidgets(2));
+      expect(find.text('第 1 卷 · 第 1 话'), findsNothing);
+      await _tap(tester, find.byTooltip('清除'));
+      expect(find.text('第 1 卷 · 第 0 话'), findsNothing);
+      expect(app.calls, hasLength(5));
     },
   );
 
