@@ -9,9 +9,17 @@ import 'package:shiori/core/xpath/tiny_xpath.dart';
 class XPathRuleEngine {
   XPathRuleEngine({Dio? dio}) : _dio = dio ?? _createDefaultDio();
 
-  static const String defaultUserAgent =
+  static const String desktopUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+  static const String mobileUserAgent =
       'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
+  /// Desktop Chrome avoids mobile DOM/CSS selector mismatches on anime sites
+  /// whose rules omit an explicit `userAgent` (23/25 Animeko rules).
+  static const String defaultUserAgent = desktopUserAgent;
 
   final Dio _dio;
 

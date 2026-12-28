@@ -22,6 +22,7 @@ export 'source_spec.dart'
     show
         SourceEntry,
         SourceFormat,
+        SourceUserAgentMode,
         defaultFallbackTier,
         demotedChannelTier,
         formatSourceTier,
@@ -203,7 +204,9 @@ class SourceLibrary extends ChangeNotifier {
         records.add(e.withEnabled(enableNew));
       } else if (records[i].revision != e.revision ||
           records[i].directory != e.directory) {
-        records[i] = e.withEnabled(records[i].enabled);
+        records[i] = e
+            .withEnabled(records[i].enabled)
+            .withUserAgentMode(records[i].userAgentMode);
       }
     }
   });
@@ -215,6 +218,12 @@ class SourceLibrary extends ChangeNotifier {
     final i = records.indexWhere((e) => e.id == sourceId);
     if (i >= 0) records[i] = records[i].withEnabled(enabled);
   });
+
+  Future<void> setUserAgentMode(String sourceId, SourceUserAgentMode mode) =>
+      _edit((records, _) {
+        final i = records.indexWhere((e) => e.id == sourceId);
+        if (i >= 0) records[i] = records[i].withUserAgentMode(mode);
+      });
 
   Future<void> move(String sourceId, int index) => _edit((records, _) {
     final from = records.indexWhere((e) => e.id == sourceId);

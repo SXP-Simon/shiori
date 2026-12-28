@@ -66,6 +66,17 @@ Map<String, int> _parseChannelTiers(Object? raw) {
 
 enum SourceFormat { xpath, api, animeko, jsonApi }
 
+/// Controls which `User-Agent` header a source sends. [auto] uses the rule's
+/// own `userAgent` when present and falls back to [XPathRuleEngine.defaultUserAgent]
+/// (Desktop Chrome). Users can override a single site without altering its ID.
+enum SourceUserAgentMode { auto, desktop, mobile }
+
+SourceUserAgentMode _parseUserAgentMode(Object? raw) => switch (raw) {
+  'desktop' => SourceUserAgentMode.desktop,
+  'mobile' => SourceUserAgentMode.mobile,
+  _ => SourceUserAgentMode.auto,
+};
+
 /// A reviewed, data-only rule. The local slot survives an in-place update.
 /// The playback identity is more specific and changes with the configuration.
 class SourceEntry {
@@ -81,6 +92,7 @@ class SourceEntry {
     required this.format,
     required this.directory,
     required this.enabled,
+    this.userAgentMode = SourceUserAgentMode.auto,
   }) : revision = revision ?? id;
 
   final String slot;
@@ -97,9 +109,15 @@ class SourceEntry {
   final SourceFormat format;
   final Uri? directory;
   final bool enabled;
-  String get agent => field(data['userAgent']).isEmpty
-      ? XPathRuleEngine.defaultUserAgent
-      : field(data['userAgent']);
+  final SourceUserAgentMode userAgentMode;
+  String get agent => switch (userAgentMode) {
+    SourceUserAgentMode.desktop => XPathRuleEngine.desktopUserAgent,
+    SourceUserAgentMode.mobile => XPathRuleEngine.mobileUserAgent,
+    SourceUserAgentMode.auto =>
+      field(data['userAgent']).isEmpty
+          ? XPathRuleEngine.defaultUserAgent
+          : field(data['userAgent']),
+  };
   String get referer => field(data['referer']);
   bool get apiSearch => data['searchMode'] == 'api';
   bool get apiChapters => data['chapterMode'] == 'api';
@@ -146,9 +164,16 @@ class SourceEntry {
     return null;
   }
 
-  SourceEntry withEnabled(bool next) => _copy(id, next);
+  SourceEntry withEnabled(bool next) => _copy(id, next, userAgentMode);
 
-  SourceEntry _copy(String id, bool enabled) => SourceEntry._(
+  SourceEntry withUserAgentMode(SourceUserAgentMode next) =>
+      _copy(id, enabled, next);
+
+  SourceEntry _copy(
+    String id,
+    bool enabled, [
+    SourceUserAgentMode? uaMode,
+  ]) => SourceEntry._(
     slot: slot,
     id: id,
     revision: revision,
@@ -160,6 +185,7 @@ class SourceEntry {
     format: format,
     directory: directory,
     enabled: enabled,
+    userAgentMode: uaMode ?? userAgentMode,
   );
 
   JsonMap toStorage() => {
@@ -201,6 +227,8 @@ class SourceEntry {
     },
     if (directory != null) 'directory': directory.toString(),
     'enabled': enabled,
+    if (userAgentMode != SourceUserAgentMode.auto)
+      'userAgentMode': userAgentMode.name,
   };
 
   factory SourceEntry.parse(
@@ -296,11 +324,12 @@ class SourceEntry {
   factory SourceEntry.restore(JsonMap json, {Set<String> boundIds = const {}}) {
     final location = json['directory'];
     final rule = asMap(json['rule']);
+    final uaMode = _parseUserAgentMode(json['userAgentMode']);
     final entry = SourceEntry.parse(
       rule,
       directory: location == null ? null : publicSourceUri(field(location)),
       enabled: json['enabled'] == true,
-    );
+    ).withUserAgentMode(uaMode);
     // Older imports used the API Referer for the ID until the first reload.
     // Accept that ID only if re-computing it from this exact rule agrees.
     final saved = json['legacyId'];
@@ -317,7 +346,7 @@ class SourceEntry {
       {...entry.data, 'referer': header},
     ]);
     final retain = saved == null ? boundIds.contains(oldId) : saved == oldId;
-    return retain ? entry._copy(oldId, entry.enabled) : entry;
+    return retain ? entry._copy(oldId, entry.enabled, uaMode) : entry;
   }
 }
 
