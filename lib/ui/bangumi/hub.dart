@@ -278,8 +278,12 @@ class _LibraryState extends State<_Library> {
   String filter = '';
   bool highScore = false;
   BangumiSession get session => widget.app.bangumi;
+  late final int _epoch;
+  bool _waiting = false;
+
   @override
   void dispose() {
+    if (_waiting) session.removeListener(_loadSelected);
     _filterText.dispose();
     super.dispose();
   }
@@ -287,17 +291,33 @@ class _LibraryState extends State<_Library> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          session.authenticated &&
-          !session.loadedFor(type) &&
-          session.autoSync &&
-          (!session.syncing || widget.booksOnly)) {
-        // Opening books can coincide with the tracking pane's anime refresh.
-        // The session serializes the read and checks account ownership.
-        unawaited(bgmAction(context, () => session.loadCollection(type)));
+    _epoch = session.epoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadSelected());
+  }
+
+  // Another collection or an upload may still be in flight. Wait for it
+  // once, then re-check the current selection, account and sync preference.
+  // Queuing every tap as a manual refresh would outlive these choices.
+  void _loadSelected() {
+    if (!mounted) return;
+    final needed =
+        session.epoch == _epoch &&
+        session.authenticated &&
+        session.autoSync &&
+        !session.loadedFor(type) &&
+        ModalRoute.of(context)?.isActive != false;
+    if (needed && session.syncing) {
+      if (!_waiting) {
+        _waiting = true;
+        session.addListener(_loadSelected);
       }
-    });
+      return;
+    }
+    if (_waiting) {
+      _waiting = false;
+      session.removeListener(_loadSelected);
+    }
+    if (needed) unawaited(_load());
   }
 
   Future<void> _load({bool next = false}) async {
@@ -313,7 +333,7 @@ class _LibraryState extends State<_Library> {
       type = value;
       status = 0;
     });
-    if (!session.loadedFor(type) && session.autoSync) unawaited(_load());
+    _loadSelected();
   }
 
   String _filterHint(BuildContext context, bool more) => switch ((type, more)) {
