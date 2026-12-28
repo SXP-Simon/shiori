@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private var cinema: CinemaHost? = null
     private var sceneImage: SceneImageHost? = null
     private var aniListCredentials: AniListCredentials? = null
+    private var clipboardProbe: ClipboardProbeHost? = null
     private var updatesChannel: MethodChannel? = null
     private var pendingInstall: InstallRequest? = null
     private var verifyExecutor: ExecutorService? = null
@@ -65,6 +66,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         aniListCredentials?.detach()
         aniListCredentials = AniListCredentials(flutterEngine.dartExecutor.binaryMessenger)
+        clipboardProbe?.detach()
+        clipboardProbe = ClipboardProbeHost(this, flutterEngine.dartExecutor.binaryMessenger)
         cinema?.detach()
         cinema = CinemaHost(this, flutterEngine.dartExecutor.binaryMessenger)
         sceneImage?.detach()
@@ -101,6 +104,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         aniListCredentials?.detach()
         aniListCredentials = null
+        clipboardProbe?.detach()
+        clipboardProbe = null
         cinema?.detach()
         cinema = null
         sceneImage?.detach()

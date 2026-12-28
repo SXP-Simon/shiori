@@ -269,6 +269,9 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   bool get _readyForClipboard =>
       mounted &&
       widget.controller.clipboardLinkDetect &&
+      !widget.controller.clipboardJumpSuppressed &&
+      !(widget.promptModeOnFirstLaunch &&
+          widget.controller.needsViewingModeSelection) &&
       (!widget.initialize || _phase.value == _StartupPhase.ready) &&
       !_clipboardSheetOpen;
 
@@ -287,30 +290,36 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
 
   Future<void> _runClipboardCheck() async {
     if (!_readyForClipboard || _routeTracker.hasPopupOnTop) return;
-    final links = await _clipboardDetector.checkClipboard();
-    if (links.isEmpty || !_readyForClipboard || _routeTracker.hasPopupOnTop) {
+    final detection = await _clipboardDetector.inspectClipboard();
+    if (detection == null ||
+        !_readyForClipboard ||
+        _routeTracker.hasPopupOnTop) {
       return;
     }
+    final links = detection.links;
     if (links.length == 1) {
-      await _openClipboardLink(links.first);
+      if (_navigator.currentState == null) return;
+      _clipboardDetector.commitDetection(detection);
+      _openClipboardLink(links.first);
       return;
     }
     final navContext = _navigator.currentContext;
     if (navContext == null || !navContext.mounted) return;
+    _clipboardDetector.commitDetection(detection);
     _clipboardSheetOpen = true;
     try {
       await showClipboardLinksSheet(
         navContext,
         controller: widget.controller,
         links: links,
-        onSelect: (picked) => unawaited(_openClipboardLink(picked)),
+        onSelect: _openClipboardLink,
       );
     } finally {
       _clipboardSheetOpen = false;
     }
   }
 
-  Future<void> _openClipboardLink(ResolvedClipboardLink link) async {
+  void _openClipboardLink(ResolvedClipboardLink link) {
     if (!mounted) return;
     final nav = _navigator.currentState;
     if (nav == null) return;
@@ -329,16 +338,6 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
       ),
     );
 
-    final hostContext = _navigator.currentContext;
-    if (hostContext == null || !hostContext.mounted) return;
-    final preferChinese = hostContext.isChinese;
-    final offlineTitle = await link
-        .resolveOfflineTitle(
-          controller.catalog.index,
-          preferChinese: preferChinese,
-        )
-        .catchError((_) => null);
-    if (!mounted) return;
     final messenger = _messenger.currentState;
     final feedbackContext = _navigator.currentContext;
     if (messenger == null ||
@@ -346,9 +345,13 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
         !feedbackContext.mounted) {
       return;
     }
-    final summary =
-        offlineTitle ??
-        '${link.kindLabel(feedbackContext)} ${link.fallbackTargetLabel(feedbackContext)}';
+    final offlineTitle = link.peekOfflineTitle(
+      controller.catalog.index,
+      preferChinese: feedbackContext.isChinese,
+    );
+    final kind = link.kindLabel(feedbackContext);
+    final target = link.fallbackTargetLabel(feedbackContext);
+    final summary = offlineTitle ?? (target.isEmpty ? kind : '$kind · $target');
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -492,27 +495,46 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           ),
           if (bgm != null)
             MaterialPageRoute<void>(
-              settings: RouteSettings(name: bgm.siteUrl),
+              settings: RouteSettings(
+                name: ResolvedClipboardLink.bangumi(bgm).canonicalRoute,
+              ),
               builder: _page((_) => bangumiPage(controller, bgm)),
             )
           else if (link != null)
             MaterialPageRoute<void>(
-              settings: RouteSettings(name: name),
+              settings: RouteSettings(
+                name: ResolvedClipboardLink.anilist(
+                  link,
+                  rawUrl: name,
+                ).canonicalRoute,
+              ),
               builder: _page((_) => aniListLinkPage(controller, link)),
             ),
         ];
       },
       onGenerateRoute: (settings) {
-        final bgm = BangumiLink.parse(settings.name ?? '', relative: true);
+        final routeName = settings.name ?? '';
+        final bgm = BangumiLink.parse(routeName, relative: true);
         if (bgm != null) {
           return MaterialPageRoute<void>(
-            settings: settings,
+            settings: RouteSettings(
+              name: ResolvedClipboardLink.bangumi(bgm).canonicalRoute,
+              arguments: settings.arguments,
+            ),
             builder: _page((_) => bangumiPage(controller, bgm)),
           );
         }
-        final link = AniListLink.parse(settings.name ?? '', relative: true);
+        final link = AniListLink.parse(routeName, relative: true);
         return MaterialPageRoute<void>(
-          settings: settings,
+          settings: link != null
+              ? RouteSettings(
+                  name: ResolvedClipboardLink.anilist(
+                    link,
+                    rawUrl: routeName,
+                  ).canonicalRoute,
+                  arguments: settings.arguments,
+                )
+              : settings,
           builder: _page(
             (context) => link != null
                 ? aniListLinkPage(controller, link)

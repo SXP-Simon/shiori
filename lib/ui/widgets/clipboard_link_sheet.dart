@@ -17,48 +17,46 @@ Future<void> showClipboardLinksSheet(
 }) async {
   if (links.isEmpty) return;
   final preferChinese = context.isChinese;
-  final titles = await Future.wait([
+  final titles = [
     for (final link in links)
-      link
-          .resolveOfflineTitle(
-            controller.catalog.index,
-            preferChinese: preferChinese,
-          )
-          .catchError((_) => null),
-  ]);
-  if (!context.mounted) return;
+      link.peekOfflineTitle(
+        controller.catalog.index,
+        preferChinese: preferChinese,
+      ),
+  ];
 
+  var picked = false;
   await showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     useSafeArea: true,
     isScrollControlled: true,
     builder: (sheetCtx) {
-      return NouveauGlassBottomSheet(
-        title: sheetCtx.tr(
-          '剪贴板中的 ${links.length} 个链接',
-          '${links.length} links in clipboard',
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.62,
         ),
-        titleIcon: Icons.content_paste_go_rounded,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.56,
+        child: NouveauGlassBottomSheet(
+          title: sheetCtx.tr(
+            '剪贴板中的 ${links.length} 个链接',
+            '${links.length} links in clipboard',
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < links.length; i++)
-                  _ClipboardLinkRow(
-                    link: links[i],
-                    offlineTitle: titles[i],
-                    onTap: () {
-                      Navigator.of(sheetCtx).pop();
-                      onSelect(links[i]);
-                    },
-                  ),
-              ],
-            ),
+          titleIcon: Icons.content_paste_go_rounded,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < links.length; i++)
+                _ClipboardLinkRow(
+                  link: links[i],
+                  offlineTitle: titles[i],
+                  onTap: () {
+                    if (picked) return;
+                    picked = true;
+                    Navigator.of(sheetCtx).pop();
+                    onSelect(links[i]);
+                  },
+                ),
+            ],
           ),
         ),
       );
@@ -81,9 +79,9 @@ class _ClipboardLinkRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final kind = link.kindLabel(context);
     final target = offlineTitle ?? link.fallbackTargetLabel(context);
-    final title = offlineTitle != null
-        ? '$offlineTitle · $kind'
-        : '$kind · $target';
+    // Lead with the distinguishing title/ID so narrow viewports and large
+    // text scales never clip the identifier off the end of the line.
+    final title = target.isEmpty ? kind : '$target · $kind';
     return PrismListRow(
       leading: link.isBangumi
           ? const BangumiGlyphBadge()

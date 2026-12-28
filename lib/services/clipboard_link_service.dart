@@ -119,16 +119,16 @@ class ResolvedClipboardLink {
   }
 
   /// Concise target identifier when offline title metadata is unavailable.
+  /// Returns an empty string for singleton routes (e.g. calendar, forum root)
+  /// so callers don't repeat the kind label or leak raw route identifiers.
   String fallbackTargetLabel(BuildContext context) {
     final bgm = bangumi;
     if (bgm != null) {
       return switch (bgm.page) {
         'user' => '@${bgm.key}',
         'group' =>
-          const {'all', 'discover', ''}.contains(bgm.key)
-              ? context.tr('全部小组', 'All groups')
-              : bgm.key,
-        'calendar' => context.tr('每日放送表', 'Broadcast calendar'),
+          const {'all', 'discover', ''}.contains(bgm.key) ? '' : bgm.key,
+        'calendar' => '',
         'search' => bgm.key,
         _ => bgm.id > 0 ? '#${bgm.id}' : bgm.key,
       };
@@ -140,7 +140,34 @@ class ResolvedClipboardLink {
     if (al.id != null) {
       return '#${al.id}';
     }
-    return al.section.isNotEmpty ? al.section : al.page;
+    if (const {
+      'reviews',
+      'recommendations',
+      'social',
+      'home',
+      'notifications',
+    }.contains(al.page)) {
+      return '';
+    }
+    return al.section;
+  }
+
+  /// Synchronous zero-I/O lookup against an already-loaded [TitleIndex].
+  /// Returns null immediately if the index has not been unpacked yet so
+  /// bottom sheets and banners never block on asset gzip decompression.
+  String? peekOfflineTitle(TitleIndex? index, {required bool preferChinese}) {
+    if (index == null) return null;
+    TitleRow? row;
+    final bgm = bangumi;
+    if (bgm != null && bgm.page == 'subject' && bgm.id > 0) {
+      row = index.peek(bangumi: bgm.id);
+    } else {
+      final al = anilist;
+      if (al != null && al.page == 'anime' && (al.id ?? 0) > 0) {
+        row = index.peek(aniList: al.id);
+      }
+    }
+    return _pickTitle(row, preferChinese: preferChinese);
   }
 
   /// Zero-network lookup against the bundled offline [TitleIndex] for anime
@@ -160,6 +187,10 @@ class ResolvedClipboardLink {
         row = await index.find(aniList: al.id);
       }
     }
+    return _pickTitle(row, preferChinese: preferChinese);
+  }
+
+  static String? _pickTitle(TitleRow? row, {required bool preferChinese}) {
     if (row == null) return null;
     if (preferChinese) {
       if (row.nameCn.isNotEmpty) return row.nameCn;
@@ -169,6 +200,18 @@ class ResolvedClipboardLink {
       if (row.bestEnglishTitle.isNotEmpty) return row.bestEnglishTitle;
       if (row.nameNative.isNotEmpty) return row.nameNative;
       if (row.nameCn.isNotEmpty) return row.nameCn;
+    }
+    return null;
+  }
+
+  /// Canonicalizes a single Bangumi or AniList URL (including `shiori://` and
+  /// relative deep-link routes) into the same route key used by clipboard jumps.
+  static String? canonicalizeUrl(String raw) {
+    final bgm = BangumiLink.parse(raw, relative: true);
+    if (bgm != null) return ResolvedClipboardLink.bangumi(bgm).canonicalRoute;
+    final al = AniListLink.parse(raw, relative: true);
+    if (al != null) {
+      return ResolvedClipboardLink.anilist(al, rawUrl: raw).canonicalRoute;
     }
     return null;
   }
@@ -218,36 +261,58 @@ class ResolvedClipboardLink {
   }
 }
 
+/// Snapshot returned by [ClipboardLinkDetector.inspectClipboard] so callers
+/// can verify navigation readiness before committing the clip as consumed.
+typedef ClipboardDetection = ({
+  String raw,
+  String? token,
+  List<ResolvedClipboardLink> links,
+});
+
 /// Lightweight, event-driven clipboard scanner for Bangumi & AniList links.
 ///
-/// Designed for minimal overhead:
+/// Designed for minimal overhead and OS privacy hygiene:
 /// - Never polls or runs background timers.
-/// - Checks [Clipboard.hasStrings] before reading text.
+/// - On Android & iOS, probes native clipboard metadata first (timestamp /
+///   `EXTRA_IS_SENSITIVE` / `changeCount` / `detectPatterns(.probableWebURL)`)
+///   so unchanged or non-URL clips never trigger system paste prompts/toasts.
 /// - Applies O(1) length caps and lowercase host pre-filters before regex.
 /// - Deduplicates repeated clipboard reads and suppresses self-copied links.
 class ClipboardLinkDetector {
   ClipboardLinkDetector({
+    Future<String?> Function(String? lastToken)? probeClip,
     Future<bool> Function()? hasStrings,
     Future<String?> Function()? readText,
     DateTime Function()? now,
     this.cooldown = const Duration(milliseconds: 800),
-  }) : _hasStrings = hasStrings ?? _defaultHasStrings,
+  }) : _probeClip =
+           probeClip ??
+           (hasStrings != null
+               ? (_) async => (await hasStrings()) ? '' : null
+               : _defaultProbeClip),
        _readText = readText ?? _defaultReadText,
        _now = now ?? DateTime.now;
 
   static const int maxClipboardLength = 4096;
   static const int maxExtractedLinks = 8;
+  static const _probeChannel = MethodChannel(
+    'io.shiori.nouveau.shiori/clipboard',
+  );
+  static const _unknownToken = 'a:unknown';
 
   // Bounded ring of self-copied strings (e.g. from ShioriShare) so copying a
   // link inside Shiori never prompts the user to jump back to it on resume.
   static final List<String> _ignoredSelfCopies = <String>[];
   static const int _maxIgnoredCopies = 8;
 
+  static String _normalizeRaw(String raw) =>
+      raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
+
   static void ignoreText(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    _ignoredSelfCopies.remove(trimmed);
-    _ignoredSelfCopies.add(trimmed);
+    final normalized = _normalizeRaw(text);
+    if (normalized.isEmpty) return;
+    _ignoredSelfCopies.remove(normalized);
+    _ignoredSelfCopies.add(normalized);
     if (_ignoredSelfCopies.length > _maxIgnoredCopies) {
       _ignoredSelfCopies.removeAt(0);
     }
@@ -279,7 +344,7 @@ class ClipboardLinkDetector {
     String raw, {
     int maxLinks = maxExtractedLinks,
   }) {
-    final trimmed = raw.trim();
+    final trimmed = _normalizeRaw(raw);
     if (trimmed.isEmpty || trimmed.length > maxClipboardLength) {
       return const [];
     }
@@ -315,14 +380,28 @@ class ClipboardLinkDetector {
     return out;
   }
 
-  final Future<bool> Function() _hasStrings;
+  final Future<String?> Function(String? lastToken) _probeClip;
   final Future<String?> Function() _readText;
   final DateTime Function() _now;
   final Duration cooldown;
 
   bool _checking = false;
   DateTime? _lastCheckedAt;
+  String? _lastProbeToken;
   String? _lastProcessedRaw;
+  String? _lastHandledCanonical;
+
+  static Future<String?> _defaultProbeClip(String? lastToken) async {
+    try {
+      return await _probeChannel.invokeMethod<String>('probeText', {
+        'lastToken': lastToken,
+      });
+    } on MissingPluginException {
+      return (await _defaultHasStrings()) ? '' : null;
+    } on PlatformException {
+      return (await _defaultHasStrings()) ? '' : null;
+    }
+  }
 
   static Future<bool> _defaultHasStrings() async {
     try {
@@ -345,41 +424,96 @@ class ClipboardLinkDetector {
     }
   }
 
-  /// Reads the clipboard once (respecting cooldown, deduplication, and
-  /// self-copy suppression) and returns any newly detected valid links.
-  Future<List<ResolvedClipboardLink>> checkClipboard({
-    bool force = false,
-  }) async {
-    if (_checking) return const [];
+  void _recordToken(String? token) {
+    if (token != null && token.isNotEmpty && token != _unknownToken) {
+      _lastProbeToken = token;
+    }
+  }
+
+  /// Probes clipboard metadata and reads text only when the clip changed and
+  /// may contain a link. Does NOT mark non-empty detections as consumed until
+  /// the caller invokes [commitDetection], preventing lost links when a modal
+  /// or player route opens concurrently.
+  Future<ClipboardDetection?> inspectClipboard({bool force = false}) async {
+    if (_checking) return null;
     final now = _now();
     if (!force &&
         _lastCheckedAt != null &&
         now.difference(_lastCheckedAt!) < cooldown) {
-      return const [];
+      return null;
     }
     _checking = true;
     _lastCheckedAt = now;
     try {
-      if (!await _hasStrings()) return const [];
-      final text = await _readText();
-      if (text == null) return const [];
-      final trimmed = text.trim();
-      if (trimmed.isEmpty) return const [];
-      if (trimmed == _lastProcessedRaw) return const [];
-      if (_ignoredSelfCopies.contains(trimmed)) {
-        _lastProcessedRaw = trimmed;
-        return const [];
+      final token = await _probeClip(_lastProbeToken);
+      if (token == null) return null;
+      if (token.isNotEmpty &&
+          token != _unknownToken &&
+          token == _lastProbeToken) {
+        return null;
       }
-      _lastProcessedRaw = trimmed;
-      return extractLinks(trimmed);
+      final text = await _readText();
+      if (text == null) return null;
+      final normalized = _normalizeRaw(text);
+      if (normalized.isEmpty) {
+        _recordToken(token);
+        return null;
+      }
+      if (normalized == _lastProcessedRaw) {
+        _recordToken(token);
+        return null;
+      }
+      if (_ignoredSelfCopies.contains(normalized)) {
+        _lastProcessedRaw = normalized;
+        _recordToken(token);
+        return null;
+      }
+      final links = extractLinks(normalized);
+      if (links.isEmpty) {
+        _lastProcessedRaw = normalized;
+        _recordToken(token);
+        return null;
+      }
+      if (links.length == 1 &&
+          _lastHandledCanonical != null &&
+          links.first.canonicalRoute == _lastHandledCanonical) {
+        _lastProcessedRaw = normalized;
+        _recordToken(token);
+        return null;
+      }
+      return (raw: normalized, token: token, links: links);
     } finally {
       _checking = false;
     }
   }
 
-  void markHandled(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isNotEmpty) _lastProcessedRaw = trimmed;
+  /// Marks a [ClipboardDetection] returned by [inspectClipboard] as consumed.
+  void commitDetection(ClipboardDetection detection) {
+    _lastProcessedRaw = detection.raw;
+    _recordToken(detection.token);
+    if (detection.links.length == 1) {
+      _lastHandledCanonical = detection.links.first.canonicalRoute;
+    }
+  }
+
+  /// Convenience helper that inspects and immediately commits any found links.
+  Future<List<ResolvedClipboardLink>> checkClipboard({
+    bool force = false,
+  }) async {
+    final detection = await inspectClipboard(force: force);
+    if (detection == null) return const [];
+    commitDetection(detection);
+    return detection.links;
+  }
+
+  void markHandled(String raw, {String? token}) {
+    final normalized = _normalizeRaw(raw);
+    if (normalized.isNotEmpty) {
+      _lastProcessedRaw = normalized;
+      final canonical = ResolvedClipboardLink.canonicalizeUrl(normalized);
+      if (canonical != null) _lastHandledCanonical = canonical;
+    }
+    _recordToken(token);
   }
 
   /// Clears the burst cooldown when leaving the foreground so a fast

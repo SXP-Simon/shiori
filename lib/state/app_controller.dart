@@ -137,6 +137,7 @@ class AppController extends ChangeNotifier {
   bool _anilistAutoSync = true;
   bool _anilistPublicUpdates = true;
   bool _clipboardLinkDetect = true;
+  int _clipboardSuppressDepth = 0;
 
   BotanicalPalette get palette => _palette;
   ThemeMode get themeMode => _themeMode;
@@ -197,8 +198,19 @@ class AppController extends ChangeNotifier {
   bool get anilistAutoSync => _anilistAutoSync;
   bool get anilistPublicUpdates => _anilistPublicUpdates;
   bool get clipboardLinkDetect => _clipboardLinkDetect;
+  bool get clipboardJumpSuppressed => _clipboardSuppressDepth > 0;
   bool get isAniListAuthenticated => _anilistToken.isNotEmpty;
   bool get hasAniListProfile => _anilistUser != null;
+
+  /// Suppresses clipboard auto-jump while sensitive fullscreen/player routes
+  /// are active so playback, PiP, or landscape lock is never hijacked.
+  void pushClipboardSuppress() {
+    _clipboardSuppressDepth++;
+  }
+
+  void popClipboardSuppress() {
+    if (_clipboardSuppressDepth > 0) _clipboardSuppressDepth--;
+  }
 
   @override
   void dispose() {
