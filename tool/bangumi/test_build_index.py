@@ -145,6 +145,64 @@ class BuildIndexTests(unittest.TestCase):
             self.assertIn("Source: bangumi-data 0.3.260, by the bangumi-data contributors", notices_out)
             self.assertIn("https://www.npmjs.com/package/bangumi-data/v/0.3.260", notices_out)
 
+    def test_aod_english_enrichment_fills_missing_english_without_overwriting(self):
+        items = [
+            *SAMPLE_ITEMS,
+            {
+                "title": "ダンジョン飯",
+                "titleTranslate": {"zh-Hans": ["迷宫饭"]},
+                "type": "tv",
+                "begin": "2024-01-04T13:30:00.000Z",
+                "end": "",
+                "sites": [
+                    {"site": "bangumi", "id": "395491"},
+                    {"site": "aniList", "id": "153518"},
+                    {"site": "mal", "id": "52701"},
+                ],
+            },
+        ]
+        aod_payload = json.dumps(
+            {
+                "data": [
+                    {
+                        "title": "Sousou no Frieren",
+                        "sources": ["https://anilist.co/anime/154587"],
+                    },
+                    {
+                        "title": "Dungeon Meshi",
+                        "sources": [
+                            "https://anilist.co/anime/153518",
+                            "https://myanimelist.net/anime/52701",
+                        ],
+                    },
+                    {
+                        "title": "纯中文标题不应混入",
+                        "sources": ["https://anilist.co/anime/999999"],
+                    },
+                ]
+            }
+        ).encode("utf-8")
+        aod_titles = build_index.extract_aod_english(aod_payload)
+        self.assertEqual(aod_titles["aniList"]["153518"], "Dungeon Meshi")
+        self.assertNotIn("999999", aod_titles["aniList"])
+
+        blob = _make_tarball(items)
+        digest = hashlib.sha256(blob).hexdigest()
+        raw_plain = build_index.build(blob, expected_digest=digest, broadcast_since="2025")
+        raw_enriched = build_index.build(
+            blob,
+            expected_digest=digest,
+            broadcast_since="2025",
+            aod_titles=aod_titles,
+        )
+        self.assertEqual(len(raw_enriched.decode("utf-8").splitlines()), 12)
+        self.assertEqual(build_index.english_title_count(raw_plain), 1)
+        self.assertEqual(build_index.english_title_count(raw_enriched), 2)
+        # Preserves existing bangumi-data English title for Frieren.
+        self.assertIn(b"Frieren: Beyond Journey's End", raw_enriched)
+        # Fills missing English/Romaji title for Dungeon Meshi.
+        self.assertIn(b"Dungeon Meshi", raw_enriched)
+
     def test_checked_in_snapshot_is_valid_gzip(self):
         raw = gzip.decompress(build_index.OUTPUT.read_bytes())
         self.assertGreater(build_index.entry_count(raw), 5000)

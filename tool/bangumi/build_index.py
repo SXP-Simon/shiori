@@ -26,6 +26,11 @@ VERSION = "0.3.242"
 URL = f"https://registry.npmjs.org/bangumi-data/-/bangumi-data-{VERSION}.tgz"
 DIGEST = "461917815274df54396c294fbf455cf32825b8ed0b1976cba8f276be2d31a61a"
 BROADCAST_SINCE = "2025"
+AOD_URL = (
+    "https://github.com/manami-project/anime-offline-database/"
+    "releases/latest/download/anime-offline-database-minified.json"
+)
+AOD_DIGEST = ""
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = Path(__file__).resolve()
@@ -37,7 +42,12 @@ PLATFORMS = ("bilibili", "acfun", "youku", "qq", "iqiyi", "mgtv")
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 TARBALL_PREFIX = "https://registry.npmjs.org/bangumi-data/-/bangumi-data-"
 MAX_TARBALL_BYTES = 16 << 20
+MAX_AOD_BYTES = 64 << 20
 USER_AGENT = "shiori-bangumi-index-builder/1.0"
+_ANILIST_SRC_RE = re.compile(r"^https://anilist\.co/anime/([1-9][0-9]{0,8})(?:/|$)")
+_MAL_SRC_RE = re.compile(r"^https://myanimelist\.net/anime/([1-9][0-9]{0,8})(?:/|$)")
+_LATIN_RE = re.compile(r"[A-Za-z]{2,}")
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 
 
 def number(value):
@@ -72,12 +82,59 @@ def recommended_broadcast_since(items, current_since=BROADCAST_SINCE):
     return str(max(current, target))
 
 
-def records(items, broadcast_since=BROADCAST_SINCE):
+def extract_aod_english(blob):
+    """Extract unambiguous AniList/MAL -> Latin title mappings from anime-offline-database (MIT).
+
+    Only clean single-line Latin-script titles are kept, and any ID referenced by
+    more than one record is dropped to prevent cross-season mismatch.
+    """
+    payload = json.loads(blob.decode("utf-8"))
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("Invalid anime-offline-database JSON structure")
+    al_counts, mal_counts = Counter(), Counter()
+    parsed = []
+    for entry in rows:
+        if not isinstance(entry, dict):
+            continue
+        raw_title = " ".join(str(entry.get("title") or "").split())
+        if not raw_title or not _LATIN_RE.search(raw_title) or _CJK_RE.search(raw_title):
+            continue
+        sources = entry.get("sources") or []
+        al_ids, mal_ids = set(), set()
+        for src in sources:
+            if not isinstance(src, str):
+                continue
+            if m := _ANILIST_SRC_RE.match(src):
+                al_ids.add(m.group(1))
+            elif m := _MAL_SRC_RE.match(src):
+                mal_ids.add(m.group(1))
+        for aid in al_ids:
+            al_counts[aid] += 1
+        for mid in mal_ids:
+            mal_counts[mid] += 1
+        parsed.append((al_ids, mal_ids, raw_title))
+    by_al, by_mal = {}, {}
+    for al_ids, mal_ids, title in parsed:
+        if len(al_ids) == 1:
+            aid = next(iter(al_ids))
+            if al_counts[aid] == 1:
+                by_al[aid] = title
+        if len(mal_ids) == 1:
+            mid = next(iter(mal_ids))
+            if mal_counts[mid] == 1:
+                by_mal[mid] = title
+    return {"aniList": by_al, "mal": by_mal}
+
+
+def records(items, broadcast_since=BROADCAST_SINCE, aod_titles=None):
     """An ID shared by several seasons is never evidence for an automatic match."""
     counts = {
         site: Counter(i for item in items for i in identifiers(item, site))
         for site in ("bangumi", "mal", "aniList")
     }
+    by_al = (aod_titles or {}).get("aniList", {})
+    by_mal = (aod_titles or {}).get("mal", {})
 
     def unique(item, key):
         values = identifiers(item, key)
@@ -92,13 +149,18 @@ def records(items, broadcast_since=BROADCAST_SINCE):
         title = " ".join((translations.get("zh-Hans") or [item["title"]])[0].split())
         if not bgm or not title:
             continue
+        al_id = unique(item, "aniList")
+        mal_id = unique(item, "mal")
+        en_title = (translations.get("en") or [""])[0]
+        if not " ".join(en_title.split()):
+            en_title = by_al.get(al_id) or by_mal.get(mal_id) or ""
         # Keep a single native spelling and the first credited translations.
         # Never infer a title or transliteration from a different season.
         names = {title}
         variants = []
         for text in (
             item["title"],
-            (translations.get("en") or [""])[0],
+            en_title,
             (translations.get("zh-Hant") or [""])[0],
         ):
             name = " ".join(text.split())
@@ -123,8 +185,8 @@ def records(items, broadcast_since=BROADCAST_SINCE):
             date = start.strftime("%Y%m%d")
         yield (
             bgm,
-            unique(item, "aniList"),
-            unique(item, "mal"),
+            al_id,
+            mal_id,
             date,
             item["type"],
             first or "",
@@ -144,7 +206,7 @@ def extract_items(blob):
     return source["items"]
 
 
-def build(blob, expected_digest=DIGEST, broadcast_since=BROADCAST_SINCE):
+def build(blob, expected_digest=DIGEST, broadcast_since=BROADCAST_SINCE, aod_titles=None):
     if expected_digest is not None and hashlib.sha256(blob).hexdigest() != expected_digest:
         raise ValueError("Unexpected bangumi-data package digest")
     items = extract_items(blob)
@@ -153,7 +215,9 @@ def build(blob, expected_digest=DIGEST, broadcast_since=BROADCAST_SINCE):
         buf, delimiter="\t", quoting=csv.QUOTE_NONE, quotechar=None, lineterminator="\n"
     )
     # Group like fields so gzip can reuse matches across many more titles.
-    writer.writerows(zip(*records(items, broadcast_since=broadcast_since), strict=True))
+    writer.writerows(
+        zip(*records(items, broadcast_since=broadcast_since, aod_titles=aod_titles), strict=True)
+    )
     return buf.getvalue().encode("utf-8")
 
 
@@ -161,6 +225,15 @@ def entry_count(raw):
     if not raw:
         return 0
     return raw.partition(b"\n")[0].count(b"\t") + 1
+
+
+def english_title_count(raw):
+    if not raw:
+        return 0
+    lines = raw.decode("utf-8").splitlines()
+    if len(lines) <= 10:
+        return 0
+    return sum(1 for cell in lines[10].split("\t") if cell)
 
 
 def compact(raw):
@@ -231,6 +304,7 @@ def update_pinned_files(
     new_version,
     new_digest,
     new_broadcast_since,
+    new_aod_digest=None,
     script_path=SCRIPT_PATH,
     title_index_path=TITLE_INDEX_PATH,
     notices_path=NOTICES_PATH,
@@ -255,6 +329,13 @@ def update_pinned_files(
         f'BROADCAST_SINCE = "{new_broadcast_since}"',
         "BROADCAST_SINCE in build_index.py",
     )
+    if new_aod_digest is not None:
+        script_text = _replace_once(
+            script_text,
+            r'^AOD_DIGEST = "[0-9a-f]*"$',
+            f'AOD_DIGEST = "{new_aod_digest}"',
+            "AOD_DIGEST in build_index.py",
+        )
 
     title_text = title_index_path.read_text(encoding="utf-8")
     title_text = _replace_once(
@@ -285,9 +366,10 @@ def update_pinned_files(
 
 def _existing_stats(output_path=OUTPUT):
     if not output_path.exists():
-        return 0, 0
+        return 0, 0, 0
     compressed = output_path.read_bytes()
-    return entry_count(gzip.decompress(compressed)), len(compressed)
+    raw = gzip.decompress(compressed)
+    return entry_count(raw), english_title_count(raw), len(compressed)
 
 
 def _format_summary(
@@ -296,27 +378,51 @@ def _format_summary(
     new_version,
     old_entries,
     new_entries,
+    old_english,
+    new_english,
     old_bytes,
     new_bytes,
     digest,
     broadcast_since,
+    aod_digest="",
 ):
     entry_delta = new_entries - old_entries
+    english_delta = new_english - old_english
     byte_delta = new_bytes - old_bytes
     sign_e = "+" if entry_delta >= 0 else ""
+    sign_en = "+" if english_delta >= 0 else ""
     sign_b = "+" if byte_delta >= 0 else ""
-    return (
-        f"### bangumi-data snapshot update (`{old_version}` -> `{new_version}`)\n\n"
-        f"| Metric | Before | After | Delta |\n"
-        f"| --- | ---: | ---: | ---: |\n"
-        f"| Upstream version | `{old_version}` | `{new_version}` | - |\n"
-        f"| Indexed titles | {old_entries} | {new_entries} | {sign_e}{entry_delta} |\n"
-        f"| Compressed size (`bangumi.tsv.gz`) | {old_bytes:,} B | {new_bytes:,} B | {sign_b}{byte_delta:,} B |\n"
-        f"| Broadcast schedule cutoff | `{BROADCAST_SINCE}` | `{broadcast_since}` | - |\n\n"
-        f"- Tarball SHA-256: `{digest}`\n"
-        f"- Upstream package: https://www.npmjs.com/package/bangumi-data/v/{new_version}\n"
-        f"- License: CC BY 4.0 (`NOTICES` updated automatically)\n"
-    )
+    old_pct = (old_english / old_entries * 100.0) if old_entries else 0.0
+    new_pct = (new_english / new_entries * 100.0) if new_entries else 0.0
+    lines = [
+        f"### bangumi-data snapshot update (`{old_version}` -> `{new_version}`)\n",
+        "| Metric | Before | After | Delta |",
+        "| --- | ---: | ---: | ---: |",
+        f"| Upstream version | `{old_version}` | `{new_version}` | - |",
+        f"| Indexed titles | {old_entries} | {new_entries} | {sign_e}{entry_delta} |",
+        f"| English/Romaji titles | {old_english} ({old_pct:.1f}%) | {new_english} ({new_pct:.1f}%) | {sign_en}{english_delta} |",
+        f"| Compressed size (`bangumi.tsv.gz`) | {old_bytes:,} B | {new_bytes:,} B | {sign_b}{byte_delta:,} B |",
+        f"| Broadcast schedule cutoff | `{BROADCAST_SINCE}` | `{broadcast_since}` | - |\n",
+        f"- Tarball SHA-256: `{digest}`",
+        f"- Upstream package: https://www.npmjs.com/package/bangumi-data/v/{new_version}",
+        "- License: CC BY 4.0 (`NOTICES` updated automatically)",
+    ]
+    if aod_digest:
+        lines.append(
+            f"- English enrichment: `manami-project/anime-offline-database` (MIT, SHA-256 `{aod_digest}`)"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _load_aod_titles(aod_file=None, expected_digest=None):
+    if aod_file is not None:
+        aod_blob = aod_file.read_bytes()
+    else:
+        aod_blob = _http_get(AOD_URL, max_bytes=MAX_AOD_BYTES)
+    digest = hashlib.sha256(aod_blob).hexdigest()
+    if expected_digest and digest != expected_digest:
+        raise ValueError("Unexpected anime-offline-database digest")
+    return extract_aod_english(aod_blob), digest
 
 
 def main():
@@ -331,6 +437,16 @@ def main():
         "--zopfli",
         action="store_true",
         help="Recreate the compact checked-in gzip with Zopfli (if installed)",
+    )
+    parser.add_argument(
+        "--enrich-english",
+        action="store_true",
+        help="Fill missing English/Romaji titles from manami-project/anime-offline-database (MIT)",
+    )
+    parser.add_argument(
+        "--aod-file",
+        type=Path,
+        help="Optional local anime-offline-database-minified.json path for offline enrichment/verification",
     )
     parser.add_argument(
         "--json",
@@ -373,7 +489,7 @@ def main():
         return
 
     if args.update:
-        old_entries, old_bytes = _existing_stats(OUTPUT)
+        old_entries, old_english, old_bytes = _existing_stats(OUTPUT)
         if args.archive:
             if not SEMVER_RE.fullmatch(args.version):
                 raise SystemExit("--archive with --update requires an explicit --version x.y.z")
@@ -387,10 +503,15 @@ def main():
         new_digest = hashlib.sha256(blob).hexdigest()
         items = extract_items(blob)
         new_broadcast_since = recommended_broadcast_since(items, BROADCAST_SINCE)
+        aod_titles = None
+        new_aod_digest = ""
+        if args.enrich_english or args.aod_file is not None:
+            aod_titles, new_aod_digest = _load_aod_titles(aod_file=args.aod_file)
         raw = build(
             blob,
             expected_digest=new_digest,
             broadcast_since=new_broadcast_since,
+            aod_titles=aod_titles,
         )
         OUTPUT.parent.mkdir(exist_ok=True, parents=True)
         use_zopfli = args.zopfli and shutil.which("zopfli") is not None
@@ -402,18 +523,23 @@ def main():
             new_version=new_version,
             new_digest=new_digest,
             new_broadcast_since=new_broadcast_since,
+            new_aod_digest=new_aod_digest,
         )
         new_entries = entry_count(raw)
+        new_english = english_title_count(raw)
         new_bytes = len(data)
         summary = _format_summary(
             old_version=VERSION,
             new_version=new_version,
             old_entries=old_entries,
             new_entries=new_entries,
+            old_english=old_english,
+            new_english=new_english,
             old_bytes=old_bytes,
             new_bytes=new_bytes,
             digest=new_digest,
             broadcast_since=new_broadcast_since,
+            aod_digest=new_aod_digest,
         )
         if args.summary_file:
             args.summary_file.parent.mkdir(parents=True, exist_ok=True)
@@ -425,7 +551,13 @@ def main():
         blob = args.archive.read_bytes()
     else:
         blob = _http_get(URL)
-    raw = build(blob)
+    aod_titles = None
+    if AOD_DIGEST or args.enrich_english or args.aod_file is not None:
+        aod_titles, _ = _load_aod_titles(
+            aod_file=args.aod_file,
+            expected_digest=AOD_DIGEST or None,
+        )
+    raw = build(blob, aod_titles=aod_titles)
     if args.verify:
         if gzip.decompress(OUTPUT.read_bytes()) != raw:
             raise SystemExit("Snapshot does not match the pinned upstream release")

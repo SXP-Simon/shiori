@@ -1,9 +1,14 @@
 name: Update offline bangumi-data index
 
+# Note: For automated PR creation via GITHUB_TOKEN, enable
+# Settings -> Actions -> General -> Workflow permissions ->
+# "Allow GitHub Actions to create and approve pull requests".
+
 on:
   schedule:
-    # Weekly Monday 04:00 UTC check for new seasonal bangumi-data snapshots.
-    - cron: '0 4 * * 1'
+    # Bi-weekly (1st and 15th at 04:00 UTC) check to keep seasonal anime fresh
+    # while avoiding excessive binary churn in git history.
+    - cron: '0 4 1,15 * *'
   workflow_dispatch:
     inputs:
       version:
@@ -13,6 +18,11 @@ on:
         type: string
       force:
         description: Rebuild even when the pinned version already matches npm
+        required: false
+        default: false
+        type: boolean
+      enrich_english:
+        description: Fill missing English/Romaji titles from anime-offline-database (MIT)
         required: false
         default: false
         type: boolean
@@ -42,38 +52,49 @@ jobs:
           python3 tool/bangumi/build_index.py --check --version "$TARGET_VERSION" --json > "$RUNNER_TEMP/check.json"
           cat "$RUNNER_TEMP/check.json"
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
+          import json, os, re, pathlib
           data = json.load(open(os.environ["RUNNER_TEMP"] + "/check.json"))
           print(f"current={data['current']}")
           print(f"latest={data['latest']}")
           print(f"outdated={'true' if data['outdated'] else 'false'}")
+          release_yml = pathlib.Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+          m = re.search(r"git clone --branch ([0-9]+\.[0-9]+\.[0-9]+)", release_yml)
+          print(f"flutter_version={m.group(1) if m else '3.44.8'}")
           PY
 
       - name: Install Zopfli
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zopfli
 
       - name: Rebuild snapshot and sync pinned metadata
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
         env:
           TARGET_VERSION: ${{ steps.check.outputs.latest }}
+          ENRICH_ENGLISH: ${{ inputs.enrich_english == true && 'true' || 'false' }}
         run: |
+          EXTRA_ARGS=()
+          if [ "$ENRICH_ENGLISH" = "true" ]; then
+            EXTRA_ARGS+=(--enrich-english)
+          fi
           python3 tool/bangumi/build_index.py \
             --update \
             --version "$TARGET_VERSION" \
             --zopfli \
+            "${EXTRA_ARGS[@]}" \
             --summary-file "$RUNNER_TEMP/summary.md"
 
       - name: Verify snapshot reproducibility and Python builder tests
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
         run: |
           python3 tool/bangumi/build_index.py --verify
           python3 -m unittest discover -s tool/bangumi -p 'test_*.py' -v
 
-      - name: Run Flutter TitleIndex and Bangumi tests
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true
+      - name: Run Flutter TitleIndex, Bangumi, and English-bridge tests
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
+        env:
+          FLUTTER_VERSION: ${{ steps.check.outputs.flutter_version }}
         run: |
-          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          git clone --branch "$FLUTTER_VERSION" --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
           flutter config --no-analytics
           flutter pub get --enforce-lockfile
@@ -84,10 +105,12 @@ jobs:
             test/bangumi_home_test.dart \
             test/bangumi_playback_and_settings_test.dart \
             test/bgm_views_test.dart \
-            test/scene_search_screen_test.dart
+            test/scene_search_screen_test.dart \
+            test/schedule_and_ecosystem_ui_test.dart \
+            test/audit_perf_mainland_english_test.dart
 
       - name: Open or update pull request
-        if: steps.check.outputs.outdated == 'true' || inputs.force == true
+        if: steps.check.outputs.outdated == 'true' || inputs.force == true || inputs.enrich_english == true
         env:
           GH_TOKEN: ${{ github.token }}
           NEW_VERSION: ${{ steps.check.outputs.latest }}
