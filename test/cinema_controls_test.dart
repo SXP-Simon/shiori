@@ -218,6 +218,31 @@ void main() {
     expect(style.backdrop, isFalse);
   });
 
+  test(
+    'playback speed storage persists global rate and validates bounds',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'shiori_playback_rate_v1': 'bad',
+      });
+      final store = LocalShelfStore();
+      await store.init();
+      expect(store.loadPlaybackRate(), 1.0);
+      expect(store.loadRememberPlaybackRate(), isTrue);
+
+      await store.savePlaybackRate(2.5);
+      expect(store.loadPlaybackRate(), 2.5);
+
+      await store.savePlaybackRate(99.0);
+      expect(store.loadPlaybackRate(), LocalShelfStore.maxPlaybackRate);
+
+      await store.savePlaybackRate(0.01);
+      expect(store.loadPlaybackRate(), LocalShelfStore.minPlaybackRate);
+
+      await store.saveRememberPlaybackRate(false);
+      expect(store.loadRememberPlaybackRate(), isFalse);
+    },
+  );
+
   test('web fallback waits for PiP and cancels a superseded switch', () async {
     final mode = ValueNotifier(CinemaMode.entering);
     final transition = CinemaWebTransition(mode);

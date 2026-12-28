@@ -548,6 +548,8 @@ Future<void> showCinemaMoreSheet(
   required ValueChanged<BoxFit> onVideoFitChanged,
   bool? autoNext,
   ValueChanged<bool>? onAutoNextChanged,
+  bool? rememberSpeed,
+  ValueChanged<bool>? onRememberSpeedChanged,
   Widget? audioTracksMenu,
 }) {
   return _showDarkCinemaPanel<void>(
@@ -562,6 +564,8 @@ Future<void> showCinemaMoreSheet(
       onVideoFitChanged: onVideoFitChanged,
       autoNext: autoNext,
       onAutoNextChanged: onAutoNextChanged,
+      rememberSpeed: rememberSpeed,
+      onRememberSpeedChanged: onRememberSpeedChanged,
       audioTracksMenu: audioTracksMenu,
     ),
   );
@@ -577,6 +581,8 @@ class _CinemaMorePanel extends StatefulWidget {
     required this.onVideoFitChanged,
     this.autoNext,
     this.onAutoNextChanged,
+    this.rememberSpeed,
+    this.onRememberSpeedChanged,
     this.audioTracksMenu,
   });
 
@@ -589,6 +595,8 @@ class _CinemaMorePanel extends StatefulWidget {
   final ValueChanged<BoxFit> onVideoFitChanged;
   final bool? autoNext;
   final ValueChanged<bool>? onAutoNextChanged;
+  final bool? rememberSpeed;
+  final ValueChanged<bool>? onRememberSpeedChanged;
   final Widget? audioTracksMenu;
 
   @override
@@ -598,6 +606,7 @@ class _CinemaMorePanel extends StatefulWidget {
 class _CinemaMorePanelState extends State<_CinemaMorePanel> {
   bool _sleepExpanded = false;
   late bool _autoNext = widget.autoNext ?? false;
+  late bool _rememberSpeed = widget.rememberSpeed ?? true;
 
   Future<void> _pickCustomMinutes(BuildContext context) async {
     final picked = await showDialog<int>(
@@ -834,6 +843,29 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                 final next = !_autoNext;
                 setState(() => _autoNext = next);
                 widget.onAutoNextChanged!(next);
+              },
+            ),
+          if (widget.onRememberSpeedChanged != null)
+            _tile(
+              icon: Icons.speed_rounded,
+              title: context.tr('记忆倍速', 'Remember speed'),
+              subtitle: context.tr(
+                '跨剧集与番剧保持上次倍速',
+                'Keep speed across episodes & anime',
+              ),
+              highlighted: _rememberSpeed,
+              trailing: Switch(
+                value: _rememberSpeed,
+                activeThumbColor: accent,
+                onChanged: (v) {
+                  setState(() => _rememberSpeed = v);
+                  widget.onRememberSpeedChanged!(v);
+                },
+              ),
+              onTap: () {
+                final next = !_rememberSpeed;
+                setState(() => _rememberSpeed = next);
+                widget.onRememberSpeedChanged!(next);
               },
             ),
           ValueListenableBuilder<BoxFit>(

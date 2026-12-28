@@ -27,6 +27,9 @@ class LocalShelfStore {
   static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kCaptionStyle = 'shiori_caption_style_v1';
+  static const String _kPlaybackRate = 'shiori_playback_rate_v1';
+  static const String _kRememberPlaybackRate =
+      'shiori_remember_playback_rate_v1';
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
   static const String _kPreferredSources = 'shiori_preferred_sources_v1';
   static const String _kDownloads = 'shiori_downloads_v1';
@@ -339,6 +342,35 @@ class LocalShelfStore {
       if (systemFont) 'system',
       if (!backdrop) 'outline',
     ]);
+  }
+
+  static const double minPlaybackRate = 0.25;
+  static const double maxPlaybackRate = 4.0;
+
+  double loadPlaybackRate() {
+    final raw = _store.get(_kPlaybackRate);
+    final value = raw is num ? raw.toDouble() : null;
+    if (value == null ||
+        !value.isFinite ||
+        value < minPlaybackRate ||
+        value > maxPlaybackRate) {
+      return 1.0;
+    }
+    return value;
+  }
+
+  Future<void> savePlaybackRate(double rate) async {
+    final clamped = rate.isFinite
+        ? rate.clamp(minPlaybackRate, maxPlaybackRate)
+        : 1.0;
+    await _store.setDouble(_kPlaybackRate, clamped);
+  }
+
+  bool loadRememberPlaybackRate() =>
+      _read<bool>(_kRememberPlaybackRate) ?? true;
+
+  Future<void> saveRememberPlaybackRate(bool value) async {
+    await _store.setBool(_kRememberPlaybackRate, value);
   }
 
   AudioTrack loadPreferredAudio() {

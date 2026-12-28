@@ -1048,22 +1048,36 @@ class _SpeedHold extends StatefulWidget {
 
 class _SpeedHoldState extends State<_SpeedHold> {
   double? _previous;
+  double _boostRate = 2.0;
+
+  static double _targetFor(double rate) {
+    if (rate < 2.0) return 2.0;
+    if (rate < 3.0) return 3.0;
+    return 4.0;
+  }
 
   void _start() {
     final rate = widget.player.state.rate;
     if (_previous != null) return;
-    setState(() => _previous = rate);
-    if (rate != 2) unawaited(widget.player.setRate(2).catchError((_) {}));
+    final target = _targetFor(rate);
+    setState(() {
+      _previous = rate;
+      _boostRate = target;
+    });
+    if (rate != target) {
+      unawaited(widget.player.setRate(target).catchError((_) {}));
+    }
   }
 
   void _restore() {
     final rate = _previous;
+    final target = _boostRate;
     _previous = null;
-    if (rate == null || rate == 2) return;
+    if (rate == null || rate == target) return;
     final current = widget.player.state.rate;
     // Native setRate calls are serialized. Restore even if the temporary
     // change is still queued, but respect a newly selected speed.
-    if (current == 2 || current == rate) {
+    if (current == target || current == rate) {
       unawaited(widget.player.setRate(rate).catchError((_) {}));
     }
   }
@@ -1094,16 +1108,19 @@ class _SpeedHoldState extends State<_SpeedHold> {
             duration: widget.duration,
             child: _previous == null
                 ? null
-                : const FittedBox(
+                : FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Chip(
-                      backgroundColor: Color(0xAA121418),
-                      shape: StadiumBorder(),
+                      backgroundColor: const Color(0xAA121418),
+                      shape: const StadiumBorder(),
                       side: BorderSide.none,
-                      avatar: Icon(Icons.fast_forward, color: Colors.white),
+                      avatar: const Icon(
+                        Icons.fast_forward,
+                        color: Colors.white,
+                      ),
                       label: Text(
-                        '2.0×',
-                        style: TextStyle(color: Colors.white),
+                        '${_boostRate.toStringAsFixed(1)}×',
+                        style: const TextStyle(color: Colors.white),
                       ),
                     ),
                   ),

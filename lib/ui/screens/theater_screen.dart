@@ -22,6 +22,7 @@ import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/sources/source_http.dart' show sourceFailure;
 import 'package:shiori/data/sources/source_library.dart';
+import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/cinema_host.dart';
@@ -155,6 +156,7 @@ class TheaterScreen extends StatefulWidget {
 
 class _TheaterScreenState extends State<TheaterScreen> {
   static const List<double> _speedSteps = [
+    0.25,
     0.5,
     0.75,
     1.0,
@@ -162,6 +164,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     1.5,
     1.75,
     2.0,
+    2.5,
+    3.0,
   ];
 
   static const String _snifferScript = r'''
@@ -446,6 +450,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   bool _episodeHasPlayed = false;
   Duration _duration = Duration.zero;
   double _playbackRate = 1.0;
+  bool _rememberSpeed = true;
   bool _subtitlesEnabled = true;
   List<SubtitleItem> _availableSubtitles = const [];
   int _selectedSubtitleIndex = -1;
@@ -494,6 +499,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _series.addListener(_onSearchResult);
     unawaited(_readAutoNext());
     _captionStyle = ValueNotifier(readCaptionStyle(widget.controller.store));
+    _rememberSpeed = widget.controller.store.loadRememberPlaybackRate();
+    if (_rememberSpeed) {
+      _playbackRate = widget.controller.store.loadPlaybackRate();
+      _rateNotifier.value = _playbackRate;
+    }
     unawaited(_window.initialize());
     final provided = widget._providedVideo;
     if (provided == null) {
@@ -2551,9 +2561,24 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _setPlaybackRate(double rate) async {
-    _playbackRate = rate;
-    _rateNotifier.value = rate;
-    await _player.setRate(rate);
+    final clamped = rate.clamp(
+      LocalShelfStore.minPlaybackRate,
+      LocalShelfStore.maxPlaybackRate,
+    );
+    _playbackRate = clamped;
+    _rateNotifier.value = clamped;
+    if (_rememberSpeed) {
+      unawaited(widget.controller.store.savePlaybackRate(clamped));
+    }
+    await _player.setRate(clamped);
+  }
+
+  void _setRememberSpeed(bool value) {
+    _rememberSpeed = value;
+    unawaited(widget.controller.store.saveRememberPlaybackRate(value));
+    if (value) {
+      unawaited(widget.controller.store.savePlaybackRate(_playbackRate));
+    }
   }
 
   // mpv can stay in buffering after a rejected initial request. Defer a
@@ -3652,6 +3677,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         onVideoFitChanged: (fit) => _videoFit.value = fit,
         autoNext: _autoNext,
         onAutoNextChanged: _setAutoNext,
+        rememberSpeed: _rememberSpeed,
+        onRememberSpeedChanged: _setRememberSpeed,
         audioTracksMenu: ValueListenableBuilder(
           valueListenable: _sourceRevision,
           builder: (sheet, _, _) {
