@@ -115,7 +115,11 @@ class _Epub {
       if (_hasToken(item.getAttribute('properties'), 'nav')) nav ??= item;
     }
 
-    final labels = _labels(package.path, nav, items[spine.getAttribute('toc')]);
+    final (labels, navDocument) = _navigation(
+      package.path,
+      nav,
+      items[spine.getAttribute('toc')],
+    );
     final sections = <EpubSection>[];
     final seen = <String>{};
     var paragraphs = 0;
@@ -126,14 +130,16 @@ class _Epub {
       final item = items[ref.getAttribute('idref')];
       if (item == null) throw EpubFailure.invalid;
       final type = item.getAttribute('media-type');
-      if (item == nav ||
-          (type != 'application/xhtml+xml' && type != 'text/html')) {
-        continue;
-      }
+      if (type != 'application/xhtml+xml' && type != 'text/html') continue;
+      if (item == nav && navDocument == null) continue;
       final target = _resolve(package.path, item.getAttribute('href'));
       if (target == null) throw EpubFailure.invalid;
       if (!seen.add(target.path)) continue;
-      final document = _document(target.path, limit: 1 << 20);
+      // Only <nav> itself is excluded from text. A navigation document may
+      // contain other chapters, so reuse it without charging its bytes twice.
+      final document = item == nav
+          ? navDocument!
+          : _document(target.path, limit: 1 << 20);
       final body = document.child('body');
       if (document.name.local != 'html' || body == null) {
         throw EpubFailure.invalid;
@@ -161,12 +167,13 @@ class _Epub {
 
   /// The EPUB 3 navigation document takes precedence over a legacy EPUB 2
   /// NCX. Missing or malformed optional navigation can fall back to headings.
-  Map<String, Map<String, String>> _labels(
+  (Map<String, Map<String, String>>, XmlElement?) _navigation(
     String package,
     XmlElement? nav,
     XmlElement? ncx,
   ) {
     final labels = <String, Map<String, String>>{};
+    XmlElement? navDocument;
     for (final item in [nav, ncx].nonNulls) {
       final path = _resolve(package, item.getAttribute('href'))?.path;
       if (path == null || archive.entry(path) == null) continue;
@@ -179,8 +186,15 @@ class _Epub {
       }
 
       try {
-        final document = _document(path);
+        final document = _document(
+          path,
+          limit: item == nav ? 1 << 20 : 512 << 10,
+        );
         if (item == nav) {
+          if (document.name.local != 'html' || document.child('body') == null) {
+            continue;
+          }
+          navDocument = document;
           final toc = document
               .findAllElements('nav', namespaceUri: '*')
               .where(
@@ -212,7 +226,7 @@ class _Epub {
       }
       if (labels.isNotEmpty) break;
     }
-    return labels;
+    return (labels, navDocument);
   }
 
   XmlElement _document(String path, {int limit = 512 << 10}) {

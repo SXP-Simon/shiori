@@ -152,12 +152,31 @@ void main() {
     },
   );
 
+  test('keeps book text sharing a spine document with its navigation', () {
+    final book = parseEpub(
+      _book(
+        manifest:
+            '<item id="ch" properties="nav" href="text/page.xhtml" media-type="application/xhtml+xml"/>',
+        body: '''
+          <nav role="doc-toc"><h2>目录</h2>
+            <a href="#start">离岸</a>
+            <a href="#end">归来</a>
+          </nav>
+          <p id="start">我们走了。</p>
+          <p id="end">我们回来了。</p>''',
+      ),
+    );
+    expect(book.sections.map((s) => s.title), ['离岸', '归来']);
+    expect(book.sections.expand((s) => s.paragraphs), ['我们走了。', '我们回来了。']);
+  });
+
   test('falls back to headings when optional navigation is malformed', () {
     final book = parseEpub(
       _book(
         manifest: '''
         <item id="toc" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
         <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+        spine: '<itemref idref="toc"/><itemref idref="ch"/>',
         files: {'OPS/toc.xhtml': '<html><body>'},
         body: '<h2>Out to sea</h2><p>Stars</p>',
       ),
