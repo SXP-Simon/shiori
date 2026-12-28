@@ -2,6 +2,12 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.9-pre.2
+
+- Bridge Android `Activity.onWindowFocusChanged(true)` into the clipboard detector so switching back from chat/browser apps via Recents, gesture navigation, or floating windows reliably triggers auto-jump once window focus settles.
+- Persist a privacy-safe SHA-256 digest and OS clipboard version token (never raw text) so any copied link triggers auto-jump at most once—even across app restarts—until new content is copied.
+- Extract Bangumi/AniList URLs even when glued directly to CJK text without spaces or punctuation, and support `m/next.bangumi.tv` and `m/next.chii.in` mirror subdomains.
+
 ## v0.0.9-pre.1
 
 - Add full-hierarchy Bangumi and AniList clipboard quick-jump (entries, topics, reply anchors, characters/people, profiles, indexes) with stack-preserving overlays on cold start and resume, mixed-text/multi-link picker sheet, and native metadata probing.
