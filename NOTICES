@@ -3106,3 +3106,14 @@ https://pub.dev/api/archives/ech_http-0.2.4.tar.gz
 
 SHA-256 of src/cacert.pem
 796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe
+--------------------------------------------------------------------------------
+Third-party ecosystem & integration icons
+
+Shiori bundles compact 128×128 icons strictly to identify the corresponding
+services and compatible source ecosystems in settings and diagnostics:
+- Bangumi icon (assets/icons/bangumi.webp): from https://bgm.tv/img/ico/ico_ios.png
+- Kazumi icon (assets/icons/kazumi.webp): from https://github.com/Predidit/Kazumi
+- Animeko icon (assets/icons/animeko.webp): from https://github.com/open-ani/animeko
+
+All marks belong to their respective owners. Shiori is an independent client
+and is not affiliated with Bangumi, Kazumi, or Animeko.
