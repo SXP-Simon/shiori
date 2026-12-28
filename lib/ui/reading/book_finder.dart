@@ -138,7 +138,7 @@ class BookFinderButton extends StatelessWidget {
                     sheet.tr('本地阅读', 'Local books'),
                     sheet.tr('阅读自己的 EPUB 或 CBZ', 'Read your own EPUB or CBZ'),
                     Icons.folder_open_outlined,
-                    () => showLocalBooks(context),
+                    () => showLocalBooks(context, title: title.withName(query)),
                   ),
                 ],
               ),
