@@ -60,6 +60,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
       scanned = false;
   CancelToken? _scanToken;
   int revision = 0;
+  final _related = _RelatedTitles();
   late int sourceRevision;
   @override
   void initState() {
@@ -90,6 +91,46 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
     unawaited(_load());
   }
 
+  Widget _relatedButton(BuildContext context, BangumiSubject subject) {
+    final books = subject.type == 2;
+    final label = books
+        ? context.tr('关联书籍', 'Related books')
+        : context.tr('关联动画', 'Related anime');
+    void open() => pushBgm<void>(
+      context,
+      BgmScaffold(
+        title: label,
+        child: _Relations(
+          app: app,
+          subject: subject,
+          source: _related,
+          crossMedia: true,
+        ),
+      ),
+    );
+    final icon = books ? Icons.menu_book_rounded : Icons.live_tv_rounded;
+    final media = MediaQuery.of(context);
+    final room = media.size.width - media.padding.horizontal - 128;
+    const key = ValueKey('bangumi-related-media');
+    if (room < 48 + media.textScaler.scale(12) * (context.isChinese ? 4 : 9)) {
+      return IconButton.filledTonal(
+        key: key,
+        tooltip: label,
+        onPressed: open,
+        icon: Icon(icon),
+      );
+    }
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: room),
+      child: NouveauTheaterRoutePill(
+        key: key,
+        label: label,
+        icon: icon,
+        onTap: open,
+      ),
+    );
+  }
+
   void _sourceChanged() {
     if (!mounted || sourceRevision == app.sources.revision) return;
     _scanToken?.cancel();
@@ -103,6 +144,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
 
   @override
   void dispose() {
+    _related.dispose();
     app.sources.removeListener(_sourceChanged);
     _scanToken?.cancel();
     super.dispose();
@@ -132,6 +174,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
   Future<void> _load({bool force = false}) async {
     if (force) {
       if (loading) return;
+      _related.refresh();
       setState(() {
         failed = false;
         loading = true;
@@ -339,7 +382,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           : bangumiCoverAt(s.coverUrl, math.min(available * dpr, 1200));
       final heroPosterUrl = s == null
           ? ''
-          : bangumiCoverAt(s.coverUrl, (available < 540 ? 110 : 136) * dpr * 1.2);
+          : bangumiCoverAt(
+              s.coverUrl,
+              (available < 540 ? 110 : 136) * dpr * 1.2,
+            );
       return Scaffold(
         body: RefreshIndicator(
           onRefresh: () => _load(force: true),
@@ -382,6 +428,14 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                           ),
                       ],
                     ],
+                    topCenterWidget:
+                        metadata &&
+                            s != null &&
+                            !s.nsfw &&
+                            !s.locked &&
+                            (s.type == 1 || s.type == 2)
+                        ? _relatedButton(context, s)
+                        : null,
                     primaryActionLabel: detail == null ? null : action,
                     primaryActionIcon: canPlay
                         ? Icons.play_arrow_rounded
@@ -464,9 +518,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     subject: s,
                     detail: detail,
                     // Slim bookmarks lack restriction flags and precise formats.
-                    book: metadata
-                        ? ReadingTitle.fromBangumi(s, title)
-                        : null,
+                    book: metadata ? ReadingTitle.fromBangumi(s, title) : null,
                     cached: cached.length,
                     community: () => _openCommunity(s),
                     episodes: episodes.isEmpty
@@ -574,7 +626,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   if (s.ratings.isNotEmpty ||
                       s.collection.isNotEmpty ||
                       s.votes > 0)
-                    block(RepaintBoundary(child: _Ratings(subject: s)), top: 16),
+                    block(
+                      RepaintBoundary(child: _Ratings(subject: s)),
+                      top: 16,
+                    ),
                   if (metadata && !s.nsfw && !s.locked)
                     block(
                       BgmInfo(
@@ -608,6 +663,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                           ),
                           _Relations(
                             key: ValueKey(('relations', revision)),
+                            source: _related,
                             app: app,
                             subject: s,
                           ),
@@ -1123,38 +1179,133 @@ class _Credits extends StatelessWidget {
   }
 }
 
+/// The shortcut and the full shelf belong to one detail page. Fetch only
+/// when either is built, and let a retry replace the data on both surfaces.
+class _RelatedTitles extends ChangeNotifier {
+  Future<List<BangumiSubject>>? _request;
+
+  Future<List<BangumiSubject>> read(BangumiClient api, int id) =>
+      _request ??= Future.sync(() => api.relations(id));
+
+  void refresh() {
+    _request = null;
+    notifyListeners();
+  }
+}
+
 class _Relations extends StatelessWidget {
-  const _Relations({super.key, required this.app, required this.subject});
+  const _Relations({
+    super.key,
+    required this.app,
+    required this.subject,
+    required this.source,
+    this.crossMedia = false,
+  });
   final AppController app;
   final BangumiSubject subject;
+  final _RelatedTitles source;
+  final bool crossMedia;
+
   @override
-  Widget build(BuildContext context) {
-    void open(BangumiSubject other) => openBgmSubject(context, app, other);
-    return BgmRead<List<BangumiSubject>>(
-      load: () => app.bangumi.client.relations(subject.id),
-      placeholder: BgmShelf(
-        controller: app,
-        items: const [],
-        loading: true,
-        onOpen: open,
-      ),
-      onError: (_, retry) => BgmMessage(
-        context.tr('关联作品暂不可用', 'Related titles unavailable.'),
-        retry: retry,
-      ),
-      builder: (items) {
-        final groups = <String, List<BangumiSubject>>{};
-        final seen = {subject.id};
-        for (final other in items) {
-          if (!seen.add(other.id)) continue;
-          final tag = other.relation.isEmpty
-              ? bgmType(context, other.type)
-              : other.relation;
-          (groups[tag] ??= []).add(other);
-        }
-        if (groups.isEmpty) return const SizedBox.shrink();
-        return _RelationShelf(app: app, groups: groups);
-      },
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: source,
+    builder: (context, _) {
+      final request = source.read(app.bangumi.client, subject.id);
+      Widget message(String text, {VoidCallback? retry}) {
+        final banner = BgmMessage(text, retry: retry);
+        if (!crossMedia) return banner;
+        return ListView(padding: bgmPadding(context), children: [banner]);
+      }
+
+      return BgmRead<List<BangumiSubject>>(
+        identity: request,
+        load: () => request,
+        placeholder: crossMedia
+            ? const Center(child: CircularProgressIndicator())
+            : BgmShelf(
+                controller: app,
+                items: const [],
+                loading: true,
+                onOpen: (other) => openBgmSubject(context, app, other),
+              ),
+        onError: (_, _) => message(
+          context.tr('关联作品暂不可用', 'Related titles unavailable.'),
+          retry: source.refresh,
+        ),
+        builder: (items) {
+          final seen = {subject.id};
+          final visible = items.where(
+            (other) =>
+                other.id > 0 &&
+                !other.nsfw &&
+                !other.locked &&
+                other.title.isNotEmpty &&
+                seen.add(other.id),
+          );
+          if (crossMedia) {
+            final books = subject.type == 2;
+            final rows = _crossMedia(visible, books ? 1 : 2);
+            if (rows.isEmpty) {
+              return message(
+                books
+                    ? context.tr(
+                        'Bangumi 暂未列出关联书籍',
+                        'No related books listed on Bangumi.',
+                      )
+                    : context.tr(
+                        'Bangumi 暂未列出关联动画',
+                        'No related anime listed on Bangumi.',
+                      ),
+              );
+            }
+            return ListView.separated(
+              padding: bgmPadding(context, top: 4),
+              itemCount: rows.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, i) => _row(context, rows[i]),
+            );
+          }
+          final groups = <String, List<BangumiSubject>>{};
+          for (final other in visible) {
+            final tag = other.relation.isEmpty
+                ? bgmType(context, other.type)
+                : other.relation;
+            (groups[tag] ??= []).add(other);
+          }
+          if (groups.isEmpty) return const SizedBox.shrink();
+          return _RelationShelf(app: app, groups: groups);
+        },
+      );
+    },
+  );
+
+  // Relation labels describe what ties the two works together. They are
+  // not media types. A title match can help ordering, never prove a source.
+  List<BangumiSubject> _crossMedia(Iterable<BangumiSubject> items, int type) {
+    final names = {subject.name.trim(), subject.nameCn.trim()}..remove('');
+    final matches = <BangumiSubject>[], rest = <BangumiSubject>[];
+    for (final row in items) {
+      if (row.type != type) continue;
+      final same =
+          names.contains(row.name.trim()) || names.contains(row.nameCn.trim());
+      (same ? matches : rest).add(row);
+    }
+    return [...matches, ...rest];
+  }
+
+  Widget _row(BuildContext context, BangumiSubject row) {
+    final title = bgmTitle(app, row);
+    final info = {row.relation, row.platform, if (row.year > 0) '${row.year}'}
+      ..remove('');
+    final other = {row.name, row.nameCn}..removeAll(['', title]);
+    final detail = [if (info.isNotEmpty) info.join(' · '), ...other].join('\n');
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+      leading: BgmFace(url: row.coverUrl, name: title, size: 38, poster: true),
+      title: Text(title),
+      subtitle: detail.isEmpty ? null : Text(detail),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => openBgmSubject(context, app, row),
     );
   }
 }
