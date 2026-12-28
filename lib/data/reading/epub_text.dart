@@ -1,0 +1,140 @@
+part of 'epub_book.dart';
+
+final _controls = RegExp(
+  r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]',
+);
+final _spaces = RegExp(r'\s+');
+
+String _clean(String text) =>
+    text.replaceAll(_controls, '').replaceAll(_spaces, ' ').trim();
+
+const _skip = {
+  'script',
+  'style',
+  'noscript',
+  'template',
+  'iframe',
+  'object',
+  'svg',
+  'canvas',
+  'math',
+  'audio',
+  'video',
+  'nav',
+  'rt',
+  'rp',
+};
+const _headings = {'h1', 'h2', 'h3', 'h4', 'h5', 'h6'};
+const _blocks = {
+  ..._headings,
+  'p',
+  'div',
+  'section',
+  'article',
+  'blockquote',
+  'br',
+  'hr',
+  'pre',
+  'li',
+  'dt',
+  'dd',
+  'td',
+  'th',
+  'figcaption',
+  'aside',
+};
+
+bool _hidden(XmlElement element) =>
+    _skip.contains(element.name.local.toLowerCase()) ||
+    element.getAttribute('hidden') != null ||
+    element.getAttribute('aria-hidden') == 'true';
+
+String _label(XmlElement? element) {
+  if (element == null) return '';
+  final buffer = StringBuffer();
+  void collect(XmlNode node) {
+    if (node is XmlText || node is XmlCDATA) {
+      buffer.write(node.value);
+    } else if (node is XmlElement && !_hidden(node)) {
+      node.children.forEach(collect);
+    }
+  }
+
+  collect(element);
+  final text = _clean(buffer.toString());
+  return text.length <= 256 ? text : '';
+}
+
+/// Collect only text. In particular, an image, CSS URL, script or anchor in a
+/// book never becomes an executable resource, a network call or a tap target.
+Iterable<EpubSection> _sections(
+  XmlElement body,
+  Map<String, String> labels,
+) sync* {
+  final paragraphs = <String>[];
+  final starts = <int, String>{0: labels[''] ?? ''};
+  final buffer = StringBuffer();
+
+  void flush() {
+    if (buffer.isEmpty) return;
+    final text = _clean(buffer.toString());
+    buffer.clear();
+    // Avoid laying out a single very long unbroken Text widget. Preserve
+    // surrogate pairs even when an author omitted paragraph boundaries.
+    var from = 0;
+    while (from < text.length) {
+      var end = from + 2048;
+      if (end >= text.length) {
+        end = text.length;
+      } else if ((text.codeUnitAt(end) & 0xfc00) == 0xdc00) {
+        end--;
+      }
+      paragraphs.add(text.substring(from, end));
+      from = end;
+    }
+  }
+
+  void visit(XmlNode node) {
+    if (node is XmlText || node is XmlCDATA) {
+      buffer.write(node.value);
+      return;
+    }
+    if (node is! XmlElement || _hidden(node)) return;
+    final tag = node.name.local.toLowerCase();
+    final block = _blocks.contains(tag);
+    if (block) flush();
+    final beginning = paragraphs.length;
+    final id =
+        node.getAttribute('id', namespaceUri: '*') ??
+        (tag == 'a' ? node.getAttribute('name') : null);
+    if (id != null && id.isNotEmpty && labels.containsKey(id)) {
+      flush();
+      starts[paragraphs.length] = labels[id]!;
+    }
+    for (final child in node.children) {
+      visit(child);
+    }
+    if (block) flush();
+    if (_headings.contains(tag) &&
+        starts.length == 1 &&
+        starts[0]!.isEmpty &&
+        paragraphs.length > beginning) {
+      final heading = paragraphs.last;
+      if (heading.length <= 256) starts[0] = heading;
+    }
+  }
+
+  visit(body);
+  flush();
+  final offsets = starts.keys.toList();
+  for (var i = 0; i < offsets.length; i++) {
+    final start = offsets[i];
+    final end = i + 1 < offsets.length ? offsets[i + 1] : paragraphs.length;
+    if (start < end) {
+      yield EpubSection(
+        title: starts[start]!,
+        paragraphs: List.unmodifiable(paragraphs.getRange(start, end)),
+      );
+    }
+  }
+}

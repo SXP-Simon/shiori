@@ -1,0 +1,238 @@
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiori/data/reading/epub_book.dart';
+
+const _container = '''
+<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>''';
+
+String _html(String body) =>
+    '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml">'
+    '<head><title>Metadata only</title></head><body>$body</body></html>';
+
+Uint8List _book({
+  String version = '3.0',
+  String mime = 'application/epub+zip',
+  String container = _container,
+  String manifest =
+      '<item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>',
+  String spine = '<itemref idref="ch"/>',
+  String? body,
+  Map<String, String> files = const {},
+}) {
+  final archive = Archive()
+    ..add(
+      ArchiveFile.string('mimetype', mime)..compression = CompressionType.none,
+    )
+    ..add(ArchiveFile.string('META-INF/container.xml', container))
+    ..add(
+      ArchiveFile.string('OPS/book.opf', '''
+      <p:package xmlns:p="http://www.idpf.org/2007/opf" version="$version">
+      <p:metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:title>夜 航</dc:title>
+        <dc:creator>林海</dc:creator>
+        <dc:creator>林海</dc:creator>
+        <dc:creator>长帆</dc:creator>
+      </p:metadata>
+      <p:manifest>$manifest</p:manifest>
+      <p:spine toc="ncx">$spine</p:spine>
+      </p:package>'''),
+    );
+  if (body != null) {
+    archive.add(ArchiveFile.string('OPS/text/page.xhtml', _html(body)));
+  }
+  for (final entry in files.entries) {
+    archive.add(ArchiveFile.string(entry.key, entry.value));
+  }
+  return ZipEncoder().encodeBytes(archive);
+}
+
+void main() {
+  test(
+    'EPUB 3 follows the linear spine, splits anchored sections, and skips cover and nav',
+    () async {
+      final bytes = _book(
+        manifest: '''
+        <item id="extra" href="extra.xhtml" media-type="application/xhtml+xml"/>
+        <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+        <item id="nav" properties="nav" href="toc/toc.xhtml" media-type="application/xhtml+xml"/>
+        <item id="end" href="text/end.xhtml" media-type="application/xhtml+xml"/>
+        <item id="start" href="text/part%201.xhtml" media-type="application/xhtml+xml"/>
+      ''',
+        spine: '''
+        <itemref idref="cover"/><itemref idref="nav"/>
+        <itemref idref="start"/><itemref idref="extra" linear="no"/>
+        <itemref idref="end"/>
+      ''',
+        files: {
+          'OPS/text/end.xhtml': _html('<p>岸上灯亮了。</p>'),
+          'OPS/toc/toc.xhtml': _html('''
+          <nav epub:type="landmarks"><a href="../text/end.xhtml">错</a></nav>
+          <nav epub:type="toc" xmlns:epub="http://www.idpf.org/2007/ops"><ol>
+          <li><a href="../text/end.xhtml">归港</a></li>
+          <li><a href="../text/part%201.xhtml#first"><span>出发</span><script>ignore</script></a>
+          <ol><li><a href="../text/part%201.xhtml#%E9%9B%A8">夜雨</a></li></ol></li>
+          </ol></nav>'''),
+          'OPS/text/part 1.xhtml': _html('''
+          <section id="first"><p>启程。</p></section>
+          <a name="雨"/><p>海面有雨点。</p>'''),
+          'OPS/cover.xhtml': _html('<img src="cover.jpg" alt="Cover"/>'),
+        },
+      );
+      final book = await compute(parseEpub, bytes);
+      expect(book.title, '夜 航');
+      expect(book.author, '林海 · 长帆');
+      expect(book.sections.map((s) => s.title), ['出发', '夜雨', '归港']);
+      expect(book.sections.expand((s) => s.paragraphs), [
+        '启程。',
+        '海面有雨点。',
+        '岸上灯亮了。',
+      ]);
+      expect(() => book.sections.clear(), throwsUnsupportedError);
+      expect(
+        () => book.sections.first.paragraphs.clear(),
+        throwsUnsupportedError,
+      );
+    },
+  );
+
+  test('EPUB 2 uses NCX labels for nested points and internal anchors', () {
+    final bytes = _book(
+      version: '2.0',
+      manifest: '''
+      <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+      <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+      body: '<p>Setting out</p><h2 xml:id="part2">A storm</h2><p>Rain</p>',
+      files: {
+        'OPS/toc.ncx': '''
+        <ncx><navMap><navPoint><navLabel><text>Beginning</text></navLabel>
+          <content src="text/page.xhtml"/>
+          <navPoint><navLabel><text>At sea</text></navLabel>
+          <content src="text/page.xhtml#part2"/></navPoint>
+        </navPoint></navMap></ncx>''',
+      },
+    );
+    final sections = parseEpub(bytes).sections;
+    expect(sections.map((s) => s.title), ['Beginning', 'At sea']);
+    expect(sections.last.paragraphs, ['A storm', 'Rain']);
+  });
+
+  test(
+    'keeps readable text without loading markup, hidden content or remote resources',
+    () {
+      final book = parseEpub(
+        _book(
+          body: '''
+      <h1>  夜空 </h1>
+      <p>在<ruby>海<rp>(</rp><rt>うみ</rt><rp>)</rp></ruby>上 <em>看</em>星。<br/>🌊</p>
+      <p>A&nbsp; &amp; B <a href="https://example.org/">Link</a></p>
+      <div><![CDATA[<one>]]></div>
+      <script>invisible</script><style>more</style>
+      <aside hidden="hidden">hidden</aside><span aria-hidden="true">skip</span>
+      <iframe src="https://example.org/">skip</iframe>
+      <img src="file:///tmp/image.jpg"/><svg><text>skip</text></svg>
+      <nav>navigation</nav><object>skip</object>''',
+        ),
+      );
+      final section = book.sections.single;
+      expect(section.title, '夜空');
+      expect(section.paragraphs, [
+        '夜空',
+        '在海上 看星。',
+        '🌊',
+        'A & B Link',
+        '<one>',
+      ]);
+    },
+  );
+
+  test('falls back to headings when optional navigation is malformed', () {
+    final book = parseEpub(
+      _book(
+        manifest: '''
+        <item id="toc" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
+        <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+        files: {'OPS/toc.xhtml': '<html><body>'},
+        body: '<h2>Out to sea</h2><p>Stars</p>',
+      ),
+    );
+    expect(book.sections.single.title, 'Out to sea');
+  });
+
+  test(
+    'splits a long unbroken paragraph without damaging a surrogate pair',
+    () {
+      final text = '${'x' * 2047}🌙${'y' * 3210}';
+      final parts = parseEpub(
+        _book(body: '<p>$text</p>'),
+      ).sections.single.paragraphs;
+      expect(parts.first, 'x' * 2047);
+      expect(parts[1], startsWith('🌙'));
+      expect(parts.join(), text);
+    },
+  );
+
+  test('only resolves manifest paths inside this archive', () {
+    for (final href in [
+      '/text/page.xhtml',
+      '../../OPS/text/page.xhtml',
+      '%2e%2e/%2e%2e/OPS/text/page.xhtml',
+      'text%2fpage.xhtml',
+      'text%5Cpage.xhtml',
+      'text/page.xhtml?q=1',
+      'text/page%0.xhtml',
+      'https://example.org/text/page.xhtml',
+      'file:///text/page.xhtml',
+    ]) {
+      final bytes = _book(
+        manifest:
+            '<item id="ch" href="$href" media-type="application/xhtml+xml"/>',
+        body: 'unreachable',
+      );
+      expect(
+        () => parseEpub(bytes),
+        throwsA(EpubFailure.invalid),
+        reason: href,
+      );
+    }
+  });
+
+  test(
+    'separates missing, damaged, encrypted, unsupported and image-only books',
+    () {
+      void failure(Uint8List bytes, EpubFailure reason) =>
+          expect(() => parseEpub(bytes), throwsA(reason));
+      failure(_book(), EpubFailure.invalid);
+      failure(_book(body: '<broken>'), EpubFailure.invalid);
+      failure(_book(mime: 'text/plain'), EpubFailure.unsupported);
+      failure(_book(version: '4.0'), EpubFailure.unsupported);
+      failure(
+        _book(files: {'META-INF/encryption.xml': 'protected'}),
+        EpubFailure.encrypted,
+      );
+      failure(_book(body: '<img src="cover.jpg"/>'), EpubFailure.noText);
+      failure(_book(body: '<h1> </h1>'), EpubFailure.noText);
+      failure(
+        _book(
+          container: '<!DOCTYPE container [<!ENTITY name "hello">]>$_container',
+        ),
+        EpubFailure.unsupported,
+      );
+    },
+  );
+
+  test('caps the file, XML document bytes, nesting and event count', () {
+    void tooLarge(Uint8List bytes) =>
+        expect(() => parseEpub(bytes), throwsA(EpubFailure.tooLarge));
+    tooLarge(Uint8List(maxEpubBytes + 1));
+    tooLarge(_book(body: 'a' * (1 << 20)));
+    tooLarge(_book(body: '${'<div>' * 70}text${'</div>' * 70}'));
+    tooLarge(_book(body: '<br/>' * 32010));
+  });
+}
