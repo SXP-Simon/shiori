@@ -213,7 +213,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
       );
     }
     return _AniListShelfPane(
+      key: ValueKey((app, app.aniListSession.epoch)),
       controller: app,
+      bookmarks: app.bookmarks,
       onGoDiscover: widget.onGoDiscover,
       onOpenDetail: _openDetail,
     );
@@ -1249,7 +1251,9 @@ class _HistoryRecordCard extends StatelessWidget {
 
 class _AniListShelfPane extends StatefulWidget {
   const _AniListShelfPane({
+    super.key,
     required this.controller,
+    required this.bookmarks,
     this.onGoDiscover,
     required this.onOpenDetail,
   });
@@ -1257,6 +1261,7 @@ class _AniListShelfPane extends StatefulWidget {
   final AppController controller;
   final VoidCallback? onGoDiscover;
   final ValueChanged<AnimeCardItem> onOpenDetail;
+  final List<AnimeCardItem> bookmarks;
 
   @override
   State<_AniListShelfPane> createState() => _AniListShelfPaneState();
@@ -1266,6 +1271,12 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
   bool _showLocal = false;
 
   AppController get app => widget.controller;
+
+  @override
+  void didUpdateWidget(_AniListShelfPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.bookmarks.isEmpty) _showLocal = false;
+  }
 
   Widget _buildConnectBanner(BuildContext context, double inset) {
     return Padding(
@@ -1332,43 +1343,45 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
 
   @override
   Widget build(BuildContext context) {
-    final bookmarks = app.bookmarks;
+    final bookmarks = widget.bookmarks;
     final viewer = app.anilistUser;
     final authenticated = app.isAniListAuthenticated && viewer != null;
 
     if (authenticated) {
-      if (bookmarks.isEmpty) {
-        return AniListLibrary(
-          key: ValueKey('shelf.anilist.${viewer.id}'),
-          controller: app,
-          userId: viewer.id,
-          initialStatus: AniListMediaStatus.current,
-          bottom: 112,
-        );
-      }
       final x = bgmInset(context);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          BgmUnderlineTabs<bool>(
-            padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
-            options: {
-              false: context.tr('AniList 追番', 'AniList'),
-              true: '${context.tr('本机书签', 'Local')} ${bookmarks.length}',
-            },
-            selected: _showLocal,
-            onSelect: (v) => setState(() => _showLocal = v),
-          ),
+          if (bookmarks.isNotEmpty)
+            BgmUnderlineTabs<bool>(
+              padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
+              options: {
+                false: context.tr('AniList 追番', 'AniList'),
+                true: '${context.tr('本机书签', 'Local')} ${bookmarks.length}',
+              },
+              selected: _showLocal,
+              onSelect: (v) => setState(() => _showLocal = v),
+            ),
           Expanded(
-            child: _showLocal
-                ? _buildLocalGrid(context, bookmarks)
-                : AniListLibrary(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Keep the same collection, filters and scroll position even
+                // when the first or last local bookmark changes the tab bar.
+                Visibility(
+                  visible: !_showLocal,
+                  maintainState: true,
+                  child: AniListLibrary(
                     key: ValueKey('shelf.anilist.${viewer.id}'),
                     controller: app,
                     userId: viewer.id,
                     initialStatus: AniListMediaStatus.current,
                     bottom: 112,
                   ),
+                ),
+                if (_showLocal) _buildLocalGrid(context, bookmarks),
+              ],
+            ),
           ),
         ],
       );
