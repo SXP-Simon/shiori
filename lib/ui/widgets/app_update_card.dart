@@ -120,22 +120,25 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 8,
-                            runSpacing: 6,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              Text(
-                                context.tr(
-                                  '更新日志 · ${release!.tagName}',
-                                  'Release notes · ${release.tagName}',
-                                ),
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                              Expanded(
+                                child: Text(
+                                  context.tr(
+                                    '更新日志 · ${release!.tagName}',
+                                    'Release notes · ${release.tagName}',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                              if (fullNotes.isNotEmpty && highlights.isNotEmpty)
+                              if (fullNotes.isNotEmpty &&
+                                  highlights.isNotEmpty) ...[
+                                const SizedBox(width: 8),
                                 NouveauSectionLinkPill(
                                   label: _showFullNotes
                                       ? context.tr('收起详情', 'Show less')
@@ -144,6 +147,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                                     () => _showFullNotes = !_showFullNotes,
                                   ),
                                 ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 8),

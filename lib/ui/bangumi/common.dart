@@ -547,58 +547,17 @@ class BgmMessage extends StatelessWidget {
   final VoidCallback? retry;
   final String? action;
   final IconData icon;
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final message = Text(
-      text,
-      style: Theme.of(
-        context,
-      ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-    );
-    final button = action != null
-        ? TextButton(onPressed: retry, child: Text(action!))
-        : IconButton(
-            onPressed: retry,
-            tooltip: context.tr('重试', 'Retry'),
-            icon: const Icon(Icons.refresh_rounded),
-          );
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: NouveauNoticeBanner(
+        message: text,
+        icon: icon,
+        actionLabel: action,
+        actionTooltip: context.tr('重试', 'Retry'),
         onTap: retry,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          child: Row(
-            children: [
-              Icon(icon, size: 19, color: scheme.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (ctx, bounds) {
-                    if (retry == null) return message;
-                    final large = MediaQuery.textScalerOf(ctx).scale(14) > 18;
-                    if (action != null && (bounds.maxWidth < 310 || large)) {
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [message, button],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: message),
-                        const SizedBox(width: 6),
-                        button,
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

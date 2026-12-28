@@ -185,51 +185,16 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
   }
 
   Widget _buildConnectBanner(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: scheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: palette.hairline, width: 0.9),
+      child: NouveauNoticeBanner(
+        leading: const BangumiIcon(size: 22),
+        message: context.tr(
+          '连接 Bangumi 同步云端追番（未登录也可本机记录）',
+          'Connect Bangumi to sync your list across devices.',
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => showBangumiAccount(context, session),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                const BangumiIcon(size: 22),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    context.tr(
-                      '连接 Bangumi 同步云端追番（未登录也可本机记录）',
-                      'Connect Bangumi to sync your list across devices.',
-                    ),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  context.tr('连接', 'Connect'),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        actionLabel: context.tr('连接', 'Connect'),
+        onTap: () => showBangumiAccount(context, session),
       ),
     );
   }

@@ -523,24 +523,18 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
             )
           : Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Card(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  leading: const Icon(Icons.link_rounded),
-                  title: Text(
-                    context.tr(
-                      '关联 Bangumi 查看本集评论',
-                      'Link Bangumi for comments',
-                    ),
-                  ),
-                  subtitle: Text(
-                    context.tr(
-                      '确认对应的 Bangumi 条目后，即可在这里边看边刷每集吐槽。',
-                      'Match this show on Bangumi to browse per-episode comments right here.',
-                    ),
-                  ),
-                  onTap: _linkBangumi,
+              child: NouveauNoticeBanner(
+                icon: Icons.link_rounded,
+                title: context.tr(
+                  '关联 Bangumi 查看本集评论',
+                  'Link Bangumi for comments',
                 ),
+                message: context.tr(
+                  '确认对应的 Bangumi 条目后，即可在这里边看边刷每集吐槽。',
+                  'Match this show on Bangumi to browse per-episode comments right here.',
+                ),
+                actionLabel: context.tr('关联', 'Link'),
+                onTap: _linkBangumi,
               ),
             );
       if (!widget.scrollable) return unlinked;

@@ -304,6 +304,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
         else ...[
           Wrap(
             spacing: 12,
+            runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [

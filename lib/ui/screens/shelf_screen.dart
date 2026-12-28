@@ -1268,63 +1268,18 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
   AppController get app => widget.controller;
 
   Widget _buildConnectBanner(BuildContext context, double inset) {
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(inset, 6, inset, 10),
-      child: Material(
-        color: scheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: palette.hairline, width: 0.9),
+      child: NouveauNoticeBanner(
+        key: const ValueKey('shelf-connect-anilist'),
+        leading: const AniListGlyphBadge(size: 32),
+        title: context.tr('同步 AniList 追番列表', 'Sync your AniList'),
+        message: context.tr(
+          '登录后自动复用在看 / 想看 / 看过 / 搁置 / 抛弃列表',
+          'Manage Watching, Planning, Completed, Paused & Dropped directly.',
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const ValueKey('shelf-connect-anilist'),
-          onTap: () => showAniListConnectSheet(context, app),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                const AniListGlyphBadge(size: 32),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr('同步 AniList 追番列表', 'Sync your AniList'),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        context.tr(
-                          '登录后自动复用在看 / 想看 / 看过 / 搁置 / 抛弃列表',
-                          'Manage Watching, Planning, Completed, Paused & Dropped directly.',
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  context.tr('连接', 'Connect'),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        actionLabel: context.tr('连接', 'Connect'),
+        onTap: () => showAniListConnectSheet(context, app),
       ),
     );
   }
