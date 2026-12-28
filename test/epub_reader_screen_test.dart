@@ -182,11 +182,31 @@ void main() {
   );
 
   testWidgets(
+    'keeps only the latest queued paragraph even if the reader closes',
+    (tester) async {
+      final firstWrite = Completer<bool>();
+      await mount(tester, initial: start, save: () => firstWrite.future);
+      for (var i = 1; i <= 10; i++) {
+        await scroll(tester, i * 92);
+      }
+      expect(saved, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+      firstWrite.complete(true);
+      await tester.pumpAndSettle();
+      expect(saved, hasLength(2));
+      expect(saved.last.section, 1);
+      expect(saved.last.offset, inInclusiveRange(868, 875));
+    },
+  );
+
+  testWidgets(
     'clear waits behind a save, pauses autosave, and can be reversed',
     (tester) async {
       final firstWrite = Completer<bool>();
       await mount(tester, save: () => firstWrite.future);
       await tap(tester, find.byTooltip('Next section'));
+      await scroll(tester, 300);
+      await scroll(tester, 600);
       expect(saved.length, 1);
       await tap(tester, find.byTooltip('Reading settings'));
       await tap(tester, find.text('Clear saved position'));

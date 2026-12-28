@@ -29,7 +29,9 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   int _fontSize = 18;
   bool _remember = true;
   bool _writeFailed = false;
-  Future<void> _writes = Future.value();
+  bool _saving = false;
+  bool _savePending = false;
+  bool _confirmSave = false;
 
   List<EpubSection> get _sections => widget.book.sections;
   EpubSection get _current => _sections[_section];
@@ -70,39 +72,56 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     _save();
   }
 
-  void _save({bool clear = false, bool feedback = false}) {
-    if (!_remember && !clear) return;
-    final position = LocalReadingPosition(section: _section, offset: _offset);
+  Future<void> _save({bool preferenceChanged = false}) async {
+    if (!_remember && !preferenceChanged) return;
+    // A burst of wheel events can outpace local storage. Keep only the latest
+    // intent behind the in-flight write, even if the reader has since closed.
+    _savePending = true;
+    _confirmSave |= preferenceChanged;
+    if (_saving) return;
+    _saving = true;
     final session = widget.session;
-    // An in-flight save must finish before a later "forget", including when
-    // the reader closes while the preference write is still pending.
-    _writes = _writes.then((_) async {
-      var ok = false;
-      try {
-        ok = await (clear ? session.forget() : session.save(position));
-      } catch (_) {
-        // An unavailable preference store should not interrupt reading.
+    try {
+      while (_savePending) {
+        _savePending = false;
+        final clear = !_remember;
+        final position = LocalReadingPosition(
+          section: _section,
+          offset: _offset,
+        );
+        var ok = false;
+        try {
+          ok = await (clear ? session.forget() : session.save(position));
+        } catch (_) {
+          // An unavailable preference store should not interrupt reading.
+        }
+        if (!mounted || _savePending) continue;
+        if (clear && !ok) _remember = true;
+        final show = _confirmSave || (!ok && !_writeFailed);
+        _writeFailed = !ok;
+        _confirmSave = false;
+        if (show) _showSaveResult(ok: ok, clear: clear);
       }
-      if (!mounted) return;
-      if (clear && !ok) _remember = true;
-      final show = feedback || (!ok && !_writeFailed);
-      _writeFailed = !ok;
-      if (!show) return;
-      final message = !ok
-          ? context.tr(
-              '无法更新本机阅读位置',
-              'Could not update the local reading position.',
-            )
-          : clear
-          ? context.tr(
-              '已清除位置，本次阅读不再自动保存。',
-              'Position cleared. Saving paused for this session.',
-            )
-          : context.tr('已记住本机阅读位置', 'Position saved on this device.');
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
-    });
+    } finally {
+      _saving = false;
+    }
+  }
+
+  void _showSaveResult({required bool ok, required bool clear}) {
+    final message = !ok
+        ? context.tr(
+            '无法更新本机阅读位置',
+            'Could not update the local reading position.',
+          )
+        : clear
+        ? context.tr(
+            '已清除位置，本次阅读不再自动保存。',
+            'Position cleared. Saving paused for this session.',
+          )
+        : context.tr('已记住本机阅读位置', 'Position saved on this device.');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _contents() async {
@@ -198,7 +217,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               onPressed: () {
                 Navigator.of(sheet).pop();
                 _remember = !_remember;
-                _save(clear: !_remember, feedback: true);
+                _save(preferenceChanged: true);
               },
             ),
           ],
