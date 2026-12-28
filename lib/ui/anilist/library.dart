@@ -287,6 +287,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
         builder: (context, box) {
           final inset = aniListInset(box.maxWidth);
           final compact = box.maxHeight < 250;
+          final epoch = session.epoch;
           final controls = Padding(
             padding: EdgeInsets.fromLTRB(inset, 4, inset, 10),
             child: Wrap(
@@ -345,7 +346,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 ),
               Expanded(
                 child: AniListResource<List<AniListListItem>>(
-                  key: ValueKey((controller, widget.userId, _kind)),
+                  key: ValueKey((controller, widget.userId, _kind, epoch)),
                   revision: widget.refresh + (_mine ? session.listRevision : 0),
                   controller: controller,
                   loading: AniListSkeletonList(
@@ -359,11 +360,18 @@ class _AniListLibraryState extends State<AniListLibrary> {
                       AniListFailure(error, retry: retry),
                     ],
                   ),
-                  load: () => controller.anilist.fetchUserAnimeList(
-                    userId: widget.userId,
-                    kind: _kind,
-                    token: controller.anilistToken,
-                  ),
+                  load: () {
+                    // Reset notifies the old resource before its parent can
+                    // replace it. Only the new viewer may start another read.
+                    if (epoch != session.epoch) {
+                      return Future.value(const <AniListListItem>[]);
+                    }
+                    return controller.anilist.fetchUserAnimeList(
+                      userId: widget.userId,
+                      kind: _kind,
+                      token: controller.anilistToken,
+                    );
+                  },
                   builder: (context, items, reload) {
                     final query = _search.text.trim().toLowerCase();
                     final mine = _mine;
