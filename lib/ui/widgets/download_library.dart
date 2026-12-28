@@ -6,6 +6,7 @@ import 'package:shiori/data/downloads/hls_download_manager.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/reading/local_books.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/download_actions.dart';
 
@@ -80,6 +81,9 @@ class DownloadLibrary extends StatelessWidget {
           '在详情页点「选集缓存」，或在播放器里点「缓存本集」。',
           'Download episodes from a show’s page or the player.',
         ),
+        actionLabel: slug == null ? context.tr('本地阅读', 'Local books') : null,
+        actionIcon: Icons.auto_stories_outlined,
+        onAction: slug == null ? () => showLocalBooks(context) : null,
         bottomPadding: slug == null ? 112 : 24,
       );
     }
@@ -113,6 +117,7 @@ class DownloadLibrary extends StatelessWidget {
               return PrismSectionHeader(
                 title: context.tr('离线缓存', 'Downloads'),
                 icon: Icons.download_for_offline_rounded,
+                trailing: _localBooks(context),
                 badge: context.tr(
                   '${groups.length} 部 · 已缓存 $complete 份 · $size',
                   '${groups.length} shows · $complete downloaded · $size',
@@ -147,6 +152,12 @@ class DownloadLibrary extends StatelessWidget {
     );
   }
 }
+
+IconButton _localBooks(BuildContext context) => IconButton(
+  tooltip: context.tr('本地阅读', 'Local books'),
+  onPressed: () => showLocalBooks(context),
+  icon: const Icon(Icons.auto_stories_outlined),
+);
 
 Widget _clearAll(BuildContext context, AppController controller) =>
     SliverToBoxAdapter(
@@ -687,6 +698,7 @@ class _EpisodesState extends State<_Episodes> {
                                 : context.tr('集数正序', 'Ascending'),
                           ),
                         ),
+                        if (widget.inline && !_selecting) _localBooks(context),
                         if (!_selecting && _selectable.isNotEmpty)
                           TextButton.icon(
                             onPressed: _busy

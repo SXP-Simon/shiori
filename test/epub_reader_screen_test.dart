@@ -1,0 +1,338 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiori/data/reading/epub_book.dart';
+import 'package:shiori/data/reading/local_reading_session.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/epub_reader_screen.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+final _book = EpubBook(
+  title: 'Night Ferry',
+  author: 'Lin',
+  sections: [
+    const EpubSection(
+      title: 'Harbor',
+      paragraphs: ['Harbor', 'A distant light.'],
+    ),
+    EpubSection(
+      title: 'Crossing',
+      paragraphs: [for (var i = 0; i < 1000; i++) 'Paragraph $i'],
+    ),
+    const EpubSection(title: 'Return', paragraphs: ['Dawn.']),
+  ],
+);
+
+void main() {
+  late List<LocalReadingPosition> saved;
+  late int forgotten;
+
+  Future<void> mount(
+    WidgetTester tester, {
+    LocalReadingPosition? initial,
+    EpubBook? book,
+    bool compact = false,
+    bool english = true,
+    Future<bool> Function()? save,
+    Future<bool> Function()? forget,
+  }) async {
+    saved = [];
+    forgotten = 0;
+    await tester.binding.setSurfaceSize(
+      compact ? const Size(320, 480) : const Size(1180, 720),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = LocalReadingSession(
+      initial: initial,
+      save: (position) async {
+        saved.add(position);
+        return await save?.call() ?? true;
+      },
+      forget: () async {
+        forgotten++;
+        return await forget?.call() ?? true;
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: english ? AppLanguage.en.locale : AppLanguage.zh.locale,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
+        supportedLocales: AppLanguage.supportedLocales,
+        theme: buildNouveauTheme(
+          BotanicalPalette.coralRose,
+          compact ? Brightness.dark : Brightness.light,
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(compact ? 1.8 : 1)),
+          child: child!,
+        ),
+        home: EpubReaderScreen(
+          key: UniqueKey(),
+          book: book ?? _book,
+          session: session,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> scroll(WidgetTester tester, double to) async {
+    final list = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+    list.controller!.jumpTo(to);
+    await tester.pumpAndSettle();
+  }
+
+  Finder paragraph(int i) => find.text('Paragraph $i');
+  const start = LocalReadingPosition(section: 1, offset: 850);
+
+  testWidgets(
+    'shows one heading, moves via controls and anchored contents, and saves the chosen section',
+    (tester) async {
+      await mount(tester);
+      expect(find.text('Harbor'), findsOneWidget);
+      expect(find.text('EPUB · Lin'), findsOneWidget);
+      expect(find.text('A distant light.'), findsOneWidget);
+      expect(saved, isEmpty);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(find.text('Crossing'), findsOneWidget);
+      expect(paragraph(0), findsOneWidget);
+      expect(saved.single.section, 1);
+      await tap(tester, find.byTooltip('Contents'));
+      await tap(tester, find.text('Return'));
+      expect(find.text('Dawn.'), findsOneWidget);
+      expect(find.text('3 / 3'), findsOneWidget);
+      expect(saved.last.section, 2);
+      await tap(tester, find.byTooltip('Previous section'));
+      expect(saved.last.section, 1);
+      expect(saved.last.offset, 0);
+      expect(forgotten, 0);
+    },
+  );
+
+  testWidgets(
+    'opens extras from contents and resumes them without changing the main count',
+    (tester) async {
+      const book = EpubBook(
+        title: 'Night ferry',
+        author: 'Lin',
+        sections: [
+          EpubSection(title: 'Setting out', paragraphs: ['Dark harbor.']),
+          EpubSection(title: 'End', paragraphs: ['Dawn.']),
+        ],
+        supplements: [
+          EpubSection(title: 'Map notes', paragraphs: ['Here be stars.']),
+          EpubSection(title: 'Credits', paragraphs: ['Thanks.']),
+        ],
+      );
+      await mount(
+        tester,
+        book: book,
+        initial: const LocalReadingPosition(section: 1),
+      );
+      expect(find.text('2 / 2'), findsOneWidget);
+      IconButton button(String tooltip) => tester.widget<IconButton>(
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tooltip),
+      );
+      expect(button('Next section').onPressed, isNull);
+      await tap(tester, find.byTooltip('Contents'));
+      expect(find.text('Extra'), findsNWidgets(2));
+      await tap(tester, find.text('Map notes'));
+      expect(find.text('Here be stars.'), findsOneWidget);
+      expect(find.text('Extra 1 / 2'), findsOneWidget);
+      expect(button('Previous section').onPressed, isNull);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(saved.last.section, 3);
+      await mount(tester, book: book, initial: saved.last);
+      expect(find.text('Extra 2 / 2'), findsOneWidget);
+      expect(find.text('Thanks.'), findsOneWidget);
+      await tap(tester, find.byTooltip('Contents'));
+      await tap(tester, find.text('End'));
+      expect(find.text('Dawn.'), findsOneWidget);
+      expect(saved.single.section, 1);
+    },
+  );
+
+  testWidgets(
+    'restores a late paragraph lazily and tracks both scrolling directions',
+    (tester) async {
+      await mount(tester, initial: start);
+      expect(paragraph(850).hitTestable(), findsOneWidget);
+      expect(paragraph(0), findsNothing);
+      expect(paragraph(999), findsNothing);
+      expect(saved, isEmpty);
+      await scroll(tester, 460);
+      expect(saved.last.section, 1);
+      expect(saved.last.offset, inInclusiveRange(855, 865));
+      await scroll(tester, -440);
+      final restored = saved.last;
+      expect(restored.offset, inInclusiveRange(835, 845));
+      await mount(tester, initial: restored);
+      expect(paragraph(restored.offset).hitTestable(), findsOneWidget);
+      expect(paragraph(0), findsNothing);
+      expect(saved, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'changing text size and width preserves the last visible paragraph',
+    (tester) async {
+      await mount(tester, initial: start);
+      await scroll(tester, 350);
+      final position = saved.last.offset;
+      await tap(tester, find.byTooltip('Reading settings'));
+      await tap(tester, find.text('26'));
+      expect(tester.widget<Text>(paragraph(position)).style?.fontSize, 26);
+      expect(paragraph(position).hitTestable(), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(320, 680));
+      await tester.pumpAndSettle();
+      expect(paragraph(position).hitTestable(), findsOneWidget);
+      expect(saved.length, 1);
+    },
+  );
+
+  testWidgets(
+    'a long contents list opens at the active chapter without building its prefix',
+    (tester) async {
+      await mount(
+        tester,
+        initial: const LocalReadingPosition(section: 450),
+        book: EpubBook(
+          title: 'Tide',
+          author: '',
+          sections: [
+            for (var i = 0; i < 500; i++)
+              EpubSection(title: 'Chapter $i', paragraphs: ['Body $i']),
+          ],
+        ),
+      );
+      await tap(tester, find.byTooltip('Contents'));
+      expect(find.text('Chapter 0'), findsNothing);
+      expect(find.text('Chapter 449').hitTestable(), findsOneWidget);
+      await tap(tester, find.text('Chapter 449'));
+      expect(find.text('Body 449'), findsOneWidget);
+      expect(saved.single.section, 449);
+    },
+  );
+
+  testWidgets(
+    'keeps only the latest queued paragraph even if the reader closes',
+    (tester) async {
+      final firstWrite = Completer<bool>();
+      await mount(tester, initial: start, save: () => firstWrite.future);
+      for (var i = 1; i <= 10; i++) {
+        await scroll(tester, i * 92);
+      }
+      expect(saved, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+      firstWrite.complete(true);
+      await tester.pumpAndSettle();
+      expect(saved, hasLength(2));
+      expect(saved.last.section, 1);
+      expect(saved.last.offset, inInclusiveRange(868, 875));
+    },
+  );
+
+  testWidgets(
+    'clear waits behind a save, pauses autosave, and can be reversed',
+    (tester) async {
+      final firstWrite = Completer<bool>();
+      await mount(tester, save: () => firstWrite.future);
+      await tap(tester, find.byTooltip('Next section'));
+      await scroll(tester, 300);
+      await scroll(tester, 600);
+      expect(saved.length, 1);
+      await tap(tester, find.byTooltip('Reading settings'));
+      await tap(tester, find.text('Clear saved position'));
+      expect(forgotten, 0);
+      firstWrite.complete(true);
+      await tester.pumpAndSettle();
+      expect(forgotten, 1);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(saved.length, 1);
+      await tap(tester, find.byTooltip('Reading settings'));
+      await tap(tester, find.text('Remember my position'));
+      expect(saved.length, 2);
+      expect(saved.last.section, 2);
+    },
+  );
+
+  testWidgets(
+    'failed clearing leaves saving enabled and late writes survive exit',
+    (tester) async {
+      final pending = Completer<bool>();
+      await mount(
+        tester,
+        initial: start,
+        save: () => pending.future,
+        forget: () async => false,
+      );
+      await tap(tester, find.byTooltip('Reading settings'));
+      await tap(tester, find.text('Clear saved position'));
+      expect(forgotten, 1);
+      expect(find.textContaining('Could not update'), findsOneWidget);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(saved.single.section, 2);
+      await tester.pumpWidget(const SizedBox());
+      pending.complete(false);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'large text settings and contents remain accessible on a small screen',
+    (tester) async {
+      await mount(
+        tester,
+        compact: true,
+        english: false,
+        initial: const LocalReadingPosition(section: 99, offset: 10000),
+      );
+      expect(find.text('1 / 3'), findsOneWidget);
+      await tap(tester, find.byTooltip('目录'));
+      await tap(tester, find.text('Crossing'));
+      expect(find.text('2 / 3'), findsOneWidget);
+      await tap(tester, find.byTooltip('阅读设置'));
+      expect(find.textContaining('纯文字'), findsOneWidget);
+      await tap(tester, find.text('清除本机阅读位置'));
+      expect(forgotten, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'unknown labels fall back to a section number, and a failed write never blocks reading',
+    (tester) async {
+      await mount(
+        tester,
+        compact: true,
+        save: () => Future.error(StateError('private path')),
+        book: const EpubBook(
+          title: '',
+          author: '',
+          sections: [
+            EpubSection(title: '', paragraphs: ['Text.']),
+            EpubSection(title: '', paragraphs: ['End.']),
+          ],
+        ),
+      );
+      expect(find.text('Local EPUB'), findsOneWidget);
+      expect(find.text('Section 1'), findsOneWidget);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(find.text('Section 2'), findsOneWidget);
+      expect(find.textContaining('Could not update'), findsOneWidget);
+      expect(find.textContaining('private path'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
