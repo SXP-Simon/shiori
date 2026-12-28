@@ -248,6 +248,70 @@ void main() {
       expect(BangumiLink.parse('shiori://bangumi/user/demo')?.key, 'demo');
       expect(BangumiLink.parse('/bangumi/character/4', relative: true)?.id, 4);
       expect(BangumiLink.parse('/character/4', relative: true), isNull);
+
+      // Subdomains, Rakuen (超展开), sub-sections, calendar/search, and #post_ anchors
+      final rakuenGroup = BangumiLink.parse(
+        'https://bgm.tv/rakuen/topic/group/412345#post_3100123',
+      );
+      expect(rakuenGroup?.page, 'groupTopic');
+      expect(rakuenGroup?.id, 412345);
+      expect(rakuenGroup?.postId, 3100123);
+      expect(
+        rakuenGroup?.siteUrl,
+        'https://bgm.tv/group/topic/412345#post_3100123',
+      );
+
+      expect(
+        BangumiLink.parse(
+          'https://m.bgm.tv/rakuen/topic/subject/99?from=app',
+        )?.page,
+        'topic',
+      );
+      expect(
+        BangumiLink.parse('https://next.bgm.tv/rakuen/topic/ep/77#post_88')?.id,
+        77,
+      );
+      expect(
+        BangumiLink.parse('https://www.bgm.tv/rakuen/topic/crt/12')?.page,
+        'character',
+      );
+      expect(
+        BangumiLink.parse('https://www.chii.in/rakuen/topic/prsn/34')?.page,
+        'person',
+      );
+
+      final userTimeline = BangumiLink.parse(
+        'https://bgm.tv/user/sai/timeline',
+      );
+      expect(
+        (userTimeline?.page, userTimeline?.key, userTimeline?.section),
+        ('user', 'sai', 'timeline'),
+      );
+      final userBook = BangumiLink.parse(
+        'https://bgm.tv/user/sai/collections/book',
+      );
+      expect(
+        (userBook?.page, userBook?.key, userBook?.section),
+        ('user', 'sai', 'book'),
+      );
+      final subjectChars = BangumiLink.parse(
+        'https://bgm.tv/subject/425998/characters?page=2',
+      );
+      expect(
+        (subjectChars?.page, subjectChars?.id, subjectChars?.section),
+        ('subject', 425998, 'characters'),
+      );
+      expect(BangumiLink.parse('https://bgm.tv/group')?.key, 'all');
+      expect(
+        BangumiLink.parse('https://bgm.tv/group/boring/forum')?.key,
+        'boring',
+      );
+      expect(BangumiLink.parse('https://bgm.tv/calendar')?.page, 'calendar');
+      expect(
+        BangumiLink.parse('https://bgm.tv/subject_search/Frieren')?.key,
+        'Frieren',
+      );
+
       for (final v in [
         'https://bgm.tv.attacker.test/subject/1',
         'https://bgm.tv@wrong.test/subject/1',

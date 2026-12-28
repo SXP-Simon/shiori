@@ -237,9 +237,11 @@ class BgmGroupTopicPage extends StatelessWidget {
     super.key,
     required this.controller,
     required this.id,
+    this.highlightPostId,
   });
   final AppController controller;
   final int id;
+  final int? highlightPostId;
   @override
   Widget build(BuildContext context) => _Discussion(
     key: ValueKey(id),
@@ -247,6 +249,7 @@ class BgmGroupTopicPage extends StatelessWidget {
     url: 'https://bgm.tv/group/topic/$id',
     title: context.tr('小组话题', 'Group topic'),
     publicOnly: true,
+    highlightPostId: highlightPostId,
     load: () async {
       final post = await controller.bangumi.client.groupTopic(id);
       return (post: post, replies: post.children);

@@ -26,9 +26,11 @@ class BgmUserPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.username,
+    this.initialSection = '',
   });
   final AppController controller;
   final String username;
+  final String initialSection;
   @override
   State<BgmUserPage> createState() => _UserPageState();
 }
@@ -39,6 +41,40 @@ class _UserPageState extends State<BgmUserPage> {
   int _type = 2, _indexVersion = 0;
   BangumiStatus? _status;
   bool _characters = true, _saved = false, _followers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    switch (widget.initialSection.toLowerCase()) {
+      case 'timeline':
+        _page = _Page.timeline;
+      case 'mono':
+        _page = _Page.favorites;
+      case 'index':
+        _page = _Page.indexes;
+      case 'blog':
+        _page = _Page.blogs;
+      case 'friends':
+        _page = _Page.friends;
+      case 'groups':
+        _page = _Page.groups;
+      case 'book':
+        _page = _Page.collection;
+        _type = 1;
+      case 'anime':
+        _page = _Page.collection;
+        _type = 2;
+      case 'music':
+        _page = _Page.collection;
+        _type = 3;
+      case 'game':
+        _page = _Page.collection;
+        _type = 4;
+      case 'real':
+        _page = _Page.collection;
+        _type = 6;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

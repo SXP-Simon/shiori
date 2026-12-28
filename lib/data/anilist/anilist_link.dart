@@ -142,6 +142,12 @@ class AniListLink {
     return (kind: kind, group: group);
   }
 
+  static final _commentFragment = RegExp(r'^comment[_-]?([1-9]\d{0,9})$');
+
+  /// Extracts a single safe [AniListLink] from shared text or a raw URL.
+  static AniListLink? fromText(String raw) =>
+      AniListSearchInput.parse(raw).link;
+
   static AniListLink? parse(String raw, {bool relative = false}) {
     var text = raw.trim();
     if (text.isEmpty ||
@@ -186,13 +192,23 @@ class AniListLink {
       if (page == 'forum' && argument == 'thread' && parts.length >= 3) {
         final id = positive(parts[2]);
         if (id == null) return null;
-        final comment = parts.length > 3 && parts[3] == 'comment';
-        if (comment) {
-          final target = parts.length > 4 ? positive(parts[4]) : null;
+        final commentIdx = parts.indexWhere(
+          (p) => p.toLowerCase() == 'comment',
+          3,
+        );
+        if (commentIdx != -1) {
+          final target = commentIdx + 1 < parts.length
+              ? positive(parts[commentIdx + 1])
+              : null;
           if (target == null) return null;
           return AniListLink('thread', id: id, commentId: target);
         }
-        return AniListLink('thread', id: id);
+        int? fragmentComment;
+        if (uri.hasFragment) {
+          final m = _commentFragment.firstMatch(uri.fragment);
+          if (m != null) fragmentComment = positive(m[1]!);
+        }
+        return AniListLink('thread', id: id, commentId: fragmentComment);
       }
       if (page == 'forum' &&
           const [

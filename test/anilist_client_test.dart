@@ -629,6 +629,18 @@ void main() {
         relative: true,
       )!;
       expect((target.id, target.commentId), (88020, 3106987));
+      final slugged = AniListLink.parse(
+        'https://anilist.co/forum/thread/88020/episode-discussion/comment/3106987',
+      )!;
+      expect((slugged.id, slugged.commentId), (88020, 3106987));
+      final anchored = AniListLink.parse(
+        'https://anilist.co/forum/thread/88020#comment-3106987',
+      )!;
+      expect((anchored.id, anchored.commentId), (88020, 3106987));
+      expect(
+        AniListLink.fromText('推荐 https://anilist.co/anime/154587/Frieren/')?.id,
+        154587,
+      );
       expect(
         AniListLink.parse('https://anilist.co/forum/thread/123/comment/0'),
         isNull,
