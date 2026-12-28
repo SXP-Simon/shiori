@@ -33,7 +33,7 @@ from urllib.request import Request, urlopen
 VERSION = "0.3.242"
 URL = f"https://registry.npmjs.org/bangumi-data/-/bangumi-data-{VERSION}.tgz"
 DIGEST = "461917815274df54396c294fbf455cf32825b8ed0b1976cba8f276be2d31a61a"
-BROADCAST_SINCE = "2025"
+BROADCAST_SINCE = "2026"
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = Path(__file__).resolve()

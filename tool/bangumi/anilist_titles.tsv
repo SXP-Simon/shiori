@@ -1,3 +1,5173 @@
 # Incremental AniList English/Romaji title cache for bangumi-data entries.
 # Format: <aniListId>\t<english_or_romaji_title_or_-> (sorted numerically by ID).
 # A single '-' marks an ID checked on AniList with no usable Latin title (negative cache).
+5	Cowboy Bebop: The Movie - Knockin' on Heaven's Door
+8	Beet the Vandel Buster
+16	Honey and Clover
+17	Hungry Heart: Wild Striker
+22	The Prince of Tennis
+24	School Rumble
+25	Desert Punk
+28	Yakitate!! Japan
+29	Zipang
+33	Berserk
+44	Rurouni Kenshin OVA: Trust & Betrayal (Tsuioku-hen)
+46	Rurouni Kenshin The Movie
+49	Oh! My Goddess
+50	Oh! My Goddess (TV)
+51	Angel Sanctuary
+52	Angelic Layer
+53	Ai Yori Aoshi
+61	D.N.Angel
+66	Azumanga Daioh
+69	CLUSTER EDGE
+71	Full Metal Panic!
+72	Full Metal Panic? Fumoffu
+73	Full Metal Panic! The Second Raid
+74	Gakuen Alice
+75	Fafner
+76	Magical Girl Lyrical Nanoha
+77	Magical Girl Lyrical Nanoha A's
+80	Mobile Suit Gundam
+81	Mobile Suit Gundam: The 08th MS Team
+82	Mobile Suit Gundam 0080: War in the Pocket
+83	Mobile Suit Gundam: The 08th MS Team - Miller's Report
+84	Mobile Suit Gundam 0083: Stardust Memory
+85	Mobile Suit Zeta Gundam
+86	Mobile Suit Gundam ZZ
+88	Mobile Suit Gundam F91
+89	Mobile Suit Victory Gundam
+90	Mobile Suit Gundam Wing
+91	Mobile Suit Gundam Wing: Endless Waltz
+92	After War Gundam X
+94	Mobile Suit Gundam Seed Destiny
+95	Turn A Gundam
+96	Mobile Fighter G Gundam
+98	My-HiME
+99	My-Otome
+100	Prétear: The New Legend of Snow White
+102	Love You Baby
+103	Red Riding Hood Chacha
+104	Ceres, Celestial Legend
+107	Jing: King of Bandits
+108	Jing: King of Bandits - Seventh Heaven
+110	Cooking Master Boy
+111	Corrector Yui
+112	The Cosmopolitan Prayers
+113	Stellvia of the Universe
+114	Cromartie High School
+115	El Hazard: The Alternative World
+116	El Hazard: The Wanderers
+117	El Hazard: The Magnificent World
+118	El Hazard 2: The Magnificent World
+120	Fruits Basket
+122	Looking for the Full Moon
+123	Fushigi Yugi: The Mysterious Play
+124	Mysterious Play: Eikoden
+125	Futakoi
+126	Futakoi Alternative
+127	Gate Keepers
+128	Gate Keepers 21
+129	Saiyuki
+130	Saiyuki Reload
+131	Saiyuki Gunlock
+132	GetBackers
+135	Hikaru no Go
+139	HUNTER×HUNTER: Greed Island Final
+142	Kamikaze Kaitou Jeanne
+143	Destiny of the Shrine Maiden
+145	His and Her Circumstances
+146	This Ugly Yet Beautiful World
+147	Rumbling Hearts
+148	Diamond Daydreams
+151	Re: Cutie Honey
+153	The Twelve Kingdoms
+154	Shaman King
+156	X (TV)
+157	Negima!
+158	Maria Watches Over Us
+159	Melody of Oblivion
+160	Now and Then, Here and There
+161	Peacemaker
+162	Pita-Ten
+165	RahXephon
+167	Scrapped Princess
+168	s-CRY-ed
+169	Lunar Legend Tsukihime
+171	Strange Dawn
+174	Tenjho Tenge
+175	Tokyo Underground
+177	Tsubasa RESERVoir CHRoNiCLE
+178	Ultramaniac - Magical Girl
+182	Vision of Escaflowne
+183	Whistle!
+187	Initial D 3rd Stage
+189	Love Hina
+190	Love Hina Again
+193	Maburaho
+195	Please☆Teacher!
+196	Please☆Twins!
+197	Rizelmine
+200	Tenshi na Konamaiki
+201	Video Girl Ai
+204	Yumeria
+205	Samurai Champloo
+206	Record of Lodoss War: Chronicles of the Heroic Knight
+207	Record of Lodoss War
+210	Ranma ½
+212	Project A-ko
+218	Martian Successor Nadesico
+219	Martian Successor Nadesico: The Prince of Darkness
+228	Hell Girl
+229	Ninja Nonsense
+231	Shrine of the Morning Mist
+237	Eureka Seven
+238	Flame of Recca
+239	Gankutsuou: The Count of Monte Cristo
+240	Genshiken
+241	Girls Bravo
+242	The Gokusen
+244	Agatha Christie's Great Detectives Poirot and Marple
+247	Haruka: Beyond the Stream of Time – A Tale of the Eight Guardians
+248	Strawberry 100%
+250	Zatch Bell!
+251	Kyo Kara Maoh! - God (?) Save Our King!
+253	Haré+Guu
+254	Haré+Guu Deluxe
+255	Jungle wa Itsumo Hare nochi Guu FINAL
+256	Voices of a Distant Star
+257	Battle Vixens: Ikki Tousen
+258	Sheep's Song
+263	Hajime no Ippo: The Fighting!
+264	Hajime no Ippo: The Fighting! - Champion Road
+265	Hajime no Ippo: The Fighting! - Mashiba vs Kimura
+266	Gunparade March
+267	Gungrave
+268	GOLDEN BOY
+273	Someday's Dreamers
+274	Kiddy Grade
+276	Mahoromatic: Automatic Maiden
+277	Mahoromatic: Something More Beautiful
+278	Viewtiful Joe
+279	Requiem from the Darkness
+280	Animal Lane
+283	Anne of Green Gables
+285	Argento Soma
+287	Baki the Grappler
+288	Beyblade
+289	Comic Party
+290	Crest of the Stars
+291	D.C.S.S. ~Da Capo Second Season~
+295	Misaki Chronicle: Divergence Eve
+296	Dragon Drive
+297	Grenadier: The Beautiful Warrior
+298	.hack//Legend Of The Twilight
+301	Cinderella Boy
+303	Oh! My Goddess: The Adventures of Mini-Goddess
+304	Ah! My Goddess: The Movie
+306	Magical Shopping Arcade Abenobashi
+307	Kerokko Demetan
+308	Zettai Shounen
+313	Aim for the Ace!: The Movie
+318	Hand Maid May
+321	Najica Blitz Tactics
+323	Paranoia Agent
+325	Peach Girl: Super Pop Love Hurricane
+327	Petite Princess Yucie
+330	Midori Days
+331	Magical Circle Guru Guru
+332	Magical Circle Guru Guru 2
+333	Mama wa Shougaku 4 Nensei
+335	Mythical Detective Loki Ragnarok
+336	Ginyuu Mokushiroku Meine Liebe
+337	Psychic Academy
+340	Time of Shura
+341	Spiral: Bond of Reasoning
+342	Starship Operators
+343	MoonPhase
+344	Twin Spica
+345	Emma: A Victorian Romance
+348	Bottle Fairy
+349	Magical Kanan
+350	Magical DoReMi
+351	Ojamajo Doremi Sharp
+352	Motto! Ojamajo Doremi
+353	Ojamajo Doremi Dokkaan!
+354	Ultimate Girls
+357	Bludgeoning Angel Dokuro-chan
+358	Iriya no Sora, UFO no Natsu
+360	Legend of Himiko
+361	Memories Off
+362	Memories Off 2nd
+363	Memories Off 3.5: Omoide no Kanata e
+364	Gallery Fake
+369	Boogiepop Phantom
+371	Cardcaptor Sakura: The Movie
+372	Cardcaptor Sakura the Movie 2: The Sealed Card
+373	All Purpose Cultural Cat Girl Nuku Nuku
+374	All Purpose Cultural Cat Girl Nuku Nuku Dash!
+379	Excel Saga
+380	Mysterious Play OVA
+381	Mysterious Play OVA 2
+383	Galaxy Angel
+385	Gilgamesh
+387	Haibane Renmei
+389	Karas
+390	Suzuka
+391	Tales of Phantasia: The Animation
+394	Ai Yori Aoshi: Enishi
+396	Banner of the Stars
+397	Banner of the Stars II
+398	Banner of the Stars III
+399	Battle Flag of the Stars Tokubetsu-hen
+400	Outlaw Star
+401	Rurouni Kenshin OVA: Reflection (Seiso-hen)
+403	Hanaukyou Maid-tai
+407	Detective School Q
+412	He is My Master
+419	SAMURAI DEEPER KYO
+421	Stratos 4
+422	Stratos 4 OVA
+423	Stratos 4 Advance
+425	Araiso Private High School Student Council Executive Committee
+428	Kaleido Star: New Wings Extra Stage
+429	Kaleido Star: Legend of Phoenix
+432	Iria: Zeiram The Animation
+433	The Place Promised in Our Early Days
+440	Revolutionary Girl Utena
+441	Revolutionary Girl Utena: The Adolescence of Utena
+444	Maria Watches Over Us: Printemps
+445	Tales of Eternia
+446	Knight Hunters Eternity
+447	Knight Hunters
+448	Tenjho Tenge: The Ultimate Fight
+456	Best Student Council
+457	MUSHI-SHI
+467	Ghost in the Shell: Stand Alone Complex
+468	Ghost in the Shell 2: Innocence
+469	Karin: Chibi Vampire
+470	Okusama wa Joshikousei
+475	Hotori ~Simply Wishing For Hope~
+476	Skating Rink Kaleidoscope
+478	Aquarion
+479	The Law of Ueki
+482	Yu-Gi-Oh! GX
+484	Saiyuki Requiem
+485	Damekko Doubutsu
+486	Kino's Journey
+487	GIRLS Bravo: second season
+488	Strawberry Marshmallow
+489	Kamichu!
+490	Pani Poni Dash!
+491	Akahori Gedou Hour Rabuge
+495	Sorcerer Hunters
+496	The Dagger of Kamui
+497	YAMIBO: Darkness, the Hat, and Travelers of the Books
+498	Hyper Combat Unit Dangaioh
+502	Dragon Ball: Curse of the Blood Rubies
+503	The Eternal Aseria
+505	Twin Princesses of the Wonder Planet
+506	Glass Mask
+508	Hamtaro
+509	I My Me! Strawberry Eggs
+510	Kakyuusei 2: Hitomi no Naka no Shoujo-tachi
+511	Moeyo Ken
+514	Le Portrait de Petit Cossette
+515	Legend of Crystania: The Motion Picture
+517	School Rumble Extra Class
+518	Fairy Princess Minky Momo
+519	Mahoraba ~HeartfuL days~
+521	Mermaid Melody: Pichi Pichi Pitch
+522	Metropolis
+525	Otogi Zoshi: The Legend of Magatama
+526	Please Save My Earth
+528	Pokémon: The First Movie
+529	She, The Ultimate Weapon
+531	Sailor Moon R: The Movie
+533	Doki Doki School Hours
+534	The Slayers
+535	The Slayers Next
+536	Slayers: The Motion Picture
+538	Tenchi in Tokyo
+539	Tenchi Muyo! Ryo-Ohki
+540	Tenchi Muyo! Ryo-Ohki Season 2
+541	Tenchi Muyo! Ryo-Ohki Season 3
+544	Venus Wars
+545	Wacky Science Fiction Series: Wandaba Style
+552	Digimon: Digital Monsters
+553	Descendants of Darkness
+554	Steel Angel Kurumi
+555	Steel Angel Kurumi 2
+556	Steel Angel Kurumi Zero
+560	Soukyuu no Fafner: RIGHT OF LEFT - single program
+561	Sakura Wars
+562	Sakura Wars: The New Paris
+563	DNA²
+565	Steamboy
+568	Bubblegum Crisis TOKYO 2040
+569	The Irresponsible Captain Tylor
+570	Jin-Roh: The Wolf Brigade
+573	Saber Marionette J
+574	The Wings of Rean
+576	Magikano
+577	Key Princess Story Eternal Alice Rondo
+579	Battle Programmer Shirase
+584	Noein: To Your Other Self
+586	Ayakashi: Samurai Horror Tales
+587	Looking Up at the Half-Moon
+588	Itsudatte My Santa!
+589	Ginga: Nagareboshi Gin
+590	Guardian Ninja Mamoru
+591	Ah My Buddha!!
+592	Popolocrois
+593	Infinite Ryvius
+598	Android Kikaider - The Animation
+601	Cat Soup
+603	Precure
+605	I'm Gonna Be an Angel!
+606	Carried by the Wind: Tsukikage Ran
+607	Fairy Musketeers
+608	Sakura Wars: The Movie
+609	Saikano: Another Love Song
+610	Popotan
+611	Platonic Chain
+612	PetoPeto-san
+613	Onmyou Tai Senki
+614	Madam is a Magical Girl
+615	Nurse Witch Komugi
+616	Nurse Angel Ririka SOS
+617	Ninja Scroll
+618	Ninja Scroll: The Series
+620	Mermaid Forest (TV)
+621	Nightwalker: The Midnight Detective
+622	Hourglass of Summer
+623	Nana: Seven of Seven
+625	Moekko Company
+626	Mamotte Shugogetten!
+627	Major S1
+630	Magic User's Club! (TV)
+634	Koi Kaze
+635	Jubei-chan the Ninja Girl: Secret of the Lovely Eyepatch
+636	Jubei Chan the Ninja Girl 2: The Counterattack of Siberia Yagyu
+645	Hikaru no Go: Hokuto Hai e no Michi
+646	HAUNTED Junction
+648	Tsuki wa Higashi ni Hi wa Nishi ni: Operation Sanctuary
+649	HANAUKYO Maid Team: La Verite
+652	Galaxy Angel Z
+653	Galaxy Angel A
+655	Galaxy Angel X
+658	Akagi
+660	Denshin Mamotte Shugogetten!
+666	JoJo's Bizarre Adventure
+667	Girl Meets Girl
+668	Koi Koi Seven
+670	Lamune
+675	One: Kagayaku Kisetsu e
+676	Refrain Blue
+677	Sentimental Journey
+678	Eigi: SHADOW SKILL
+681	Tenbatsu Angel Rabbie☆
+682	Angel Tales
+684	Tenshi no Shippo Chu!
+687	Tokyo Mew Mew
+688	Uta∞Kata
+690	Vampire Princess Miyu (TV)
+694	Canvas 2: Rainbow Colored Sketch
+696	Tenchi Muyo! Tenchi Universe
+706	Comic Party Revolution
+708	Patapata Hikousen no Bouken
+709	Mujin Wakusei Survive
+711	Space Battleship Yamato
+712	Zoids Genesis
+713	Air: The Motion Picture
+715	If I See You in My Dreams
+718	If I See You in My Dreams
+721	Princess Tutu
+727	Kingyo Chuuihou!
+729	Hiatari Ryoukou!
+732	VAMPIRE HUNTER D
+738	Marchen Awakens Romance
+747	Embracing Love: Cherished Spring
+749	Nanami-chan
+750	Binchou-tan
+751	Bomberman Jetters
+754	The Snow Queen
+757	The Boy Who Saw the Wind
+758	RahXephon: The Motion Picture
+760	TenjhoTenge: The Past Chapter
+764	Zoids New Century/Zero
+771	Ginyuu Mokushiroku Meine Liebe Wieder
+776	Nanaka 6/17
+782	Gasaraki
+783	Miami☆Guns
+785	Otaku no Video
+788	Eiken
+789	Momo, the Girl God of Death
+791	Neo Heroic Fantasia Arion
+793	xxxHOLiC - A Midsummer Night's Dream
+795	Dear Brother
+798	Yomigaeru Sora: Rescue Wings
+799	Kokoro Toshokan
+801	Ghost in the Shell: Stand Alone Complex 2nd GIG
+807	Tsubasa Reservoir Chronicle the Movie: The Princess in the Birdcage Kingdom
+808	Sorcerer Hunters OVA - Chocolate Springs & Other Hot Things!
+812	Arjuna
+814	The Prince of Tennis: A Gift from Atobe
+815	The Prince of Tennis: Two Samurais, The First Game
+816	Amazing Nurse Nanako
+819	Boku wa Imouto ni Koi wo Suru
+820	Legend of the Galactic Heroes
+821	Initial D BATTLE STAGE
+822	Initial D Extra Stage
+824	Guardian Hearts
+831	A Little Snow Fairy Sugar
+832	Ginsoukikou Ordian
+833	Gravion
+835	Sister Princess RePure
+836	Sister Princess
+837	Today in Class 5-2
+838	Shadow Star Narutaru
+839	Samurai Spirits 2
+840	The World of Narue
+845	KIBA
+846	School Rumble 2nd Semester
+849	The Melancholy of Haruhi Suzumiya
+850	Heaven Academy
+851	Kyou kara Ore wa!!
+856	Utawarerumono
+858	Gunparade Orchestra
+859	Digimon Data Squad
+860	Netherworld Battle Chronicle: Disgaea
+863	Girl's High
+865	Metal Armor Dragonar
+872	Tweeny Witches
+874	Digimon Tamers
+875	Mind Game
+876	Street Fighter II V
+880	Oh! My Goddess: Flights of Fancy
+882	Yu Yu Hakusho: The Movie
+883	Yu Yu Hakusho: The Movie - Poltergeist Report
+885	Angel's Egg
+886	Ah My Buddha Katsu
+888	Pilot Candidate
+890	The King of Braves: GaoGaiGar
+891	Dragon Ball: Sleeping Princess in Devil's Castle
+892	Dragon Ball: Mystical Adventure
+893	Dragon Ball: The Path to Power
+894	Dragon Ball Z: Dead Zone
+895	Dragon Ball Z: The World's Strongest
+896	Dragon Ball Z: The Tree of Might
+897	Dragon Ball Z: Lord Slug
+898	Dragon Ball Z: Cooler's Revenge
+899	Dragon Ball Z: The Return of Cooler
+900	Dragon Ball Z: Super Android 13!
+901	Dragon Ball Z: Broly - The Legendary Super Saiyan
+902	Dragon Ball Z: Bojack Unbound
+903	Dragon Ball Z: Broly - Second Coming
+904	Dragon Ball Z: Bio-Broly
+905	Dragon Ball Z: Fusion Reborn
+906	Dragon Ball Z: Wrath of the Dragon
+907	Princess Princess
+909	Gene Shaft
+910	Himawari!
+912	NINKŪ
+913	Fighting Beauty Wulong
+914	The Ping-Pong Club
+915	Ginga Densetsu Weed
+916	Tokko
+917	Riding Bean
+921	Nurse Witch Komugi-chan Magikarte Z
+924	Transformers Super-God Masterforce
+925	Transformers The Headmasters
+926	Transformers Victory
+927	Transformers: Energon
+928	Transformers: Cybertron
+929	Aura Battler Dunbine
+930	Space Runaway Ideon
+932	Ichigeki Sacchuu!! Hoihoi-san
+933	Magical Witch Punie-Chan
+935	Witchblade
+938	Shin Getter Robo vs. Neo Getter Robo
+940	Inukami!
+941	Renkin San-kyuu Magical? Pokaan
+942	The Good Witch Of The West
+943	Yume Tsukai
+944	The Third: The Girl with the Blue Eye
+949	Gunbuster
+950	Street Fighter Alpha: Generations
+951	Chibi Maruko-chan
+952	Magical Meow Meow Taruto
+956	Dino Mech Gaiking
+957	The Story of Saiunkoku
+958	Heat Guy J
+961	Virtua Fighter
+964	Hit wo Nerae
+965	Gargoyle of Yoshinaga House
+967	Fist of the North Star
+969	Tsubasa RESERVoir CHRoNiCLE 2nd Season
+970	Yokoyama Mitsuteru Sangokushi
+978	Getter Robo: Armageddon
+980	Ground Defense Force Mao-chan
+985	Dragon Ball Z: The History of Trunks
+986	Dragon Ball Z: Bardock – The Father of Goku
+988	Shinshaku Sengoku Eiyuu Densetsu: Sanada Juu Yuushi The Animation
+990	God Family
+991	Little Bunny Cue!!
+992	Dual! Parallel Trouble Adventure
+995	Tennis no Ouji-sama: Zenkoku Taikai-hen
+997	Sailor Moon S Movie: Hearts in Ice
+1000	Captain Harlock Space Pirate
+1002	Gunbuster 2: Diebuster
+1005	Star Ocean EX
+1014	A Little Snow Fairy Sugar OVA
+1016	Battle Angel Alita
+1017	Orphen
+1018	Orphen 2: Revenge
+1019	Mirage of Blaze
+1021	Kaikan Phrase
+1025	The Legend of Black Heaven
+1026	Eight Clouds Rising
+1027	Psychic Force
+1028	Princess Arete
+1031	Yonna in the Solitary Fortress
+1032	Like the Clouds, Like the Wind
+1033	Millennium Actress
+1034	Royal Space Force: The Wings of Honnêamise
+1035	Patalliro Saiyuki!
+1037	Saint Beast: Seijuu Kourin-hen
+1041	Zetsuai 1989
+1043	Tokyo BABYLON
+1044	The Little Norse Prince
+1045	Those Who Hunt Elves
+1046	Those Who Hunt Elves II
+1048	The SoulTaker
+1049	Gauche the Cellist
+1050	Bobobo-bo Bo-bobo
+1051	Blue Submarine No. 6
+1064	Mazinkaiser
+1065	Touch
+1066	Shakugan no Shana Specials
+1067	Demonbane
+1068	Combattler V
+1069	VOLTES V
+1070	Love Get CHU: Miracle Seiyuu Hakusho
+1071	Memories Off 5: Togireta Film THE ANIMATION
+1072	Sweat Punch
+1078	Cardcaptor Sakura: Leave it to Kero!
+1080	Yukikaze
+1082	Daphne in the Brilliant Blue
+1083	Human Crossing
+1085	INTERLUDE
+1086	Mars Daybreak
+1087	Kimagure Orange Road
+1093	Oishinbo
+1095	Patlabor: The Movie
+1097	Lime-iro Senkitan
+1098	Samurai Girl Real Bout High School
+1100	Starship Girl Yamamoto Yohko
+1101	Tenchi the Movie 2: The Daughter of Darkness
+1103	Marriage of God & Soul Godannar!!
+1104	Marriage of God & Soul Godannar!! (2004)
+1106	Eternal Family
+1107	Wicked City
+1108	Soul Hunter
+1110	Mermaid Melody: Pichi Pichi Pitch Pure
+1111	Vandread Turbulence
+1112	Vandread Integral
+1116	Junkers Come Here
+1117	Pokémon the Movie 2000
+1118	Pokémon 3: The Movie
+1119	Pokémon 4Ever
+1120	Pokémon Heroes
+1121	Pokémon: Jirachi Wish Maker
+1122	Pokémon: Destiny Deoxys
+1123	Beet the Vandel Buster Excellion
+1124	Passage of the Stars: Birth
+1126	Figure 17: Tsubasa & Hikaru
+1127	UFO Ultramaiden Valkyrie
+1128	UFO Ultramaiden Valkyrie 2: December Nocturne
+1132	Digimon Frontier
+1133	Tenchi Muyo! GXP
+1136	Betterman
+1137	Shinzo
+1138	Medabots
+1140	Origin: Spirits of the Past
+1141	A Tree of Palme
+1142	Honey and Clover II
+1148	Doomed Megalopolis
+1149	Gravion Zwei
+1150	Legend of Crystania
+1152	New Dominion Tank Police
+1154	E.Y.E.S. of Mars
+1157	Final Fantasy: Unlimited
+1158	GEOBREEDERS
+1159	GEOBREEDERS: BREAKTHROUGH
+1163	Neo Ranga
+1164	Rune Soldier
+1165	Sakura Wars: The Gorgeous Blooming Cherry Blossoms
+1166	Sakura Wars: The Radiant Gorgeous Blooming Cherry Blossoms
+1170	Slayers: The Book of Spells
+1171	Slayers Excellent
+1172	The Slayers Try
+1175	Metal Fighter MIKU
+1177	Alien Nine
+1178	Detonator Orgun
+1179	Shingu: Secret of the Stellar Wars
+1180	Hyper Police
+1183	Variable Geo
+1184	Lost Universe
+1186	Battle Athletes Victory
+1187	DNA² OVA
+1188	Momoiro Sisters
+1189	Eden's Bowy
+1191	Saber Marionette J Again
+1192	Kakurenbo: Hide and Seek
+1193	Happy Seven: The TV Manga
+1195	The Familiar of Zero
+1196	Gag Manga Biyori
+1198	Tsuyokiss: Cool×Sweet
+1200	MUSASHI: GUN-dou
+1202	Ar Tonelico: Sekai no Owari de Utai Tsuzukeru Shoujo
+1203	NITABOH: Tsugaru Shamisen Shiso Gaibun
+1206	Spring and Chaos
+1207	The Star of Cottonland
+1208	Taro the Dragon's Son
+1209	Nasu: Summer in Andalusia
+1210	Welcome to the N-H-K
+1214	Binbou Shimai Monogatari
+1218	Tonagura!
+1219	Chocotto Sister
+1220	Hoshizora Kiseki
+1221	Powerpuff Girls Z
+1222	We Were There
+1224	Aquarian Age: Sign for Evolution
+1225	3x3 Eyes: Legend of the Divine Demon
+1226	Angel Links
+1231	Saber Marionette J to X
+1232	Saber Marionette R
+1233	801 T.T.S. Airbats
+1236	Spaceketeers
+1240	Sailor Moon SuperS the Movie: Black Dream Hole
+1246	Yugo the Negotiator
+1247	Project Blue Earth SOS
+1252	Nadia: The Secret of Blue Water - The Motion Picture
+1253	Saint Seiya: The Hades Chapter - Inferno
+1254	Saint Seiya: Knights of the Zodiac
+1255	Saint Seiya: Legend of Crimson Youth
+1256	Saint Seiya: Evil Goddess Eris
+1257	Saint Seiya: The Hades Chapter - Sanctuary
+1258	Saint Seiya: The Heated Battle of the Gods
+1260	Saint Seiya: Warriors of the Final Holy Battle
+1261	Samurai Pizza Cats
+1264	Ronin Warriors
+1265	Ronin Warriors Gaiden
+1266	Ronin Warriors: Legend of the Inferno Armor
+1267	Ronin Warriors: Message
+1276	Ys
+1278	Sailor Moon SuperS Plus: Ami's First Love
+1281	Ghost Stories
+1283	Choujuu Densetsu Gestalt
+1287	Odin: Photon Space Sailer Starlight
+1289	Mobile Police Patlabor: The New Files
+1290	Mobile Police Patlabor: WXIII
+1293	Urusei Yatsura
+1296	Project A-Ko 2: The Plot of the Daitokuji Financial Group
+1297	Project A-Ko 3: Cinderella Rhapsody
+1298	Project A-Ko: FINAL
+1300	Omishi Magical Theater Risky Safety
+1301	Galaxy Express 999 (Movie)
+1302	Adieu Galaxy Express 999
+1312	Dai-Guard
+1313	Digimon: Digital Monsters 02
+1314	DT Eightron
+1316	Idaten Jump
+1325	Hamelin no Violin Hiki
+1327	Aoki Densetsu Shoot!
+1328	One Pound Gospel
+1329	Rail of the Star: A True Story of Children
+1333	Noozles
+1337	Dororon Enma-kun
+1347	Bubblegum Crisis
+1348	Bubblegum Crash
+1351	Angel Cop
+1352	Cyber City Oedo 808
+1356	Fist of the North Star 2
+1357	New Fist of the North Star
+1358	Fist of the North Star Movie
+1362	Street Fighter II: The Animated Movie
+1371	Phoenix
+1372	You're Under Arrest! (TV)
+1375	My Daddy Long Legs
+1376	Ojamajo Doremi Na-i-sho
+1379	Kino no Tabi: Nanika wo Suru Tame ni -life goes on.-
+1381	Crest of the Stars Soushuu-hen
+1382	The King of Braves: GaoGaiGar Final
+1384	Vampire Princess Miyu
+1392	Shin Seiki GPX Cyber Formula 11
+1393	Shin Seiki GPX Cyber Formula ZERO
+1394	Shin Seiki GPX Cyber Formula SAGA
+1395	Shin Seiki GPX Cyber Formula SIN
+1411	VS Knight Lamune & 40 Fresh
+1413	Lupin the 3rd: Alcatraz Connection
+1414	Lupin III: Angel Tactics
+1415	Lupin the 3rd: Bye Bye, Lady Liberty
+1416	Lupin III: Dead or Alive
+1417	Lupin the 3rd: Dragon of Doom
+1418	Lupin the 3rd Episode 0: The First Contact
+1419	Lupin III: Farewell to Nostradamus
+1420	Lupin the 3rd: From Siberia with Love
+1421	Lupin the 3rd: The Hemingway Papers
+1422	Lupin the 3rd: Missed By A Dollar
+1423	Lupin the 3rd: Napoleon's Dictionary
+1424	Lupin the 3rd: Operation Return the Treasure
+1425	Lupin the 3rd Part 2
+1426	Lupin the Third Part 3
+1427	Lupin III: Return of Pycal
+1429	Lupin the 3rd: Swallowtail Tattoo
+1432	Lupin the 3rd: The Fuma Conspiracy
+1433	Lupin the 3rd: The Legend of the Gold of Babylon
+1434	Lupin the 3rd: The Pursuit of Harimao's Treasure
+1435	Lupin III: The Secret of Mamo
+1436	Lupin the 3rd: The Secret of Twilight Gemini
+1437	Lupin The 3rd: Tokyo Crisis
+1438	Lupin the 3rd: Voyage to Danger
+1439	Lupin the Third: Island of Assassins
+1440	Ninja Cadets
+1441	Night on the Galactic Railroad
+1444	Sol Bianca: The Legacy
+1445	Speed Racer
+1450	Brigadoon
+1451	Sword for Truth
+1453	Maison Ikkoku
+1454	Kemonozume
+1458	Space Knight Tekkaman
+1459	Tekkaman Blade
+1460	Tekkaman Blade II
+1469	Monster Rancher
+1471	City Hunter 2
+1472	City Hunter 3
+1473	City Hunter '91
+1474	City Hunter: .357 Magnum
+1475	City Hunter: Bay City Wars
+1476	City Hunter: Million Dollar Conspiracy
+1478	City Hunter: Goodbye My Sweetheart
+1479	City Hunter: Death of the Vicious Criminal Ryo Saeba
+1480	Sky Girls OVA
+1483	MASTER Keaton
+1484	Blood Reign: Curse of the Yoma
+1485	Baby and Me
+1486	Kodocha
+1488	Area 88
+1490	The Galaxy Railways
+1491	Galaxy Express 999
+1495	Maetel Legend
+1496	Miyuki-chan In Wonderland
+1501	Kaleido Star: It's Good! Goood!!
+1502	Magical Project S
+1509	Save Me! Lollipop
+1514	UFO Ultramaiden Valkyrie 3: Bride of Celestial Souls' Day
+1515	Fighting Fairy Girl Rescue Me: Mave-chan
+1516	Kirarin Revolution
+1517	Silent Möbius
+1524	Windy Tales
+1525	Pokémon: The Legend of Thunder!
+1526	Pokémon: Lucario and the Mystery of Mew
+1532	Sukisho
+1534	PreCure Splash Star
+1536	Arms Alchemy
+1540	Touch: Miss Lonely Yesterday - Are kara, Kimi wa...
+1541	Fist of the Blue Sky
+1542	Brain Powerd
+1543	Brighter Than the Dawning Blue
+1544	Super Robot Wars Original Generation: The Animation
+1546	Negima!? Magister Negi Magi
+1548	Queen Millennia
+1549	Queen Millennia Movie
+1550	Attack No.1
+1552	Hiatari Ryoukou! KA SU MI: Yume no Naka ni Kimi ga Ita
+1554	Living for the Day After Tomorrow
+1555	Tokimeki Memorial
+1556	Demon Prince Enma
+1557	Shonen Onmyoji
+1559	Kenichi: The Mightiest Disciple
+1561	Lovely Idol
+1562	The Wallflower
+1564	Pokémon the Series: Ruby and Sapphire
+1565	Pokémon the Series: Diamond and Pearl
+1566	Ghost in the Shell: Stand Alone Complex - Solid State Society
+1567	Mysterious Thief Saint Tail
+1568	Sumomomo Momomo: Chijou Saikyou no Yome
+1569	Otoboku: Maidens are Falling for Me
+1571	Ghost Hunt
+1573	Zenki
+1574	AM Driver
+1576	Intrigue in the Bakumatsu: Irohanihoheto
+1577	You're Under Arrest!
+1578	Loving Angel Angelique: When Hearts Awaken
+1579	La Corda D'Oro: Primo Passo
+1581	Gift: eternal rainbow
+1583	-
+1584	Stratos 4 Advance: Kanketsu-hen
+1586	Aoi Umi no Tristia
+1587	Ghost Slayers Ayashi
+1588	Venus to Mamoru!
+1590	Legendz: Tale of the Dragon Kings
+1591	Kujibiki♥Unbalance (TV)
+1592	Hataraki Man
+1594	Hell Girl: Two Mirrors
+1597	Panyo Panyo Di Gi Charat
+1598	Casshan: Robot Hunter
+1600	Galaxy Angel Rune
+1603	Super Robot Wars The Original Generation: The Divine Wars
+1604	REBORN!
+1606	Kekkaishi
+1609	My-Otome Zwei
+1614	Captain Tsubasa (2001)
+1617	Go Forward
+1618	Soreyuke! Uchuu Senkan Yamamoto Youko (1999)
+1620	MAPS
+1623	G-on Riders
+1626	Harmagedon
+1627	Dangaizer 3
+1628	Demon Lord Dante
+1629	The Devil Lady
+1630	Elf Princess Rane
+1638	Peter Pan & Wendy
+1642	Sugar Sugar Rune
+1648	UFO Ultramaiden Valkyrie 4: Banquet of Time
+1650	Star Blazers: The Quest for Iscandar
+1651	Star Blazers: The Comet Empire
+1652	Star Blazers: The Bolar Wars
+1655	Nerima Daikon Brothers
+1660	Kurogane Communication
+1661	Cutie Honey
+1663	3000 Leagues in Search of Mother
+1665	Babel II
+1666	Babel Nisei (1973)
+1667	Barom One
+1668	Beyblade G Revolution
+1669	Beyblade V-Force
+1670	Beyblade the Movie: Decisive Battle! Takao VS Daichi
+1671	Starship Girl Yamamoto Yohko II
+1672	Bomber Man & Marbleman's Explosive Side Story
+1673	Bomberman B-Daman Bakugaiden V
+1674	Captain Tsubasa J
+1675	Transformers: Armada
+1676	Cosmo Warrior Zero
+1678	Cyborg 009: The Cyborg Soldier
+1681	Brave Story
+1683	Di Gi Charat Nyo
+1685	Duel Masters
+1686	Bleach the Movie: Memories of Nobody
+1688	Nanatsu-iro★Drops
+1690	Bokurano
+1691	Kaze no Stigma
+1694	IDOLM@STER: XENOGLOSSIA
+1695	Les Misérables: Shoujo Cosette
+1699	Romeo x Juliet
+1701	My Dear Marie
+1705	Genma Wars: Eve of Mythology
+1706	Gun Frontier
+1707	Ultimate Muscle
+1708	Beast Fighter: The Apocalypse
+1710	MegaMan NT Warrior
+1711	Ryuusei Sentai Musumet
+1712	Shin Seiki Den Mars
+1721	Hitohira
+1722	Nagasarete Airanto
+1723	Clannad: The Motion Picture
+1725	Keitai Shoujo
+1727	Polyphonica
+1728	Super GALS
+1729	Maria Watches Over Us 3rd Season OVA
+1731	Tales of Symphonia: The Animation - Sylvarant Arc
+1734	Ajimu: Kaigan Monogatari
+1737	Space Warrior Baldios
+1738	Ramen Fighter Miki
+1739	Shibawanko no Wa no Kokoro
+1740	Naikaku Kenryoku Hanzai Kyousei Torishimarikan Zaizen Joutarou
+1742	Legend of the Dragon Kings
+1743	Super Milk-Chan
+1744	Mirmo Zibang!
+1745	Wild 7 Another
+1752	Di Gi Charat: A Trip To The Planet
+1754	Di Gi Charat: Summer Specials
+1755	Di Gi Charat: Flower Viewing Specials
+1756	Di Gi Charat: Summer Vacation Specials
+1757	Di Gi Charat: Christmas Special
+1760	Golgo 13: The Professional
+1762	The Heroic Legend of Arslan: Age of Heroes
+1764	Slam Dunk Movie 1
+1767	Psycho Diver: Soul Siren
+1769	The Super Milk-Chan Show
+1771	Ring ni Kakero 1 Episode: The Pacific War
+1772	Virgin Fleet
+1773	Fist of the North Star: The Legend of the True Savior: Legend of Raoh: Chapter of Death in Love
+1775	NAZCA
+1777	The Weathering Continent
+1778	Janggeumiui kkum
+1792	OVERMAN King Gainer
+1793	A Wind Named Amnesia
+1794	Dirty Pair: Affair of Nolandia
+1795	Dirty Pair: Flight 005 Conspiracy
+1796	Dirty Pair: Project Eden
+1797	Animation Runner Kuromi
+1802	Dirty Pair Flash
+1804	Here is Greenwood
+1806	Master Mosquiton '99
+1808	Kamichama Karin
+1810	Shattered Angels
+1812	HANOKA
+1815	Shakugan no Shana: The Movie
+1816	Sonic X
+1822	The Hakkenden: Legend of the Dog Warriors
+1824	Barefoot Gen
+1825	Barefoot Gen 2
+1827	Moribito: Guardian of the Spirit
+1831	Iczelion
+1832	Hades Project Zeorymer
+1833	HYPER-PSYCHIC-GEO GARAGA
+1835	Mega Man Star Force
+1837	Dokkoida?!
+1838	Honey x Honey Drops
+1839	Jagainu-kun
+1840	The Familiar of Zero: Knight of the Twin Moons
+1844	CLAMP School Detectives
+1846	Princess Nine
+1848	Lord of Lords Ryu Knight
+1853	Cutey Honey F
+1856	Ayu Mayu Gekijou
+1857	A Spirit of the Sun
+1858	Gakuen Utopia Manabi Straight!
+1860	Tokyo Majin
+1861	Slam Dunk: National Domination! Sakuragi Hanamichi
+1862	Strike Witches OVA
+1864	Loving Angel Angelique: Radiant Tomorrow
+1865	Mina
+1866	Elementalors
+1867	Mighty Space Miners
+1868	Giniro no Olynsis: TOKITO
+1878	Kaze no Shoujo Emily
+1879	Midnight Eye Goku
+1881	Sasami Magical Girls Club
+1882	Sasami Magical Girls Club 2
+1883	Kappa no Kaikata
+1884	Princess Beware
+1886	Twin Princesses of the Wonder Planet
+1887	Lucky☆Star
+1888	Strawberry Marshmallow OVA
+1889	When They Cry Kai
+1893	Azuki-chan
+1894	Yu-Gi-Oh! The Movie: Pyramid of Light
+1897	Matchless Raijin-Oh
+1899	Cybuster
+1902	Happiness!: Watarase Jun no Kareinaru Ichinichi
+1911	Top wo Nerae! & Top wo Nerae 2! Gattai Movie!!
+1912	Marginal Prince
+1913	Shounan Junai Gumi!
+1914	The Story of Saiunkoku Second Series
+1915	Magical Girl Lyrical Nanoha StrikerS
+1917	Mobile Suit Gundam MS IGLOO: The Hidden One Year War
+1918	Magical Girl Pretty Sammy
+1919	Urusei Yatsura - OVA Series
+1929	PreCure Max Heart
+1930	Futari wa Precure: Max Heart (Movie)
+1932	Yes! Precure 5
+1933	Growlanser IV: Wayfarer of Time
+1935	Megazone 23
+1939	SD Gundam Gaiden
+1944	Photon: The Idiot Adventures
+1946	Ashita no Nadja
+1947	Kikou Sennyo Rouran
+1951	Manie Manie: Neo Tokyo
+1954	Rayearth OVA
+1956	Ikki Tousen: Dragon Destiny
+1960	Sore Ike! Anpanman
+1961	One Stormy Night
+1964	Sakura Wars: School of Paris
+1967	Mobile Suit Zeta Gundam: A New Translation I - Heir to the Stars
+1968	Mobile Suit Zeta Gundam: A New Translation II - Lovers
+1974	Glass Mask (2005)
+1975	Invincible King Tri-Zenon
+1978	NOISEMAN SOUNDINSECT
+1983	Black Jack: Futari no Kuroi Isha
+1985	UFO Robo Grendizer
+1986	Dangard Ace
+1988	Himawari Too!!
+1991	Juusou Kikou Dancougar Nova
+1999	Sakura Wars: ~Su~Mi~Re~
+2000	Roujin Z
+2004	Hanada Shounen-shi
+2008	YAWARA! Sore Yuke Koshinuke Kids!!
+2009	YAWARA! Special: Zutto Kimi no Koto ga... .
+2010	Taiho Shichauzo No Mercy!!
+2011	You’re Under Arrest! Mini Specials
+2012	Jigoku Sensei Nube
+2013	You're Under Arrest! The Motion Picture
+2014	You're Under Arrest: Fast & Furious
+2016	Mermaid Forest
+2017	Mermaid's Scar
+2019	DNA Sights 999.9
+2024	Yoshimune
+2025	Darker than Black
+2029	Sea Prince and the Fire Child
+2030	El Cazador de la Bruja
+2032	Wellber no Monogatari: Sisters of Wellber
+2034	Lovely Complex
+2035	Emma: A Victorian Romance Second Act
+2036	Cosmic Baton Girl Comet-san☆
+2037	Hime-chan no Ribbon
+2038	Magical Emi, the Magic Star
+2039	Mahou no Yousei Persia
+2040	Mahou no Angel Sweet Mint
+2041	Super Pig
+2042	Five Star Stories
+2043	Cat's Eye
+2044	Magical Angel Creamy Mami
+2050	Honoo no Tenkousei
+2055	Tooi Umi kara Kita Coo
+2057	Debutante Detective Corps
+2067	Gekiganger 3
+2068	Genesis Survivor Gaiarth
+2069	Gude Crest: The Emblem of Gude
+2071	Hana Yori Dango (Movie)
+2072	Idol Project
+2074	Kero Kero Chime
+2075	Kiko-chan Smile
+2076	Kindaichi Shounen no Jikenbo (TV)
+2077	Kindaichi Shounen no Jikenbo
+2084	NG Knight Lamune & 40
+2087	VS Knight Lamune & 40 Fire
+2089	Super Dimension Century Orguss
+2090	Super Dimension Century Orguss 02
+2098	Kimagure Orange Road: Summer's Beginning
+2099	Silent Möbius: The Motion Picture
+2100	Silent Möbius 2: The Motion Picture
+2102	Tattoon Master
+2104	My Bride is a Mermaid
+2105	Toka Gettan, The Moonlight Lady Returns
+2106	Kiss Dum: ENGAGE planet
+2108	MegaMan: NT Warrior AXESS
+2109	Rockman.EXE Stream
+2110	Rockman.EXE BEAST
+2111	Rockman. EXE Movie: Programs of Light and Darkness
+2113	Tenkuu Senki Shurato
+2114	Tenkuu Senki Shurato: Sousei e no Anto
+2116	Captain Tsubasa
+2118	Captain Tsubasa: Europe Daikessen
+2119	Captain Tsubasa: Ayaushi! Zen Nihon Jr.
+2121	Captain Tsubasa: Sekai Daikessen!! Jr. World Cup
+2125	Yu Yu Hakusho: Eizou Hakusho
+2126	Yu Yu Hakusho: Eizou Hakusho II
+2127	Chouja Raideen
+2128	Yuusha Raideen
+2130	Princess Resurrection
+2131	Bludgeoning Angel Dokuro-chan 2
+2132	Inukami! The Movie: Spiritual Investigator Shiro Karina!
+2143	Saiyuuki RELOAD: burial
+2146	Canary
+2150	Moomin
+2152	Oh! Edo Rocket
+2153	Saint Beast: Kouin Jojishi Tenshi Tan
+2154	Tekkonkinkreet
+2156	Bakugan Battle Brawlers
+2157	Koutetsushin Jeeg
+2159	Big Windup!
+2161	The Skull Man
+2162	Koutetsu Sangokushi
+2165	Gegege no Kitarou (2007)
+2166	Dojin Work
+2168	Sakura Wars: New York
+2170	Genesis of Aquarion OVA
+2172	Crayon Shin-chan: Arashi wo Yobu Utau Ketsu dake Bakudan!
+2174	Fist of the North Star: The Legend of the True Savior: Legend of Raoh: Chapter of Fierce Fighting
+2176	Kiddy Grade: Ignition
+2179	Tokimeki Memorial
+2180	Slow Step
+2181	Tank S.W.A.T. 01
+2182	Robot Carnival
+2196	Leda: The Fantastic Adventure of Yohko
+2199	Ringing Bell
+2200	Muteki Choujin Zambot 3
+2201	Pokémon Ranger and the Temple of the Sea
+2202	Captain Harlock: Arcadia of my Youth
+2203	Captain Harlock: Arcadia of my Youth - Endless Orbit SSX
+2204	Sakon the Ventriloquist
+2214	Black Jack 21
+2215	Kishin Taisen Gigantic Formula
+2216	Shigurui: Death Frenzy
+2222	Dr. Slump: Arale-chan
+2223	Maple Town Monogatari
+2225	Heidi, Girl of the Alps
+2228	Honoo no Toukyuuji: Dodge Danpei
+2229	Dragon Quest: Dai no Daibouken
+2230	Angel
+2234	Panda-Z: THE ROBONIMATION
+2236	The Girl Who Leapt Through Time
+2238	Embracing Love: A Cicada in Winter
+2244	Rakugo Tennyo Oyui
+2245	Seraphim Call
+2246	Mononoke
+2249	Amon Saga
+2253	Mazinger Z
+2254	Blue Gale Xabungle
+2255	Dancouga: Super Beast Machine God
+2256	Dancougar: Requiem for Victims
+2257	Taiyou no Kiba Dougram
+2259	Dr. Rin ni Kiitemite!
+2263	Sonic the Hedgehog: The Movie
+2264	Jungle Emperor Leo
+2268	-
+2269	Mobile Suit Gundam Seed Special Edition
+2272	Magical Princess Minky Momo: La Ronde in my Dream
+2273	Mobile Suit Gundam Wing: Endless Waltz
+2277	Magical Play
+2278	Mahou Yuugi 3D
+2279	The Wonderful World of Puss 'n Boots
+2281	Flint the Time Detective
+2283	Red Baron
+2285	D.I.C.E.
+2288	Cyber Team in Akihabara
+2289	Akihabara Dennou Gumi: 2011-nen no Natsuyasumi
+2291	Fight!! Iczer-1
+2292	Iczer Reborn
+2294	Mobile Suit Gundam Seed Destiny Special Edition
+2302	Kidou Senshi SD Gundam
+2307	Lime-iro Senkitan: Nankoku Yume Roman
+2308	Lime-iro Ryuukitan X CROSS: Koi
+2309	Azusa Will Help!
+2311	Kenya Boy
+2312	Bagi, the Monster of Mighty Nature
+2313	Comet in Moominland
+2314	Fly! Peek the Whale
+2321	Giant Robo the Animation: The Day the Earth Stood Still
+2322	Giant Robo Gaiden GinRei
+2330	Bucky: The Incredible Kid
+2333	The Three Musketeers
+2334	The Three Musketeers: Adventure of Aramis
+2335	Legendary Brave Swordsman Yaiba
+2337	Tetsujin 28
+2356	Amon: The Apocalypse of Devilman
+2363	Pokémon Chronicles
+2367	Moetan
+2369	Rental Magica
+2388	Tachigui: The Amazing Lives of the Fast Food Grifters
+2389	Gatchaman
+2390	Kirby: Right Back at Ya!
+2391	SD Gundam Force
+2392	Doraemon: Nobita no Kyouryuu (2006)
+2393	Doraemon: Nobita and the Strange Wind Rider
+2397	Digimon: Our War Game
+2398	Digimon Adventure 02: Revenge of Diaboromon
+2400	Ghost Sweeper Mikami
+2402	Tomorrow's Joe
+2403	Kodomo no Jikan
+2406	Sazae-san
+2407	Sergeant Keroro: The Super Duper Movie
+2408	Sergeant Keroro: The Super Duper Movie 2
+2409	Gokudo
+2414	Assemble Insert
+2415	Super Fishing: Grander Musashi
+2418	Sword of the Stranger
+2423	GREY: Digital Target
+2427	Fantastic Adventures of Unico
+2428	Unico: Black Rain and White Feather
+2429	Unico in the Island of Magic
+2448	Ghost in the Shell: S.A.C. 2nd GIG - Individual Eleven
+2449	Ghost in the Shell: Stand Alone Complex - The Laughing Man
+2450	Crayon Shin-chan: Fierceness That Invites Storm! The Adult Empire Strikes Back
+2451	Space Adventure Cobra
+2452	Space Adventure Cobra: The Movie
+2455	Prayers
+2458	Kimagure Orange Road OVA
+2459	Maison Ikkoku: Bangai-hen Ikkoku-tou Nanpa Shimatsu ki
+2460	Maison Ikkoku: Final Chapter
+2461	Metal Skin Panic MADOX-01
+2463	Shounan Bakusouzoku
+2467	TAMA of the 3rd District -Have You Seen My TAMA?
+2470	Space Pirate Captain Harlock: Riddle of the Arcadia Episode
+2471	Doraemon
+2475	6 Angels
+2484	GEAR Senshi Dendoh
+2486	Takahashi Rumiko Anthology
+2487	Kyouryuu Boukenki Jura Tripper
+2489	Onegai My Melody
+2494	Good Luck! Ninomiya-kun
+2497	New Cutey Honey
+2498	Slam Dunk: Shohoku Maximum Crisis! Burn Sakuragi Hanamichi
+2499	Slam Dunk: Roar!! Basket Man Spirit
+2503	Nangoku Shounen Papuwa-kun
+2508	Genshiken 2
+2510	GoShogun
+2518	Gag Manga Biyori S2
+2521	Great Dangaioh
+2523	Izumo: Flash of a Brave Sword
+2542	Lady Georgie
+2543	The Great Adventures of Robin Hood
+2544	Swiss Family Robinson
+2545	Huckleberry no Bouken
+2548	Tales of Little Women
+2549	Perrine Monogatari
+2552	Tetsuko no Tabi
+2553	Flanders no Inu
+2554	Ai Shoujo Pollyanna Story
+2555	Little Lord Fauntleroy
+2556	The New Adventures of Kimba The White Lion
+2558	Little Women II: Jo's Boys
+2559	Romeo's Blue Skies
+2560	Toward the Terra
+2562	Shion no Ou: The Flowers of Hard Blood
+2565	Jungle Taitei: Susume Leo!
+2566	Taro the Space Alien
+2567	Pinocchio yori Piccolino no Bouken
+2569	The Jungle Book
+2571	Maya the Bee
+2572	Alice in Wonderland
+2574	Kashi no Ki Mokku
+2575	Don Chuck Stories
+2576	Raccoon Rascal
+2577	The Adventures of Tom Sawyer
+2579	Around the World with Willy Fog
+2582	Armored Trooper Votoms
+2583	Armored Trooper Votoms: The Last Red Shoulder
+2584	Armored Trooper Votoms: The Big Battle
+2585	Armored Trooper Votoms: Origin of Ambition
+2586	Armored Trooper VOTOMS: Brilliantly Shining Heresy
+2593	the Garden of sinners Chapter 1: Thanatos. (Overlooking View)
+2594	Piano no Mori
+2595	D.C.II: Da Capo II
+2596	Ghost Hound
+2600	Juusenki L-Gaim II: Farewell My Lovely + Pentagona Doors
+2602	Kenkou Zenrakei Suieibu Umishou
+2603	Mushi-Uta
+2605	Sayonara, Zetsubou-Sensei
+2606	Digimon Savers THE MOVIE: Kyuukyoku Power! Burst Mode Hatsudou!!
+2608	Wangan Midnight
+2609	Kakyuusei (TV)
+2611	Panda! Go Panda!
+2619	Spider Riders
+2620	Spider Riders: Resurrected Sun
+2621	Natsu e no Tobira
+2623	Dog of Flanders
+2628	The☆Doraemons: Okashina Okashi na Okashinana?
+2636	Dorami-chan: Arara Shounen Sanzoku-dan!
+2639	Dorami-chan: Hello Kyouryuu Kids!!
+2647	Dorami-chan: Mini-Dora SOS
+2654	Doraemon: Nobita's Winged Heroes
+2655	Doraemon: Nobita to Robot Oukoku
+2656	Doraemon: Nobita's Wannyan Space-Time Legend
+2657	Doraemon: Nobita and the Dragon Rider
+2658	Doraemon: Nobita no Parallel Saiyuuki
+2659	Doraemon: Nobita to Buriki no Meikyuu
+2660	Doraemon: Nobita's the Night Before a Wedding
+2661	Doraemon: Nobita and the Kingdom of Clouds
+2662	Doraemon: Nobita no Uchuu Kaitakushi
+2664	Doraemon: Nobita's South Sea Adventure
+2665	Doraemon: Nobita and the Platoon of Iron Men
+2666	Doraemon: Nobita at the Birth of Japan
+2667	Doraemon: Nobita's Undersea Fortress
+2668	Doraemon: Nobita Gets Lost in Space
+2669	Doraemon: Nobita's Little Star Wars
+2670	Doraemon: Nobita in Dorabian Nights
+2671	Doraemon: Nobita and the Haunts of Evil
+2672	Doraemon: Nobita's Great Adventure in the World of Magic
+2673	Doraemon The Movie 2007
+2674	Doraemon: Nobita no Sousei Nikki
+2675	Doraemon: Nobita's Galactic Express
+2676	Doraemon: Nobita's Fantastical Three Musketeers
+2677	Doraemon: Nobita's Animal Planet
+2678	Doraemon: Nobita's Adventure in Clockwork City
+2683	Tokyo Majin Season 2
+2685	Tsubasa: Tokyo Revelations
+2686	Gigantor
+2687	Adventures of the Monkey King
+2688	Zillion
+2689	Zillion: Burning Night
+2694	Hidamari no Ki
+2695	Mobile Suit Gundam 0083: The Afterglow Of Zeon
+2696	Crusher Joe: The OVAs
+2699	Space Pirate Mito
+2700	Aoi & Mutsuki: A Pair of Queens
+2703	Super YoYo
+2704	Steam Detectives
+2705	Bakusou Kyoudai Let's & Go!!
+2706	Bakusou Kyoudai Let's & Go!! WGP
+2707	Majime ni Fumajime Kaiketsu Zorori
+2709	Bakusou Kyoudai Let's & Go!! MAX
+2710	Nintama Rantarou Movie
+2713	Rockman.EXE Beast+
+2717	Ginga Tetsudou Monogatari: Eien he no Bunkiten
+2722	Crusher Joe: The Movie
+2723	D4 Princess
+2733	Mini Pato
+2734	Mazinkaiser vs. Great General of Darkness
+2735	Mugen Senki Portriss
+2740	Monkey Turn
+2741	Monkey Turn V
+2742	Full-Blast Science Adventure: So That's How It Is!
+2744	Potemayo
+2745	Jigoku Sensei Nube THE OVA
+2747	Astro Boy
+2749	Heisei Inu Monogatari Bow
+2751	Miyori no Mori
+2753	Who's Left Behind?
+2754	Cleopatra D.C.
+2755	Cleopatra
+2757	12 Senshi Bakuretsu Eto Ranger
+2758	Shippuu! Iron Leaguer
+2760	The Ideon: A Contact
+2761	The Ideon: Be Invoked
+2762	Igano Kabamaru
+2765	Momotaro, Sacred Sailors
+2772	Hero Tales
+2781	St. Luminous Mission High School
+2786	Bakegyamon
+2789	Battle B-Daman
+2791	Grrl Power
+2792	Panzer Dragoon
+2800	Candy Candy
+2803	Densetsu no Yuusha Da-Garn
+2804	Hana no Mahou Tsukai Mary Bell
+2809	Fuusen Shoujo Temple-chan
+2810	Himitsu no Hanazono
+2811	The Flying Ghost Ship
+2816	Fighting General Daimos
+2817	The Story of Cinderella
+2819	Dragon Warrior
+2820	Time Quest
+2825	Sinbad the Sailor
+2826	The Wonderful Wizard of Oz
+2828	Nobody's Boy Remi
+2829	Remi, Nobody's Girl
+2830	Chibikko Remi to Meiken Kapi
+2832	Ani*Kuri15
+2833	Gulliver's Travels: Beyond the Moon
+2835	Patalliro!
+2836	Vicky the Viking
+2847	Pokémon: The Rise of Darkrai
+2848	Summer Days with Coo
+2876	Winds of Change
+2881	Silent Service
+2882	Superbook
+2889	Bleach the Movie: The DiamondDust Rebellion
+2891	Iblard Jikan
+2892	Bob in the Bottle
+2901	Kameari Park Precinct
+2903	Sakigake!! Otokojuku
+2907	Cyborg Kuro-chan
+2912	Ohayou! Spank
+2915	The Day the Earth Moved
+2916	Energetic Bomb Ganbaruger
+2920	Tomorrow's Joe: The Movie
+2921	Tomorrow's Joe 2
+2922	Tomorrow's Joe 2 the Movie
+2927	Kimikiss
+2929	MOONLIGHT MILE 2nd Season -Touch down-
+2931	Mokke
+2933	Urashiman
+2934	Shiawase Sou no Okojo-san
+2937	Sailor Moon R: Make Up! Sailor Guardians
+2938	Idol Densetsu Eriko
+2942	Sketch Book ~full color'S~
+2947	Ojamajo Doremi Sharp (Movie)
+2948	Motto! Ojamajo Doremi Kaeru Ishi no Himitsu
+2950	Doubutsu no Mori
+2951	Gintama: Jump Festa 2005 Special
+2961	Digimon Adventure (Movie)
+2963	Minami-ke
+2964	Blue Drop
+2965	Fantastic Detective Labyrinth
+2966	Spice and Wolf
+2967	Saishuu Shiken Kujira
+2971	Kyo Kara Maoh R
+2978	New Getter Robo
+2985	Neuro: Supernatural Detective
+2987	Round Vernian Vifam
+2997	Phoenix: Karma Chapter
+3000	You're Under Arrest: Full Throttle
+3001	Moyashimon
+3004	Saint Beast: Ikusen no Hiru to Yoru-hen
+3006	Atashinchi
+3009	Tiger Mask
+3010	The Legend of Zorro
+3011	Yotsunoha
+3012	Gekitou! Crush Gear TURBO
+3015	Legend of the Galactic Heroes Gaiden: Golden Wings
+3016	Legend of the Galactic Heroes: Overture to a New War
+3019	Lupin the 3rd: The Elusiveness of the Fog
+3021	Wingman
+3023	Esper Mami
+3024	Princess Knight
+3027	Fist of the North Star: The Legend of the True Savior: Legend of Yuria
+3031	Digimon Frontier: Island of Lost Digimon
+3032	Digimon Tamers: Battle of Adventurers
+3033	Digimon Tamers: Runaway Locomon
+3035	Chouon Senshi Borgman
+3036	Soar High! Isami
+3037	Ghost Sweeper Mikami Movie
+3038	A Thousand & One Nights
+3043	Hans Christian Andersen's The Little Mermaid
+3044	Astro Boy (1980)
+3051	Yes! Precure 5: Kagami no Kuni no Miracle Daibouken!
+3053	Fight! Kickers
+3059	Ninja Robots Tobikage
+3067	Farewell to Space Battleship Yamato: In the Name of Love
+3069	Be Forever Yamato
+3070	Negadon: The Monster from Mars
+3071	Space Battleship Yamato: The New Voyage
+3072	Space Battleship Yamato - Final Chapter
+3075	The Flying House
+3076	Bishoujo Senshi Sailor Moon SuperS Special
+3077	Laughing Salesman
+3079	Blue Comet SPT Layzner
+3086	Strait Jacket
+3087	Cencoroll
+3088	Tokyo Marble Chocolate
+3089	The Sky Crawlers
+3090	Oh! My Goddess: Fighting Wings
+3091	xxxHOLiC◆Kei
+3092	Junjo Romantica
+3098	Shutsugeki! Machine Robo Rescue
+3099	Juusenshi Gulkeeva
+3100	Kamen Rider SD Kaiki?! Kumo Otoko
+3101	F-Zero: GP Legend
+3110	The Girl in the Wind: Jeanie with the Light Brown Hair
+3111	Nasu: A Migratory Bird with Suitcase
+3112	Papillon Rose
+3114	Chiisana Kyojin Microman
+3115	Toki no Tabibito: Time Stranger
+3116	Dash! Yonkurou
+3120	Bobby ni Kubittake
+3125	Tokimeki Tonight
+3127	California Crisis: Gun Salvo
+3130	Kaibutsu-kun (1980)
+3131	Ashita Tenki ni Naare
+3135	Dragon's Heaven
+3136	Little Pollon
+3137	Tsurikichi Sanpei
+3147	Daigo of Fire Company
+3153	Gatchaman: The Movie
+3159	The♥Kabocha Wine
+3165	Hidamari Sketch Tokubetsu-hen
+3175	Undersea Super Train: Marine Express
+3178	Hengen Taima Yakou Karura Mau! Nara Onryou Emaki
+3182	Massugu ni Ikou (2004)
+3183	MAPS: Densetsu no Samayoeru Seijin-tachi
+3186	Swan Lake
+3192	Open the Door
+3193	Monkey Typhoon
+3196	Wakakusa no Charlotte
+3199	Tico and Friends
+3220	Belladonna of Sadness
+3222	Kiddy Grade: Maelstrom
+3223	Kiddy Grade: Truth Dawn
+3225	Minami-ke: Okawari
+3227	Harukanaru Toki no Naka de 3: Kurenai no Tsuki
+3228	Zoku Sayonara, Zetsubou-Sensei
+3229	Kimi ga Aruji de Shitsuji ga Ore de
+3230	Tower of Druaga: The Aegis of Uruk
+3235	Ambassador Magma
+3245	Kindaichi Shounen no Jikenbo Specials
+3256	Armored Trooper Votoms: Pailsen Files
+3259	Lemon Angel (1988)
+3268	My-Otome 0: S.ifr
+3271	Daigunder
+3272	Kinnikuman
+3273	Kinnikuman: Ubawareta Championship Belt
+3274	Kinnikuman: Daiabare! Segi Choujin
+3275	Kinnikuman: Seigi Choujin vs. Kodai Choujin
+3276	Kinnikuman: Gyakushuu! Uchuu Kakure Choujin
+3277	Kinnikuman: Haresugata! Seigi Choujin
+3278	Kinnikuman: New York Kikiippatsu!
+3279	Kinnikuman: Seigi Choujin vs. Senshi Choujin
+3280	Kinnikuman: Kessen! Shichinin no Seigi Choujin vs. Uchuu Nobushi
+3281	Kinnikuman: Kinnikusei Oui Soudatsu-hen
+3294	Combining Squadron Mechander Robo
+3295	Yatterman
+3298	Hatenkou Yugi
+3305	Muteki Koujin Daitarn 3
+3312	Dr. Slump
+3317	Uchuusen Sagittarius
+3322	Our Home's Fox Deity
+3325	Yuusha Exkaiser
+3326	Franz Kafka's A Country Doctor
+3327	Giant Gorg
+3328	School Days: Magical Heart☆Kokoro-chan
+3332	Stop!! Hibari-kun!
+3335	Smart-san
+3342	RIN ~Daughters of Mnemosyne~
+3345	Mikan Enikki
+3355	Fortune Dogs
+3358	Kurenai
+3359	Amatsuki
+3361	UFO Senshi Dai Apolon
+3362	Oshare Majo♥Love and Berry: Shiawase no Mahou
+3363	RD Sennou Chousashitsu
+3367	JAPAN, Our Homeland
+3369	Gambler Densetsu Tetsuya
+3391	Miss Machiko
+3398	Hurricane Polymar: Holy Blood
+3399	God Mars
+3417	Yawaraka Sangokushi Tsukisase!! Ryofuko-chan
+3418	Jungle no Ouja Taa-chan
+3420	Shigofumi
+3421	Kodomo no Omocha (OVA)
+3432	Chou Mashin Eiyuuden Wataru
+3434	Bumpety Boo
+3435	Charlotte Holmes
+3436	The Many Dream Journeys of Meme
+3437	Mister Ajikko
+3438	Top Striker
+3444	The☆Ultraman
+3455	To Love Ru
+3460	Bosco Adventure
+3461	Ellcia
+3462	MINKY MOMO in Yume ni Kakeru Hashi
+3463	A.LI.CE
+3464	Kemeko DX
+3465	NAGASAKI 1945: Angelus no Kane
+3467	Haruka Nogizaka's Secret
+3486	Yuusha Tokkyuu Might Gaine
+3488	Genji Monogatari
+3493	Mega Man Star Force Tribe
+3496	The Golden Laws
+3501	Sisters of Wellber Zwei
+3503	Kanokon: The Girl Who Cried Fox
+3514	Noramimi
+3515	Saint Seiya: The Hades Chapter - Elysion
+3516	Hal & Bons
+3519	Mr. Stain on Junk Alley
+3522	Locke the Superman
+3535	Neko Rahmen
+3545	KochiKame
+3547	Kochira Katsushikaku Kameari Kouenmae Hashutsujo THE MOVIE 2: UFO Shuurai! Tornado Daisakusen!!
+3550	Midori no Makibao
+3561	Brain Adventure Record Webdiver
+3568	Fly High
+3571	Speed Racer X
+3573	Moegaku★5
+3576	Dinosaur King
+3577	Kyouran Kazoku Nikki
+3579	Getter Robo
+3593	Utawarerumono OVA
+3596	Lightning Trap: Leina & Laika
+3602	Galaxy Express 999: Eternal Fantasy
+3616	Kamen no Maid Guy
+3627	D.C.II S.S.: Da Capo II Second Season
+3631	Blue Blink
+3637	Bouken Yuuki Pluster World
+3638	Kaiketsu Zorori
+3646	Glass Rabbit
+3652	When They Cry Rei
+3653	Linebarrels of Iron
+3654	Macademi WAsshoi!
+3655	Nabari no Ou
+3659	Majime ni Fumajime Kaiketsu Zorori: Nazo no Otakara Daisakusen
+3660	Pastel Yumi, the Magic Idol
+3665	Legend of the Galactic Heroes Gaiden: Spiral Labyrinth
+3668	Telepathy Shoujo Ran
+3671	Genesis Climber Mospeada: Love, Live, Alive
+3672	Tottemo! Luckyman
+3673	The Daughter of 20 Faces
+3676	Machine Robo: Revenge of Chronos
+3689	Hatsumei BOY Kanipan
+3690	Chou Hatsumei BOY Kanipan
+3692	Yes! Precure 5 GoGo!
+3701	Kaiba
+3704	Zenryoku Usagi
+3710	Graveyard Kitaro
+3712	The Familiar of Zero: "Rondo" of Princesses
+3713	Hell Girl: Three Vessels
+3720	Jack And The Beanstalk
+3727	Doraemon: Nobita's Dinosaur
+3731	ItaKiss
+3735	Shooting Star Gakusaver
+3744	Crayon Shin-chan: Arashi wo Yobu Appare! Sengoku Daikassen
+3745	Crayon Shin-chan: The Hidden Treasure of the Buri Buri Kingdom
+3750	Maria Watches Over Us 4th Season
+3751	Twelve Months
+3752	Puss-in-Boots: Travels Around the World in 80 Days
+3754	Tongari Boushi no Memole
+3755	World's Famous Stories for Children: Thumb Princess
+3758	Panda no Daibouken
+3760	The Golden Bird
+3761	Dogtanian and the Three Muskehounds
+3762	Sonic Soldier Borgman: Last Battle
+3768	Play Ball
+3769	Play Ball 2nd
+3782	the Garden of sinners Chapter 2: …and nothing heart. (Murder Speculation Part A)
+3783	the Garden of sinners Chapter 3: ever cry, never life. (Remaining Sense of Pain)
+3800	Grand Prix
+3805	Kaitou Tenshi Twin Angel (OVA)
+3807	Alpen Rose
+3809	The Legend of Snow White
+3810	The Littl' Bits
+3819	Sasurai no Taiyou
+3827	Ore wa Teppei
+3828	Maegami Tarou
+3829	The Diary of Anne Frank
+3834	Hoshi no Ko Chobin
+3835	Ai no Gakko Cuore Monogatari
+3836	Belle and Sebastian
+3837	Mashin Eiyuuden Wataru
+3839	Himitsu no Akko-chan 3
+3840	Glass Maiden
+3842	Animal Treasure Island
+3843	Ali Baba and the Forty Thieves
+3854	The Galaxy Railways: A Letter from the Abandoned Planet
+3858	The Adventures of Hutch the Honeybee
+3866	Kuro ga Ita Natsu
+3868	Versailles no Bara: Seimei Aru Kagiri Aishite
+3869	Coji-Coji
+3874	Ashita e Free Kick
+3876	Maeterlinck no Aoi Tori
+3880	Acrobunch
+3885	Sugar Bunnies
+3886	Super Mario Brothers: Peach-hime Kyuushutsu Daisakusen!
+3898	Mazinger Z vs. Devilman
+3900	Golden Bat
+3905	Orochi, the Eight-Headed Dragon
+3907	Galaxy Warring State Chronicle Rai
+3909	Bikkuriman
+3915	Time Fighters
+3932	Magne Robo Gakeen
+3936	Superbook 2
+3946	Jarinko Chie
+3947	Chie The Brat
+3958	Kannagi: Crazy Shrine Maidens
+3963	∀ Gundam I: Earth Light
+3964	∀ Gundam II: Moonlight Butterfly
+3968	Dragoon
+3972	Yu-Gi-Oh! 5D's
+3974	Birdy the Mighty: Decode
+3975	Uchi no 3 Shimai
+3989	Suna no Bara: Yuki no Mokushiroku
+3990	Kumo to Tulip
+4013	Paul's Miracle Strategy Plan
+4015	School Rumble San Gakki
+4021	Antique Bakery
+4026	Pokémon: Giratina and the Sky Warrior
+4038	Psychic Squad
+4044	Humanoid Monster Bem
+4049	Pandalian
+4050	Kouchuu Ouja Mushiking: Mori no Tami no Densetsu
+4051	Web Ghosts PiPoPa
+4052	Medabots Spirits
+4056	Gag Manga Biyori S3
+4059	Clannad: Another World, Tomoyo Chapter
+4060	Grimm's Fairy Tale Classics
+4061	Grimm's Fairy Tale Classics
+4062	Musashi no Ken
+4067	Shin Megami Tensei: Devil Children
+4068	Shin Megami Tensei: Devil Children - Light & Dark
+4070	Black Jack: Dr. Pinoco's Adventure
+4080	Kyo Kara Maoh! Season 3
+4081	Natsume's Book of Friends Season 1
+4083	Wonder Beat Scramble
+4086	Muka Muka Paradise
+4087	Michiko & Hatchin
+4101	Wan Wan Serepu Soreyuke! Tetsunoshin
+4107	Gurren Lagann The Movie: Childhood's End
+4114	Onegai My Melody: Kuru Kuru Shuffle!
+4121	Meimon! Daisan Yakyuubu
+4124	Futari wa Precure: Splash☆Star - Tick Tack Kiki Ippatsu!
+4130	Petit Eva: Evangelion@School
+4132	Little Women
+4136	Penguin Musume♥Heart
+4154	Firebird
+4163	My Bride is a Mermaid OVA
+4177	Xam'd: Lost Memories
+4183	Space Emperor God Sigma
+4188	Mahou Sensei Negima! Shiroki Tsubasa ALA ALBA
+4189	Winter Sonata
+4191	Popolocrois Monogatari
+4196	Ikki Tousen: Great Guardians
+4197	Blue Dragon: The Seven Dragons of the Heavens
+4198	Koutetsu Jeeg
+4200	Dirty Pair (OVA)
+4201	Chocchan Monogatari
+4208	Shin Tetsujin 28
+4210	Twilight of the Cockroaches
+4232	Mobile Suit Gundam MS IGLOO 2: Gravity of the Battlefront
+4240	Galaxy Cyclone Braiger
+4242	Galactic Gale Baxingar
+4244	Galactic Whirlwind Sasuraiger
+4246	Eureka Seven: Good Night, Sleep Tight, Young Lovers
+4250	That is an UFO! The Flying Saucer
+4262	Koihime†Musou
+4280	the Garden of sinners Chapter 4: garan-no-dou. (The Hollow Shrine)
+4282	the Garden of sinners Chapter 5: Paradox Paradigm
+4286	Bonobono
+4312	Fist of the North Star: The Legend of the True Savior: Legend of Toki
+4314	Nanami-chan 2
+4316	Nanami-chan 3
+4318	Dragon Century
+4320	Lupin the 3rd: Green vs Red
+4371	Space Warrior Baldios (Movie)
+4375	Kyoro-chan
+4382	The Melancholy of Haruhi Suzumiya (2009)
+4385	Great Mazinger tai Getter Robo
+4386	Great Mazinger vs. Getter Robo G: Kuuchuu Dai-Gekitotsu
+4387	UFO Robo Grendizer tai Great Mazinger
+4406	Mazinger Z tai Ankoku Daishogun
+4411	Future Robot Daltanious
+4416	King of Braves GaoGaiGar Final Grand Glorious Gathering
+4427	Fight!! Ramenman
+4439	Judo Boy
+4440	Judo Story
+4443	Duel Masters Charge
+4444	Zero Duel Masters
+4471	Shin SOS Dai Tokyo Tankentai
+4472	Lucky☆Star OVA
+4475	The Old Crocodile
+4476	Saiyuki Interactive
+4481	Alakazam the Great
+4483	Someday's Dreamers II Sora
+4484	Darkness of the Sea, Shadow of the Moon
+4486	Getter Robo G
+4503	Super Dimensional Cavalry Southern Cross
+4504	THE RESCUE KIDS
+4513	Panda and the Magic Serpent
+4514	Monarch: The Big Bear of Tallac
+4515	Bannertail: The Story of Gray Squirrel
+4536	Invincible Robo Trider G7
+4537	Yagami-kun no Katei no Jijou
+4549	Legends of the Dark King: A Fist of the North Star Story
+4550	HYAKKO
+4551	Earl and Fairy
+4563	Bakukyuu HIT! Crash B-Daman
+4565	Gurren Lagann The Movie: The Lights in the Sky are Stars
+4574	Saikyou Robot Daioja
+4578	Time Bokan: Royal Revival
+4581	Corpse Princess: Aka
+4584	Topo Gigio
+4591	Yoiko
+4597	Kouya no Shounen Isamu
+4615	Fables of the Green Forest
+4616	Yumemiru Topo Gigio
+4618	RideBack
+4640	MAROKO
+4651	Crayon Kingdom of Dreams
+4654	A Certain Magical Index
+4657	Arad Senki: Slap Up Party
+4663	Iron Fist Chinmi
+4667	Battle B-Daman: Fire Spirits
+4672	Ghost in the Shell 2.0
+4680	Bocchan
+4685	Takane's Bicycle
+4690	Cyborg 009
+4703	Yes! Precure 5 GoGo! Okashi no Kuni no Happy Birthday♪
+4713	Heart no Kuni no Alice: Wonderful Wonder World
+4719	Queen's Blade: The Exiled Virgin
+4722	Skip Beat!
+4726	Tower of Druaga: The Sword of Uruk
+4744	The Hill Dyed Rose Madder
+4752	Vampire Knight: Guilty
+4782	Mama Loves the Poyopoyo-Saurus
+4790	Zeno: Kagiri Naki Ai ni
+4792	Pokémon: Pikachu's Rescue Adventure
+4793	Pokémon: Pikachu and Pichu
+4794	Pokémon: Pikachu's PikaBoo
+4795	Pokémon: Camp Pikachu
+4807	Mashin Eiyuuden Wataru 2
+4808	Hurricane Polymar
+4810	Neo Human Casshan
+4811	Strawberry Marshmallow Encore
+4814	Junjo Romantica 2
+4823	Humanoid Monster Bem (2006)
+4842	End of Summer 2
+4851	Lupin the 3rd: Seven Days Rhapsody
+4853	Tezuka Osamu no Don Dracula
+4855	Fuuma no Kojirou: Seiken Sensou-hen
+4872	Goku Sayonara Zetsubou Sensei
+4874	Pokémon: Pikachu's Winter Vacation
+4879	Mouryou no Hako
+4896	Umineko: When They Cry
+4903	Kyou no Go no Ni (2008)
+4908	Bihada Ichizoku
+4910	Pokémon: Pikachu's Island Adventure
+4917	Galaxy Investigation 2100: Border Planet
+4918	xxxHOLiC Shunmuki
+4926	Marco: Haha wo Tazunete Sanzenri
+4928	Idol Angel Welcome Yoko
+4929	Next War Chronicle Ehrgeiz
+4933	The White Whale of Mu
+4935	Ikkyu the Little Monk
+4936	Ninja Hattori-kun
+4938	Tsubasa: Spring Thunder Chronicles
+4943	A Journey Through Fairyland
+4948	Magic Boy
+4981	Casshern Sins
+4985	Magical Girl Lyrical Nanoha: The Movie 1st
+4999	Samurai Harem
+5002	Bari Bari Densetsu
+5005	Tentai Senshi Sunred
+5006	Nagagutsu Sanjuushi
+5019	Lupin the 3rd: Sweet Lost Night
+5020	Master of Martial Hearts
+5022	Gordian Warrior
+5023	The Legend of Ninja Kamui
+5030	Maria†Holic
+5034	Corpse Princess: Kuro
+5037	Terra e... Specials
+5039	Kurozuka
+5060	Hetalia Axis Powers
+5070	Beast Wars Second Chou Seimeitai Transformers
+5071	CROKET!
+5074	Birdy the Mighty: Decode 02
+5079	Black God
+5080	Quiz Magic Academy: The Original Animation
+5081	Bakemonogatari
+5082	Battle Spirits: Shounen Toppa Bashin
+5084	Mai-Mai Miracle
+5089	Noramimi 2
+5090	Techno Police
+5096	Doraemon: Nobita to Midori no Kyojin Den
+5098	The World of Hans Christian Andersen
+5112	Akikan!
+5118	The Melancholy of Haruhi-chan Suzumiya
+5129	Zentrix
+5133	One Million-Year Trip: Bander Book
+5141	Taisho Baseball Girls
+5143	Powered Armor Dorvack
+5150	Hatsukoi Limited
+5155	Millennium Old Journal: Tale of Genji
+5162	Minami-ke: Okaeri
+5177	Electromagnetic Girlfriend
+5184	Negibouzu no Asatarou
+5189	Super Express Hikarian
+5200	OFFSIDE
+5203	Palm Town
+5204	the Garden of sinners Chapter 6: Fairy Tale. (Oblivion Recording)
+5205	the Garden of sinners Chapter 7: ……not nothing heart. (Murder Speculation Part B)
+5226	Beyond the Heavens
+5231	Inazuma Eleven
+5233	The Slayers Evolution-R
+5235	Live On CARDLIVER Kakeru
+5238	Chocolate Underground the Movie
+5249	Mitsume ga Tooru
+5250	GOD MAZINGER
+5251	Angel of Legend
+5256	Pokémon Mystery Dungeon: Explorers of Time and Darkness
+5258	Hajime no Ippo: The Fighting! New Challenger
+5266	God Bless Dancougar
+5267	Gamba's Adventure
+5274	Magical★Taruruuto-kun
+5276	Happy Happy Clover
+5277	Sekirei: Pure Engagement
+5287	Ippatsu Kanta-kun
+5290	Sergeant Keroro: The Super Duper Movie 3
+5291	Fist of the North Star: The Legend of the True Savior: Legend of Kenshiro
+5292	Getter Robo Go
+5293	A Time Slip of 10,000 Years: Prime Rose
+5300	Natsume's Book of Friends Season 2
+5303	Xabungle Graffiti
+5306	Tales of Symphonia: The Animation - Tethe'alla Arc
+5307	The Girl Who Leapt Through Space
+5311	Astroganger
+5337	Bakugan: New Vestroia
+5341	Spice and Wolf II
+5342	Asura Cryin'
+5343	Mankatsu
+5344	Time Bokan Series: Itadakiman
+5353	Bite Me! Chameleon
+5355	Sengoku Basara: Samurai Kings
+5365	La Maison en Petits Cubes
+5369	Street Fighter IV: The Ties That Bind
+5374	Miracle! Mimika
+5386	Musashi: The Dream of the Last Samurai
+5395	Hot-Blooded Strongest Go-Saurer
+5396	Brave Command Dagwon: The Boy with Crystal Eyes
+5420	Erin
+5454	Modern Magic Made Simple
+5462	Aim for the Top! Gunbuster Science Lesson
+5468	Yattokame Tanteidan
+5473	Tsuri Baka Nisshi
+5474	Yobarete Tobidete Akubi-chan
+5475	Time Bokan 2000: Kaitou Kiramekiman
+5476	Fushigi na Melmo
+5477	Gozonji! Gekkou Kamen-kun
+5485	Mazinger Edition Z: The Impact!
+5494	Konnichiwa Anne: Before Green Gables
+5503	Atagoal - Cat's Magical Forest
+5504	Polyphonica Crimson S
+5515	Dangard Ace Movie: The Great Space War
+5520	Onegai My Melody Sukkiri♪
+5521	Hayate no Gotoku!!: Atsu ga Natsuize - Mizugi-hen!
+5526	Pokémon: Pikachu's Vacation
+5529	Pokémon: Gotta Dance!
+5535	Secret of the Seal
+5578	Aoyama Goushou Tanpenshuu
+5581	Kaitei Daisensou: Ai no 20,000 Miles
+5597	Natsu no Arashi!
+5600	Adventures of Little El Cid
+5618	The Gutsy Frog
+5620	Uchuu Enban Dai-Sensou
+5629	Super Bestial Machine God Dancougar: Blazing Epilogue
+5647	Doukyuusei 2 Special: Sotsugyousei
+5678	Kobato
+5681	Summer Wars
+5684	Fresh Precure!
+5688	Gegege no Kitarou (1968)
+5690	Nodame Cantabile Finale
+5702	Sora wo Miageru Shoujo no Hitomi ni Utsuru Sekai
+5710	Sergeant Keroro: The Super Duper Movie 4
+5712	Tanoshii Moomin Ikka Bouken Nikki
+5713	Minami-ke: Betsubara
+5717	La Corda D'Oro: Secondo Passo
+5725	Dinosaur King Season 2
+5734	Tayutama: Kiss on my Deity
+5753	Precure All Stars DX: Minna Tomodachi☆Kiseki no Zenin Daishuugou!
+5781	Tenchi Muyo! War on Geminar
+5829	Blocker Corps
+5830	Tsurupika Hagemaru-kun
+5833	Tondemo Senshi Muteking
+5834	Kyojin no Hoshi
+5835	Hanasakeru Seishounen
+5841	Yume wo Kanaeru Zou
+5845	Pikachu no Natsumatsuri
+5862	Fumoon
+5891	Lightspeed Electroid Albegas
+5909	Student Council's Discretion
+5914	Kanamemo
+5916	Home of Acorns
+5921	Utsunomiko
+5929	Hi no Ame ga Furu
+5931	Camelot
+5936	White Fang
+5938	Onegai My Melody Kirara
+5945	Element Hunters
+5953	Fairy Princess Minky Momo 2nd
+5957	Nyoron! Churuya-san
+5958	Heaven's Lost Property
+5967	Kinnikuman II Sei: ULTIMATE MUSCLE
+5968	Kinnikuman II Sei: ULTIMATE MUSCLE 2
+5973	Juden Chan Recharged
+5983	Higepiyo
+5984	Ristorante Paradiso
+5994	Midoriyama Koukou Koushien-hen
+5998	Oblivion Island: Haruka and the Magic Mirror
+6023	Haruka Nogizaka's Secret: Purezza
+6024	Chi's Sweet Home - Chi's New Address
+6028	Dr. Slump & Arale-chan The Secret of Nanaba Castle
+6050	Mahou Sensei Negima! Mou Hitotsu no Sekai
+6056	SASUKE
+6068	Doki Doki School Hours OVA
+6071	Eleven Cats
+6072	Eleven Cats and an Albatross
+6073	21 Emon Uchuu e Irasshai!
+6076	"Eiji"
+6087	Jetter Mars
+6098	At The Mercy of The Sky
+6112	Shin Koihime Musou
+6114	Rainbow
+6115	Lupin the 3rd Vs Detective Conan
+6117	The Best!! Extremely Cool Student Council President
+6119	Cookin' Idol Ai! Mai! Main!
+6129	Umi Monogatari
+6130	Marie & Gali
+6131	Charady no Joke na Mainichi
+6148	Yurumates
+6149	Chibi Maruko-chan
+6164	Sweet Blue Flowers
+6169	Tenjou-bito to Akuto-bito Saigo no Tatakai
+6171	Saint Seiya: The Lost Canvas
+6172	Professor Layton and the Eternal Diva
+6178	Pokémon: Arceus and the Jewel of Life
+6202	King Fang
+6205	Kämpfer
+6213	A Certain Scientific Railgun
+6217	Crayon Shin-chan: Unkokusai's Ambition
+6219	Nijiiro Hotaru: Eien no Natsuyasumi
+6229	Konpeki no Kantai
+6230	The Fleet of the Rising Sun
+6246	Black Jack: Sora Kara Kita Kodomo
+6261	Misha the Bearcub
+6262	Manga Fairy Tales of the World
+6281	The Asylum Session
+6288	Mobile Suit Gundam 00 the Movie: A Wakening of the Trailblazer
+6310	Kinnikuman II Sei
+6318	Kigurumikku
+6336	Mobile Suit Gundam UC
+6347	Baka and Test - Summon the Beasts
+6351	Clannad: Another World, Kyou Chapter
+6368	Legend of Regios
+6372	Eden of the East the Movie I: The King of Eden
+6374	Eagle Riders
+6375	Eagle Riders (2)
+6377	Zan Sayonara Zetsubou Sensei
+6383	Chargeman Ken
+6392	Issho ni Training: Training with Hinako
+6408	Bungaku Shoujo
+6444	Letter Bee
+6452	Akuu Daisakusen Srungle
+6460	Crayon Shin-chan: Pursuit of the Balls of Darkness
+6462	Amefuri Kozou
+6468	Tensai Bakabon
+6472	Gakkou no Kowai Uwasa: Hanako-san ga Kita!!
+6481	Sugar Bunnies Fleur
+6482	Sugar Bunnies Chocolate!
+6492	MINKY MOMO in Tabidachi no Eki
+6496	Cutey Honey F: The Movie
+6500	The Qwaser of Stigmata
+6509	Kiteretsu Encyclopedia
+6511	Chou Seimeitai Transformers Beast Wars Neo
+6512	Nyan Koi!
+6517	Eiga! Tamagotchi Uchuu Ichi Happy na Monogatari!?
+6518	Tamagotchi: The Movie
+6527	Fresh Precure! Omocha no Kuni wa Himitsu ga Ippai!?
+6554	Kawa no Hikari
+6572	Shakugan no Shana S
+6573	Darker than Black: Gemini of the Meteor
+6574	Hanamaru Kindergarten
+6577	Machine Robo: Leina, The Legend of Wolf Blade
+6582	Tentai Senshi Sunred 2
+6583	Super Bikkuriman
+6586	Yumeiro Patissiere
+6594	Katanagatari
+6604	Kuruneko
+6610	King of Thorn
+6633	Queen's Blade 2: The Evil Eye
+6634	Sengoku Basara: Samurai Kings 2
+6636	Super High Speed Galvion
+6637	Eden of the East the Movie II: Paradise Lost
+6645	Chu-Bra!: Panty Appreciation Society
+6653	Galaxy Express 999: Claire of the Glass
+6670	Symphony in August
+6676	Asura Cryin' 2
+6688	Pattenrai!! Minami no Shima no Mizu Monogatari
+6693	Yatterman: Shin Yattermecha Daishuugou! Omocha no Kuni de Daikessen da Koron!
+6707	Black Butler II
+6712	Natsu no Arashi! Season 2
+6733	Galaxy Express 999: Can You Live Like A Warrior?
+6734	Galaxy Express 999: Eternal Traveler Emeraldas
+6735	Galaxy Express 999: Can You Love Like a Mother?!!
+6746	Durarara!!
+6758	The Book of Bantorra
+6774	Welcome to Irabu's Office
+6779	Rocky Rackat!
+6796	Kyuukyoku Choujin R
+6798	Let's Go! TAMAGOTCHI
+6802	Sound of the Sky
+6864	xxxHOLiC Rou
+6890	Ontama!
+6895	Hakuoki ~Demon of the Fleeting Blossom~
+6899	Stitch! ~The Mischievous Alien's Great Adventure~
+6900	Tamagotchi!
+6901	Battle Spirits: Shounen Gekiha Dan
+6909	Jungle Emperor: The Brave Can Change the Future
+6917	Tsuide ni Tonchinkan
+6927	Eden of The East Compilation: Air Communication
+6930	Doraemon: The New Record of Nobita - Spaceblazer
+6932	Kemono to Chat
+6937	Hermes
+6939	The Laws of Eternity
+6945	Gintama: Jump Festa 2008 Special
+6946	Mudazumo Naki Kaikaku
+6947	Uchurei!
+6951	Yu-Gi-Oh! 3D: Bonds Beyond Time
+6954	the Garden of sinners Chapter 8: The Final Chapter
+6959	GA: Geijutsuka Art Design Class OVA
+6965	Kaiketsu Zorori: Mahou Tsukai no Deshi / Dai Kaizoku no Takara Sagashi
+6970	Balatack
+6971	Gegege no Kitarou (1971)
+6973	Night Raid 1931
+6974	Occult Academy
+6979	Blessing of the Campanella
+6981	Super Zugan
+6984	Hidamari Sketch × 365 Tokubetsu-hen
+6985	The Rebirth of Buddha
+6988	Doraemon: Nobita's Great Mermaid Naval Battle
+7014	Tezuka Osamu no Buddha: Akai Sabaku yo! Utsukushiku
+7044	Zan Sayonara Zetsubou Sensei Bangaichi
+7045	Doraemon: Nobita and the Legend of the Sun King
+7048	Crush Gear Nitro
+7054	Maid-Sama!
+7058	The Betrayal Knows My Name
+7059	Black★Rock Shooter (OVA)
+7066	Mahoromatic: I'm Home!
+7079	Okamikakushi ~ Masque of the Wolf
+7081	LBX: Little Battlers eXperience
+7088	Demon King Daimao
+7090	Madou King Granzort: Saigo no Magical Taisen
+7103	Miracle Train: Welcome to the Oedo Line
+7106	Golden Warrior Gold Lightan
+7109	Captain Fatz and the Seamorphs
+7124	Madou King Granzort: Bouken-hen
+7135	Mahou Sensei Negima! ANIME FINAL
+7144	Space Battleship Yamato Resurrection
+7148	Ladies Versus Butlers
+7152	Anyamal Tantei Kiruminzoo
+7157	Dr. Slump and Arale-chan: N-cha! Love Comes From Penguin Village
+7158	Dr. Slump and Arale-chan: Ncha!! Trembling Heart of the Summer
+7174	Usaru-san
+7175	Himitsukessha Taka no Tsume Countdown
+7176	Cheburashka Arere?
+7177	Gokyoudai Monogatari
+7189	Table Cat
+7193	Blue Literature Series
+7230	Hoshi ni Negai wo: COLD BODY + WARM HEART
+7252	The Enchanted Journey
+7254	Harukanaru Toki no Naka de 3: Owarinaki Unmei
+7270	Mobile Suit Gundam 00 Special Edition
+7290	Cyborg 009 and the Monster Wars
+7307	Gegege no Kitarou (1985)
+7311	The Disappearance of Haruhi Suzumiya
+7314	Yona Yona Penguin
+7329	Hamtaro Movie 1: Ham Ham Land Big Adventure
+7330	Tottoko Hamtaro Movie 2: Ham Ham Ham~Jya! Maboroshi no Princess
+7334	Bakugan: Gundalian Invaders
+7336	Cyborg 009: Legend of the Super Galaxy
+7337	Hetalia Axis Powers: Paint it, White!
+7338	Darker than Black: Origins
+7364	Dragon Quest: Dai no Daibouken Buchiyabure!! Shinsei 6 Daishougun
+7376	Nutcracker Fantasy
+7405	Jankenman
+7435	Dragon Quest: Dai no Daibouken (1991)
+7436	Dragon Quest: Dai no Daibouken Tachiagare!! Avan no Shito
+7461	A Komaneko Christmas: The Lost Present
+7465	Time of Eve: The Movie
+7472	Gintama - The Movie
+7473	Rennyo and His Mother
+7479	Karate Master
+7491	Dragon Quest Retsuden: Roto no Monshou
+7510	The Book of the Dead
+7536	Armored Trooper Votoms: Pailsen Files
+7547	Komaneko: the Curious Cat
+7551	Goliath the Super Fighter
+7580	Ikki Tousen: Xtreme Xecutor
+7588	House of Five Leaves
+7590	Mayoi Neko Overrun!
+7591	Tono to Issho
+7596	Haiyoru! Nyaruani
+7597	Boku, Otaryman
+7598	Loups=Garous
+7601	Mashin Hero Wataru: A Story At An Endless Time
+7610	Anju to Zushioumaru
+7619	Spooky Kitaro
+7627	Mitsudomoe
+7639	Shounen Santa no Daibouken
+7647	Arakawa Under the Bridge
+7651	No Longer Human
+7662	Psychic Detective Yakumo
+7666	Dr. Slump and Arale-chan: Hello! Wonder Island
+7667	Dr. Slump and Arale-chan: The Great Round-the-World Race
+7668	Suki Desu Suzuki-kun!!
+7669	Bungaku Shoujo: Kyou no Oyatsu - Hatsukoi
+7674	Bakuman.
+7695	Pokémon: Zoroark—Master of Illusions
+7696	Sangokushi Daiichibu Eiyuutachi no Yoake
+7697	Great Conquest: The Romance of Three Kingdoms
+7698	Sangokushi Daisanbu Harukanaru Taichi
+7718	ELEMI
+7720	Big Windup! 2
+7723	Hipira-kun
+7724	Shiki
+7729	Adventures of the Polar Cubs
+7745	Zettai Karen Children OVA: Aitazousei! Ubawareta Mirai?
+7761	Gag Manga Biyori Plus (S4)
+7762	Yondemasu yo, Azazel-san.
+7768	Detective Opera Milky Holmes
+7770	Yutori-chan
+7781	Gothicmade: Hana no Utame
+7786	Arabian Nights: Sinbad's Adventures
+7793	Ring ni Kakero 1: Shadow-hen
+7816	Dr. Slump and Arale-chan: N-cha! Clear Skies Over Penguin Village
+7817	Yamada's First Time: B Gata H Kei
+7845	Seton Animal Chronicles
+7867	Gon
+7877	My Sister Momoko
+7897	Issho ni Sleeping: Sleeping with Hinako
+7915	Otaku no Seiza
+7955	The Marshmallow Times
+7985	The Laws of the Sun
+8017	Armored Trooper Votoms: Genei ~ Phantom Arc
+8025	Chi-Sui Maru
+8026	Super Street Fighter IV
+8057	Shin Koihime Musou: Otome Tairan
+8063	Sekaiichi Hatsukoi OVA
+8074	High School of the Dead
+8092	Bakumatsu no Spasibo
+8097	Lupin the 3rd: The Last Job
+8098	Fafner: Heaven and Earth
+8100	Mardock Scramble: The First Compression
+8101	Hen Zemi
+8115	Welcome to THE SPACE SHOW
+8123	Cooking Papa
+8129	Princess Jellyfish
+8133	Precure All Stars DX2: Kibou no Hikari☆Rainbow Jewel wo Mamore!
+8134	Sergeant Keroro: The Super Duper Movie 5
+8139	The New Adventures of Hutch the Honeybee
+8141	Konchuu Monogatari Mitsubachi Hutch: Yuuki no Melody
+8145	Spooky Kitaro: Japan Explodes!!
+8146	Spooky Kitaro: Giant Sea Monster
+8149	Spooky Kitaro
+8150	Spooky Kitaro: The All Seeing Eye
+8152	Spooky Kitaro
+8153	Gegege no Kitarou: Youkai Daisensou
+8154	Spooky Kitarou: The Strongest Ghost Army! Landing in Japan!!
+8155	Gegege no Kitarou: Gekitotsu!! Ijigen Youkai no Daihanran
+8156	Spooky Kitaro: The Obake Nighter
+8157	Gegege no Kitarou: Youkai Tokkyuu! Maboroshi no Kisha
+8158	Gegege no Kitarou: Jigoku-hen
+8178	Fujoshi no Hinkaku
+8181	Adachi-ga Hara
+8206	Spellbound! Magical Princess Lilpri
+8208	Jigoku Sensei Nube (Movie)
+8215	Story from Genji Agedama
+8217	Jewelpet Twinkle☆
+8226	Akuma-kun (Movie)
+8227	Akuma-kun: Youkoso Akuma Land e!!
+8228	Hell Teacher Nube: 0 a.m. Nube Dead
+8245	Metal Fight Beyblade VS Taiyou: Shakunetsu no Shinryakusha Sol Blaze
+8247	Bleach the Movie: Hell Verse
+8248	Armored Trooper Votoms: Case; Irvine
+8249	Armored Trooper Votoms: Votoms Finder
+8250	Armored Trooper Votoms: Chirico's Return
+8277	Samurai Girls
+8287	SD Gundam Sangokuden Brave Battle Warriors
+8297	Planzet
+8310	Magic Kaito
+8311	Letter Bee Reverse
+8336	Hanakappa
+8337	Shoka
+8339	Kachou no Koi
+8345	Ukkari Pénélope
+8355	Himitsukessha Taka no Tsume THE MOVIE: Soutou wa Nido Shinu
+8358	Crayon Shin-chan: Action Mask vs. Leotard Devil
+8359	Crayon Shin-chan: Great Adventure In Henderland
+8360	Crayon Shin-chan: Blitzkrieg! Pig's Hoof's Secret Mission
+8361	Crayon Shin-chan: Explosion! The Hot Spring's Feel Good Final Battle
+8362	Crayon Shin-chan: Jungle That Invites Storm
+8363	Crayon Shin-chan: Fierceness That Invites Storm! Yakiniku Road of Honor
+8364	Crayon Shin-chan: Arashi wo Yobu! Yuuhi no Kasukabe Boys
+8365	Crayon Shin-chan the Movie: The Legend Called Buri Buri 3 Minutes Charge
+8366	Crayon Shin-chan: Densetsu wo Yobu Odore! Amigo!
+8368	Crayon Shin-chan: Otakebe! Kasukabe Yasei Oukoku
+8372	Makoto-chan
+8373	The New Adventures of Maya the Honey Bee
+8375	Chogattai Majutsu Robot Ginguiser
+8403	BONOBONO: Kumomo no Ki no Koto
+8407	Heaven's Lost Property: Forte
+8409	Marie & Gali ver. 2.0
+8416	Bonobono
+8424	MM!
+8426	Wandering Son
+8436	Ketsudan
+8442	MAZE☆Bakunetsu Jikuu: Tenpen Kyoui no Giant
+8449	Togainu no Chi
+8457	Yozakura Quartet: Hoshi no Umi
+8475	Asura
+8476	Zakuro
+8487	Legend of the Millennium Dragon
+8494	Kikansha Yaemon: D51 no Daibouken
+8500	Haguregumo
+8516	Baka and Test - Summon the Beasts 2
+8520	Biriken
+8521	Biriken Nandemo Shoukai
+8532	REBORN!: Here Comes a Vongola Family-Style School Trip!
+8536	FORTUNE ARTERIAL: Akai Yakusoku
+8538	The Best!! Extremely Cool Student Council President Second Collection
+8546	Dr. Slump: Hoyoyo! Space Adventure
+8547	Dr. Slump and Arale-chan: Hoyoyo! Dream Metropolitan Mecha Police
+8550	Dr. Slump: Arale no Bikkuri Baan
+8553	Time Bokan Series: Time Patrol-Tai Otasukeman
+8560	Kyou, Koi wo Hajimemasu
+8563	Chikyuu Monogatari Telepath 2500
+8584	Future War Year 198X
+8598	Yuki: Snow Fairy
+8631	YanYan Machiko
+8666	Mazinkaiser SKL
+8676	Amagami SS
+8677	Sangokushi
+8687	Doraemon (2005)
+8707	Planetary Robot Danguard Ace vs. the Army of Insect Robots
+8726	And Yet The Town Moves
+8763	Hajime Ningen Gyatoruz
+8768	Hiyokoi
+8799	OKAWARI-BOY Starzan S
+8812	Alice SOS
+8841	Is this a Zombie?
+8853	Chouriki Robo Galatt
+8861	Yosuga no Sora: In Solitude Where We are Least Alone
+8890	Nippon-ichi no Otoko no Tamashii
+8917	Bodacious Space Pirates
+8934	Star Driver
+8937	A Certain Magical Index II
+8950	Akage no Anne: Green Gables e no Michi
+8952	Nougyou Musume!
+8956	Denkou Chou Tokkyuu Hikarian
+8960	MonHun Nikki Girigiri Airuu Mura: ☆Airuu Kiki Ippatsu☆
+8961	My Lord and Me
+8964	Stitch! ~Best Friends Forever~
+8995	Tales of Symphonia: The Animation - The United World Arc
+9000	The Princess and the Pilot
+9032	Inazuma Eleven: Saikyou Gundan Ogre Shuurai
+9040	Mokei Senshi Gunpla Builders Beginning G
+9055	Tamayura
+9061	RPG Densetsu Hepoi
+9065	Hakuoki ~Demon of the Fleeting Blossom~ Record of the Jade Blood
+9074	Arakawa Under the Bridge x Bridge
+9077	Rokudenashi BLUES
+9078	Rokudenashi BLUES 1993
+9087	Kidou Senshi SD Gundam: Musha Kishi Commando - SD Gundam Kinkyuu Shutsugeki
+9088	Saiyuuki Gaiden
+9098	Kidou Senshi SD Gundam Matsuri
+9120	Beelzebub: Hirotta Akachan wa Daimaou!?
+9154	Young Kindaichi's Casebook: Deep Blue Massacre
+9159	Princess Resurrection (OVA)
+9164	Attack No.1: Namida no Fushichou
+9165	Attack No.1: Namida no Kaiten Receive
+9166	Attack No.1: Namida no Sekai Senshuken
+9172	Kaitei Sanman Mile
+9181	Motto To Love Ru
+9201	AIR GEAR: Kuro no Hane to Nemuri no Mori - Break on the Sky
+9204	Heart and Yummie
+9213	Kowarekake no Orgel
+9221	Kanzen Shouri Daiteiou
+9228	Wan Wan Chuushingura
+9241	Super Robot Wars OG: The Inspector
+9242	Nine: Original-ban
+9252	Broken Blade 3
+9260	Kizumonogatari Part 1: Tekketsu
+9264	Hana no Ko Lunlun: Konnichiwa Sakura no Sono
+9288	Heartcatch Precure! Hana no Miyako de Fashion Show... Desu ka!?
+9289	Hanasaku Iroha ~Blossoms for Tomorrow~
+9303	Noel's Fantastic Trip
+9331	Dream Eater Merry
+9333	Coicent
+9335	Megane na Kanojo
+9339	Kuma no Gakkou: Jackie to Katie
+9340	Cheburashka
+9345	School's Scary Stories: Hanako-san ga kita!!
+9346	Battle Spirits: Brave
+9347	FORTUNE ARTERIAL: Akai Yakusoku - Tadoritsuita Basho
+9348	Chibi Maruko-chan: Watashi no Suki na Uta
+9371	Karl to Fushigi na Tou
+9379	Ground Control to Psychoelectric Girl
+9383	Chie the Brat: The Travails of Chie
+9385	Six God Combination GodMars: The Movie
+9391	Ginga Hyouryuu Vifam 13
+9392	Young Jack and the Witch
+9395	Miyanishi Tatsuya Gekijou: Omae Umasou da na
+9403	Shin Mashin Eiyuuden Wataru Majinzan
+9426	Pururun! Shizuku-chan
+9441	Yumeiro Patissiere SP Professional
+9446	Sore Ike! Anpanman: Niji no Pyramid
+9451	Sore Ike! Anpanman: Ningyo Hime no Namida
+9455	Ninpen Manmaru
+9465	Broken Blade 4
+9471	Baka and Test - Summon the Beasts: Matsuri
+9493	Ghastly Prince Enma Burning Up
+9495	The Summer of Dioxin
+9500	Starlight Scramble
+9510	Mitsudomoe Zouryouchuu!
+9518	Ichigo Ichie: Kimi no Kotoba
+9523	Minori Scramble!
+9525	Junod
+9531	Tezuka Osamu Story: I Am Son-Goku
+9533	Pururun! Shizuku-chan Aha☆
+9540	Bucket de Gohan
+9546	Shirahata no Shoujo Ryuuko
+9561	Shokupan Mimi
+9562	Tachumaru Gekijou
+9575	Peter of Placid Forest
+9584	Kappa no Sanpei
+9587	I don't like my big brother at all!!
+9598	Haiyoru! Nyaruani: Remember My Mr. Lovecraft
+9608	Yuri Seijin Naoko-san
+9617	K-ON!: The Movie
+9624	A Thirty-Year Old's Health and Physical Education
+9627	Kakko Kawaii Sengen!
+9656	Kimi ni Todoke: From Me to You Season 2
+9689	Agukaru
+9693	Drucker in the Dugout
+9712	Maria†Holic Alive
+9736	Astarotte's Toy
+9744	Issho ni Training 026: Bathtime with Hinako & Hiyoko
+9745	Sengoku Basara - Samurai Kings: The Movie
+9751	Strike Witches: The Movie
+9760	Children who Chase Lost Voices
+9782	Five Numbers!
+9789	Nezumi Monogatari: George to Gerald no Bouken
+9790	Heaven's Lost Property the Movie: The Angeloid of Clockwork
+9793	Senjou no Valkyria 3: Tagatame no Juusou
+9795	Atashinchi Movie
+9810	Nyani ga Nyandaa Nyandaa Kamen
+9824	Jigokudou Reikai Tsuushin
+9858	Bakusou Kyoudai Let's & Go!! WGP Bousou Mini Yonku Daitsuiseki
+9862	Hana no Mahou Tsukai Mary Bell: Phoenix no Kagi
+9866	Oshin
+9880	Esper Mami: Hoshizora no Dancing Doll
+9882	High School Mystery: Gakuen Nanafushigi
+9883	Osomatsu-kun (1988)
+9885	Shin Bikkuriman
+9890	Major: Message
+9900	Hamster Club
+9911	Wish Upon the Pleiades
+9916	Samurai Giants
+9917	Pokémon the Movie: White—Victini and Zekrom
+9922	We Without Wings – Under the Innocent Sky
+9931	Happy Birthday, Inochi Kagayaku Toki
+9934	The Everyday Tales of a Cat God
+9935	The Magic of Chocolate
+9938	Croisée in a Foreign Labyrinth ~ The Animation
+9940	Mai no Mahou to Katei no Hi
+9943	Ore-sama Kingdom
+9958	Hayate the Combat Butler: Heaven is a Place on Earth
+9959	Raiyantsuuri no Uta
+9967	W: Wish Omake
+9969	Gintama Season 2
+9972	Document Taiyou no Kiba Dougram
+9979	Precure All Stars DX3: Mirai ni Todoke! Sekai wo Tsunagu☆Niji-iro no Hana
+9988	Otoboku: Maidens are Falling for Me 2
+9990	Midori-ko
+9991	Bremen 4: Jigoku no Naka no Tenshi-tachi
+9996	Hyouge Mono
+10005	Tetsujin 28: Morning Moon of Midday
+10012	Carnival Phantasm
+10013	Shouwa Monogatari (Movie)
+10015	Yu-Gi-Oh! Zexal
+10016	Kizuna Ichigeki
+10017	Dragon Ball: Plan to Eradicate the Super Saiyans
+10033	Toriko
+10040	Chinpui: Eri-sama Katsudou Daishashin
+10055	Black Jack: Capital Transfer To Heian
+10056	Sore Ike! Anpanman: Kyouryuu Nosshii no Daibouken
+10057	Sore Ike! Anpanman: Tobe! Tobe! Chibigon
+10058	Sore Ike! Anpanman: Yuurei Sen wo Yattsukero!!
+10059	Sore Ike! Anpanman: Tsumikijou no Himitsu
+10060	Sore Ike! Anpanman: Sora Tobu Ehon to Glass no Kutsu
+10061	Sore Ike! Anpanman: Baikinman no Gyakushuu
+10073	The Qwaser of Stigmata II
+10074	Toriko 3D: Kaimaku Gourmet Adventure!!
+10076	Kämpfer für die Liebe
+10079	A Bridge to the Starry Skies
+10080	The World God Only Knows II
+10092	Broken Blade 6
+10109	Softenni
+10114	Nintama Rantarou Movie: Ninjutsu Gakuen Zenin Shutsudou! no Dan
+10115	Friends: Naki of Monster Island
+10116	Crayon Shin-chan: Arashi wo Yobu Ougon no Spy Daisakusen
+10119	Seitokai Yakuindomo OVA
+10149	Grandma and Her Ghosts
+10153	Magical Girl Lyrical Nanoha: The Movie 2nd A's
+10162	Bunny Drop
+10165	Nichijou - My Ordinary Life
+10177	DD Hokuto no Ken
+10178	Otona Joshi no Anime Time
+10187	Hen Zemi (TV)
+10191	Katte ni Kaizou
+10196	Baby Princess 3D Paradise 0 [Love]
+10197	Nyanpire - The Vampire Cat
+10200	Bikkuriman: Muen Zone no Hihou
+10203	Bikkuriman: Daiichiji Seima Taisen
+10207	Riri to Kaeru to (Otouto)
+10210	Bug tte Honey
+10213	Majikoi: Oh! Samurai Girls
+10217	Twin Angel: Twinkle Paradise
+10224	Uchuu Majin Daikengou
+10247	Jankenman: Kaijuu Dai Kessen
+10250	Ultra B
+10257	Pretty Rhythm: Aurora Dream
+10258	Gokicha!! Cockroach Girl
+10260	Legend of the Heroes: Trails in the Sky
+10261	Little Ghostly Adventures Of The Tofu Boy
+10271	Kaiji - Against All Rules
+10319	Tetsujin 28 FX
+10321	Uta no Prince Sama
+10324	My Lord and Me ~The Ambition Behind the Eyepatch~
+10338	Honto ni Atta! Reibai Sensei
+10342	Astro Boy: The Brave in Space
+10346	Ring ni Kakero 1: Sekai Taikai-hen
+10350	Hakuoki: Demon of the Fleeting Blossom: A Memory of Snow Flowers
+10357	Humanity Has Declined
+10359	Jewelpet Sunshine
+10370	Beyblade: Metal Fury
+10379	Natsume's Book of Friends Season 3
+10384	Sono Hanabira ni Kuchizuke wo: Reo x Mai Diaries
+10389	A Letter to Momo
+10397	Mashiroiro Symphony
+10408	Into the Forest of Fireflies' Light
+10417	GYO: Tokyo Fish Attack
+10464	Student Council's Discretion Level 2
+10465	Manyu Scroll
+10491	Higurashi no Naku Koro ni Kira
+10500	Ojii-san no Lamp
+10501	Bannou Yasai Ninninman
+10502	Drawer Hobs
+10507	Inazuma Eleven GO
+10525	Shinseiki Duel Masters Flash
+10526	Duel Masters Zero
+10527	Duel Masters Cross
+10528	Duel Masters Cross Shock
+10533	Fujilog
+10534	Doraemon: Shin Nobita to Tetsujin Heidan - Habatake Tenshi-tachi
+10562	Machine Hayabusa
+10563	Yakyuukyou no Uta: Kita no Ookami Minami no Tora
+10568	Heaven's Memo Pad
+10589	Naruto Shippuden the Movie: Blood Prison
+10592	Scryed Alteration I: Tao
+10607	Rerere no Tensai Bakabon
+10624	Mardock Scramble: The Second Combustion
+10629	The Tibetan Dog
+10633	Shiodome Cable TV
+10659	Naruto, the Genie, and the Three Wishes, Believe It!
+10684	Sore Ike! Anpanman: Sukue! Kokorin to Kiseki no Hoshi
+10685	Sore Ike! Anpanman: Utatte Teasobi! Anpanman to Mori no Takara
+10687	Saint Seiya: LEGEND of SANCTUARY
+10690	Magic Tree House
+10711	Plastic Elder Sister
+10719	Haganai
+10731	Tennis no Ouji-sama: Eikokushiki Teikyuu Shiro Kessen!
+10740	Pokémon the Movie: Black—Victini and Reshiram
+10751	Kikou Kai Galient OVA
+10790	Is this A Zombie? of the Dead
+10797	Kayoe! Chuugaku
+10800	Chihayafuru
+10802	Monster Hunter Diary: Felyne Village on the Edge G
+10805	The World God Only Knows: 4 Girls and an Idol
+10808	Mobile Suit Gundam AGE
+10820	Sengoku Majin Goushougun (Movie)
+10821	Suite Precure♪: Torimodose! Kokoro ga Tsunagu Kiseki no Melody♪
+10838	Double-J
+10869	Scan2Go
+10893	Kyousougiga
+10916	Pokémon: Pikachu's Winter Vacation 2
+10918	Kowarekake no Orgel (Movie)
+10923	Detective Opera Milky Holmes: Summer Special
+10928	Haruka Nogizaka's Secret: Finale
+10936	Cat God: Ohanami Ghostbusters
+10937	Mobile Suit Gundam: The Origin
+10964	Heavy
+10965	Kagaku Boukentai Tansar 5
+10999	Inazuma Eleven GO the Movie: The Ultimate Bonds Gryphon
+11001	Library War: The Wings of Revolution
+11013	Inu X Boku Secret Service
+11053	Doraemon: Nobita to Kiseki no Shima - Animal Adventure
+11069	Pikachu no Fushigi na Fushigi na Daibouken
+11093	ZIGGY Soreyuke! R&R BAND
+11095	Zouressha ga Yatte Kita
+11097	Zou no Inai Doubutsuen
+11103	Busou Shinki: Moon Angel
+11177	B-Daman Crossfire
+11179	Listen to Me, Girls. I Am Your Father!
+11221	Radio City Fantasy: Machikado no Märchen
+11227	Lagrange: The Flower of Rin-ne
+11235	Amagami SS+ plus
+11245	Manga Nihonshi
+11255	Ikki Tousen: Shugaku Toshi Keppu-roku
+11266	Blue Exorcist: Runaway Kuro
+11268	Ganso Tensai Bakabon
+11269	Maken Liner 0011 Henshin Seyo!
+11275	Akadou Suzunosuke
+11319	The Familiar of Zero F
+11339	A-Channel: A-Channel+smile
+11341	Detective Opera Milky Holmes 2
+11355	This Boy Can Fight Aliens
+11371	The Prince of Tennis II
+11375	.hack//The Movie: Sekai no Mukou ni
+11385	Digimon Xros Wars: The Young Hunters Who Leapt Through Time
+11433	Waiting in the Summer
+11441	Rurouni Kenshin: New Kyoto Arc
+11457	Chibi☆Devi!
+11471	Dororo (Pilot)
+11497	Sore Ike! Zukkoke Sannin-gumi
+11499	Sankarea: Undying Love
+11521	Hello Kitty: Ringo no Mori no Fantasy
+11531	UN-GO MOVIE
+11537	Yamatarou Kaeru
+11545	108 Ward Inside and Out: Make-Up Artist
+11577	Steins;Gate The Movie – Load Region of Déjà Vu
+11593	Hit and Run
+11595	Superkid (1983)
+11597	Nisemonogatari
+11615	Morita-san wa Mukuchi. 2
+11633	Blood Lad
+11635	Sacred Seven: Wings of the Silver Moon
+11665	Natsume's Book of Friends Season 4
+11673	Hal's Flute
+11697	The Knight in the Area
+11699	Yurumates ha?
+11705	Dragon Age: Dawn of the Seeker
+11737	Blue Exorcist: The Movie
+11751	Symphogear
+11759	Accel World
+11761	Medaka Box
+11769	Gokujo.
+11773	ToHeart2: Dungeon Travelers
+11777	Lupin the 3rd: Blood Seal of the Eternal Mermaid
+11791	Sore Ike! Anpanman: Ruby no Negai
+11799	The Green Cat
+11843	Daily Lives of High School Boys
+11853	Pikachu no Summer Bridge Story
+11857	Judo Sanka
+11859	Queen's Blade Rebellion
+11887	Kokoro Connect
+11917	Major: World Series
+11979	Puella Magi Madoka Magica the Movie Part 2: Eternal
+11995	Guilstein
+12001	ONE PIECE 3D: Gekisou! Trap Coaster
+12029	Star Blazers: Space Battleship Yamato 2199
+12049	Fairy Tail: Phoenix Priestess
+12053	Mardock Scramble: The Third Exhaust
+12119	Natsuiro Kiseki
+12139	Wanpaku Tanteidan
+12157	Busou Chuugakusei: Basket Army
+12175	Love, Election and Chocolate
+12181	Nippon Omoshiro Mukashi Banashi
+12185	Mameushi-kun
+12187	Carnival Phantasm EX Season
+12189	Hyouka
+12221	Precure All Stars New Stage: Mirai no Tomodachi
+12231	Dragon Ball: Episode of Bardock
+12237	Koi-ken! Watashitachi Anime ni Nacchatta!
+12243	Game Center Arashi
+12279	Kinnikuman II Sei Muscle: Ninjin Soudatsu sen! Choujin Daisensou
+12281	Lagrange: The Flower of Rin-ne Season 2
+12291	Place to Place
+12293	Campione!
+12317	Upotte!!
+12343	Dirty Pair Flash 2
+12347	Dirty Pair Flash 3
+12355	Wolf Children
+12367	Shining Hearts
+12391	Mooretsu Atarou (1990)
+12431	Space Brothers
+12437	Yuri Seijin Naoko-san (2012)
+12439	Armored Trooper Votoms: Vol.1 Stories of the 'A.T. VOTOMS'
+12441	Soukou Kihei Votoms: VOL.II HIGHLITS OF THE A.T. VOTOMS
+12451	Gattai Robot Atranger
+12461	Hiiro no Kakera: The Tamayori Princess Saga
+12467	Mysterious Girlfriend X
+12477	Patema Inverted
+12487	Horizon in the Middle of Nowhere II
+12501	Ai Mai! Moe Can Change!
+12549	So, I Can't Play H!
+12569	Himitsu no Akko-chan (Movie)
+12599	Ijime
+12651	Danball Senki W
+12663	Patalliro! Stardust Keikaku
+12671	Pokémon the Movie: Kyurem VS. The Sword of Justice
+12679	Joshiraku
+12685	Code Geass: Nunnally in Wonderland
+12695	Tight-rope
+12699	Tales of Gekijou
+12711	Uta no Prince Sama 2
+12715	The Hakkenden: Legend of the Dog Warriors Part 2
+12745	Bari Bari Densetsu (1987)
+12783	Heaven's Lost Property Final – The Movie: Eternally My Master
+12791	Yankee Reppuu Tai
+12857	Star Driver THE MOVIE
+12863	Pretty Rhythm: Dear My Future
+12875	Galaxy Kickoff!!
+12879	The Mystic Archives of Dantalian: Ibarahime
+12929	Saint Seiya Omega
+12963	Jewelpet Kira☆Deco!
+12965	Jewelpet Movie: Sweets Dance Princess
+12971	Himitsu no Akko-chan: Umi da! Obake da!! Natsu Matsuri
+13029	One Stormy Night: Secret Friends
+13055	Sankarea (OVA)
+13115	Hakuoki ~Demon of the Fleeting Blossom~ Dawn of the Shinsengumi
+13117	HAKUOKI: WILD DANCE OF TOKYO
+13119	HAKUOKI: WARRIOR SPIRIT OF THE BLUE SKY
+13139	Gakkatsu!
+13141	Shiba Inuko-san
+13143	Baku TECH! Bakugan
+13159	Kuromajo-san ga Tooru!!
+13161	Aesthetica of a Rogue Hero
+13171	Li'l Spider Girl
+13173	Puka Puka Juju
+13175	Shiranpuri
+13185	Monsuno: World Master
+13201	Monster Rancher (2000)
+13203	Lupin the Third: The Woman Called Fujiko Mine
+13215	The Life of Budori Gusuko
+13231	Beyblade: Shogun Steel
+13247	Lupin III: Lupin Ikka Seizoroi
+13261	Inazuma Eleven GO: Chrono Stone
+13263	Fate/Zero: Please! Einzbern Counseling Room
+13271	Hunter x Hunter: Phantom Rouge
+13331	Jormungand: Perfect Order
+13335	FUSE - Memoirs of the Hunter Girl
+13349	Utakoi
+13367	NAKAIMO - My Little Sister Is Among Them!
+13377	Recorder and Randsell Re
+13409	Moyashimon Returns
+13411	Guilty Crown: Lost Christmas
+13429	Patema Inverted: Beginning of the Day
+13431	Himitsukessha Taka no Tsume NEO
+13449	Shippuu! Iron Leaguer: Silver no Hata no Moto ni
+13455	Zumomo to Nupepe
+13535	Good Luck Girl!
+13629	Pendulum
+13663	To Love Ru Darkness
+13673	Otome Nadeshiko Koi Techou
+13693	Ippatsu Hicchuu!! Devander
+13727	Lagrange: The Flower of Rin-ne – Kamogawa Days
+13759	The Pet Girl of Sakurasou
+13769	Kamen no Ninja Akakage
+13799	Pokémon: Meloetta's Moonlight Serenade
+13833	Nagareboshi Lens
+13835	Marimo no Hana: Saikyou Butouha Shougakusei Densetsu
+13859	Accel World: Acchel World.
+13863	Arve Rezzle: Kikaijikake no Yousei-tachi
+13935	After School Midnighters
+14027	Haganai: Add-on Disc
+14073	Ebiten: Ebisugawa's Public High School Temonbu
+14075	Blast of Tempest
+14093	Pokémon BW: Rival Destinies
+14145	Hanayaka Nari, Waga Ichizoku: Kinetograph
+14175	Hanasaku Iroha the Movie ~ HOME SWEET HOME ~
+14183	Aitsu to Lullaby: Suiyoubi no Cinderella
+14199	OniAi
+14227	My Little Monster
+14231	Akuemon
+14237	Busou Shinki: Armored War Goddess
+14247	Lunn wa Kaze no Naka
+14249	Ribbon no Kishi (1999)
+14289	Say "I love you".
+14293	Psychic School Wars
+14333	Tanken Driland
+14347	RYO
+14353	Death Billiards
+14373	Arata naru Sekai: Mirai-hen
+14397	Chihayafuru 2
+14479	Mahou Tsukai Nara Miso wo Kue!
+14511	Minami-ke Tadaima
+14515	Sasami-san@Ganbaranai
+14519	Neko Ramen: Ore no Shoyu Aji
+14527	Medaka Box Abnormal
+14563	Maji de Otaku na English! Ribbon-chan: Eigo de Tatakau Mahou Shoujo
+14575	Minami-ke: Omatase
+14645	Hiiro no Kakera: The Tamayori Princess Saga 2
+14653	Hayate the Combat Butler: Can't Take My Eyes Off You
+14669	Aura
+14713	Kamisama Kiss
+14749	Oreshura
+14753	Hori-san to Miyamura-kun
+14817	Bodacious Space Pirates: Abyss of Hyperspace
+14827	D.C.III: Da Capo III
+14833	Maoyu: Archenemy & Hero
+14837	Dragon Ball Z: Battle of Gods
+14913	Battle Spirits: Sword Eyes
+14935	Utae Meloetta: Rinka no Mi wo Sagase!
+14967	Haganai NEXT
+14989	Chousoku Henkei Gyrozetter
+15005	Kyou no Asuka Show
+15039	Anohana the Movie: The Flower We Saw That Day
+15043	Haitai Nanafa
+15045	Lychee Light Club
+15059	Initial D Fifth Stage
+15067	Kaiketsu Zorori Da-Da-Da-Daibouken!
+15109	Cuticle Detective Inaba
+15117	The World God Only Knows: Tenri Arc
+15119	Senran Kagura: Ninja Flash!
+15125	Teekyuu
+15195	Hetalia: The Beautiful World
+15219	.hack//Versus: The Thanatos Report
+15307	Smile Precure! Ehon no Naka wa Minna Chiguhagu!
+15315	Problem Children Are Coming From Another World, Aren't They?
+15323	ONE PIECE: Episode of Nami - Koukaishi no Namida to Nakama no Kizuna
+15335	Gintama: The Final Chapter - Be Forever Yorozuya
+15347	Sherlock Hound: The Adventure of the Blue Carbuncle / Treasure Under the Sea
+15359	Kyousougiga (2012)
+15377	Samurai Bride
+15379	The Troubled Life of Miss Kotoura
+15439	This Boy Caught a Merman
+15489	Yu-Gi-Oh! ZEXAL II
+15535	Yumekuri
+15547	B-Daman Fireblast
+15613	Hakkenden: Eight Dogs of the East
+15651	Phi-Brain ~ Puzzle of God Season 3
+15687	Love, Chunibyo & Other Delusions Lite
+15689	Nekomonogatari Black
+15749	Chiisana Oji-san
+15751	Senyuu
+15771	Saint☆Onii-san
+15775	Saint☆Onii-san
+15783	Lupin the 3rd: The Secret Page of Marco Polo
+15785	Inazuma Eleven GO vs Danball Senki W
+15793	Symphogear G
+15809	The Devil is a Part-Timer!
+15813	Majokko Shimai no Yoyo to Nene
+15819	Kindaichi Shounen no Jikenbo: Kuromajutsu Satsujin Jiken-hen
+15823	Shin Takarajima
+15863	Majestic Prince
+15865	Tamagotchi! Yume Kira Dream
+15875	Shin Kyojin no Hoshi
+15911	Yuyushiki
+15913	Happy☆Lucky Bikkuriman
+15925	Doraemon: Nobita no Himitsu Dougu Museum
+16007	Hyoutan Suzume
+16009	Sunday Without God
+16049	A Certain Scientific Railgun S
+16067	A Lull in the Sea
+16131	Machine Robo Battle Hackers
+16157	Hyperdimension Neptunia
+16163	Go! Anpanman: The Shining Star's Tear
+16183	LUPIN THE THIIIRRRD
+16201	Flowers of Evil
+16211	Bakumatsu Gijinden Roman
+16239	One Piece: Episode of Luffy - Hand Island Adventure
+16241	You're Being Summoned, Azazel Z
+16317	Ishida and Asakura
+16353	Love Lab
+16355	The Severing Crime Edge
+16381	Santa Company
+16389	Komachi to Dangorou: Lagoon Stone wo Sagase!
+16397	Photo Kano
+16405	Boku no Imouto wa "Osaka Okan"
+16417	Tamako Market
+16442	Precure All Stars New Stage 2: Kokoro no Tomodachi
+16486	Shin Kyojin no Hoshi II
+16510	Shin Shounan Bakusouzoku Arakure KNIGHT
+16514	Bats & Terry
+16518	Arata: The Legend
+16650	Pro Golfer Saru (1985)
+16678	Pokémon: Eevee & Friends
+16680	Pokémon the Movie: Genesect and the Legend Awakened
+16692	Jigoku Youchien
+16706	The World God Only Knows: Goddesses
+16728	Tatakae!! Ramenman (Movie)
+16732	KINMOZA!
+16742	WataMote: No Matter How I Look At It, It's You Guys' Fault I'm Not Popular!
+16776	Hurdle
+16866	Tonari no Kaibutsu-kun: Tonari no Gokudou-kun
+16890	Makai Ouji: devils and realist
+16904	K: MISSING KINGS
+16906	LINE OFFLINE: Salaryman
+16908	The Adventure of Oden-kun
+16910	Muromi-san
+16918	Silver Spoon
+16982	Hayate the Combat Butler: Cuties
+17010	Yasashii March: The Tender March
+17074	Monogatari Series Second Season
+17080	Fafner Exodus
+17117	Aoi Kioku: Manmou Kaitaku to Shounen-tachi
+17147	Gakkatsu! 2nd Season
+17213	Sore Ike! Anpanman: Dadandan to Futago no Hoshi
+17219	Sore Ike! Anpanman: Roll to Laura - Ukigumojou no Himitsu
+17249	Pretty Rhythm: Rainbow Live
+17267	Futari wa Milky Holmes
+17291	Jinzou Konchuu Kabutoborg V×V
+17313	Pro Golfer Saru
+17317	Pro Golfer Saru: Super GOLF World e no Chousen!!
+17321	Pro Golfer Saru: Kouga Hikyou! Kage no Ninpou Golfer Sanjou!
+17325	Ajin Senshi
+17353	Tenpou Suikoden NEO
+17357	Dokidoki! Precure: Mana Kekkon!!? Mirai ni Tsunagu Kibou no Dress
+17397	Cyclops Shoujo Saipuu
+17437	THE IDOLM@STER MOVIE: Kagayaki no Mukougawa e!
+17441	Kyojin no Hoshi: Chizome no Kesshousen
+17443	Kyojin no Hoshi: Ike Ike Hyuuma
+17445	Kyojin no Hoshi: Dai League Ball
+17447	Kyojin no Hoshi: Shukumei no Taiketsu
+17457	Chingou Muchabee
+17469	Kouchuu Ouja Mushiking: Greatest Champion e no Michi
+17471	Yanase Takashi Märchen Gekijou
+17493	Tomorrow Will Become Better!: Half a Sweet Potato
+17497	Jewelpet Happiness
+17549	Non Non Biyori
+17603	Mr. Pen Pen
+17605	Mr. Pen Pen II
+17619	Souya Monogatari
+17623	Futago no Monchhichi
+17635	Koitabi: True Tours Nanto
+17637	Miyakawa-ke no Kuufuku
+17655	Mobile Suit Gundam AGE: Memory of Eden
+17665	Dohyou no Oni-tachi
+17669	Kunimatsu-sama no Otoridai
+17681	Leviathan: The Last Defense
+17689	Chironup no Kitsune
+17699	Toriko the Movie: Secret Recipe of Gourmet God!
+17703	Danchi Tomoo
+17705	DD Fist of the North Star
+17707	Glass no Kamen Desu ga
+17725	Magical☆Star Kanon 100%
+17727	Haitai Nanafa 2nd Season
+17731	Ketsuekigata-kun!
+17733	Dibetagurashi: Ahiru no Seikatsu
+17739	Hidamari Sketch Sae & Hiro Graduation
+17741	A Town Where You Live
+17821	Stella Women's Academy, High School Division Class C3
+17831	Dog & Scissors
+17855	Namiuchigiwa no Muromi-san OVA
+17873	Pokémon BW: Adventures in Unova and Beyond
+17875	Papa no Iukoto wo Kikinasai! OVA
+17909	The Eccentric Family
+17917	Danball Senki Wars
+17919	Wish Upon the Pleiades
+17947	Magical Girl Lyrical Nanoha: Reflection
+17953	Hello Kitty no London ni Orita Uchuujin
+17959	ASTROBOY Tetsuwan Atom: Atom Tanjou no Himitsu
+17969	Tanken Driland: 1000-nen no Mahou
+17985	Kero Kero Keroppi no Boku-tachi no Takaramono
+18055	Hakkenden: Eight Dogs of the East Season 2
+18097	Inazuma Eleven Go: Galaxy
+18099	Recorder and Randsell Mi
+18119	Servant x Service
+18121	Teekyuu 2
+18137	Train Heroes
+18139	Tonari no Seki-kun: The Master of Killing Time
+18153	Beyond the Boundary
+18177	Yowamushi Pedal: SPECIAL RIDE
+18191	Boku wa Ou-sama
+18205	World Fool News
+18241	Himitsukessha Taka no Tsume MAX
+18295	Valvrave the Liberator 2
+18339	Pro Yakyuu wo 10-bai Tanoshiku Miru Houhou
+18355	Minna de Teasobi: Anpanman to Itazura Obake
+18357	Sore Ike! Anpanman: Tobase! Kibou no Handkerchief
+18377	Ganbare!! Tabuchi-kun!! Gekitou Pennant Race
+18397	Attack on Titan OVA
+18411	Gingitsune: Messenger Fox of the Gods
+18413	Puchitto Gargantia
+18429	Lupin the 3rd Vs Detective Conan: The Movie
+18441	Blood Lad: Wagahai wa Neko de wa Nai
+18465	Genshiken Second Generation
+18469	Odoriko Clinoppe
+18495	Chronicles of the Going Home Club
+18499	Yozakura Quartet: Tsuki ni Naku
+18523	Senyuu. 2
+18533	Jungle Taitei Leo: Hon-o-ji
+18599	Chokotan!
+18617	Girls und Panzer der Film
+18619	Girls und Panzer: This is the Real Anzio Battle!
+18631	Naniwa Kinyuu Den: Minami no Teiou
+18655	Koikishi Purely☆Kiss THE ANIMATION
+18661	Kamisama Hajimemashita OVA
+18677	I Couldn’t Become a Hero, So I Reluctantly Decided to Get a Job.
+18713	Haiyore! Nyaruko-san: Yasashii Teki no Shitome-kata
+18745	Chihayafuru 2: Waga Mi Yo ni Furu Nagame Seshi Ma ni
+18771	Gifu Dodo!! Kanetsugu and Keiji
+18845	Ninja Hattori-kun (2012)
+18849	Natsume's Book of Friends: Nyanko-sensei & The First Errand
+18851	Fate/kaleid liner Prisma☆Illya: Dance at the Sports Festival!
+18907	Tensai Eri-chan Kingyo wo Tabeta
+18941	Shimajiro: A Wonderful Adventure
+18943	Shimajirou to Fufu no Daibouken Movie: Sukue! Nana-iro no Hana
+18983	Yuuto-kun ga Iku
+19021	Love, Chunibyo & Other Delusions: Rikka Version
+19049	Tobe! Pegasus Kokoro no Goal ni Shoot
+19099	Pokémon: Mewtwo—Prologue to Awakening
+19115	Giovanni's Island
+19117	The Pilot's Love Song
+19123	One Piece: Episode of Merry - The Tale of One More Friend
+19133	Turning Girls
+19135	Kuroi Ame ni Utarete
+19167	Senbon Matsubara: Kawa to Ikiru Shounen-tachi
+19169	Go! Go! Kadendanshi
+19171	Sanjougattai Transformers Go!
+19199	Tokyo ESP
+19207	Maji de Otaku na English! Ribbon-chan: Eigo de Tatakau Mahou Shoujo - the TV
+19221	My Mental Choices Are Completely Interfering With My School Romantic Comedy
+19305	Nyuru Nyuru!! KAKUSEN-kun
+19351	Nijiiro☆Prism Girl
+19383	Theatre of Darkness: Yamishibai
+19433	Sore Ike! Anpanman: Omusubiman
+19445	Tetsujin 28-gou Gao!
+19469	Saiki Kusuo no Ψ-nan (ONA)
+19495	Hakusai Anime
+19533	Fujiko Fujio A no Mumako
+19575	Kobayashi ga Kawai Sugite Tsurai!!
+19585	Kobo-chan
+19587	Kaiketsu Zorori: Mamoru ze! Kyouryuu no Tamago
+19613	Initial D Final Stage
+19647	Hajime No Ippo: The Fighting! - Rising -
+19685	If Her Flag Breaks
+19703	Kyousougiga
+19825	Battle Spirits: Strongest Galaxy Ultimate Zero
+19831	Ore wa Chokkaku
+19841	Super Seisyun Brothers
+19843	Tamagotchi! Miracle Friends
+19887	Shouri Toushu
+19897	Ohayou! Spank (Movie)
+19905	Dai-chan, Daisuki.
+19919	Tesagure! Bukatsumono
+19925	KY-kei JC Kuuki-chan
+19941	Kim no Juujika
+19943	Eikou e no Spur: Igaya Chiharu Monogatari
+19947	Ikkyuu-san
+19953	Zetsumetsu Kigu Shoujo: Amazing Twins
+19961	Heisei Tensai Bakabon
+19965	Ikinari Dagon
+20021	Sword Art Online EXTRA EDITION
+20047	Sakura Trick
+20075	Obocchama-kun
+20083	Doteraman
+20093	Furiten-kun
+20113	Sore Ike! Anpanman: Tekka no Maki-chan to Kin no Kamameshidon
+20141	Lupin the 3rd: Princess of the Breeze!
+20159	Pokémon Origins
+20173	Mori no Senshi Bonolon
+20175	Gamba to Kawauso no Bouken
+20189	My Son Goku
+20207	Boku no Boukuugou
+20221	Minami-ke Natsuyasumi
+20225	Umigame to Shounen
+20235	Tako ni Natta Okaa-san
+20243	Gatapishi
+20431	Hozuki's Coolheadedness
+20449	Gargantia on the Verdurous Planet OVA (2014)
+20454	Brave Witches
+20459	Ganbare! Lulu Lolo
+20461	Le Chevalier D'Eon
+20462	Chaika -The Coffin Princess-
+20471	Hinata no Aoshigure
+20478	Natsume's Book of Friends OVA
+20488	Inari Kon Kon
+20494	Noragami OVA
+20496	World Conquest Zvezda Plot
+20497	Non Non Biyori: Okinawa e Ikukoto ni Natta
+20500	Osamu Tezuka's Buddha Movie 2: Endless Trip
+20501	Harmonie
+20502	Paroru's Future Island
+20504	The Big First-Grader and the Small Second-Grader
+20505	Kuro no Sumika -Chronus-
+20512	Wake Up, Girls! The Movie
+20518	JINSEI - Life Consulting
+20519	Tamako -love story-
+20524	Beyond the Boundary: Idol Trial!
+20525	Pupipo!
+20529	The Kawai Complex Guide to Manors and Hostel Behavior
+20538	Minna Atsumare! Falcom Gakuen
+20539	5-tou ni Naritai.
+20540	Sengoku Musou Special: Sanada's Chapter
+20549	Precure All Stars New Stage 3: Eien no Tomodachi
+20559	Space Brothers #0
+20562	Glass Fleet: The Legend of the Wind of the Universe
+20567	GJ-bu@
+20571	IS: Infinite Stratos 2 - World Purge-hen
+20575	HaNaYaMaTa
+20576	Mitsuwano
+20582	Love, Chunibyo & Other Delusions - Heart Throb - Lite
+20584	Sugar＊Soldier
+20587	Dai-Shogun - Great Revolution
+20590	Rage of Bahamut: Genesis
+20592	Dragonar Academy
+20593	Hanamonogatari
+20595	MUSHI-SHI The Next Passage
+20600	The Master of Killing Time OVA
+20601	Witch Craft Works OVA
+20602	Amagi Brilliant Park
+20606	Black Butler: Book of Circus
+20609	Magi: Adventure of Sinbad (OVA)
+20610	Momo Kyun Sword
+20612	Sengoku BASARA - End of Judgement
+20624	Maido! Urayasu Tekkin Kazoku
+20625	YuruYuri Nachuyachumi!
+20630	Terra Formars: Bugs 2-hen
+20633	Engaged to the Unidentified: Mite. Are ga Watashitachi no Tomatteiru Ryokan yo.
+20636	Tesagure! Bukatsumono Encore
+20638	Invaders of the Rokujoma!?
+20639	Rowdy Sumo Wrestler Matsutaro
+20642	The File of Young Kindaichi Returns
+20644	Pokémon the Movie: Diancie and the Cocoon of Destruction
+20647	M3: Sono Kuroki Hagane
+20649	Samurai Jam-Bakumatsu Rock
+20650	Strike Witches Operation Victory Arrow
+20651	Hayate no Gotoku! OVA
+20652	Durarara!! X2
+20653	Nandaka Velonica
+20654	Hello!! KINMOZA!
+20659	Waiting in the Summer OVA
+20661	Terror in Resonance
+20662	Uta no Prince Sama Revolutions
+20669	Theatre of Darkness: Yamishibai 2
+20670	Black Butler: Book of Murder
+20679	The Irregular at Magic High School: Get to Know Magic Studies
+20683	Pokémon the Series: XY Mega Evolution Specials
+20685	Buddy Complex: Into the Skies of Tomorrow
+20687	Mikakunin de Shinkoukei: Kamo Nikutte Midori-ppoi Aji ga suru no ne.
+20690	Uchuu Senkan Yamato 2199 Hoshi-Meguru Hakobune
+20691	Attack on Titan Part I: Crimson Bow and Arrow
+20692	Attack on Titan Part II: Wings of Freedom
+20697	the Garden of sinners: recalled out summer –extra chorus–
+20700	DRAGON COLLECTION
+20702	Neko no Dayan
+20705	Seven Mortal Sins
+20708	Magimoji Rurumo
+20710	DENKI-GAI
+20711	Re: Hamatora
+20715	Kimi no Iru Machi OVA
+20716	12-sai.
+20717	Nobunaga Concerto
+20719	Chaika -The Coffin Princess- AVENGING BATTLE
+20722	Barakamon
+20723	Yowamushi Pedal: Grande Road
+20724	Chaika -The Coffin Princess- OVA
+20725	Kuroko's Basketball 3
+20728	Nisekoi OVA
+20732	Cool-headed Hoozuki OVA
+20733	Haiyore! Nyaruko-san W OVA
+20740	Yamada and the Seven Witches (OVA)
+20741	Date A Live Mayuri Judgement
+20743	Minarai Diva
+20747	Miss Monochrome - The Animation: Soccer-hen
+20749	Medamayaki no Kimi Itsu Tsubusu?
+20751	MUSHI-SHI The Next Passage 2
+20753	Garo: The Animation
+20756	Mobile Suit Gundam-san
+20760	Gintama: Yorinuki Gintama-san on Theater 2D
+20763	Arpeggio of Blue Steel - DC
+20764	Arpeggio of Blue Steel - Cadenza
+20766	Love Live! The School Idol Movie
+20775	AkaKill! Theater
+20778	Dragon Ball Z: Resurrection 'F'
+20781	This Boy Suffers from Crystallization
+20782	Barakamon: Mijikamon
+20792	Fate/stay night: Unlimited Blade Works 2nd Season
+20800	Yuki Yuna is a Hero
+20801	Kamisama Kiss◎
+20802	Digimon Adventure tri. Chapter 1: Reunion
+20804	Nozo x Kimi
+20805	Tamayura: Sotsugyou Shashin Part 1 - Kizashi
+20808	Yowamushi Pedal Re:RIDE
+20809	Lord Marksman and Vanadis
+20810	Cardfight!! Vanguard Movie: Neon Messiah
+20813	Bonjour♪Sweet Love Patisserie
+20817	Laughing Under the Clouds
+20821	Sonic Soldier Borgman: Lover's Rain
+20822	Minna Atsumare! Falcom Gakuen SC
+20824	Nyaruko-san: Another Crawling Chaos F
+20826	Seitokai Yakuindomo Season 2 OVA
+20830	Hi-sCool! Seha Girls
+20835	One Piece 3D2Y: Overcome Ace’s Death! Luffy’s Vow to his Friends
+20848	Tantei Kageki Milky Holmes TD
+20856	D-Frag! OVA
+20858	Mistin
+20862	Fate/kaleid liner Prisma☆Illya 2wei! OVA
+20865	Fuusen Inu Tinny
+20875	SWORDGAI The Animation
+20877	Cute High Earth Defense Club LOVE!
+20878	The Disappearance of Conan Edogawa: The Worst Two Days in History
+20880	Durarara!! X2 The Third Arc
+20882	Gintama': Futon ni Haitte kara Buki Nokoshi ni Kizuite Neru ni Nerenai Toki mo Aru
+20885	Konna Watashitachi ga Nariyuki de Heroine ni Natta Kekka www
+20886	Konna Watashitachi ga Nariyuki de Heroine ni Natta Kekka www Movie
+20887	gdgd Fairies tte Iu Eiga wa Dou kana...?
+20900	Ao Haru Ride PAGE.13
+20901	Comical Psychosomatic Medicine
+20907	Steins;Gate: Soumei Eichi no Cognitive Computing
+20908	The Case of Hana & Alice
+20909	Mushibugyo OVA
+20911	Hashi no Mukou
+20914	Lupin the 3rd: The Columbus Files
+20918	Tsukimonogatari
+20919	Genocidal Organ
+20920	Is It Wrong to Try to Pick Up Girls in a Dungeon?
+20922	Yatterman Night
+20929	Ketsuekigata-kun! 2
+20930	Etotama
+20936	Yo-Kai Watch: The Movie
+20937	Youkai Watch: Enma Daiou to Itsutsu no Monogatari da Nyan!
+20939	Juuza Engi: Engetsu Sangokuden - Gaiden Youzhou Genya
+20940	Ane Log: Big Sister Moyako's Never-ending Monologue
+20941	The Prince of Tennis II OVA vs Genius 10
+20943	Tsubasa to Hotaru
+20944	Samurai Warriors
+20947	Japan Anima(tor)’s Exhibition
+20948	Pokémon: Diancie—Princess of the Diamond Domain
+20949	Urawa no Usagi-chan
+20952	Alice in Borderland
+20957	Nyamen
+20965	The Empire of Corpses
+20966	Yamada and the Seven Witches
+20968	The Anthem of the Heart
+20972	Showa Genroku Rakugo Shinju
+20974	Q Transformers: Kaettekita Convoy no Nazo
+20978	Lupin the IIIrd: Jigen's Gravestone
+20981	The Boy and the Beast
+20983	Mikagura School Suite
+20986	Chain Chronicle - The Light of Haecceitas -
+20988	Tesagure! 3
+20989	Wake Up, Girls! Seishun no Kage
+20990	Initial D Legend 2: Racer
+21000	I Can't Understand What My Husband is Saying 2nd Thread
+21007	Ookami Shoujo to Kuro Ouji: Gishinanki – Happening kiss
+21008	MUSHI-SHI Special: Bell Droplets
+21021	Duel Masters Victory V
+21022	Duel Masters Victory V3
+21025	6HP(Six Hearts Princess)
+21032	Sindbad: The Flying Princess and the Secret Island
+21037	Omakase! Miracle Cat-dan
+21039	Your lie in April: Moments
+21042	Garakowa -Restore the World-
+21047	wasimo
+21050	Momokuri
+21056	Ghost in the Shell Arise: Alternative Architecture
+21057	Ghost in the Shell: The New Movie
+21065	Nyuru Nyuru!! KAKUSEN-kun 2
+21068	Durarara!! X2: My Heart is in the Pattern of a Hot Pot
+21069	Aki no Kanade
+21070	Happy ComeCome
+21071	Ongaku Shoujo
+21072	Kumi to Tulip
+21075	Big Order OVA
+21079	Takamiya Nasuno Desu!
+21095	Kaiketsu Zorori: Uchuu no Yuusha-tachi
+21096	Doukyuusei -Classmates-
+21098	Strike the Blood: Kingdom of the Valkyria
+21114	Yowamushi Pedal: The Movie
+21119	Sousei no Aquarion EVOL
+21121	HappinessCharge Precure! Ningyou no Kuni no Ballerina
+21122	The Disappearance of Nagato Yuki-chan: I Cannot Let Summer Break End
+21132	Tokyo Ghoul: [JACK]
+21137	Precure All Stars: Haru no Carnival♪
+21138	Yona of the Dawn OVA
+21140	Typhoon Noruda
+21154	Sidonia no Kishi Movie
+21171	Long Riders!
+21183	Kare Baka: Wagahai no Kare wa Baka de R
+21184	Rage of Bahamut: Virgin Soul
+21186	Kamisama Kiss◎ OVA
+21191	Fairy Tail: Dragon Cry
+21194	Yowamushi Pedal: Re:ROAD
+21197	Bakuon!!
+21207	Aikatsu! Music Award: Minna de Shou wo Moraima SHOW!
+21212	AJIN: Demi-Human -Compel-
+21213	Haruchika - Haruta & Chika
+21214	YuruYuri Nachuyachumi!+
+21239	Ojisan and Marshmallow
+21244	Haikyuu!! the Movie: The Winner and the Loser
+21260	Utano☆Princesama Legend Star
+21265	Yu-Gi-Oh!: The Dark Side of Dimensions
+21266	Pokémon the Movie: Hoopa and the Clash of Ages
+21267	Chibi Maruko-chan Movie: Italia Kara Kita Shounen
+21270	Pokémon: Pikachu and the Pokémon Music Squad
+21271	Pokémon: Pikachu, What's This Key?
+21274	selector destructed WIXOSS
+21284	Flying Witch
+21289	Initial D Legend 3: Dream
+21293	Cute High Earth Defense Club LOVE! LOVE!
+21296	I've Always Liked You
+21297	Tonkatsu DJ Agetaro
+21306	Myriad Colors Phantom World
+21313	Snow White with the Red Hair: Nandemonai Takaramono, Kono Page
+21314	Tantei Opera Milky Holmes Movie: Gyakushuu no Milky Holmes
+21319	AOKANA: Four Rhythm Across the Blue
+21321	Shonen Maid
+21322	Mysteria Friends
+21323	Go! Princess Precure: Go! Go!! Gouka 3-bon Date!!!
+21327	Himouto! Umaru-chan OVA
+21329	Sekko Boys
+21331	Durarara!! X2 The Second Arc: Onoroke Chakapoko
+21334	Three Leaves, Three Colors
+21346	Neko no Dayan: Nihon e Iku
+21352	Kyoufu! Zombie Neko
+21353	Doushitemo Eto ni Hairitai
+21357	Rin-ne 2
+21359	Ooya-san wa Shishunki!
+21364	Gate 2
+21365	Dagashi Kashi
+21367	Fuusen Inu Tinny 2nd Season
+21368	Sinbad: The Magic Lamp and the Moving Islands
+21392	Gakuen Handsome The Animation
+21393	Osiris no Tenbin
+21394	Magi: Adventure of Sinbad
+21395	Colorful Ninja Iromaki
+21397	Kacchikenee!
+21398	Kaze no Matasaburou (Movie)
+21399	Kizumonogatari Part 2: Nekketsu
+21400	Kizumonogatari Part 3: Reiketsu
+21404	Accel World: Infinite∞Burst
+21406	Amanchu!
+21407	Yowamushi Pedal New Generation
+21416	One-Punch Man OVA
+21422	Mahou Shoujo Nante Mouiidesukara
+21423	Kumamiko -Girl Meets Bear
+21425	Black Butler: Book of the Atlantic
+21426	GARO: Divine Flame
+21427	Mysterious Joker Season 3
+21429	Tenchi Muyo! Ryo-Ohki Season 4
+21431	Shoujo-tachi wa Kouya wo Mezasu: Iubeki Monokashira
+21441	Bakuon!! OVA
+21442	Locodol OVA
+21446	Mini Hama
+21448	Isobe Isobee Monogatari: Ukiyo wa Tsurai yo
+21454	PriPara Movie: Mi~nna no Akogare♪ Let's Go☆PriParis
+21457	This Art Club Has a Problem!
+21458	Mobile Suit Gundam Thunderbolt
+21469	Last Exile: Ginyoku no Fam - Over the Wishes
+21472	Please tell me! Galko-chan
+21473	Theatre of Darkness: Yamishibai 3
+21474	Hakuouki: Otogisoushi
+21485	One Piece: Adventure of Nebulandia
+21487	Ajin OVA
+21495	Tanaka-kun is Always Listless
+21500	Digimon Adventure tri. Chapter 2: Determination
+21504	Precure All Stars: Minna de Utau♪ Kiseki no Mahou!
+21505	Ajin: Shoutotsu
+21517	Love Tyrant
+21520	Koyomimonogatari
+21528	Ketsuekigata-kun! 4
+21540	Concrete Revolutio: THE LAST SONG
+21559	PriPara 3rd Season
+21563	Clockwork Planet
+21568	Nora, Princess, and Stray cat.
+21577	She and Her Cat -Everything Flows-
+21585	Non Non Biyori: Repeat - Hotaru ga Tanoshinda
+21586	Seraph of the End: Kyuuketsuki Shahal
+21588	Gintama: Love Incense Arc
+21590	Yu☆Gi☆Oh! 5D's: Shinkasuru Kettou! Stardust VS Red Demon's
+21595	Haven't You Heard? I'm Sakamoto
+21596	Digimon Adventure tri. Chapter 3: Confession
+21600	Meow Meow Japanese History
+21608	Cerberus
+21609	12-sai.: Chiccha na Mune no Tokimeki
+21612	Onigiri
+21630	Oji-san Kaizou Kouza
+21631	Poco's Udon World
+21637	Space Patrol Luluco
+21638	Sound! Euphonium The Movie: Welcome to the Kitauji High School Concert Band
+21640	Blood Blockade Battlefront: King of Kings Restaurant Fit for a King
+21642	Saki Biyori Animation
+21645	MARGINAL #4 the Animation
+21650	Monster Musume: Everyday Life With Monster Girls OVA
+21651	Pokémon the Movie: Volcanion and the Mechanical Marvel
+21660	Is It Wrong to Try to Pick Up Girls in a Dungeon?: Is It Wrong to Expect a Hot Spring in a Dungeon?
+21666	Ninja Girl & Samurai Master
+21674	Luger Code 1951
+21678	Ansatsu Kyoushitsu 2: Kagaijugyou-hen
+21680	Nameko: Sekai no Tomodachi
+21681	Ajin: Shougeki
+21682	Tiger Mask W
+21683	I Want to Deliver Your Voice
+21684	The Irregular at Magic High School The Movie: The Girl Who Summons the Stars
+21685	Eromanga Sensei
+21688	The Ancient Magus' Bride: Those Awaiting a Star
+21691	Food Wars! Shokugeki no Soma OVA
+21695	Durarara!! X2 The Third Arc: DuFuFuFu!!
+21696	Urara Meirocho
+21697	Aikatsu Stars! The Movie
+21703	The Great Passage
+21704	Bananya
+21708	Occultic;Nine
+21710	Natsume's Book of Friends Season 5
+21715	Scorching Ping Pong Girls
+21721	Flying Witch Petit
+21724	Panpaka Pants O-New!
+21725	Panpaka Pants W-O New!
+21727	Aware! Meisaku-kun
+21733	Descending Stories: Showa Genroku Rakugo Shinju
+21736	Omoi no Kakera
+21741	Touken Ranbu - Hanamaru
+21744	Reikenzan: Eichi e no Shikaku
+21745	Owarimonogatari Second Season
+21749	Mobile Suit GUNDAM Iron Blooded Orphans 2
+21750	Majestic Prince: Genetic Awakening
+21753	KINMOZA! Pretty Days
+21757	The Moment You Fall in Love
+21759	STARMYU OVA
+21760	Kaijuu Girls: Ultra Kaijuu Gijinka Keikaku
+21761	Neko mo, Onda-ke
+21768	Osiris no Tenbin 2
+21769	My Teen Romantic Comedy SNAFU TOO! OVA
+21773	Anonymous Noise
+21775	Rainbow Days OAD
+21779	Naze Ikiru: Rennyo Shounin to Yoshizaki Enjou
+21786	Tanaka-kun is Always Listless Shorts
+21787	Battle Girl High School
+21788	Napping Princess
+21796	Chi's Sweet Adventure
+21797	Rainy Cocoa in Hawaii
+21800	Tanaka-kun wa Kyou mo Kedaruge
+21802	Kiitaro's yokai picture diary
+21803	Kubikiri Cycle: The Blue Savant and the Nonsense User
+21804	The Disastrous Life of Saiki K.
+21806	Yowamushi Pedal: SPARE BIKE
+21808	Tsubasa to Hotaru (2016)
+21809	Gra-P & Rodeo
+21810	Gra-P & Rodeo 2nd Season
+21812	Onara Goro
+21813	Is the Order a Rabbit?? ～Dear My Sister～
+21814	GUNDAM BUILD FIGHTERS TRY: Island Wars
+21815	Strike the Blood Second
+21817	Arslan Senki (TV) OVA
+21818	Aishen Qiaokeli-ING...
+21821	Lupin the 3rd - Italian Game
+21823	ACCA: 13-Territory Inspection Dept.
+21831	One Piece: Heart of Gold
+21832	Trickster
+21833	Haikara-san: Here Comes Miss Modern – Part 1
+21834	OVA Twin Angel: Twinkle Paradise
+21835	Mahou Shoujo? Naria☆Girls
+21839	12-sai.: Chiccha na Mune no Tokimeki 2
+21847	Kochira Katsushikaku Kameari Kouenmae Hashutsujo: THE FINAL - Ryoutsu Kakichi Saigo no Hi
+21850	Magic-Kyun! Renaissance
+21855	UQ Holder!
+21859	Mysterious Joker Season 4
+21860	WorldEnd: What are you doing at the end of the world? Are you busy? Will you save us?
+21861	Blue Exorcist: Kyoto Saga
+21865	Twin Angels BREAK
+21873	Matoi the Sacred Slayer
+21874	Trinity Seven: Eternal Library & Alchemic Girl
+21875	No Game, No Life Zero
+21876	Nazotokine
+21879	Inazuma Eleven Ares
+21885	Sleep tight my baby, cradled in the sky
+21886	Anime de Training! XX
+21887	Fuuka
+21891	Re:PETIT ~Re: Starting Life in Another World From PETIT~
+21892	Mahou Shoujo Nante Mouiidesukara Second Season
+21893	Mobile Suit Gundam Thunderbolt: December Sky
+21895	SENGOKUCHOJYUGIGA
+21896	Teekyuu 8
+21897	Aooni The Blue Monster
+21898	Ao Oni The Animation
+87438	Doraemon: Shin Nobita no Nippon Tanjou
+87475	Ikki Tousen: Extravaganza Epoch
+87477	Neko no Dayan: Fushigi Gekijou
+87478	Tama & Friends: Uchi no Tama Shirimasen ka?
+87487	Mobile Police Patlabor REBOOT
+87498	SAIYUKI RELOAD BLAST
+87500	Kabukibu!
+87505	Chain Chronicle: Haecceitas no Hikari Part 1
+87506	Chain Chronicle: Haecceitas no Hikari Part 2
+87507	Chain Chronicle: Haecceitas no Hikari Part 3
+87517	Hinako Note
+87526	Please tell me! Galko-chan OVA
+87530	Dream Festival!
+87533	Tantei Opera Milky Holmes: Fun Fun Party Night♪ - Ken to Janet no Okurimono
+97589	The Glass Mask Year 3 Class D
+97592	Interviews with Monster Girls
+97595	Nisou no Kuzu
+97605	Yume Oukoku to Nemureru 100 Nin no Ouji-sama Shorts
+97619	Lupin the IIIrd: Goemon's Blood Spray
+97625	Tsugumomo
+97634	Pokémon the Series: Sun & Moon
+97638	100% Teacher Pascal
+97643	Berserk 2
+97663	Knight's & Magic
+97665	Rewrite: Moon and Terra
+97667	High School Fleet OVA
+97669	Orange: Future
+97670	Rin-ne 3
+97673	Nyanko Days
+97682	Grimoire of Zero
+97683	Angel's 3Piece!
+97715	Higanjima X
+97730	Seiren
+97734	Digimon Adventure tri. Chapter 4: Loss
+97745	Chiruran 1/2
+97756	Zhongguo Jingqi Xiansheng
+97757	Fate/kaleid liner Prisma☆Illya: Vow in the Snow
+97766	GAMERS!
+97776	Schoolgirl Strikers Animation Channel
+97819	Soul Worker: Your Destiny Awaits
+97820	STARMYU 2
+97821	Alice & Zoroku
+97833	Netsuzou Trap -NTR-
+97853	Mobile Suit Gundam Thunderbolt 2
+97855	Vatican Miracle Examiner
+97861	Gudetama
+97862	Love Rice
+97863	My First Girlfriend is a Gal
+97876	Taisho Mebiusline Chicchaisan
+97887	Sentai Hero SUKIYAKI FORCE
+97890	Theatre of Darkness: Yamishibai 4
+97891	Ao no Exorcist: Kyoto Fujouou-hen OVA
+97903	Sakura Quest
+97909	Kenka Bancho Otome -Girl Beats Boys-
+97910	DAYS: Touin Gakuen-sen!
+97915	Mr. Osomatsu JRA Special 2016
+97919	Saint Seiya Saintia Sho
+97920	Koisuru Shirokuma
+97922	INUYASHIKI LAST HERO
+97933	Wake Up, Girls! New Chapter
+97947	BAR Kiraware Yasai
+97954	Sushi and Beyond: An English Family Eats New Year's
+97968	Neko nanka Yondemo Konai.
+97977	Mirai ni Mukete: Bousai wo Kangaeru
+97979	Fastest Finger First
+97983	Natsume's Book of Friends Season 6
+97985	Koro Sensei Quest!
+97996	KONOSUBA -God's blessing on this wonderful world! 2: God's Blessings on These Wonderful Works of Art!
+98005	Welcome to the Ballroom
+98033	Kamisama Hajimemashita: Kamisama, Shiawase ni Naru
+98034	The Disastrous Life of Saiki K. Season 2
+98045	Chou Shounen Tanteidan NEO
+98056	Fafner THE BEYOND
+98077	Tomica Hyper Rescue Drive Head Kidou Kyuukyuu Keisatsu
+98085	Onihei: Sono Otoko, Heizou Hasegawa
+98092	Shin chan Spin-off: Aliens vs. Shinnosuke
+98104	Chou Yuu Sekai: BEING THE REALITY
+98143	Thunderbolt Fantasy: Sword Travels in the East
+98144	MAGICAL CIRCLE GURU-GURU
+98149	Action Heroine Cheer Fruits
+98153	Super Danganronpa 2.5 Komaeda Nagito to Sekai no Hakaisha
+98173	-
+98186	Youjo Shenki
+98202	Tsukigakirei
+98203	On a Lustful Night Mingling with a Priest
+98205	Clean Freak! Aoyama kun
+98209	Brave Witches: Petersburg Daisenryaku
+98225	Inazuma Eleven: Choujigen Dream Match
+98228	PriPri Chi-chan!!
+98239	The Laughing Salesman
+98240	Seitokai Yakuindomo the Movie
+98251	AHO-GIRL
+98252	Makeruna!! Aku no Gundan!
+98291	Tsuredure Children
+98298	Pokémon the Movie: I Choose You!
+98319	Queen's Blade: UNLIMITED
+98320	LOVE and LIES
+98332	Aikatsu!: Nerawareta Mahou no Aikatsu! Card
+98344	Yuyushiki OVA: Komarasetari, Komarasaretari
+98379	Hell Girl: Fourth Twilight
+98383	Shonen Ashibe GO! GO! Goma-chan 2
+98384	Bungo Stray Dogs: DEAD APPLE
+98385	After the Rain
+98402	Digimon Adventure tri. Chapter 5: Coexistance
+98420	Ninja Girl & Samurai Master 2nd
+98425	Take My Brother Away!
+98436	The Ancient Magus' Bride
+98438	Hozuki’s Coolheadedness 2
+98442	The World YAMIZUKAN
+98448	Kino's Journey -the Beautiful World- the Animated Series
+98450	Sakyo Komatsu's Animation Theater
+98452	Laughing Under the Clouds: Gaiden Part 1
+98465	Panpaka Pants O NEW-san
+98469	Eureka Seven Hi-Evolution 1
+98470	ANEMONE: Eureka Seven Hi-Evolution
+98471	EUREKA: Eureka Seven Hi-Evolution
+98475	Lights of the Clione
+98479	Gurazeni: Money Pitch
+98495	Free! -Timeless Medley- The Bond
+98496	Free! -Timeless Medley- The Promise
+98497	Free! -Take Your Marks-
+98501	Elegant Yokai Apartment Life
+98503	School Babysitters
+98504	MOBILE SUIT GUNDAM: Twilight AXIS
+98506	KONOHANA KITAN
+98511	Your Light: Kase-san and Morning Glories
+98516	Mazinger Z: INFINITY
+98517	Kaito x Ansa
+98520	Touken Ranbu: Hanamaru 2
+98521	Time Bokan: The Villains' Strike Back
+98554	Cardcaptor Sakura: Clear Card Prologue – Sakura and the Two Bears
+98565	Mr. Osomatsu 2nd season
+98566	Teekyuu 9
+98573	Soutai Sekai
+98574	Hitori no Shita - The Outcast 2
+98577	Musasi-no
+98579	Henkei Shoujo
+98586	Meow Meow Japanese History 2nd Season
+98595	Augmented Reality Girls Trinary
+98596	A Sister's All You Need.
+98599	Cute High Earth Defense Club LOVE! LOVE! LOVE!
+98604	Detective Conan: Episode "ONE"
+98615	Hitorigurashi no Shougakusei
+98629	Rage of Bahamut: Genesis - Short Story
+98630	Code: Realize ~Guardian of Rebirth~
+98631	Convenience Store Boy Friends
+98635	ReLIFE: Final Arc
+98657	Love is Like a Cocktail
+98707	Land of the Lustrous
+98715	Ikemen Sengoku: Bromances Across Time
+98739	Seizei Ganbare! Mahou Shoujo Kurumi
+98745	Karen Senki
+98746	Mahoutsukai Precure! Kiseki no Henshin! Cure Mofurun!
+98751	Furusato Meguri Nippon no Mukashibanashi
+98752	Akindo Sei no Little Peso
+98762	Love, Chunibyo & Other Delusions: Take on Me
+98763	wasimo 3
+98764	wasimo 4
+98765	wasimo 5
+98776	Poupelle of Chimney Town
+98779	Non Non Biyori Vacation
+98790	A Predator in a Skirt
+98791	Monster Strike 2: A Rhapsody Called Lucy -The Very First Song-
+98862	Yaoguai Mingdan
+98863	Shuangsheng Lingtan
+98864	Wangpai Yushi
+98868	Encouragement of Climb Season 3 OVA
+98876	Sound! Euphonium The Movie — May the melody reach you! —
+98878	My First Girlfriend is a Gal OVA
+98891	Kirakira☆Precure a la Mode: Paris to! Omoide no Mille-Feuille!
+98897	A-Channel: Nabe wo Tabeyou
+98951	My Girlfriend is Shobitch
+98963	Fantasista Stella
+98976	Fox Spirit Matchmaker
+98978	Theatre of Darkness: Yamishibai 5
+98998	DC Super Heroes vs Taka no Tsume Dan
+98999	UQ Holder! OVA
+99000	Meiji Tokyo Renka
+99055	The Irresponsible Galaxy Tylor
+99085	Doraemon: Nobita no Nankyoku Kachi Kochi Daibouken
+99131	Comic Girls
+99147	Attack on Titan Season 3
+99148	The Silver Guardian 2
+99196	Laughing Under the Clouds: Gaiden Part 2
+99197	Laughing Under the Clouds: Gaiden Part 3
+99366	Chio's School Road
+99391	Love Rice 2
+99412	Angolmois: Record of Mongol Invasion
+99413	RErideD - Derrida, who leaps through time
+99420	Girls' Last Tour
+99425	Promare
+99470	Grisaia: Phantom Trigger THE ANIMATION
+99478	Chi's Sweet Adventure Season 2
+99539	The Seven Deadly Sins: Revival of the Commandments
+99547	Mobile Suit Gundam Thunderbolt: Bandit Flower
+99578	Wotakoi: Love is Hard for Otaku
+99614	Magical Girl Lyrical Nanoha Detonation
+99624	Kemono Friends 2
+99629	Angels of Death
+99634	Attack on Titan: Lost Girls
+99639	Between the Sky and Sea
+99642	Precure Dream Stars!
+99672	TWOCAR
+99698	King's Game
+99699	Golden Kamuy
+99704	Wo Jiao Bai Xiaofei
+99706	Shiguang Guiyu
+99709	Zombie Brother
+99710	Jie Moren
+99714	Gintama.: Slip Arc
+99727	HAKYU HOSHIN ENGI
+99731	Gundam Build Fighters: Battlogue
+99732	Gundam Build Fighters: GM's Counterattack
+99734	Dagashi Kashi 2
+99741	Rainy Cocoa Series Ame-con!!
+99742	THE iDOLM@STER CINDERELLA GIRLS Theater 2nd Season (TV)
+99750	I Want to Eat Your Pancreas
+99753	Takunomi
+99796	GARO -VANISHING LINE-
+99807	22/7 (nanabun no nijyuuni)
+99843	Tong Zhi Zhe
+99856	Oretacha Youkai Ningen
+99884	Arad: Suming Zhi Men
+99888	Kaijuu Girls: Ultra Kaijuu Gijinka Keikaku 2
+99893	Tokimeki Restaurant☆☆☆ MIRACLE6
+99894	My Matchmaking Partner Is My Student, An Aggressive Troublemaker
+99916	Kase-san and Morning Glories
+99934	Quanhuang Mingyun
+99938	Girls und Panzer das Finale - Part 1
+99963	Libra of Nil Admirari
+99966	Sirotan: Sirotan ga Ippai!
+100049	Re:ZERO -Starting Life in Another World- OVAs
+100083	Butlers x Battlers
+100093	Skull-face Bookseller Honda-san
+100112	Wise Man’s Grandchild
+100133	One Room SECOND SEASON
+100178	Liz and the Blue Bird
+100179	Tada Never Falls In Love
+100181	Digimon Adventure tri. Chapter 6: Our Future
+100185	A Certain Magical Index III
+100186	B-PROJECT-Zeccho＊Emotion-
+100268	Natsume's Book of Friends the Movie: Ephemeral Bond
+100269	Fate/kaleid liner Prisma☆Illya: Prisma☆Phantasm
+100280	STARMYU 3
+100291	Doraemon: Nobita no Space Heroes
+100332	KOKKOKU
+100353	Mob Psycho 100 REIGEN The Miraculous Unknown Psychic
+100358	TIME DRIVER: Bokura ga Kaita Mirai
+100359	Engimon
+100360	Milky Panic twelve
+100382	My Sister, My Writer
+100400	SNS Police
+100401	Forest of Piano
+100402	Tsurune
+100408	Fist of the Blue Sky: Regenesis
+100432	Ulysses: Jeanne d'Arc and the Alchemist Knight
+100451	The Testament of Sister New Devil DEPARTURES
+100465	Attack on Titan: The Roar of Awakening
+100484	Thunderbolt Fantasy: The Sword of Life and Death
+100518	My Girlfriend is Shobitch OVA
+100522	Azure Striker GUNVOLT: The Anime
+100523	Eromanga Sensei OVA
+100526	Real Girl
+100527	gdgd men's party
+100532	Amanchu! ~Advance~
+100537	Servamp Movie: Alice in the Garden
+100569	Caligula
+100570	Detective Opera Milky Holmes: Arsene Karei naru Yokubou
+100620	Shinkansen Henkei Robo Shinkalion THE ANIMATION
+100635	25-Year-Old High School Girl, I Wouldn't Do This with a Kid
+100643	Made in Abyss: Dawn of the Deep Soul
+100645	My Sweet Tyrant
+100652	Haikara-san: Here Comes Miss Modern – Part 2
+100655	Tomica Hyper Rescue Drive Head Kidou Kyuukyuu Keisatsu Movie
+100658	Sinbad: Night at High Noon and the Wonder Gate
+100659	To LOVE-Ru: Multiplication - Mae kara Ushiro kara
+100675	Saekano the Movie: Finale
+100722	Date A Live III
+100727	Yotsuiro Biyori
+100744	Pokémon the Movie: The Power of Us
+100749	Mirai
+100762	Love To-LIE-Angle
+100767	Alice in Dream Land
+100773	Food Wars! The Third Plate: Totsuki Train Arc
+100780	Legend of the Galactic Heroes: Die Neue These Second
+100784	Gintama.: Silver Soul Arc
+100785	Layton Mystery Tanteisha: Katri no Nazotoki File
+100790	Oshiri Tantei
+100791	Yuki Yuna is a Hero: The Washio Sumi Chapter
+100813	Spiritpact -Bond of The Underworld-
+100815	Zoku Owarimonogatari
+100849	Mitchiri Neko
+100852	Hozuki’s Coolheadedness 2: Part II
+100871	Mameneko
+100876	Kakegurui xx
+100878	Saga of Tanya the Evil - the Movie -
+100891	KENGAN ASHURA Part I
+100965	Love Live! Sunshine!! The School Idol Movie: Over the Rainbow
+100966	Ninja Girl & Samurai Master 3rd
+100983	Hana no Zundamaru
+100990	Hinomaru Sumo
+101042	You Don't Know Gunma Yet
+101046	Cute High Earth Defense Club HAPPY KISS!
+101077	Sword Dynasty
+101078	Infini-T Force: Gatchaman - Saraba Tomo yo
+101097	Kiratto Pri☆chan
+101101	Precure Super Stars!
+101102	Assassination Classroom the Movie: 365 Days‘ Time
+101123	kemurikusa.
+101166	Is It Wrong to Try to Pick Up Girls in a Dungeon?: Arrow of the Orion
+101167	Is It Wrong to Try to Pick Up Girls in a Dungeon? II
+101168	Plunderer
+101178	Voogie's Angel
+101181	Baka Misérables
+101213	Masamune-kun's Revenge OAD
+101215	Chihayafuru 3
+101216	Etotama: Nyankyaku Banrai
+101248	Kataribe Shoujo Honoka
+101249	Penguin Highway
+101267	THE IDOLM@STER CINDERELLA GIRLS Theater 3rd Season
+101277	Wakaokami wa Shougakusei!
+101279	Kuroneko Monroe
+101283	Boogiepop and Others
+101292	Holmes of Kyoto
+101310	Boarding School Juliet
+101316	IRODUKU: The World in Colors
+101338	Mob Psycho 100 II
+101340	Muhyo & Roji's Bureau of Supernatural Investigation
+101343	Made in Abyss: Journey's Dawn
+101354	Usagi no Matthew
+101360	The Girl in Twilight
+101368	Planet With
+101369	Peacemaker Kurogane: Friend
+101370	Usuzumizakura -GARO-
+101371	Ms. vampire who lives in my neighborhood.
+101372	KAiJU GiRLS BLACK
+101374	Yarichin☆Bitch-bu
+101380	The Thousand Musketeers
+101384	Lord of Vermilion: The Crimson King
+101386	Hitoribocchi no Marumaruseikatsu
+101411	Oretacha Youkai Ningen G
+101426	Karakai Jouzu no Takagi-san: Water Slide
+101470	Gakuen Basara: Samurai High School
+101471	SWORDGAI The Animation Part II
+101478	Okko's Inn
+101498	Shounen Ashibe: GO! GO! Goma-chan 3
+101499	High School Fleet Movie
+101501	LOVE and LIES OVA
+101505	As Miss Beelzebub Likes it.
+101506	UzaMaid!
+101523	Meow Meow Japanese History 3rd Season
+101525	Calamity of a Zombie Girl
+101554	Mobile Suit Gundam Narrative
+101555	Youkai Watch: Shadow Side
+101574	SHIROBAKO the Movie
+101579	Mannaka no Rikkun
+101580	Late night! The Genius Bakabon
+101581	Yuragi-sou no Yuuna-san OVA
+101595	Princess Principal: ~Crown Handler~ 1
+101596	PASTEL LIFE
+101631	Aguu: Genius Dolls
+101695	Blood Blockade Battlefront & Beyond OVA
+101743	Theatre of Darkness: Yamishibai 6
+101814	AFTERLOST
+101830	Golden Kamuy OVA
+101844	Take My Brother Away! 2
+101903	Run with the Wind
+101908	HUGtto! Precure ♡ Futari wa Precure All Stars Memories
+101911	Masamune Datenicle
+101918	One Piece: Episode of Skypiea
+101925	Gintama.: Silver Soul Arc - Second Half War
+101970	Show Me Your Panties While You Give Me That Disgusted Look!
+101972	The Founder of Diabolism
+101981	What She Fell on Was the Tip of My Dick
+101985	Oshiete Mahou no Pendulum: Rilu Rilu Fairilu
+101992	Sound! Euphonium: The Movie - Our Promise: A Brand New Day
+102004	Onmyouji: Heian Monogatari
+102005	Future Card Buddyfight Ace
+102035	Ma Shen
+102058	Rudolf to Ippaiattena
+102090	Yuru Yuri,
+102346	K: SEVEN STORIES "SIDE:BLUE - Sirius - "
+102347	K: SEVEN STORIES "SIDE:GREEN - Overwrite World - "
+102348	K: SEVEN STORIES "Lost Small World - Outside the Cage - "
+102349	K: SEVEN STORIES "Memory of RED - BURN -"
+102352	Super Dragon Ball Heroes
+102376	Jun Lin Chengxia
+102427	Knights of the Zodiac: Saint Seiya
+102436	Strike the Blood III
+102460	Shunmao Monogatari Tao Tao
+102598	Huyao Xiao Hongniang: Xiasha
+102604	Kira Kira Happy ★ Hirake! Cocotama
+102631	Yu Yu Hakusho OVA: "Two Shots" and "All or Nothing"
+102663	The Legend of Luoxiaohei
+102680	WATATEN!: an Angel Flew Down to Me
+102689	Chao Shen Youxi
+102800	GJ8man
+102801	Jakusansei Million Arthur
+102860	Fist of the Blue Sky: Regenesis 2
+102882	Real Girl 2
+102926	The Ones Within
+102927	Bakutsuri Bar Hunter
+102928	Hulaing Babies
+102934	BeyWarriors: Cyborg
+102935	Suzy's Zoo: I Love Witzy!
+102939	Midnight Occult Civil Servants
+102941	Inazma Delivery: Dougyousha Attack-hen
+102946	○○ sae Ireba Ii.
+102949	The Morose Mononokean Ⅱ
+102974	Gurazeni: Money Pitch 2
+102977	Golden Kamuy Season 2
+103000	Jingai-san no Yome
+103049	Forest of Piano Season 2
+103050	Youkai Watch: FOREVER FRIENDS
+103118	League of Nations Air Force Aviation Magic Band Luminous Witches
+103139	Domestic Girlfriend
+103256	Nekopara OVA Extra
+103276	Fate/Grand Order Divine Realm of the Round Table: Camelot - Wandering; Agateram
+103277	Fate/Grand Order Divine Realm of the Round Table: Camelot - Paladin; Agateram
+103351	Yong Zhe Da Maoxian 2
+103352	Yong Zhe Da Maoxian
+103631	Trinity Seven: Heavens Library & Crimson Lord
+103664	Usamaru
+103740	PriPara Movie: Mi~nna de Kagayake! Kirarin☆Star Live!
+103785	Xingfu Lushang
+103809	Touken Ranbu: Hanamaru - Makuai Kaisouroku
+103847	Starmyu in Halloween
+103872	Welcome, Chitose
+103874	My Roommate is a Cat
+103900	We Never Learn: BOKUBEN
+104004	Hoshi no Shima no Nyanko
+104009	Rinshi!! Ekodachan
+104051	Magia Record: Puella Magi Madoka Magica Side Story
+104052	Stars Align
+104073	Sono Toki, Kanojo wa.
+104077	Inazuma Eleven: The Seal of Orion
+104080	Look, I Can See Your Ears!
+104102	Bermuda Triangle ~ Colorful Pastorale
+104103	Xuan Yuan Sword Luminary
+104104	Seizei Ganbare! Mahou Shoujo Kurumi 2
+104115	After School Dice Club
+104117	A Hot Night With My Boss in a Capsule Hotel
+104148	Mahou no Princess Minky Momo: Hitomi no Seiza - Minky Momo SONG Special
+104162	Air Bound
+104187	Welcome to the JAPARI PARK
+104199	Is the Order a Rabbit?? ～Sing For You～
+104200	POP TEAM EPIC TV SPECIAL
+104212	Namuamidabutsu! -UTENA-
+104213	Mr. Osomatsu THE MOVIE
+104214	Devidol!
+104217	Wotaku ni Koi wa Muzukashii OVA
+104252	Demon Lord, Retry!
+104253	The Magnificent KOTOBUKI
+104257	Is Lupin Still Burning?
+104286	The Royal Tutor Movie
+104289	Aigan Kaijuu
+104291	Magimoji Rurumo OAD
+104307	Hi Score Girl: Extra Stage
+104308	Armor Shop for Ladies & Gentlemen
+104325	Why the hell are you here, Teacher!?
+104330	Aragne: Sign of Vermillion
+104339	No Money Omake Episodes
+104378	Strike Witches: 501st JOINT FIGHTER WING Take Off!
+104382	PSYCHO-PASS: Sinners of the System 2 - First Guardian
+104391	If My Favorite Pop Idol Made It to the Budokan, I Would Die
+104392	Shin Dokonjou Gaeru: Dokonjou Yumemakura
+104394	The Boy and the Blue Sea
+104433	KutsuDaru.
+104458	The Founder of Diabolism 2
+104462	A Certain Scientific Railgun T
+104463	A Certain Scientific Accelerator
+104557	Mobile Suit Gundam: Twilight Axis - Remain of the Red
+104562	The Relative Worlds
+104578	Attack on Titan Season 3 Part 2
+104580	The Disastrous Life of Saiki K. Season 3
+104647	My Next Life as a Villainess: All Routes Lead to Doom!
+104674	The Price of Smiles
+104712	Rainy Cocoa sideG
+104721	LAIDBACKERS
+104723	Do You Love Your Mom and Her Two-Hit Multi-Target Attacks?
+104749	Kud Wafter
+104750	Dimension High School
+104936	A Destructive God Sits Next to Me
+104979	Show Me Your Panties While You Give Me That Disgusted Look! 2
+104984	Hikawa Maru Monogatari
+105018	Ride Your Wave
+105119	Shikizakura
+105193	Magical★Taruruuto-kun (1991)
+105194	Magical★Taruruuto-kun: Moero! Yuujou no Mahou Taisen
+105200	Aggretsuko: Season 2
+105255	Glass no Chikyuu o Sukue Unico Tokubetsu-hen
+105391	Ikki Tousen: Western Wolves
+105596	Reconguista in G the Movie I Go! Core Fighter
+105655	Lupin the 3rd: Goodbye Partner
+105663	Tantei Opera Milky Holmes: Psycho no Aisatsu
+105907	Frame Arms Girl: Kyakkya Ufufu na Wonderland
+105914	The Helpful Fox Senko-san
+105932	O Maidens in Your Savage Season
+105962	Cinderella Girls Gekijou CLIMAX SEASON
+105974	Kaze no You ni
+106051	Senryu Girl
+106165	Even a Dad Still Wants It...
+106319	The 8th Son? Are You Kidding Me?
+106433	VIRTUALSAN - LOOKING
+106509	That Time I Got Reincarnated as a Slime OAD
+106568	BAKUMATSU Crisis
+106607	I'm From Japan
+106858	Precure Miracle Universe
+106862	Lord El-Melloi II's Case Files {Rail Zeppelin} Grace note - A Grave Keeper, a Cat, and a Mage
+106894	Kochoki
+106967	Miru Tights
+107010	Dororonpa!
+107012	The Wonderland
+107068	Teasing Master Takagi-san Season 2
+107199	Fw:Hamatora
+107202	Free! -Road to the World- the Dream
+107208	Girls und Panzer das Finale - Part 2
+107252	Utano Princesama Maji LOVE Kingdom
+107313	Lupin the IIIrd: Fujiko's Lie
+107339	Kemono Michi: Rise Up
+107371	White Snake
+107372	The Stories of Girls Who Couldn't Be Magicians
+107618	Fair, then Partly Piggy
+107653	Kyou mo Tsuno ga Aru
+107666	True Cooking Master Boy
+107755	PriPara & Kiratto Pri☆Chan: Kira Kira Memorial Live
+107864	For Whom The Alchemist Exists The Movie
+107875	Yowamushi Pedal: Re:GENERATION
+107880	The Island of Giant Insects Movie
+107961	Hensuki: Are you willing to fall in love with a pervert, as long as she’s a cutie?
+107974	Backwasher! -Her and I, in the Women's Bath!?-
+107984	Look, I Can See Your Ears! S2
+107986	Ryoukan-san
+108039	Mobile Suit Gundam: The Origin - Advent of the Red Comet
+108041	SD Gundam World Sangoku Soketsuden
+108146	Journal of the Mysterious Creatures
+108260	Digimon Adventure: Last Evolution Kizuna
+108266	Tsugumomo2
+108279	Liang Shan Po yu Zhu Ying Tai
+108307	PSYCHO-PASS 3
+108355	Armor Shop for Ladies & Gentlemen Flips the Script
+108388	High School Prodigies Have It Easy Even In Another World
+108430	given
+108478	No Guns Life
+108487	Fragtime
+108511	That Time I Got Reincarnated as a Slime Season 2
+108522	Baki: The Great Raitai Tournament Saga
+108554	Special 7: Special Crime Investigation Unit
+108576	Shengsi Huifang
+108577	Her Blue Sky
+108623	GOBLIN SLAYER -GOBLIN’S CROWN-
+108625	Kiratto Pri☆Chan Season 2
+108626	HUMAN LOST
+108629	Woodpecker Detective’s Office
+108630	Majo Minarai wo Sagashite
+108714	ACCA: 13-Territory Inspection Dept. - Regards
+108734	Kedama no Gonjirou
+108743	47 Todoufuken R
+108758	Hyperdimension Neptunia The Animation: Neptune’s Summer Vacation
+108761	B Rappers Street
+108811	Shounen Ashibe: GO! GO! Goma-chan 4
+108853	Beyblade Burst Rise
+108941	UMAYON
+108987	SAKUGAN
+109010	I★CHU
+109019	Diary of Our Days at the Breakwater
+109089	Outburst Dreamer Boys (TV)
+109097	Tennis no Ouji-sama: BEST GAMES!!
+109125	Omoi, Omoware, Furi, Furare
+109153	Shoujo☆Conto All Starlight
+109171	Twittering Birds Never Fly: The Clouds Gather
+109189	Tales of Homeroom
+109261	The Quintessential Quintuplets 2
+109280	Puso Ni Comi
+109321	Val x Love
+109403	Non Non Biyori Nonstop
+109492	We Never Learn OVA
+109603	Theatre of Darkness: Yamishibai 7
+109616	Blade of the Immortal (ONA)
+109621	Fire in His Fingertips: My Childhood Friend is a Fireman
+109737	Star☆Twinkle Precure: Hoshi no Uta ni Omoi wo Komete
+109819	Mob Psycho 100 II: The First Spirits and Such Company Trip ~A Journey that Mends the Heart and Heals the Soul~
+109820	Rusted Armors
+109928	Inu-Oh
+109930	wasimo 6
+109942	Manga: Aesop's Tale
+109964	Uchitama?! Have you seen my Tama?
+110028	Muhyo & Roji’s Bureau of Supernatural Investigation Season 2
+110088	Take My Brother Away! 3
+110090	Yatogame-chan Kansatsu Nikki 2
+110130	TAMAYOMI: The Baseball Girls
+110131	Shinkansen Henkei Robo Shinkalion THE ANIMATION: Mirai kara Kita Shinsoku no ALFA-X
+110178	Isekai Quartet 2
+110200	VLAD LOVE
+110201	Waresho! Warera! Shoudoubutsu Aigo Iinkai
+110229	We Never Learn!: BOKUBEN Season 2
+110317	Odoru Mowai-kun
+110318	Squishy! Black Clover
+110330	Tales of the Rays Gekijou
+110350	ID: INVADED
+110355	Golden Kamuy Season 3
+110364	Pac-Man and the Ghostly Adventures
+110371	Mr Love: Queen's Choice
+110382	Mini Yuri
+110413	Lupin III: The First
+110445	Do You Love Your Mom and Her Two-Hit Multi-Target Attacks?: Do You Love Your Mom on the Shore?
+110453	Patta Potta Monta
+110458	Shironeko Project ZERO CHRONICLE
+110495	Microphone Soul Spinners: Kotodama Shoujo
+110521	Shaonü Qianxian: Renxing Xiaojuchang
+110547	Arte
+110613	Oda Cinnamon Nobunaga
+110632	Maesetsu! Opening Act
+110646	God Troubles Me
+110732	Uchuu Senkan Yamato 2199: Tsuioku no Koukai
+110733	ZOMBIE LAND SAGA REVENGE
+110810	Kandagawa Jet Girls
+110811	Days of Urashimasakatasen
+110881	Bananya and the Curious Bunch
+111001	XL Boss
+111048	KENGAN ASHURA Part II
+111121	Battle Spirits: Saga Brave
+111227	Shimajirou to Niji no Oasis
+111290	Kimi dake ni Motetainda.
+111305	Sekaiichi Hatsukoi: Propose-hen
+111312	Crayon Shin-chan the Movie: Crash! Rakuga-Kingdom and Almost Four Heroes
+111323	Gal & Dino
+111324	Ikebukuro West Gate Park
+111400	Tenka Hyakken: Meiji-kan e Youkoso!
+111501	Smile Down the Runway
+111734	Given The Movie
+111852	Date A Bullet: Dead or Bullet & Nightmare or Queen
+111905	Sumikkogurashi: Good to be in the corner
+111944	ON-GAKU: OUR SOUND
+111951	The Case Files of Jeweler Richard
+111954	Panda! Go, Panda!: Rainy Day Circus
+111965	Peter Grill and the Philosopher's Time
+112004	Wacky TV Nanana
+112006	Sore Ike! Anpanman: Yakisobapanman to Black Sabotenman
+112008	Wacky TV Nanana 2nd season
+112019	Star Blazers: Space Battleship Yamato 2205
+112023	The Legend of Hei
+112033	Zenonzard: THE ANIMATION
+112036	Mono no Kamisama: Cocotama
+112124	Is It Wrong to Try to Pick Up Girls in a Dungeon? III
+112125	Is It Wrong to Try to Pick Up Girls in a Dungeon? II: Is It Wrong to Go Searching for Herbs on a Deserted Island?
+112135	In This Corner (and Other Corners) of the World
+112258	Chou Futsuu Toshi Kashiwa Densetsu R
+112301	The Misfit of Demon King Academy: History’s Strongest Demon King Reincarnates and Goes to School with His Descendants
+112324	Strike the Blood: Kieta Seisou-hen
+112376	Dragon Goes House-Hunting
+112443	Bottom-Tier Character Tomozaki
+112444	APPARE-RANMAN!
+112480	KING OF PRISM ALL STARS: Prism Show☆Best Ten
+112534	Mashin Hero Wataru: The Seven Spirits of Ryujinmaru
+112609	Wandering Witch: The Journey of Elaina
+112612	Precure Miracle Leap: Minna to no Fushigi na Ichinichi
+112641	Kaguya-sama: Love is War?
+112658	Lupin III: Prison of the Past
+112719	Futsal Boys!!!!!
+112732	Strike Witches: 501 Butai Hasshin Shimasu! Movie
+112788	The Stranger by the Shore
+112802	Life Lessons with Uramichi Oniisan
+112803	No Guns Life Season 2
+112818	SUPER HXEROS
+112930	Yes, No, or Maybe?
+113023	Shoujo☆Kageki Revue Starlight: Rondo Rondo Rondo
+113024	Revue Starlight: The Movie
+113136	Complex × Complex
+113254	Ryoma! The Prince of Tennis
+113273	Youkai Watch: Youkai Gakuen Y - Neko wa HERO ni Nareru ka
+113311	Kakushigoto
+113330	PePePePengiin
+113345	DEEMO: Memorial Keys
+113397	Natsunagu!
+113416	Happy-Go-Lucky Days
+113425	Redo of Healer
+113428	Pretty Boy Detective Club
+113463	Hulaing Babies☆Petit
+113570	Shachibato! President, It's Time for Battle!
+113595	planetarian: Snow Globe
+113596	Josee, the Tiger and the Fish
+113652	HYPNOSISMIC -Division Rap Battle- Rhyme Anima
+113669	Doraemon: Nobita no Shin Kyouryuu
+113692	Seitokai Yakuindomo Movie 2
+113863	Gaina Tamager
+113906	BanG Dream! Girls Band Party!☆PICO～OHMORI～
+113917	PSYCHO-PASS 3: First Inspector
+113932	Pokémon: Twilight Wings
+113970	Love Live! Nijigasaki High School Idol Club
+113990	Kiratto Pri☆Chan Season 3
+114072	Yu-Gi-Oh! SEVENS
+114129	Gintama: THE VERY FINAL
+114136	Fairies Albums
+114195	ORESUKI: Are you the only one who loves me?: Our Playball / Our End Run / Our Game
+114302	Drug Store in Another World - The Slow Life of a Cheat Pharmacist
+114317	Thunderbolt Fantasy - Bewitching Melody of the West
+114402	Genie Family 2020
+114442	Tenchi Muyo! Ryo-Ohki Season 5
+114448	Knights of the Zodiac: Saint Seiya Part 2
+114473	Anime AzurLane: Slow Ahead!
+114555	All Saints Street
+114606	Feast of Amrita
+114744	Marulk's Daily Life
+114814	Youkai Watch: Shadowside - Oni-ou no Fukkatsu
+114840	Koikimo
+114842	Mobile Suit Gundam: Iron-Blooded Orphans-Urdr Hunt
+114891	The House Spirit Tatami-chan
+114943	Battle Spirits: Kakumei no Gallet
+115007	Kekkero Kee
+115082	The Magnificent Kotobuki: The Movie
+115113	Uzaki-chan Wants to Hang Out!
+115142	Watanuki-san Chi no
+115186	Extra Olympia Kyklos
+115188	Chobitto Zukan
+115189	Happy George
+115191	Yura Yura Suizokukan
+115199	Poccolies
+115238	Chokotto Anime Kemono Friends 3
+115296	Norasco
+115519	Cinderella Girls Gekijou: Extra Stage
+115567	Twittering Birds Never Fly: Don't Stay Gold
+115669	Cara to Otamajakushi Shima
+115764	Panpaka Pants Movie: Bananan Oukoku no Hihou
+115892	Komatta Jii-san
+115895	Anpanman: Fluffy Furry and the Land of Clouds
+115914	Full Metal Panic!: Boy Meets Girl
+115916	Full Metal Panic!: One Night Stand
+115918	Full Metal Panic!: Into the Blue
+116016	Ganbare!! Tabuchi-kun!!
+116033	Ganbare!! Tabuchi-kun!! Aa Tsuppari Jinsei
+116039	Anpanman: The Secret of Fairy Rin-Rin
+116045	Sore Ike! Anpanman: Tenohira wo Taiyou ni
+116046	Nanami-chan 4
+116048	Nanami-chan 5
+116050	Nanami-chan 6
+116053	SENGOKUCHOJYUGIGA Season2
+116054	Noroi no One Piece
+116059	Tama Pawns
+116069	Tokyo 7th Sisters: Bokura wa Aozora ni Naru
+116147	One Room 3rd
+116222	Ninja Box 2nd Season
+116224	Oshiri Tantei: Tentou Mushi Iseki no Nazo
+116225	Oshiri Tantei: Curry Naru Jiken
+116226	Over the Sky
+116248	Garugaku.: Sei Girls Square Gakuin
+116258	Norimono Man: Mobile Land no Car-kun
+116259	Obake Zukan
+116320	Wacky TV Nanana Chase the Kraken Monster!
+116328	Runway de Waratte Mini
+116330	Kouya no Kotobuki Hikoutai Gaiden: Oozora no Harukaze Hikoutai
+116338	Welcome to Demon School! Iruma-kun Season 2
+116408	Anoyo no Subete wa, Obakegumi!
+116415	Bakugan Armored Alliance
+116566	Akudama Drive
+116605	Date A Live IV
+116648	The Titan's Bride
+116676	KINMOZA The Movie: Thank you!!
+116700	With a Dog AND a Cat, Every Day is Fun
+116740	100-Nichikan Ikita Wani
+116742	That Time I Got Reincarnated as a Slime Season 2 Part 2
+116756	Fate/Grand Order Final Singularity - Grand Temple of Time: Solomon
+116785	Go-chan.: Moko to Chinjuu no Mori no Nakama-tachi
+116786	Beyblade Burst Surge
+116789	Micchiri Wanko! Animation
+116790	Neko Neko Nihonshi 4th Season
+116791	Neko Neko Nihonshi 5th Season
+116793	Motto! Majime ni Fumajime Kaiketsu Zorori
+116801	Shimajirou to Ururu no Hero Land
+116861	Ikkyuu-san to Yancha Hime
+116867	BOFURI: I Don't Want to Get Hurt, so I'll Max Out My Defense. Season 2
+116962	Monster Strike the Movie: Lucifer Dawn of Despair
+116979	Aikatsu on Parade! (ONA)
+117002	Magia Record: Puella Magi Madoka Magica Side Story Season 2 -The Eve of Awakening-
+117074	Isekai Quartet The Movie: Another World
+117085	Sorcerous Stabber Orphen: Battle of Kimluck
+117096	Future Folktales
+117280	Ooya-san to Boku
+117284	Himitsukessha Taka no Tsume EX
+117285	Himitsukessha Taka no Tsume DO
+117286	Himitsukessha Taka no Tsume GT
+117287	Taka no Tsume 8: Yoshida-kun no Batten File
+117343	Talentless Nana
+117696	Heaven’s Design Team
+117755	MAGATSU WAHRHEIT
+117765	BanG Dream! Poppin' Dream!
+117876	Kamigami no Ki
+117933	Maya no Isshou
+117969	Sumiko
+117989	Mother of the Goddess’ Dormitory
+118075	Gensei Shugoshin P-hyoro Ikka
+118123	Holo no Graffiti
+118375	The Hidden Dungeon Only I Can Enter
+118376	KING's RAID: Successors of the Will
+118743	Fate/kaleid liner Prisma☆Illya: Licht Nameless Girl
+118936	Marudase Kintaro
+119042	Yuuki Yuuna wa Yuusha de Aru Churutto!
+119113	Attack on Titan ~Chronicle~
+119123	LBX Girls
+119258	BEM: Become Human
+119661	Re:ZERO -Starting Life in Another World- Season 2 Part 2
+119688	Kattobase! Dreamers: Carp Tanjou Monogatari
+119696	Cooking with Valkyries 2
+119793	Oniku Daisuki! Zeushi-kun
+119794	Oniku Daisuki! Zeushi-kun (2-ki)
+119806	Thunderbolt Fantasy Sword Seekers 3
+119836	Sore Ike! Anpanman: Kaiketsu Naganegiman to Yakisobapanman
+119941	Noragami ARAGOTO OVA
+119942	Sushi Ninja
+120046	Take My Brother Away! 4
+120071	Dochamon Junior
+120180	Ninja Collection
+120325	Fushigi Dagashiya: Zenitendou
+120343	The Master of Diabolism Q
+120378	Kaiketsu Zorori: ZZ no Himitsu
+120534	Battle Athletes Victory ReSTART!
+120608	The Dungeon of Black Company
+120755	THE IDOLM@STER Million Live!
+120892	Grisaia: Phantom Trigger THE ANIMATION - Stargazer
+121026	Healin' Good♥Precure: Yume no Machi de Kyun! Tto GoGo! Dai Henshin!!
+121034	Date A Bullet: Dead or Bullet & Nightmare or Queen
+121051	Ginga Tetsudou 999 (2002)
+121057	Yukiguni no Ouji-sama
+121467	The Founder of Diabolism: Final Season
+121477	Wo Zhen de Meiyong Mie?
+121567	Seizei Ganbare! Mahou Shoujo Kurumi 3
+121645	Eternity: Shinya no Nurekoi Channel♡
+121663	Youkai Watch: Soratobu Kujira to Double Sekai no Daibouken da Nyan!
+121679	God Troubles Me 2
+121681	World Witches Take Off!
+121707	Hiragana Danshi: Jo
+121718	Asa da yo! Kaishain
+121797	I Want to be His Prey
+121799	Anime KAPIBARASAN
+121822	Sore Ike! Anpanman: Bokura wa Hero
+121823	Sore Ike! Anpanman: Rhythm de Teasobi - Anpanman to Fushigi na Parasol
+121825	Sore Ike! Anpanman: Anpanman to Happy Otanjoubi
+121826	Sore Ike! Anpanman: Horrorman to Hora Horako
+121830	Sore Ike! Anpanman: Anpanman to Tanoshii Nakama-tachi
+121832	Sore Ike! Anpanman: Anpanman to Yukai na Nakama-tachi
+121835	Sore Ike! Anpanman: Hashire! Wakuwaku Anpanman Grand Prix
+121837	Sore Ike! Anpanman: Gomira no Hoshi
+121838	Sore Ike! Anpanman: Lyrical☆Magical Mahou no Gakkou
+121840	Sore Ike! Anpanman: Hiya Hiya Hiyariko to Babu Babu Baikinman
+121961	Ponkotsu Quest: Maou to Haken no Mamono-tachi
+121963	Gigant Big-Shot Tsukasa
+122062	Chein Kuro-Nikuru!!
+122137	<DOGEZA>I Tried Asking While Kowtowing.
+122241	Agukaru: PLAY WITH IBARAKI-hen
+122292	Yuki Yuna is a Hero: The Great Mankai Chapter
+122322	Utau Soccer Panda Mifanda
+122348	Those Snow White Notes
+122349	My Hero Academia: Make It! Do-or-Die Survival Training
+122434	The Idaten Deities Know Only Peace
+123081	Adults Dunno How to Love!
+123330	The Demon Girl Next Door Season 2
+123474	Oh, Suddenly Egyptian God
+123476	The Prince of Tennis II Hyotei vs. Rikkai Game of Future
+123612	Sakura Kakumei: Hanasaku Otome-tachi
+123645	Farewell, My Dear Cramer: First Touch
+123779	Dr. Ramune -Mysterious Disease Specialist-
+123785	Scar on the Praeter
+124115	Girls und Panzer das Finale - Part 3
+124131	Gekidol
+124136	Armor Shop for Ladies & Gentlemen II
+124230	Shaonü Qianxian: Renxing Xiaojuchang 2
+124394	Yatogame-chan Kansatsu Nikki 3
+124395	Uzaki-chan Wants to Hang Out! Season 2
+124434	Hello Kitty: Ringo no Mori no Mystery
+124435	Hello Kitty: Ringo no Mori to Parallel Town
+125124	Science Fell in Love, So I Tried to Prove It r=1-sinθ
+125153	Eagle Talon: Golden Spell
+125208	Tales of Crestoria: The Wake of Sin
+125261	Tsurune The Movie - The First Shot -
+125351	Hetalia: World Stars
+125367	Kaguya-sama: Love is War -Ultra Romantic-
+125368	Kaguya-sama wa Kokurasetai: Tensaitachi no Renai Zunousen OVA
+125426	The Way of the Househusband
+125446	Kageki Shojo!!
+125491	Gebäude-Bäude
+125838	The House of the Lost on the Cape
+125841	Hula Fulla Dance
+125869	The Fire Hunter
+125870	Don't Call Us A JUNK GAME!
+126047	Battle Game in 5 Seconds
+126179	Ippou Nippon Mukashibanash
+126186	alice gear aegis Expansion: Heart Pounding! Actress Packed Mermaid Grand Prix!
+126192	Girlfriend, Girlfriend
+126213	Banished from the Hero’s Party, I Decided to Live a Quiet Life in the Countryside
+126242	Simple yet Sexy
+126275	Star Blazers Chronicle 2202
+126316	B-PROJECT Passion*Love Call
+126347	Fairies Albums S2
+126367	Rift
+126368	Drowning Sorrows in Raging Fire
+126393	Ancient Girl’s Frame
+126403	Link Click
+126606	Nintama Rantarou no Uchuu Daibouken with Cosmic Front☆NEXT
+126623	Moeru Butsuzou Ningen
+126642	Isewan Taifuu Monogatari
+126643	Zo Zo Zombie
+126650	Bottleman
+126678	Theatre of Darkness: Yamishibai 8
+126783	Doraemon: Nobita no Little Star Wars 2021
+126791	Full Dive: This Ultimate Next-Gen Full Dive RPG Is Even Shittier than Real Life!
+126819	Gintama: THE SEMI-FINAL
+126835	Motto! Majime ni Fumajime Kaiketsu Zorori 2nd Season
+126843	Zannen na Ikimono Jiten
+126865	Shin Dokonjou Gaeru
+126872	Yawaraka Sensha
+126876	Santa Company: Christmas no Himitsu
+126877	Funassyi no Funafunafuna Biyori
+126878	Kushimitama Samurai
+126897	The Night Beyond the Tricornered Window
+126910	Gan Gan Ganko-chan
+127050	Love of Kill
+127090	Harem in the Labyrinth of Another World
+127227	KAKUSHIGOTO Theatrical Edition
+127271	BELLE
+127368	Is It Wrong to Try to Pick Up Girls in a Dungeon? III: Is It Wrong to Try to Find a Hot Spring in Orario? -Bath God Forever-
+127371	TONIKAWA: Over The Moon For You ~SNS~
+127412	Taisho Otome Fairy Tale
+127510	Channel 5.5 3rd Season
+127536	Cute Executive Officer
+127550	Kuma Kuma Kuma Bear - Punch!
+127690	PUI PUI MOLCAR
+127691	Okashi na Sabaku no Suna to Manu
+127692	ABCiee Working Diary
+127911	Shikimori's Not Just a Cutie
+127958	Fortune Favors Lady Nikuko
+127976	Heaven Official's Blessing Season 2
+128021	Kaibutsu-kun: Kaibutsu Land e no Shoutai
+128223	When Will Ayumu Make His Move?
+128344	Argonavis AXIA
+128399	Fairy Ranmaru
+128545	The aquatope on white sand
+128563	D4DJ Petit Mix
+128703	Assault Lily: FRUITS
+128712	The Detective Is Already Dead
+128737	Shinkansen Henkei Robo Shinkalion Z THE ANIMATION
+128738	Zannen na Ikimono Jiten (2019)
+128828	Girls’ Frontline
+128890	IDOLiSH7 Third BEAT! Part 2
+128947	Fire in His Fingertips 2: My Boyfriend is a Fireman
+129045	Kiku-chan to Ookami
+129190	The Genius Prince's Guide to Raising a Nation Out of Debt
+129193	The Executioner and Her Way of Life
+129195	My Friend's Little Sister Has It In for Me!
+129196	Is It Wrong to Try to Pick Up Girls in a Dungeon? IV
+129277	The Duke of Death and His Maid
+129595	Megazone 23 Part II
+129635	Zhandou Ba Geji! 2
+129664	JORAN THE PRINCESS OF SNOW AND BLOOD
+129759	Princess Principal: ~Crown Handler~ 2
+129801	Fucked by My Best Friend
+129814	Blue Reflection Ray
+129844	Gan Gan Ganko-chan 2nd Season
+129973	Everything for Demon King Evelogia
+130126	Bunna yo Ki kara Oritekoi
+130166	In the Land of Leadale
+130253	Beyblade Burst QuadDrive
+130296	Inou no AICis - ESP & HIGH SCHOOL DETECTIVE
+130305	TOUKEN RANBU HANAMARU Season 3
+130392	I, Tsushima
+130442	Sushi Sumo
+130445	Youkai Watch ♪
+130516	Uchuu Nanchara Kotetsu-kun
+130550	The Girl from the Other Side
+130588	The Misfit of Demon King Academy Ⅱ: History's Strongest Demon King Reincarnates and Goes to School with His Descendants
+130590	The Misfit of Demon King Academy II (Cour 2)
+130705	Tongari Atama no Gonta: Futatsu no Namae wo Ikita Fukushima Hisai Inu no Monogatari
+130707	Oshiete Hokusai! THE ANIMATION
+130713	The Ancient Magus' Bride: The Boy from the West and the Knight of the Blue Storm
+130781	Shimajirou to Sora Tobu Fune
+131005	AMAIM Warrior at the Borderline
+131096	Bakugan: Geogan Rising
+131118	Powerful Pro Yakyuu: Powerful Koukou-hen
+131149	Higurashi: When They Cry - SOTSU
+131182	Encouragement of Climb: Next Summit
+131367	Jintai no Survival!
+131458	wasimo 7
+131477	Kanashiki Debu Neko-chan
+131516	Do It Yourself!!
+131520	The Quintessential Quintuplets Movie
+131548	Akebi’s Sailor Uniform
+131584	VISUAL PRISON
+131642	Shimajirou to Ookinaki
+131770	Meitantei Conan: Hiiro no Fuzai Shoumei
+131773	WONDER EGG PRIORITY: My Priority
+131866	Heaven's Design Team: Idea 13
+131878	RUMBLE GARANNDOLL
+131925	Shimajirou: Mahou no Shima no Daibouken
+131927	wasimo 9
+131930	Yasuke
+131994	Xiongshi Shaonian
+132052	A Couple of Cuckoos
+132055	Utano☆Princesama Maji LOVE ST☆RISH Tours
+132096	Miss Kobayashi's Dragon Maid S: Miniature Dragon
+132232	RE:cycle of the PENGUINDRUM Part 1: Your Train Is the Survival Tactic
+132268	Bug tte Honey: Megaromu Shoujo Mai 4622
+132325	Chiisai Sensuikan ni Koi o Shita Dekasugiru Kujira no Hanashi
+132420	Girls und Panzer das Finale - Part 4
+132444	Shinkai no Survival!
+132527	Aoi Hane Mitsuketa!
+132528	KAGINADO
+132545	DAKAICHI -I'm being harassed by the sexiest man of the year- the Movie: Spain Arc
+132655	Kaibutsu-kun: Demon no Ken
+132694	Oshiri Tantei 2
+132695	Oshiri Tantei 3
+132696	Oshiri Tantei 4
+132697	Oshiri Tantei 5
+132698	Oshiri Tantei: Sufuure-tou no Himitsu
+132776	Peleliu: Rakuen no Guernica
+132804	Zannen na Ikimono Jiten The Movie
+132893	Battle Spirits: Mirage
+133510	GUNMACHAN
+133891	Love Live! Nijigasaki High School Idol Club Season 2
+133898	Dragon Ball Super: SUPER HERO
+134710	given: on the other hand
+134761	Mobile Suit Gundam SEED FREEDOM
+135108	Theatre of Darkness: Yamishibai 9
+135136	The Case Study of Vanitas Part 2
+135171	BanG Dream! Girls Band Party!☆PICO FEVER!
+135178	Osomatsu-san: Tamashii no Takoyaki Party to Densetsu no Otomari-kai
+135384	Miss Shachiku and the Little Baby Ghost
+135460	Oniku Daisuki! Zeushi-kun (3-ki): Suteki na Hamburger
+135515	Reiwa no Di Gi Charat
+135848	Game World Reincarnation
+135866	Saga of Tanya the Evil: Operation Desert Pasta
+136064	Backflip!! The Movie
+136080	Magia Record: Puella Magi Madoka Magica Side Story Final Season -Dawn of a Shallow Dream-
+136149	maboroshi
+136206	Pretty All Friends Selection
+136221	Riku wa Yowakunai
+136303	Shin Ikki Tousen
+136381	SK8 the Infinity EXTRA PART
+136428	Miss KUROITSU from the Monster Development Department
+136474	Shiroi Suna no Aquatope Mini
+136484	Link Click Season 2
+136490	Kobo-chan Special: Aki ga Ippai
+136645	Sasurai-kun
+136796	Caressing the Nipples of My Hibernating Bear
+136829	My Next Life as a Villainess: All Routes Lead to Doom! X - I Met My Destined One...
+137227	Deiji Meets Girl
+137310	Digimon Adventure 02 The Beginning
+137312	Police in a Pod
+137378	The Eternal 831
+137612	Princess Principal: Crown Handler - Chapter 3
+137734	Ani ni Tsukeru Kusuri wa Nai! 5
+137877	GANBARE DOUKICHAN
+138056	Record of Ragnarok II
+138063	Show Time!
+138383	Kimi to Fit Boxing
+138425	Teasing Master Takagi-san: The Movie
+138452	Fanfare of Adolescence
+138522	Thunderbolt Fantasy Sword Seekers 4
+138700	Moriarty the Patriot OVA
+138717	Otome wa Boku ni Koishiteru: Mittsu no Kiraboshi - The Animation
+138804	Ninpuu Kamui Gaiden: Tsukihigai no Maki
+138912	I'M KODAMA KAWASHIRI
+138944	Kero Kero Keroppi no Mitsubachi Daisoudou
+139026	Kero Kero Keroppi no Tomodachi wa Mahou Tsukai
+139092	Welcome to Demon School! Iruma-kun Season 3
+139359	My Next Life as a Villainess: All Routes Lead to Doom! Movie
+139369	Management of a Novice Alchemist
+139386	Hakuoki ~Demon of the Fleeting Blossom~ (2021)
+139435	The Duke of Death and His Maid Season 2
+139606	Classroom for Heroes
+139678	Go! Go! Kadendanshi Season 2
+139779	The Great Detective Sherlock Holmes - The Greatest Jail-Breaker
+139806	Hyperdimension Neptunia The Animation: Nep-Nep Festival
+139825	Our Last Crusade or the Rise of a New World Season 2
+139884	Ape Escape
+139983	Kageyama Tamio no Double Fantasy
+140036	Ikkyuu-san Haru Da! Yancha Hime
+140173	Rakudai Majo: Fuuka to Yami no Majo
+140187	The Prince of Tennis II U-17 World Cup
+140307	Sore Ike! Anpanman: Kuroyuki-hime to Mote Mote Baikinman
+140337	Zombie Land Saga: Yumeginga Paradise
+140439	Mob Psycho 100 III
+140660	Arknights: PRELUDE TO DAWN
+140665	Lee's Detective Agency
+140754	Summoned to Another World for a Second Time
+140765	Mirage QUEEN Prefers Circus
+140787	Motto! Majime ni Fumajime Kaiketsu Zorori 3rd Season
+141056	Dozens of Norths
+141057	Sore Ike! Anpanman: Dokin-chan no Dokidoki Calendar
+141062	Technoroid OVERMIND
+141063	On Air Dekinai!
+141136	3 Seconds Later, He Turned Into a Beast
+141182	Seirei Gensouki: Spirit Chronicles Season 2
+141208	TONIKAWA: Over The Moon For You Season 2
+141400	Peter Grill and the Philosopher’s Time: Super Extra
+141779	Sore, Sunawachi Sketch.
+141821	Chained Soldier
+141907	Ensemble Stars!!: Road to Show!!
+142095	Phantom of the Idol
+142216	Garugaku. II: Lucky Stars
+142343	Golden Kamuy Season 4
+142494	The Imaginary
+142598	Reign of the Seven Spellblades
+142684	Gridman Universe
+142769	The Tunnel to Summer, the Exit of Goodbyes
+142806	Oshiri Tantei: SHIRIARTY
+142826	Theatre of Darkness: Yamishibai 10
+142842	Yu-Gi-Oh! GO RUSH!!
+142853	Tokyo Revengers Season 2
+142877	Rurouni Kenshin (2023)
+142985	Muv-Luv Alternative Season 2
+143064	Endo and Kobayashi Live! The Latest on Tsundere Villainess Lieselotte
+143080	ODDTAXI In The Woods
+143082	Sasaki and Miyano: A Tiny Episode From Before He Realized His Feelings
+143150	KAGINADO Season 2
+143201	Soukyuu no Fafner: BEHIND THE LINE
+143203	AMAIM Warrior at the Borderline Part 2
+143271	The Irregular at Magic High School Season 3
+143288	Momon's Sand Witch
+143291	Fuku-chan (1982)
+143337	I've Been Killing Slimes For 300 Years And Maxed Out My Level Season 2
+143415	Ohiru no Shocker-san
+143417	TEPPEN!!!!!!!!!!!!!!! Laughing 'til You Cry
+143548	Sore Ike! Anpanman: Minna Atsumare! Anpanman World
+143866	Bottom-Tier Character Tomozaki 2nd Stage
+144509	Prima Doll
+144533	Bibliophile Princess
+144553	The Reincarnation of the Strongest Exorcist in Another World
+144676	Onipan!
+144687	Delicious Party♡Precure: Yumemiru♡Okosama Lunch!
+144770	Bloody Escape: Bats out of Hell
+144858	Chimimo
+145000	Zenryoku Usagi (2023)
+145475	Sore Ike! Anpanman: Baikinman to 3-bai Punch
+145479	Sore Ike! Anpanman: Anpanman to Okashi na Nakama
+145480	Boukensha-tachi: Gamba to 7-hiki no Nakama
+145481	Sore Ike! Anpanman: Yuuki no Hana ga Hiraku Toki
+145604	Shinobi no Ittoki
+145680	Chieri and Cherry
+145739	Lonely Castle in the Mirror
+145740	Grisaia: Phantom Trigger
+146140	BanG Dream! Girls Band Party! 5th Anniversary Animation -CiRCLE THANKS PARTY!-
+146233	Immoral Guild
+146438	Eternal Boys
+146609	Dead Dead Demon's Dededededestruction Zenshou
+146631	Gundam: G no Reconguista IV - Gekitou Ni Sakebu Ai
+146646	Baki Hanma Season 2
+146650	Shine on! Bakumatsu Bad Boys
+146676	LOVE FLOPS
+146850	Farming Life in Another World
+146885	Bakugan: Evolutions
+146921	Arifureta - From Commonplace to World's Strongest: The Miraculous Meeting and the Phantasmagorical Adventure
+146922	Mobile Suit Gundam: The Witch from Mercury - PROLOGUE
+146962	The Little Lies We All Tell
+147189	City Hunter The Movie: Angel Dust
+148048	KamiKatsu: Working for God in a Godless World
+148078	Kobo-chan Special: Yume Ippai!!
+148179	RE:cycle of the PENGUINDRUM Part 2 I Love You
+148370	Umamusume: Pretty Derby - Road to the Top
+148465	My Unique Skill Makes Me OP even at Level 1
+148492	KJ File
+148933	Hyokkori Hyoutanjima
+149028	Yuri Is My Job!
+149097	-
+149118	Fire Force Season 3
+149326	The Maid I Hired Recently is Mysterious
+149939	Ranma ½ (1989)
+150009	Hello Kitty no Oyayubi-hime
+150188	Pui Pui Molcar Driving School
+150429	Sound! Euphonium: Ensemble Contest
+150575	Doomsday with My Dog
+150972	Saint Cecilia & Pastor Lawrence
+151128	iii icecrin Double
+151300	Gold Kingdom and Water Kingdom
+151380	Date A Live V
+151765	3 Choume no Tama: Uchi no Tama Shirimasen ka?
+151896	Doraemon: Nobita to Sora no Utopia
+152523	Chillin’ in My 30s after Getting Fired from the Demon King’s Army
+153146	Utano Princesama Maji LOVE STARISH TOURS: The Journey Begins
+153339	Sweet Reincarnation
+153344	MIX MEISEI STORY Season 2
+153567	Harem Camp!
+153629	The Magical Revolution of the Reincarnated Princess and the Genius Young Lady
+153687	PSYCHO-PASS: Providence
+153800	One-Punch Man Season 3
+153841	Tsurune - The Linking Shot -
+154195	Grendizer U
+154364	The Ancient Magus' Bride Season 2
+154391	Am I Actually the Strongest?
+154392	The Rose of Versailles
+154473	Arifureta: From Commonplace to World's Strongest Season 3
+154525	Azur Lane: Queen's Orders OVA
+154545	The Human Crazy University
+154650	Offering My Virginity to a Gangster
+154672	Mamekichi Mameko NEET no Nichijou
+154673	Mecha Ude: Mechanical Arms
+154692	Girlfriend, Girlfriend Season 2
+154745	Rent-a-Girlfriend Season 3
+154768	My Dress-Up Darling Season 2
+154924	LUPIN THE 3rd vs. CAT’S EYE
+154974	Argonavis Movie: Ryuusei no Obligato
+154976	APO APO World: Giant Baba 90-bun 1-hon Shoubu
+154979	A Turtle's Shell is a Human's Ribs
+155070	TOO CUTE CRISIS
+155168	The Devil is a Part-Timer! Season 2 Part 2
+155211	Is It Wrong to Try to Pick Up Girls in a Dungeon? IV Part 2
+155291	KJ File 2nd Season
+155418	The Great Cleric
+155525	Aikatsu Planet! The Movie
+155738	Aikatsu! 10th STORY: Mirai e no STARWAY (2023)
+156001	Em-Shade! Shorts
+156040	The Most Heretical Last Boss Queen: From Villainess to Savior
+156087	Don't Give Up!
+156111	The Girl Downstairs
+156112	The Richest Man in Game
+156395	April Showers Bring May Flowers
+156822	That Time I Got Reincarnated as a Slime Season 3
+156896	Kizuna no Allele
+157553	Yomawari Neko
+157654	Love Live! Nijigasaki High School Idol Club: NEXT SKY
+157693	Pole Princess!!
+157883	Soaring Sky! Precure
+158166	The Colors Within
+158287	#COMPASS2.0 ANIMATION PROJECT
+158530	The Gene of AI
+158559	2.5 Dimensional Seduction
+158570	Obake Zukan 2nd Season
+158641	Ghost Cat Anzu
+158699	Hi no Tori: Hagoromo-hen
+158869	Pokémon: Distant Blue Sky!
+158870	Pokémon: To Be a Pokémon Master: Ultimate Journeys: The Series
+158871	Pokémon Horizons: The Series
+158895	Arknights: PERISH IN FROST
+158898	Mission: Yozakura Family
+158931	Blue Exorcist -Shimane Illuminati Saga-
+158990	SSSS.GRIDMAN Movie
+158991	SSSS.DYNAZENON Grand Episode
+158997	Meitantei Conan: Haibara Ai Monogatari - Kurogane no Mystery Train
+159074	After-school Hanako-kun
+159417	Kikansha Sensei
+159429	Precure All Stars F
+159560	Tousouchuu: The Great Mission
+159926	BASTARD!! -Heavy Metal, Dark Fantasy- Hell’s Requiem Arc
+160088	Nights with a Cat Season 2
+160173	GUNMACHAN Season 2
+160442	Rokudo's Bad Girls
+160829	Ensemble Stars!! Reminiscences Selection ELEMENT
+160856	Anpanman: Dororin and the Transformation Carnival
+161364	A Playthrough of a Certain Dude's VRMMO Life
+161440	IDOLiSH7 the Movie LIVE 4bit BEYOND THE PERIOD Day 1
+161441	Resident Evil: Death Island
+161647	AMAIM Warrior at the Borderline UltraSteel Ogre-Gear
+161802	That Time I Got Reincarnated as a Slime: Visions of Coleus
+162002	Mr. Villain's Day Off
+162312	Chibi Godzilla Raids Again
+162670	Dr. STONE New World Part 2
+162682	Kaitou Queen no Yuuga na Vacances
+162720	Power of Hope ~Precure Full Bloom~
+162840	Bosanimal
+162842	The Fire Hunter Season 2
+162904	Madogiwa no Totto-chan
+162987	given The Movie: Hiiragi Mix
+162989	Mask Danshi wa Koishitakunai no ni
+162993	Eikyuu Shounen: Eternal Boys - NEXT STAGE
+163024	Captain Tsubasa: Junior Youth Arc
+163079	Sugar Apple Fairy Tale Season 2
+163140	HYPNOSISMIC -Division Rap Battle- Rhyme Anima PLUS
+163143	Koukaku Kidoutai: SAC_2045 - Saigo no Ningen
+163204	GUNDAM BUILD METAVERSE
+163292	The Ossan Newbie Adventurer, Trained to Death by the Most Powerful Party, Became Invincible
+163327	The Quintessential Quintuplets Specials
+163329	Tokyo Revengers Season 2 Part 2
+163363	Pole Princess!! Movie
+163542	Spy Classroom Season 2
+163544	Re:STARS: Mirai e Tsunagu 2-tsu no Kiraboshi
+164226	The Concierge
+164241	Ensemble Stars!!: Tsuioku Selection - Crossroad
+164293	Komada - A Whisky Family
+165253	BOCCHI THE ROCK! Recap Part 1
+165445	ZatsuTabi -That's Journey-
+165530	The Fated Magical Princess: Who Made Me a Princess
+165749	Tenchi Muyo! GXP Paradise Starting
+165790	365 Days to the Wedding
+165810	The Prince of Tennis II U-17 World Cup Semifinal
+166051	Korasho no Kaitei Wakuwaku Daibouken!
+166104	TONIKAWA: Over The Moon For You ~High School Days~
+166215	Harmony of Mille-Feuille
+166249	Me & Roboco: The Movie
+166371	HANA-Doll*: Reinterpretation of Flowering
+166452	The Ancient Magus' Bride Season 2 Part 2
+166475	The Legend of Hei 2
+166476	Love Live! Nijigasaki High School Idol Club The Movie – Finale – Chapter 1
+166477	The Café Terrace and Its Goddesses Season 2
+166521	Golden Kamuy Final Season
+166523	Kizuna no Allele 2nd Season
+166527	cocoon – One Summer of Girlhood
+166611	Natsume's Book of Friends Season 7
+166613	Hell’s Paradise Season 2
+166699	OKITSURA: Fell in Love with an Okinawan Girl, but I Just Wish I Know What She's Saying
+166715	Black Butler: Public School Arc
+166829	Theatre of Darkness: Yamishibai 11
+166873	Mushoku Tensei: Jobless Reincarnation Season 2 Part 2
+166976	Doraemon: Nobita no Chikyuu Symphony
+167142	YOUR FORMA
+167146	The Demon Prince of Momochi House
+167420	NieR:Automata Ver1.1a Cour 2
+167486	My Happy Marriage: The Shape of My Happiness
+167984	Oomuro-ke: dear sisters
+168092	Pokémon: Paldean Winds
+168253	Married Couple Swap
+168345	Dungeon People
+168537	HAIGAKURA
+168559	Sylvanian Families: Freya's Happy Diary
+168623	Dahlia in Bloom: Crafting a Fresh Start with Magical Tools
+168867	Hello Kitty no Cinderella
+168868	Pokopon no Yukai na Saiyuuki
+168871	Kero Kero Keroppi no Bikkuri! Obakeyashiki
+168873	Hello Kitty no Mahou no Mori no Ohime-sama
+169000	Gintama on Theater 2D: Baragaki-hen
+169017	Kagirinaki Rakuen
+169080	Anime AzurLane: Slow Ahead! Season 2
+169082	Aterui
+169098	Hamidashi Creative
+169227	Matsuinu
+169228	FIST OF THE NORTH STAR: HOKUTO NO KEN
+169258	Blue Miburo
+169364	Ikimono-san
+169375	Bousei no Volicia
+169403	Wonderful Precure! The Movie! Dokidoki♡Game no Sekai de Daibouken!
+169418	Delusional Monthly Magazine
+169440	Reborn as a Vending Machine, I Now Wander the Dungeon Season 2
+169441	My Happy Marriage Season 2
+169559	Synduality Noir Part 2
+169579	The World's Finest Assassin Gets Reincarnated in Another World as an Aristocrat Season 2
+169584	The Duke of Death and His Maid Season 3
+169728	Secret Mission - Undercover Agents Never Back Down!
+169754	Detective Conan: The Million-dollar Pentagram
+169778	Kurayukaba
+169794	Kaiketsu Zorori: Lalala♪ Star Tanjou
+169826	Bakugan: Legends
+169929	Em-Shade! Shorts Season 2
+169932	Kay's Daily Doodles
+169982	Sore Ike! Anpanman: Baikinman vs. Baikinman!?
+170018	Blue Orchestra Season 2
+170041	Shinobanai! Crypto Ninja Sakuya
+170110	I Got a Cheat Skill in Another World and Became Unrivaled in The Real World, Too (Special) - The Legendary Dragon—Awakens
+170166	Link Click: Bridon Arc
+170220	Sylvanian Families: Freya no Go for Dream!
+170221	The Dangers in My Heart Special
+170426	Wagamama☆Fairy Mirumo de Pon! Golden
+170427	Wagamama☆Fairy Mirumo de Pon! Wonderful
+170428	Wagamama☆Fairy Mirumo de Pon! Charming
+170468	Yakuza Fiancé: Raise wa Tanin ga Ii
+170511	Sumikko Gurashi: Sorairo no Mainichi
+170577	Campfire Cooking in Another World with my Absurd Skill Season 2
+170629	Acca-kun no ACCA Kouza
+170660	Chickip Dancers 3rd Season
+170732	Is It Wrong To Try To Pick Up Girls in a Dungeon? V
+170891	Narenare -Cheer for you!-
+170892	Toilet-bound Hanako-kun Season 2
+170893	After-school Hanako-kun Season 2
+170913	Adam's Sweet Agony
+170953	Theatre of Darkness: Yamishibai 12
+171019	Isekai Onsen Paradise
+171026	Ya Boy Kongming! Road to Summer Sonia
+171031	A Journey Through Another World: Raising Kids While Adventuring
+171080	Himitsu no AiPri
+171109	Fureru
+171110	Ascendance of a Bookworm: Adopted Daughter of an Archduke
+171291	Trapezium
+171447	Nekketsu Jinmenken: LIFE IS MOVIE
+171608	Kuramerukagari
+171637	Rurouni Kenshin -Kyoto Disturbance-
+171760	Sore Ike! Anpanman: Kokin-chan to Aoi Namida
+171928	Sore Ike! Anpanman: Tsukiko to Shiratama - Tokimeki Dancing
+171929	Sore Ike! Anpanman: Kaiketsu Naganegiman to Doremi-hime
+172016	Oshiri Tantei: Saraba Itoshiki Oshiri yo
+172258	The 100 Girlfriends Who Really, Really, Really, Really, REALLY Love You Season 2
+172393	Uta no☆Prince-sama♪ TABOO NIGHT XXXX
+172420	Umamusume: Pretty Derby - Beginning of a New Era
+172439	Welcome to Japan, Ms. Elf!
+172852	Shinobanai! Crypto Ninja Sakuya Ni no Maki
+172964	Mahjong Soul KAN!!
+172965	Sore Ike! Anpanman: Baikinman to Ehon no Lulun
+172966	Chou Futsuu-ken Chiba Densetsu
+172973	Shimajirou to Kirakira Oukoku no Ouji-sama
+172976	Shimajirou Miracle-jima no Nanairo Carnation
+173216	Sai-Kyo-Oh! Zukan: The Ultimate Battles
+173240	The Perfect Prince Loves Me, the Side Character?!
+173249	Kumarba
+173263	Tohai - Ura Rate Mahjong Tohai Roku
+173313	Atashin'chi NEXT
+173334	Wanpaku! Touken Ranbu
+173335	KAMITSUBAKI CITY UNDER CONSTRUCTION
+173489	Yoasobi Gurashi!
+173523	A Mangaka's Weirdly Wonderful Workplace
+173639	Ensemble Stars!!: Tsuioku Selection - Checkmate
+173780	The Rising of the Shield Hero Season 4
+173935	Suu-funkan no Yell wo
+174124	Sore Ike! Anpanman: Yumeneko no Kuni no Nyanii
+174125	Gugumi-chan
+174188	Nukitashi THE ANIMATION
+174383	Oomuro-ke: dear friends
+174390	Tono to Inu
+174427	Zombie no Afureta Sekai de Ore dake ga Osowarenai
+174653	Viral Hit
+174666	Science SARU × MBS Original Short Anime Daisakusen!
+174788	LOOK BACK
+174841	Sore Ike! Anpanman: Buruburu no Takarasagashi Daibouken!
+174844	Sore Ike! Anpanman: Mija to Mahou no Lamp
+174913	Kagaku×Bouken Survival!
+175035	Pokémon Concierge: Season 1: Part 2
+175138	Nintama Rantarou: Dokutake Ninja-tai Saikyоu no Gunshi
+175152	Sore Ike! Anpanman: Roboly to Pokapoka Present
+175198	Übel Blatt
+175199	given The Movie: To the Sea
+175443	Honey Lemon Soda
+175473	Duel Masters LOST: Tsuioku no Suishou
+175533	THE iDOLM@Ster SHINY COLORS Season 2
+175573	Gintama on Theater 2D: Ikkoku Keisei-hen
+175914	Call of the Night Season 2
+176218	Dead Dead Demon's Dededededestruction Koushou
+176245	Ganbatte Ikimasshoi
+176276	Chained Soldier Season 2
+176283	Harimaware! Koinu 2nd Season
+176292	The Seven Deadly Sins: Four Knights of the Apocalypse Season 2
+176301	The Apothecary Diaries Season 2
+176311	Blue Exorcist -Beyond the Snow Saga-
+176319	Strawberry Prince the Movie
+176373	Shiranuhi
+176432	Thunderbolt Fantasy Sword Seekers -The Finale-
+176470	30-sai made Doutei da to Mahou Tsukai ni Nareru Rashii: Tokubetsu-hen
+176509	BAKI-DOU: The Invincible Samurai
+176702	Teogonia
+176874	Sore Ike! Anpanman: Tanoshiku Teasobi Mama ni Natta Kokin-chan!?
+177120	A Ninja and an Assassin Under One Roof
+177121	Baku TECH! Bakugan Gachi
+177132	Hanarokushou ga Akeru Hi ni
+177144	Ninja Hattori-kun: Nin Nin Furusato Daisakusen no Maki
+177159	Momentary Lily
+177175	Arknights: RISE FROM EMBER
+177191	The Quintessential Quintuplets Specials 2
+177225	Ponkotsu Quest: Maou to Haken no Mamono-tachi Season 2
+177226	Ponkotsu Quest: Maou to Haken no Mamono-tachi Season 3
+177227	Ponkotsu Quest: Maou to Haken no Mamono-tachi Season 4
+177228	Ponkotsu Quest: Maou to Haken no Mamono-tachi Season 5
+177271	Kakuriyo -Bed & Breakfast for Spirits- 2
+177509	Kakushite! Makina-san!
+177518	Odekake Kozame: Tokai no Otomodachi
+177603	Okaimono Panda
+177634	Ace of the Diamond act II -Second Season-
+177678	Unexpectedly Naughty Fukami
+177679	The Darwin Incident
+177686	The Last Blossom
+177697	DEAD DEAD DEMONS DEDEDEDE DESTRUCTION
+177704	MASHLE: MAGIC AND MUSCLES The Tri-Magicathlon Divine Visionary Final Exam Arc
+177778	Batman Ninja vs. Yakuza League
+177880	Mr. Osomatsu 4th season
+177922	Theatre of Darkness: Yamishibai 13
+178083	Tokyo Revengers: War of the Three Titans Arc
+178090	I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability Season 2
+178395	Kumarba Season 2
+178421	Chubby Girlfriend ＆ Pity Boyfriend
+178436	Gintama on Theater 2D: Kintama-hen
+178729	Tonbo! Season 2
+178749	Magical Sisters LuluttoLilly
+178774	Fuuto PI: The Portrait of Kamen Rider Skull
+178781	Go! Go! Loser Ranger! Season 2
+178782	Genjitsu no Yohane: SUNSHINE in the MIRROR Movie
+178825	Classic★Stars
+179054	Black Butler: Emerald Witch Arc
+179062	Fire Force Season 3 Part 2
+179292	Punirunes Puni 2
+179297	Magic Maker: How to Make Magic in Another World
+179333	The Share House's Secret Rule
+179344	Rent-a-Girlfriend Season 4
+179541	SHIROHIYO - Reincarnated as a Neglected Noble: Raising My Baby Brother With Memories From My Past Life
+179778	Zetsumetsu Kigu-shun. (2020)
+179828	A Couple of Cuckoos Season 2
+179838	Binan Koukou Chikyuu Bouei-bu ETERNAL LOVE!
+179870	Oshiri Tantei 6
+179871	Oshiri Tantei 7
+179878	COLORFUL STAGE! The Movie: A Miku Who Can't Sing
+179919	Negative Positive Angler
+179930	Undead Unluck: Winter Arc
+179954	Moriarty's Perfect Crime
+179955	From Old Country Bumpkin to Master Swordsman
+179979	Aharen-san wa Hakarenai Season 2
+179998	Kaiju No. 8: Mission Recon
+179999	Kaiju No.8: Hoshina's Day Off
+180745	Classroom of the Elite 4th Season: Second Year, First Semester
+180804	Inazuma Eleven: Soushuuhen - Densetsu no Kickoff
+180806	Inazuma Eleven: Aratanaru Eiyuutachi no Joshou
+180829	Yandere Dark Elf: She Chased Me All the Way From Another World!
+180851	Kuma no Gakkou: Patissier Jackie to Ohisama no Sweets
+180868	Cutta-kun Monogatari
+180923	Lockdown Zone: Level X
+181078	Bye Bye, Earth Season 2
+181449	VIRGIN PUNK Clockwork Girl
+181642	Tamagotchi! Tama Tomo Daishuu Go
+181776	Murder Mystery of the Dead
+181820	Kobo-chan Special: Matsuri ga Ippai!
+181821	Kobo-chan Special: Yakusoku no Magic Day
+181863	Denden no Dennou Densha
+181867	Shinobanai! Crypto Ninja Sakuya San no Maki
+181869	Sanpou Shoujo
+181886	Kinnikuman Perfect Origin Arc Season 2
+181951	Spice and Wolf: MERCHANT MEETS THE WISE WOLF Season 2
+181970	KIZUMONOGATARI -Koyomi Vamp-
+182141	Dogra Magra
+182144	Kakkun Café
+182157	Sylvanian Families: Freya no Piece of Secret
+182158	Senpai is an Otokonoko Movie: Sunshine After the Rain
+182205	That Time I Got Reincarnated as a Slime Season 4
+182255	Frieren: Beyond Journey’s End Season 2
+182300	Wistoria: Wand and Sword Season 2
+182309	Grand Blue Dreaming Season 2
+182317	The Dangers in My Heart: The Movie
+182333	Doraemon: Nobita no E Sekai Monogatari
+182531	Guilty Hole ～ Room of Guilty Pleasure
+182578	Mission: Yozakura Family Season 2
+182616	The Elusive Samurai Season 2
+182771	A Gentle Noble's Vacation Recommendation
+182877	Lockdown Zone: Level X Season 2
+182920	CARDFIGHT!! VANGUARD Divinez DELUXE Arc
+183384	Love Live! Nijigasaki Gakuen School Idol Doukoukai: Kanketsu-hen 2
+183414	Kimi to Idol Precure♪ Omatase! Kimi ni Todokeru KirakkiLive!
+183423	One Piece Log: Fish-Man Island Saga
+183472	Nui Story
+183473	Nui Story 2
+183960	Otherworldly Munchkin: Let's Speedrun the Dungeon with Only 1 HP!
+183984	The Case Book of Arne
+184182	Zenryoku Usagi Season 2
+184280	Sakuna: Of Rice and Ruin Kokorowa Rice Cultivation Diary
+184369	Detective Conan vs. Kid the Phantom Thief
+184470	Himitsu no AiPri: Ring-hen
+184492	Welcome to Demon School! Iruma-kun Season 4
+184591	There's No Freaking Way I'll Be Your Lover! Unless…
+184756	KING OF PRISM -Your Endless Call- Minna Kirameke! Prism☆Tours
+184812	Gendai Goyaku
+184989	The Dinner Table Detective
+184997	Shabake
+184998	Maarui Kanojo to Zannen na Kareshi 2nd Season
+185070	Me and the Alien MuMu
+185084	LUPIN THE IIIRD: The Movie - The Immortal Bloodline
+185088	Theatre of Darkness: Yamishibai 14
+185212	Detective Conan: One-Eyed Flashback
+185259	Gag Manga Biyori GO
+185261	Neko ni Naritai Tamagawa-kun
+185262	HELL MODE: The Hardcore Gamer Dominates in Another World with Garbage Balancing
+185505	Necronomico and the Cosmic Horror Show
+185537	Crayon Shin-chan the Movie: Super Hot! The Spicy Kasukabe Dancers
+185541	Future Folktales Season 2
+185575	My Awkward Senpai
+185584	Everyday Host
+185643	Oshiri Tantei: STAR AND MOON
+185644	Oshiri Tantei 8
+185645	Oshiri Tantei 9
+185660	DAN DA DAN Season 2
+185692	Magilumiere Magical Girls Inc. Season 2
+185694	Hyakushou Kizoku 3rd Season
+185699	Ramen Aka Neko: Sono ni
+185715	SHIBUYA♡HACHI Part 3
+185718	Sai-Kyo-Oh! Zukan: The Ultimate Tournament
+185731	Ranma1/2 (2024) Season 2
+185755	Puniru is a Kawaii Slime Season 2
+185778	U Takes Terra
+185875	Magical Girl Lyrical Nanoha EXCEEDS Gun Blaze Vengeance
+185880	Blue Exorcist -The Blue Night Saga-
+186181	Dive in Wonderland
+186198	Oshiri Tantei: Cosmic Front
+186313	Nmeneko
+186522	Araiguma Calcal-dan
+186542	Soreike! Anpanman: Chapon no Hero!
+186621	A Star Brighter Than the Sun
+186714	GIRLS BAND CRY: Seishun Kyousoukyoku
+186716	Princess Principal: Crown Handler - Chapter 4
+186736	Kagaku×Bouken Survival! 2nd Season
+186741	The Kept Man of the Princess Knight
+186742	A Certain Dark Item
+186752	minini Animation Series
+186764	SINoALICE: Ichiban Saigo no Monogatari
+186789	Chuhai Lips: Canned Flavor of Married Women
+186914	Ninja Vs. Gokudo
+187051	Sylvanian Families: The Movie - A Gift from Freya
+187052	Calico Critters: Mini Episodes
+187053	Calico Critters: Mini Episodes -Ivy-
+187054	Calico Critters: Mini Episodes -Clover-
+187166	GANSO! BanG Dream Chan
+187217	Gochuumon wa Usagi desu ka? Movie: ～We Are Family!～
+187331	Hands off: Sawaranaide Kotesashi-kun!
+187362	Tamaranai no wa Koi nano ka
+187507	Duel Masters LOST: Gekka no Shinigami
+187508	Duel Masters LOST: Boukyaku no Taiyou
+187584	Kero Kero Keroppi no Kero Kero House no Himitsu
+187589	Kero Kero Keroppi no Tomodachitte Ii na
+187590	Kero Kero Keroppi no Yowamushi-ouji no Daibouken
+187941	Reincarnated as a Dragon Hatchling
+187989	Scum of the Brave
+187998	Oideyo Mahou Shoujo-mura (Fuhou Senkyo)
+188138	Cute High Earth Defense Club Hi-CARA!
+188522	Sumikko Gurashi: Sora no Ookoku to Futari no Ko
+188525	Draw This, Then Die!
+188546	Ore to Yuu-nii!
+188653	Punirunes Puni 3
+188753	Gekkan! Nanmono Anime
+188884	Sumikko Gurashi: Koko ga Ochitsukun Desu
+188892	Medaka Kuroiwa is Impervious to My Charms Season 2
+189069	Milky☆Subway: The Galactic Limited Express
+189117	Dr. STONE SCIENCE FUTURE Cour 2
+189258	Blue Miburo Season 2
+189259	Ren Arisugawa Is Actually a Girl
+189326	Toilet-Bound Hanako-kun Season 2 Part 2
+189565	You Can't Be In a Rom-Com with Your Childhood Friends!
+189576	The Star Seekers Hoshi wo Ou Shounen-tachi
+189733	Haai! Myakumyaku desu
+189956	Kusunoki no Bannin
+190054	My Happy Marriage Special Episodes
+190569	Jaadugar: A Witch in Mongolia
+191403	Aikatsu! × PriPara THE MOVIE -Deai no Kiseki-
+191656	Even the Student Council Has Its Holes!
+191884	LUPIN THE IIIRD: Zenigata and the Two Lupins
+191967	Hell Teacher: Jigoku Sensei Nube (2025) Part 2
+191974	The All-devouring Whale: Homecoming
+191994	CARDFIGHT!! VANGUARD Divinez DELUXE Finals
+192474	Shinsei Galverse
+192809	JUJUTSU KAISEN: Hidden Inventory / Premature Death – The Movie
+192867	Does it Count if You Lose Your Innocence to an Android?
+193238	Gakkou de wa Oshiete Kurenai Taisetsu na Koto
+193413	Tsurezure PoPiPa
+193607	Marry Me, Let's Have a Baby!
+193615	Chibikko Kamu no Bouken
+193883	Chibi Godzilla Raids Again Season 3
+193968	Let’s Play
+194030	Gacha Girl Corps
+194088	Theatre of Darkness: Yamishibai 15
+194167	Love Live! Hasunosora Jogakuin School Idol Club: Bloom Garden Party
+194317	The Beginning After the End Season 2
+194447	Isekai Quartet 3
+194706	Bousei no Volicia Dai Ni Shou: Gunjou
+194829	From Old Country Bumpkin to Master Swordsman II
+194884	Kaguya-sama: Love Is War -Stairway to Adulthood-
+195153	Dusk Beyond the End of the World
+195173	SHIBUYA♡HACHI Part 4
+195240	Umamusume: Cinderella Gray 2nd Cour
+195268	The Most Heretical Last Boss Queen: From Villainess to Savior Season 2
+195322	My Hero Academia: Vigilantes Season 2
+195384	LABYRINTH
+195448	MONOGATARI Series: OFF & MONSTER Season Wazamonogatari: Karen Ogre
+195494	bâan: The Boundary of Adulthood
+195734	Ichijyoma Mankitsu Gurashi!
+195833	Flaming Dodgeball Girl Danko
+196062	Oyo Neko Bunyan
+196223	Cyborg 009: Nemesis
+196333	Hirayasumi
+196356	My Stepmother and Stepsisters Aren’t Wicked
+196840	I Want You To Show Me Your Panties With a Disgusted Face Returns
+197095	Mercedes and the Waning Moon
+197097	Paris ni Saku Étoile
+197474	Gintama the Movie 2026: Yoshiwara in Flames
+197619	Bride of the Barrier Master
+197824	Farming Life in Another World 2
+198117	GANGLION
+198188	Tatsuki Fujimoto 17-26
+198728	Inherit the Winds
+198767	Ichigo Aika: Strawberry Elegy
+198768	Ninja Hattori-kun + Perman: Chounouryoku Wars
+198769	Ninja Hattori-kun + Perman: Ninja Kaijuu Jippou VS Miracle Tamago
+198921	Sylvanian Families: Freya no Wonder Days
+198939	Reborn as a Vending Machine, I Now Wander the Dungeon Season 3
+199008	Uso Tantei Tomanto
+199029	Rent-a-Girlfriend Season 5
+199111	Grand Blue Dreaming Season 3
+199112	There's No Freaking Way I'll Be Your Lover! Unless… ~Next Shine~
+199154	GIRLS BAND CRY: Naa, Mirai.
+199221	Dr. STONE SCIENCE FUTURE Cour 3
+199446	I'll Live a Long Life to Dote on My Favorite Stepbrother!
+199486	Neko Konogoro: Tenka Toitsu-hen
+199590	Tales of Matsurika: The Girl Who Never Forgets
+199794	Anila to Cocora
+199795	Enjou Bokumetsu! Mahou Shoujo Aiko
+200637	The 100 Girlfriends Who Really, Really, Really, Really, REALLY Love You Season 3
+201514	Rich Girl Caretaker: I'm Secretly the Caregiver of the Most Popular Girl in This Rich Kid School
+202282	Disney Twisted-Wonderland: The Animation - Episode of Savanaclaw
+202386	Shou 3 Ashibe QQ Goma-chan
+202419	You don't know Gunma yet.: Reiwa version
+202421	Yappari Umi ga Suki
+202523	Marika's Love Meter Malfunction
+202564	Now That We Draw
+202985	Pardon the Intrusion, I'm Home!
+203148	Hoppe-chan: Sun Oukoku to Kuro Hoppe-dan no Himitsu
+203275	Devils' Crest
+203939	Theatre of Darkness: Yamishibai 16
+204356	My Hero Academia More
+204363	SAKAMOTO DAYS Season 2
+204579	Are You a Jirai Girl, Chihara-san?
+204624	Jiu Cang Miao Wo Season 2.5
+204650	TOUGEN ANKI: Nikko Kegon Falls Arc
+204698	GelPiyo
+204747	One Punch Man Season 3 Part 2
+205116	Aware! Meisaku-kun (2026)
+205130	Historié
+205430	I Lost My Adventurer's License, but It's Fine Because I Have an Adorable Daughter Now
+205772	Candy Caries
+206048	Onigara
+206166	Ingoku Danchi:Deviant's Apartment Complex
+206249	Recommendations from Iwamoto-Senpai
+206523	Onegai AiPri
+206798	My Sword Saint Master Is Too Cute to Live With!
+206914	NIPPON SANGOKU: The Three Nations of the Crimson Sun
+206949	Nia Liston: The Merciless Maiden
+206950	Kumarba Season 3
+207251	Welcome to Demon School! Iruma-kun: IruMafia Edition
+207328	The Eternal Fool's Words of Wisdom: A Pawsitively Fantastic Adventure
+207674	KAMUI ---He's behind you
+207809	Red River
+208766	Bless
+208824	Plannosaurus Gachi Koseibutsu-bu
+209224	REINCARNATED IN A WORLD OF ROLEPLAYING GAME DAN-KATSU A GAMER STARTS A NEW GAME OF "ADVICES TO PROGRESS THROUGH THE DUNGEONS"
+209463	From Far Away
+209499	TANK CHAIR
+209661	Magical Buffs: The Support Caster is Stronger Than He Realized!
+209669	Hana-Kimi Season 2
+209872	Ranma1/2 (2024) Season 3
+209961	SHIBOYUGI: Playing Death Games to Put Food on the Table 44: CLOUDY BEACH
+209980	I Got a Cheat Skill in Another World and Became Unrivaled in the Real World, Too 2nd Season
+209983	HELL MODE: The Hardcore Gamer Dominates in Another World with Garbage Balancing Season 2
+210157	Love Live! Hasunosora Jogakuin School Idol Club
+211070	Pen to Wappa to Jijitsukon
+211258	The Diary of a Middle-Aged Sage's Carefree Life in Another World
+211308	THE RIBBON HERO
+211711	My Hero Academia: I am a hero too
+211877	My Girlfriend's Friend
+212308	Pan no Akachan (TV)
+212799	The Seven Knights of the Marronnier Kingdom
+213052	Dengeki Daisy
+213359	Yami Shibai 17
+213360	Akane-banashi Season 2
+213457	Fool Night
+213458	Sorotani no Keibacchi
+213498	Nabe ni Dangan wo Ukenagara
+213752	MARRIAGETOXIN Season 2
+213877	MURCIÉLAGO
+214049	Wound & Bandage
+214055	Toratsugumi: Tsugumi Project
+214461	Because I, the True Saint, was Banished, that Country is Done For!
+214537	Cardfight!! Vanguard Veil Lift
+214969	Red Riding Hood: A Detective Story
+216557	KERORO☆
+216895	Welsh & Shedar
+217008	Shin Oishinbo
+217070	Though I Am an Inept Villainess Cour 2
+217433	Mera×Death: Shinigami to Boku no Ijou na Koi
+217577	Mazenchu
+219548	Spirit Circle
+219618	He Does a Body Good
+219621	Booty Royale: Never Go Down Without a Fight!
