@@ -115,6 +115,23 @@ void main() {
     ),
   );
 
+  testWidgets('An offline bookmark alone cannot establish book availability', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.start(t);
+    // A slim bookmark has a book type and a name but no restriction flags.
+    await t.pumpWidget(
+      f.host(BangumiDetailScreen(controller: f.app, id: 42, initial: _book)),
+    );
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('Add to collection'), findsOneWidget);
+    expect(find.byType(BangumiDetailScreen), findsOneWidget);
+    expect(find.byType(BookFinderButton), findsNothing);
+    expect(f.api.calls, isEmpty);
+    expect(t.takeException(), isNull);
+  });
+
   test('Book metadata keeps original titles and separates catalog IDs', () {
     final jp = ReadingTitle.fromBangumi(_book, _book.title)!;
     expect(jp.names, ['夜の駅', '夜间车站', 'Night Station']);

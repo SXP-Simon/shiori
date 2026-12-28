@@ -167,6 +167,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           if (record != null) {
             subject = record.subject;
             episodes = record.episodes;
+            metadata = true;
           }
           loading = false;
           failed = true;
@@ -462,6 +463,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     app: app,
                     subject: s,
                     detail: detail,
+                    // Slim bookmarks lack restriction flags and precise formats.
+                    book: metadata
+                        ? ReadingTitle.fromBangumi(s, title)
+                        : null,
                     cached: cached.length,
                     community: () => _openCommunity(s),
                     episodes: episodes.isEmpty
@@ -631,6 +636,7 @@ class _Actions extends StatelessWidget {
     required this.subject,
     required this.detail,
     required this.cached,
+    required this.book,
     required this.community,
     this.episodes,
   });
@@ -638,6 +644,7 @@ class _Actions extends StatelessWidget {
   final BangumiSubject subject;
   final AnimeDetail? detail;
   final int cached;
+  final ReadingTitle? book;
   final VoidCallback community;
   final VoidCallback? episodes;
 
@@ -655,9 +662,8 @@ class _Actions extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (ReadingTitle.fromBangumi(subject, bgmTitle(app, subject))
-            case final book?)
-          BookFinderButton(controller: app, title: book),
+        if (book case final title?)
+          BookFinderButton(controller: app, title: title),
         if (episodes != null)
           button(
             Icons.checklist_rounded,
