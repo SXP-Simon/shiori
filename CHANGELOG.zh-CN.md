@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.8
+
+- 书签匣「我的追番」直接打通 Bangumi（想看/在看/搁置/看过/抛弃分栏与续看卡片）和 AniList，快捷书签自动同步至 Bangumi 想看。
+- 新增 Animeko 风格 Bangumi 规范标签筛选（10 大类 114 个标签），支持跨类组合多选与完整季度排期筛选。
+- 将 Bangumi 多层堆叠胶囊收拢为底划线页签与单行统一工具栏，大幅释放移动端首屏展示面积。
+- 整合 Animeko/Kazumi T0–T6 分级与配置导出、默认桌面 Chrome UA 与单源切换、跨域名迁移提示及更广的媒体嗅探。
+- Bangumi、Kazumi 与 Animeko 改用官方 Alpha 透明图标，并将「Bangumi 连接」旁的锁图标替换为 Bangumi 图标。
+- 支持自定义 Bangumi API/图床镜像、KazumiRules 镜像回退、内嵌本集评论、±7 天与年份/季度放送表及 94% 离线英文覆盖。
+
 ## v0.0.8-pre.2
 
 - 新增 Animeko/Kazumi 统一 T0–T6 分级与一键排序，自动后置 T5/T6 降权线路。

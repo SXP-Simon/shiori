@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.8
+
+- Power Library directly from Bangumi (with Watching/Wish/On-hold/Completed/Dropped tabs) and AniList, auto-syncing quick bookmarks.
+- Add Animeko-style categorized Bangumi tag facets (10 categories, 114 tags) with multi-tag composition and quarter air-date ranges.
+- Collapse stacked Bangumi pill bars into slim underline tabs and a compact single-row mobile filter toolbar.
+- Add unified T0–T6 source tiers, Animeko v2 / Kazumi JSON export, desktop Chrome default UA, host-migration hints, and broader media extraction.
+- Replace custom shapes and the Bangumi connection padlock with official alpha-transparent Bangumi, Kazumi, and Animeko icons.
+- Support custom Bangumi API/image endpoints, KazumiRules mirror failover, inline episode comments, ±7-day/seasonal schedules, and 94% offline English coverage.
+
 ## v0.0.8-pre.2
 
 - Add unified T0–T6 source tiers, one-tap sorting, and T5/T6 channel demotion.
