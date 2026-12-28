@@ -120,6 +120,49 @@ void main() {
   );
 
   testWidgets(
+    'opens extras from contents and resumes them without changing the main count',
+    (tester) async {
+      const book = EpubBook(
+        title: 'Night ferry',
+        author: 'Lin',
+        sections: [
+          EpubSection(title: 'Setting out', paragraphs: ['Dark harbor.']),
+          EpubSection(title: 'End', paragraphs: ['Dawn.']),
+        ],
+        supplements: [
+          EpubSection(title: 'Map notes', paragraphs: ['Here be stars.']),
+          EpubSection(title: 'Credits', paragraphs: ['Thanks.']),
+        ],
+      );
+      await mount(
+        tester,
+        book: book,
+        initial: const LocalReadingPosition(section: 1),
+      );
+      expect(find.text('2 / 2'), findsOneWidget);
+      IconButton button(String tooltip) => tester.widget<IconButton>(
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tooltip),
+      );
+      expect(button('Next section').onPressed, isNull);
+      await tap(tester, find.byTooltip('Contents'));
+      expect(find.text('Extra'), findsNWidgets(2));
+      await tap(tester, find.text('Map notes'));
+      expect(find.text('Here be stars.'), findsOneWidget);
+      expect(find.text('Extra 1 / 2'), findsOneWidget);
+      expect(button('Previous section').onPressed, isNull);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(saved.last.section, 3);
+      await mount(tester, book: book, initial: saved.last);
+      expect(find.text('Extra 2 / 2'), findsOneWidget);
+      expect(find.text('Thanks.'), findsOneWidget);
+      await tap(tester, find.byTooltip('Contents'));
+      await tap(tester, find.text('End'));
+      expect(find.text('Dawn.'), findsOneWidget);
+      expect(saved.single.section, 1);
+    },
+  );
+
+  testWidgets(
     'restores a late paragraph lazily and tracks both scrolling directions',
     (tester) async {
       await mount(tester, initial: start);
@@ -260,6 +303,7 @@ void main() {
       await tap(tester, find.text('Crossing'));
       expect(find.text('2 / 3'), findsOneWidget);
       await tap(tester, find.byTooltip('阅读设置'));
+      expect(find.textContaining('纯文字'), findsOneWidget);
       await tap(tester, find.text('清除本机阅读位置'));
       expect(forgotten, 1);
       expect(tester.takeException(), isNull);

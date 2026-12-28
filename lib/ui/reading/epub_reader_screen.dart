@@ -33,16 +33,18 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   bool _savePending = false;
   bool _confirmSave = false;
 
-  List<EpubSection> get _sections => widget.book.sections;
-  EpubSection get _current => _sections[_section];
+  int get _mainCount => widget.book.sections.length;
+  int get _sectionCount => _mainCount + widget.book.supplements.length;
+  EpubSection _sectionAt(int index) => index < _mainCount
+      ? widget.book.sections[index]
+      : widget.book.supplements[index - _mainCount];
+  EpubSection get _current => _sectionAt(_section);
 
   @override
   void initState() {
     super.initState();
     final saved = widget.session.initial;
-    if (saved == null ||
-        saved.section < 0 ||
-        saved.section >= _sections.length) {
+    if (saved == null || saved.section < 0 || saved.section >= _sectionCount) {
       return;
     }
     _section = saved.section;
@@ -52,8 +54,12 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   String _name(int index) {
-    final title = _sections[index].title;
+    final title = _sectionAt(index).title;
     if (title.isNotEmpty) return title;
+    if (index >= _mainCount) {
+      final number = index - _mainCount + 1;
+      return context.tr('补充 $number', 'Extra $number');
+    }
     return context.tr('第 ${index + 1} 节', 'Section ${index + 1}');
   }
 
@@ -137,16 +143,17 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               option: NouveauSelectOption(
                 value: index,
                 label: _name(index),
+                tag: index >= _mainCount ? context.tr('补充', 'Extra') : null,
                 icon: Icons.bookmark_outline_rounded,
               ),
               selected: index == _section,
               onTap: () => Navigator.of(sheet).pop(index),
             ),
           );
-          if (_sections.length <= 8) {
+          if (_sectionCount <= 8) {
             return Column(
               mainAxisSize: MainAxisSize.min,
-              children: List.generate(_sections.length, option),
+              children: List.generate(_sectionCount, option),
             );
           }
           return SizedBox(
@@ -154,7 +161,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             child: _AnchoredList(
               start: _section,
               anchor: _section == 0 ? 0 : .35,
-              count: _sections.length,
+              count: _sectionCount,
               row: option,
             ),
           );
@@ -189,6 +196,14 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                     },
                   ),
               ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              context.tr(
+                '纯文字阅读，不显示插图和原书排版。',
+                'Text only. Illustrations and the original layout are omitted.',
+              ),
+              style: Theme.of(sheet).textTheme.bodySmall,
             ),
             const Divider(height: 32),
             Text(
@@ -231,7 +246,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final title = widget.book.title.isEmpty
         ? context.tr('本地 EPUB', 'Local EPUB')
         : widget.book.title;
-    final count = _sections.length;
+    final extra = _section >= _mainCount;
+    final number = extra ? _section - _mainCount + 1 : _section + 1;
+    final count = extra ? widget.book.supplements.length : _mainCount;
+    final progress = '$number / $count';
     return Scaffold(
       appBar: AppBar(
         title: Tooltip(
@@ -283,7 +301,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                     IconButton(
                       tooltip: context.tr('上一节', 'Previous section'),
                       icon: const Icon(Icons.chevron_left_rounded),
-                      onPressed: _section > 0 ? () => _go(_section - 1) : null,
+                      onPressed: number > 1 ? () => _go(_section - 1) : null,
                     ),
                     Expanded(
                       child: Tooltip(
@@ -301,7 +319,14 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                                 const SizedBox(width: 8),
                                 Text(context.tr('目录', 'Contents')),
                                 const SizedBox(width: 12),
-                                Text('${_section + 1} / $count'),
+                                Text(
+                                  extra
+                                      ? context.tr(
+                                          '补充 $progress',
+                                          'Extra $progress',
+                                        )
+                                      : progress,
+                                ),
                               ],
                             ),
                           ),
@@ -311,7 +336,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                     IconButton(
                       tooltip: context.tr('下一节', 'Next section'),
                       icon: const Icon(Icons.chevron_right_rounded),
-                      onPressed: _section + 1 < count
+                      onPressed: number < count
                           ? () => _go(_section + 1)
                           : null,
                     ),
