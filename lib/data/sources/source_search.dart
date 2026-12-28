@@ -670,6 +670,9 @@ List<SourceRoad> _roads(_ChapterInput input) {
           );
       episodes[e.key] = !refresh && dynamic ? freshLink : e.value;
     }
+    final roadName = name.isEmpty ? '#${i + 1}' : name;
+    final channelTier = entry.channelTierFor(roadName);
+    final roadTier = channelTier ?? entry.recommendedTier ?? entry.upstreamTier;
     result.add(
       SourceRoad(
         id: sourceDigest([hit.identity, key, if (!stable) i]),
@@ -677,12 +680,23 @@ List<SourceRoad> _roads(_ChapterInput input) {
         sourceName: entry.name,
         title: hit.title,
         detailUrl: hit.reference,
-        name: name.isEmpty ? '#${i + 1}' : name,
+        name: roadName,
         episodes: Map.unmodifiable(episodes),
         priority: priority,
+        tier: roadTier,
         rememberable: stable,
       ),
     );
+  }
+  if (entry.channelTiers.isNotEmpty && result.length > 1) {
+    final indexed = result.indexed.toList()
+      ..sort((a, b) {
+        final ta = a.$2.tier ?? defaultFallbackTier;
+        final tb = b.$2.tier ?? defaultFallbackTier;
+        final cmp = ta.compareTo(tb);
+        return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
+      });
+    return [for (final item in indexed) item.$2];
   }
   return result;
 }

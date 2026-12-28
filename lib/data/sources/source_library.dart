@@ -22,6 +22,10 @@ export 'source_spec.dart'
     show
         SourceEntry,
         SourceFormat,
+        defaultFallbackTier,
+        demotedChannelTier,
+        formatSourceTier,
+        recommendedSourceTier,
         kazumiDirectory,
         kazumiCdnDirectory,
         kazumiFastlyDirectory,
@@ -220,6 +224,20 @@ class SourceLibrary extends ChangeNotifier {
         records.removeAt(from),
       );
     }
+  });
+
+  /// Stably orders installed sources by unified T0–T6 effective tier while
+  /// keeping enabled/disabled toggles and manual bindings intact.
+  Future<void> sortByTier() => _edit((records, _) {
+    if (records.length < 2) return;
+    final indexed = records.indexed.toList()
+      ..sort((a, b) {
+        final cmp = a.$2.effectiveTier.compareTo(b.$2.effectiveTier);
+        return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
+      });
+    records
+      ..clear()
+      ..addAll(indexed.map((e) => e.$2));
   });
 
   SourceEntry _active(String id) =>

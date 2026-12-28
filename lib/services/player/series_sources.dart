@@ -66,14 +66,33 @@ class SeriesSources extends ChangeNotifier {
   Iterable<SourceRoad> roadsFor(int episode) sync* {
     if (episode <= 0) return;
     final ids = <String>{};
+    final demoted = <SourceRoad>[];
     for (final batch in batches) {
       for (final road in batch.roads) {
         if (road.sourceId == batch.sourceId &&
             road.episodes[episode]?.trim().isNotEmpty == true &&
             ids.add(subscriptionLine(road))) {
-          yield road;
+          if (road.demoted) {
+            demoted.add(road);
+          } else {
+            yield road;
+          }
         }
       }
+    }
+    if (demoted.length > 1) {
+      final indexed = demoted.indexed.toList()
+        ..sort((a, b) {
+          final ta = a.$2.tier ?? 6;
+          final tb = b.$2.tier ?? 6;
+          final cmp = ta.compareTo(tb);
+          return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
+        });
+      for (final item in indexed) {
+        yield item.$2;
+      }
+    } else {
+      yield* demoted;
     }
   }
 

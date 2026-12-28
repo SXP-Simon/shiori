@@ -6,6 +6,7 @@ import 'package:shiori/core/xpath/tiny_xpath.dart';
 import 'source_directories.dart';
 import 'source_http.dart';
 import 'source_models.dart';
+import 'source_tiers.dart';
 
 export 'source_directories.dart'
     show
@@ -13,6 +14,12 @@ export 'source_directories.dart'
         kazumiCdnDirectory,
         kazumiFastlyDirectory,
         animekoSubsDirectory;
+export 'source_tiers.dart'
+    show
+        defaultFallbackTier,
+        demotedChannelTier,
+        formatSourceTier,
+        recommendedSourceTier;
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -36,6 +43,25 @@ String cleanSourceLabel(String value) {
       .replaceAll(RegExp(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]'), '')
       .trim();
   return clean.length > 180 ? '' : clean;
+}
+
+int? _parseTier(Object? raw) {
+  if (raw == null) return null;
+  final parsed = raw is int ? raw : int.tryParse(raw.toString().trim());
+  if (parsed == null || parsed < 0 || parsed > 6) return null;
+  return parsed;
+}
+
+Map<String, int> _parseChannelTiers(Object? raw) {
+  if (raw is! Map) return const {};
+  final out = <String, int>{};
+  for (final entry in raw.entries.take(64)) {
+    final key = cleanSourceLabel(entry.key.toString());
+    final tier = _parseTier(entry.value);
+    if (key.isEmpty || key.length > 80 || tier == null) continue;
+    out[key] = tier;
+  }
+  return out;
 }
 
 enum SourceFormat { xpath, api, animeko, jsonApi }
@@ -79,6 +105,47 @@ class SourceEntry {
   bool get apiChapters => data['chapterMode'] == 'api';
   bool get isWebPage => data['useWebview'] != false;
 
+  /// Explicit upstream tier (`0..6`) declared by the rule, if any.
+  int? get upstreamTier => _parseTier(data['tier']);
+
+  /// Explicit per-channel tiers (`0..6`) declared by the rule (e.g. Animeko
+  /// `arguments.channelTiers`), where `5` and `6` denote demoted channels.
+  Map<String, int> get channelTiers {
+    final raw = data['channelTiers'];
+    if (raw is! Map) return const {};
+    return {
+      for (final e in raw.entries)
+        if (e.value is int) e.key.toString(): e.value as int,
+    };
+  }
+
+  /// Unified reference tier (`0..6`) aligning Animeko and Kazumi catalogs.
+  int? get recommendedTier => recommendedSourceTier(
+    ruleId: field(data['id']),
+    name: name,
+    host: base.host,
+    upstreamTier: upstreamTier,
+  );
+
+  /// Effective ranking tier (`0..6`) used for sorting and badges.
+  int get effectiveTier =>
+      recommendedTier ?? upstreamTier ?? defaultFallbackTier;
+
+  /// Resolves a channel's explicit tier (`0..6`) from [channelTiers], if set.
+  int? channelTierFor(String channelName) {
+    final tiers = channelTiers;
+    if (tiers.isEmpty) return null;
+    final clean = cleanSourceLabel(channelName);
+    if (clean.isEmpty) return null;
+    final exact = tiers[clean];
+    if (exact != null) return exact;
+    final lower = clean.toLowerCase();
+    for (final e in tiers.entries) {
+      if (e.key.toLowerCase() == lower) return e.value;
+    }
+    return null;
+  }
+
   SourceEntry withEnabled(bool next) => _copy(id, next);
 
   SourceEntry _copy(String id, bool enabled) => SourceEntry._(
@@ -104,6 +171,8 @@ class SourceEntry {
         'version': version,
         'arguments': {
           'name': name,
+          if (upstreamTier != null) 'tier': upstreamTier,
+          if (channelTiers.isNotEmpty) 'channelTiers': channelTiers,
           'searchConfig': {
             'searchUrl': data['searchURL'],
             'rawBaseUrl': base.toString(),
@@ -618,6 +687,8 @@ JsonMap _selector(JsonMap raw) {
   if (template.isNotEmpty && !template.contains('{value}')) throw badRule;
   final interval = int.tryParse(field(config['requestInterval'], '3000'));
   if (interval == null || interval > 600000 || interval < 0) throw badRule;
+  final tier = _parseTier(args['tier']);
+  final channelTiers = _parseChannelTiers(args['channelTiers']);
   final result = <String, dynamic>{
     'factoryId': 'web-selector',
     'id': field(raw['id'], field(args['name'])),
@@ -633,6 +704,8 @@ JsonMap _selector(JsonMap raw) {
     'channelFormatId': channel,
     'subjectKey': subjectKey,
     'channelKey': channelKey,
+    'tier': ?tier,
+    if (channelTiers.isNotEmpty) 'channelTiers': channelTiers,
     ...selectors,
   };
   return result;
@@ -846,6 +919,9 @@ JsonMap _jsonApi(JsonMap raw) {
     };
   }
 
+  final tier = _parseTier(args['tier']);
+  final channelTiers = _parseChannelTiers(args['channelTiers']);
+
   // Deterministic sanitized rule payload for storage round-tripping.
   final sanitizedRaw = <String, dynamic>{
     'factoryId': 'json-api',
@@ -853,6 +929,8 @@ JsonMap _jsonApi(JsonMap raw) {
     'version': field(raw['version'], '1'),
     'arguments': <String, dynamic>{
       'name': field(args['name']),
+      'tier': ?tier,
+      if (channelTiers.isNotEmpty) 'channelTiers': channelTiers,
       'searchConfig': <String, dynamic>{
         'baseUrl': baseUrl,
         if (sanitizedHeaders.isNotEmpty) 'headers': sanitizedHeaders,
@@ -891,6 +969,8 @@ JsonMap _jsonApi(JsonMap raw) {
     'origin': baseHeaders['origin'] ?? '',
     'referer': playOut['referer'],
     'interval': interval,
+    'tier': ?tier,
+    if (channelTiers.isNotEmpty) 'channelTiers': channelTiers,
     'search': searchOut,
     'subject': subjectOut,
     'play': playOut,

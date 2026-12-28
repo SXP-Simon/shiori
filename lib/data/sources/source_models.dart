@@ -116,6 +116,7 @@ class SourceRoad {
     required this.name,
     required this.episodes,
     required this.priority,
+    this.tier,
     this.rememberable = true,
   });
 
@@ -127,6 +128,12 @@ class SourceRoad {
   final String detailUrl;
   final String name;
   final int priority;
+
+  /// Effective channel/source tier (`0..6`), where `5` and `6` indicate
+  /// demoted channels (e.g. ad-injected or unstable mirrors).
+  final int? tier;
+
+  bool get demoted => (tier ?? 0) >= 5;
 
   /// Indistinguishable channels may be tried, but never carried between episodes.
   final bool rememberable;
