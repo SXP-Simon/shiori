@@ -1,0 +1,443 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/data/reading/epub_book.dart';
+import 'package:shiori/data/reading/local_reading_session.dart';
+import 'package:shiori/l10n/app_language.dart';
+
+/// A text-only reader for the currently selected local book. No account or
+/// tracker identifiers are needed to remember a place in this edition.
+class EpubReaderScreen extends StatefulWidget {
+  const EpubReaderScreen({
+    super.key,
+    required this.book,
+    required this.session,
+  });
+
+  final EpubBook book;
+  final LocalReadingSession session;
+
+  @override
+  State<EpubReaderScreen> createState() => _EpubReaderScreenState();
+}
+
+class _EpubReaderScreenState extends State<EpubReaderScreen> {
+  int _section = 0;
+  int _offset = 0;
+  int _revision = 0;
+  int _fontSize = 18;
+  bool _remember = true;
+  bool _writeFailed = false;
+  Future<void> _writes = Future.value();
+
+  List<EpubSection> get _sections => widget.book.sections;
+  EpubSection get _current => _sections[_section];
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = widget.session.initial;
+    if (saved == null ||
+        saved.section < 0 ||
+        saved.section >= _sections.length) {
+      return;
+    }
+    _section = saved.section;
+    if (saved.offset >= 0 && saved.offset < _current.paragraphs.length) {
+      _offset = saved.offset;
+    }
+  }
+
+  String _name(int index) {
+    final title = _sections[index].title;
+    if (title.isNotEmpty) return title;
+    return context.tr('第 ${index + 1} 节', 'Section ${index + 1}');
+  }
+
+  void _go(int section) {
+    setState(() {
+      _section = section;
+      _offset = 0;
+      _revision++;
+    });
+    _save();
+  }
+
+  void _stopped(int index) {
+    if (_offset == index) return;
+    _offset = index;
+    _save();
+  }
+
+  void _save({bool clear = false, bool feedback = false}) {
+    if (!_remember && !clear) return;
+    final position = LocalReadingPosition(section: _section, offset: _offset);
+    final session = widget.session;
+    // An in-flight save must finish before a later "forget", including when
+    // the reader closes while the preference write is still pending.
+    _writes = _writes.then((_) async {
+      var ok = false;
+      try {
+        ok = await (clear ? session.forget() : session.save(position));
+      } catch (_) {
+        // An unavailable preference store should not interrupt reading.
+      }
+      if (!mounted) return;
+      if (clear && !ok) _remember = true;
+      final show = feedback || (!ok && !_writeFailed);
+      _writeFailed = !ok;
+      if (!show) return;
+      final message = !ok
+          ? context.tr(
+              '无法更新本机阅读位置',
+              'Could not update the local reading position.',
+            )
+          : clear
+          ? context.tr(
+              '已清除位置，本次阅读不再自动保存。',
+              'Position cleared. Saving paused for this session.',
+            )
+          : context.tr('已记住本机阅读位置', 'Position saved on this device.');
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    });
+  }
+
+  Future<void> _contents() async {
+    final section = await showNouveauGlassBottomSheet<int>(
+      context: context,
+      title: context.tr('目录', 'Contents'),
+      titleIcon: Icons.format_list_bulleted_rounded,
+      child: Builder(
+        builder: (sheet) {
+          Widget option(int index) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: NouveauSelectOptionTile<int>(
+              option: NouveauSelectOption(
+                value: index,
+                label: _name(index),
+                icon: Icons.bookmark_outline_rounded,
+              ),
+              selected: index == _section,
+              onTap: () => Navigator.of(sheet).pop(index),
+            ),
+          );
+          if (_sections.length <= 8) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(_sections.length, option),
+            );
+          }
+          return SizedBox(
+            height: MediaQuery.sizeOf(sheet).height * .6,
+            child: _AnchoredList(
+              start: _section,
+              anchor: _section == 0 ? 0 : .35,
+              count: _sections.length,
+              row: option,
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted && section != null) _go(section);
+  }
+
+  void _settings() {
+    showNouveauGlassBottomSheet<void>(
+      context: context,
+      title: context.tr('阅读设置', 'Reading settings'),
+      titleIcon: Icons.text_fields_rounded,
+      child: Builder(
+        builder: (sheet) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.tr('正文字号', 'Text size')),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final size in [16, 18, 20, 22, 26])
+                  ChoiceChip(
+                    selected: _fontSize == size,
+                    label: Text('$size'),
+                    onSelected: (_) {
+                      Navigator.of(sheet).pop();
+                      setState(() => _fontSize = size);
+                    },
+                  ),
+              ],
+            ),
+            const Divider(height: 32),
+            Text(
+              _remember
+                  ? context.tr(
+                      '再次选择同一文件时，从上次读到的段落继续。清除后，本次阅读不再自动保存。',
+                      'Reopen this file to resume. Clearing the position pauses saving for this session.',
+                    )
+                  : context.tr(
+                      '自动保存已暂停。',
+                      'Saving is paused for this session.',
+                    ),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              icon: Icon(
+                _remember
+                    ? Icons.bookmark_remove_outlined
+                    : Icons.bookmark_add_outlined,
+              ),
+              label: Text(
+                _remember
+                    ? context.tr('清除本机阅读位置', 'Clear saved position')
+                    : context.tr('记住本机阅读位置', 'Remember my position'),
+              ),
+              onPressed: () {
+                Navigator.of(sheet).pop();
+                _remember = !_remember;
+                _save(clear: !_remember, feedback: true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.book.title.isEmpty
+        ? context.tr('本地 EPUB', 'Local EPUB')
+        : widget.book.title;
+    final count = _sections.length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Tooltip(
+          message: title,
+          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        actions: [
+          IconButton(
+            tooltip: context.tr('阅读设置', 'Reading settings'),
+            icon: const Icon(Icons.text_fields_rounded),
+            onPressed: _settings,
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: LayoutBuilder(
+              builder: (context, bounds) => _AnchoredList(
+                key: ValueKey((_revision, _fontSize, bounds.maxWidth)),
+                start: _offset,
+                count: _current.paragraphs.length,
+                row: _paragraph,
+                onStopped: _stopped,
+              ),
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Divider(height: 1),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 5,
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: context.tr('上一节', 'Previous section'),
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      onPressed: _section > 0 ? () => _go(_section - 1) : null,
+                    ),
+                    Expanded(
+                      child: Tooltip(
+                        message: context.tr('目录', 'Contents'),
+                        child: TextButton(
+                          onPressed: _contents,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.format_list_bulleted_rounded,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(context.tr('目录', 'Contents')),
+                                const SizedBox(width: 12),
+                                Text('${_section + 1} / $count'),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('下一节', 'Next section'),
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      onPressed: _section + 1 < count
+                          ? () => _go(_section + 1)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _paragraph(int index) {
+    final theme = Theme.of(context).textTheme;
+    final text = _current.paragraphs[index];
+    final heading = _name(_section);
+    final author = widget.book.author;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        22,
+        index == 0 ? 20 : 0,
+        22,
+        index == _current.paragraphs.length - 1 ? 36 : 16,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (index == 0) ...[
+            Text(
+              author.isEmpty ? 'EPUB' : 'EPUB · $author',
+              style: theme.labelMedium?.copyWith(
+                color: context.nouveau.accentInk,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Semantics(
+              header: true,
+              child: Text(heading, style: theme.titleLarge),
+            ),
+            SizedBox(height: text == heading ? 8 : 24),
+          ],
+          if (index != 0 || text != heading)
+            Text(
+              text,
+              style: theme.bodyLarge?.copyWith(
+                fontSize: _fontSize.toDouble(),
+                height: 1.75,
+                letterSpacing: .1,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Give the saved paragraph a zero scroll offset. The preceding sliver grows
+/// upwards, so restoring a late chapter never builds or measures its prefix.
+class _AnchoredList extends StatefulWidget {
+  const _AnchoredList({
+    super.key,
+    required this.start,
+    required this.count,
+    required this.row,
+    this.onStopped,
+    this.anchor = 0,
+  });
+
+  final int start;
+  final int count;
+  final Widget Function(int) row;
+  final ValueChanged<int>? onStopped;
+  final double anchor;
+
+  @override
+  State<_AnchoredList> createState() => _AnchoredListState();
+}
+
+class _AnchoredListState extends State<_AnchoredList> {
+  final _viewport = GlobalKey();
+  final _before = GlobalKey();
+  final _after = GlobalKey();
+  final _scroll = ScrollController(keepScrollOffset: false);
+  late final _start = widget.start;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _measure() {
+    if (!mounted) return;
+    final viewport = _viewport.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+    var first = _start;
+    var best = viewport.size.height;
+    for (final key in [_before, _after]) {
+      final list = key.currentContext?.findRenderObject();
+      if (list is! RenderSliverList || list.geometry?.visible != true) continue;
+      for (
+        var child = list.firstChild;
+        child != null;
+        child = list.childAfter(child)
+      ) {
+        final top = child.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        if (top < best && top + child.size.height > 16) {
+          best = top;
+          final index = list.indexOf(child);
+          first = key == _before ? _start - index - 1 : _start + index;
+        }
+      }
+    }
+    widget.onStopped?.call(first);
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.expand(
+    key: _viewport,
+    child: NotificationListener<ScrollEndNotification>(
+      onNotification: (event) {
+        if (widget.onStopped != null && event.depth == 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+        }
+        return false;
+      },
+      child: CustomScrollView(
+        controller: _scroll,
+        center: _after,
+        anchor: widget.anchor,
+        slivers: [
+          if (_start > 0)
+            SliverList.builder(
+              key: _before,
+              itemCount: _start,
+              itemBuilder: (_, index) => widget.row(_start - index - 1),
+            ),
+          SliverList.builder(
+            key: _after,
+            itemCount: widget.count - _start,
+            itemBuilder: (_, index) => widget.row(_start + index),
+          ),
+        ],
+      ),
+    ),
+  );
+}
