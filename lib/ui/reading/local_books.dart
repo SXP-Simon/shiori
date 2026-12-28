@@ -4,6 +4,7 @@ import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_book_picker.dart';
 import 'package:shiori/data/reading/local_reading_store.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -29,14 +30,14 @@ class _LocalBooksState extends State<_LocalBooks> {
 
   bool get _onTop => ModalRoute.of(context)?.isCurrent == true;
 
-  Future<void> _open() async {
+  Future<void> _open(LocalBookFormat format) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _notice = null;
     });
     try {
-      final reader = await _load();
+      final reader = await _load(format);
       if (!mounted || !_onTop || reader == null) return;
       await Navigator.of(
         context,
@@ -46,8 +47,8 @@ class _LocalBooksState extends State<_LocalBooks> {
       _failed = true;
       _notice = switch (error) {
         LocalBookPickFailure.tooLarge => context.tr(
-          '文件超过 16 MiB，请选择较小的 EPUB。',
-          'This file exceeds 16 MiB. Choose a smaller EPUB.',
+          '文件超过 ${format.maxBytes >> 20} MiB，请选择较小的版本。',
+          'This file exceeds ${format.maxBytes >> 20} MiB. Choose a smaller edition.',
         ),
         EpubFailure.tooLarge => context.tr(
           '书内文档过大或过于复杂，请选择较小的版本。',
@@ -76,10 +77,13 @@ class _LocalBooksState extends State<_LocalBooks> {
   }
 
   // Keep the original file out of the route builder and the EPUB page.
-  Future<Widget?> _load() async {
-    const format = LocalBookFormat.epub;
+  Future<Widget?> _load(LocalBookFormat format) async {
     final bytes = await LocalBookPicker.pick(format);
     if (!mounted || !_onTop || bytes == null) return null;
+    if (format == LocalBookFormat.cbz) {
+      final session = await LocalReadingStore.instance.open(format, bytes);
+      return CbzReaderScreen(bytes: bytes, session: session);
+    }
     final book = await compute(parseEpub, bytes);
     if (!mounted || !_onTop) return null;
     final session = await LocalReadingStore.instance.open(format, bytes);
@@ -154,7 +158,19 @@ class _LocalBooksState extends State<_LocalBooks> {
                 'Text only · Up to 16 MiB',
               ),
               trailing: const Icon(Icons.folder_open_rounded, size: 20),
-              onTap: _busy ? null : _open,
+              onTap: _busy ? null : () => _open(LocalBookFormat.epub),
+            ),
+            PrismListRow(
+              leading: const PrismGlyphBadge(
+                icon: Icons.collections_bookmark_outlined,
+              ),
+              title: context.tr('打开 CBZ', 'Open CBZ'),
+              subtitle: context.tr(
+                '漫画单话或短卷 · 最大 32 MiB',
+                'Comic chapter · Up to 32 MiB',
+              ),
+              trailing: const Icon(Icons.folder_open_rounded, size: 20),
+              onTap: _busy ? null : () => _open(LocalBookFormat.cbz),
             ),
           ],
         ),

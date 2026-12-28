@@ -1,0 +1,522 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/data/reading/cbz_book.dart';
+import 'package:shiori/data/reading/local_reading_session.dart';
+import 'package:shiori/l10n/app_language.dart';
+
+class CbzReaderScreen extends StatelessWidget {
+  const CbzReaderScreen({
+    super.key,
+    required this.bytes,
+    required this.session,
+    this.createBook = CbzBook.new,
+  });
+
+  final Uint8List bytes;
+  final LocalReadingSession session;
+  final CbzBook Function() createBook;
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    key: ObjectKey(bytes),
+    value: nouveauSystemBars(Brightness.dark),
+    child: Theme(
+      data: buildNouveauTheme(context.nouveauKind, Brightness.dark),
+      child: ScaffoldMessenger(
+        child: _Reader(key: ObjectKey(session), source: this),
+      ),
+    ),
+  );
+}
+
+class _Reader extends StatefulWidget {
+  const _Reader({super.key, required this.source});
+
+  final CbzReaderScreen source;
+
+  @override
+  State<_Reader> createState() => _ReaderState();
+}
+
+enum _Option { leftToRight, rightToLeft, recording }
+
+class _ReaderState extends State<_Reader> {
+  late final _book = widget.source.createBook();
+  final _transform = TransformationController();
+  final _viewport = GlobalKey();
+  int _count = 0, _index = 0;
+  int? _preview;
+  ui.Image? _image;
+  CbzFailure? _error;
+  bool _reading = false, _controls = true, _rtl = false;
+  bool _paused = false, _saveFailed = false;
+  Future<void> _writes = Future.value();
+  int _revision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  @override
+  void dispose() {
+    _book.close();
+    _image?.dispose();
+    _transform.dispose();
+    super.dispose();
+  }
+
+  bool get _active => mounted && (ModalRoute.of(context)?.isActive ?? true);
+
+  Future<void> _open() async {
+    try {
+      final count = await _book.open(widget.source.bytes);
+      if (!_active) return;
+      final saved = widget.source.session.initial?.section ?? 0;
+      setState(() {
+        _count = count;
+        _index = saved >= 0 && saved < count ? saved : 0;
+      });
+      await _read();
+    } on CbzFailure catch (error) {
+      if (_active) setState(() => _error = error);
+    }
+  }
+
+  // Coalesce quick turns. Never queue up a separate decode per gesture.
+  Future<void> _read() async {
+    if (_reading) return;
+    _reading = true;
+    try {
+      while (_active) {
+        final requested = _index;
+        ui.Image? image;
+        CbzFailure? failure;
+        try {
+          image = await _book.page(requested);
+        } on CbzFailure catch (error) {
+          failure = error;
+        }
+        if (!_active || requested != _index) {
+          image?.dispose();
+          continue;
+        }
+        setState(() {
+          _image = image;
+          _error = failure;
+          if (failure != null) _controls = true;
+        });
+        if (image != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_active && !_paused && identical(_image, image)) {
+              _remember(requested);
+            }
+          });
+        }
+        return;
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  // The last displayed page wins. A clear must follow any write already in
+  // flight, even if the reader closes before that write finishes.
+  void _remember(int? page) {
+    final session = widget.source.session;
+    final revision = ++_revision;
+    _writes = _writes.then((_) async {
+      if (revision != _revision) return;
+      bool ok;
+      try {
+        ok = page == null
+            ? await session.forget()
+            : await session.save(LocalReadingPosition(section: page));
+      } catch (_) {
+        ok = false;
+      }
+      if (_active && revision == _revision) _notify(page, ok);
+    });
+  }
+
+  void _notify(int? page, bool ok) {
+    final message = switch (page) {
+      null when ok => context.tr(
+        '已清除位置，本次阅读不再记录。',
+        'Position cleared. Saving paused for this session.',
+      ),
+      null => context.tr(
+        '未能清除位置，本次阅读已暂停记录。',
+        'Could not clear the position. Saving is paused.',
+      ),
+      _ when !ok && !_saveFailed => context.tr(
+        '未能保存本机阅读位置。',
+        'Could not save the position on this device.',
+      ),
+      _ => null,
+    };
+    _saveFailed = page != null && !ok;
+    if (message == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _jump(int index) {
+    if (index < 0 || index >= _count || index == _index) return;
+    _image?.dispose();
+    _transform.value = Matrix4.identity();
+    setState(() {
+      _image = null;
+      _error = null;
+      _preview = null;
+      _index = index;
+    });
+    _read();
+  }
+
+  void _move(int direction) => _jump(_index + (_rtl ? -direction : direction));
+
+  void _zoom(Offset anchor) {
+    if (_image == null) return;
+    _transform.value = _transform.value.getMaxScaleOnAxis() > 1.01
+        ? Matrix4.identity()
+        : (Matrix4.identity()
+            ..translateByDouble(-anchor.dx, -anchor.dy, 0, 1)
+            ..scaleByDouble(2, 2, 1, 1));
+  }
+
+  Future<void> _settings() async {
+    Widget option(
+      _Option value,
+      String label,
+      IconData icon, {
+      bool selected = false,
+    }) => NouveauSelectOptionTile<_Option>(
+      option: NouveauSelectOption(value: value, label: label, icon: icon),
+      selected: selected,
+      onTap: () => Navigator.of(context).pop(value),
+    );
+    final choice = await showNouveauGlassBottomSheet<_Option>(
+      context: context,
+      title: context.tr('阅读设置', 'Reader settings'),
+      titleIcon: Icons.menu_book_rounded,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          option(
+            _Option.leftToRight,
+            context.tr('从左向右翻页', 'Left to right'),
+            Icons.arrow_forward_rounded,
+            selected: !_rtl,
+          ),
+          option(
+            _Option.rightToLeft,
+            context.tr('从右向左翻页', 'Right to left'),
+            Icons.arrow_back_rounded,
+            selected: _rtl,
+          ),
+          const SizedBox(height: 4),
+          NouveauNoticeBanner(
+            message: _paused
+                ? context.tr(
+                    '本次阅读已暂停记录位置。',
+                    'Saving is paused for this session.',
+                  )
+                : context.tr(
+                    '阅读位置只保存在本机。下次选择同一文件即可继续。',
+                    'Positions stay on this device. Choose the same file to continue reading.',
+                  ),
+          ),
+          option(
+            _Option.recording,
+            _paused
+                ? context.tr('继续记录位置', 'Resume saving')
+                : context.tr('清除位置并暂停记录', 'Clear position and pause saving'),
+            _paused
+                ? Icons.bookmark_add_outlined
+                : Icons.bookmark_remove_outlined,
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == _Option.recording) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      setState(() => _paused = !_paused);
+      if (_paused || _image != null) _remember(_paused ? null : _index);
+    } else {
+      setState(() => _rtl = choice == _Option.rightToLeft);
+    }
+  }
+
+  String _pageLabel(int index) => context.tr(
+    '第 ${index + 1} 页，共 $_count 页',
+    'Page ${index + 1} of $_count',
+  );
+
+  Widget _navigation() {
+    Widget arrow(int direction) {
+      final step = _rtl ? -direction : direction;
+      final next = _index + step;
+      return IconButton(
+        tooltip: step < 0
+            ? context.tr('上一页', 'Previous page')
+            : context.tr('下一页', 'Next page'),
+        onPressed: next < 0 || next >= _count ? null : () => _jump(next),
+        icon: Icon(
+          direction < 0
+              ? Icons.chevron_left_rounded
+              : Icons.chevron_right_rounded,
+        ),
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          // Slider otherwise expands to the full height the Scaffold offers
+          // its bottomNavigationBar, leaving the page with no viewport.
+          constraints: const BoxConstraints(
+            maxWidth: 760,
+            maxHeight: kToolbarHeight,
+          ),
+          child: Row(
+            children: [
+              arrow(-1),
+              Expanded(
+                child: Directionality(
+                  textDirection: _rtl ? TextDirection.rtl : TextDirection.ltr,
+                  child: Slider(
+                    value: (_preview ?? _index).toDouble(),
+                    max: (_count - 1).toDouble(),
+                    divisions: _count - 1,
+                    semanticFormatterCallback: (value) =>
+                        _pageLabel(value.round()),
+                    onChanged: (value) =>
+                        setState(() => _preview = value.round()),
+                    onChangeEnd: (value) {
+                      setState(() => _preview = null);
+                      _jump(value.round());
+                    },
+                  ),
+                ),
+              ),
+              arrow(1),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _message(CbzFailure issue) => switch (issue) {
+    CbzFailure.encrypted => context.tr(
+      '暂不支持加密的漫画包。',
+      'Encrypted archives are not supported.',
+    ),
+    CbzFailure.unsupported => context.tr(
+      '请选择使用存储或 Deflate 压缩的 CBZ。',
+      'Choose a CBZ with stored or Deflate entries.',
+    ),
+    CbzFailure.noPages => context.tr(
+      '没有找到 JPEG、PNG 或 WebP 漫画页。',
+      'No JPEG, PNG or WebP pages found.',
+    ),
+    CbzFailure.tooLarge when _count == 0 => context.tr(
+      '漫画包或展开的内容过大，请选择较短的单话或分卷。',
+      'Archive or expanded contents too large. Try a shorter chapter.',
+    ),
+    CbzFailure.tooLarge => context.tr(
+      '这一页的图片过大。',
+      'This page is too large to display.',
+    ),
+    CbzFailure.damagedPage => context.tr(
+      '这一页损坏或图片格式不支持。',
+      'This page is damaged or uses an unsupported image format.',
+    ),
+    _ => context.tr(
+      '无法打开漫画包，请检查文件。',
+      'Could not open this comic. Check the file.',
+    ),
+  };
+
+  Widget _body() {
+    final error = _error;
+    if (error != null) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: NouveauNoticeBanner(
+              icon: Icons.broken_image_outlined,
+              message: _message(error),
+            ),
+          ),
+        ),
+      );
+    }
+    final image = _image;
+    if (image == null) return const Center(child: CircularProgressIndicator());
+    return _PageView(
+      key: ValueKey(_index),
+      image: image,
+      transform: _transform,
+      label: _pageLabel(_index),
+      controls: _controls,
+      toggle: () => setState(() => _controls = !_controls),
+      move: _move,
+      zoom: _zoom,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _preview ?? _index;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _move(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _move(1),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+            _jump(_index - 1),
+        const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+            _jump(_index + 1),
+        const SingleActivator(LogicalKeyboardKey.home): () => _jump(0),
+        const SingleActivator(LogicalKeyboardKey.end): () => _jump(_count - 1),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: _controls
+              ? AppBar(
+                  centerTitle: true,
+                  title: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _count == 0
+                        ? Text(context.tr('本地漫画', 'Local comic'))
+                        : Semantics(
+                            liveRegion: true,
+                            label: _pageLabel(current),
+                            excludeSemantics: true,
+                            child: Text('${current + 1} / $_count'),
+                          ),
+                  ),
+                  actions: [
+                    if (_image != null)
+                      ValueListenableBuilder(
+                        valueListenable: _transform,
+                        builder: (context, transform, _) {
+                          final zoomed = transform.getMaxScaleOnAxis() > 1.01;
+                          return IconButton(
+                            tooltip: zoomed
+                                ? context.tr('还原缩放', 'Reset zoom')
+                                : context.tr('放大页面', 'Zoom in'),
+                            onPressed: () {
+                              final size = _viewport.currentContext?.size;
+                              if (size != null) _zoom(size.center(Offset.zero));
+                            },
+                            icon: Icon(
+                              zoomed
+                                  ? Icons.zoom_out_rounded
+                                  : Icons.zoom_in_rounded,
+                            ),
+                          );
+                        },
+                      ),
+                    if (_count > 0)
+                      IconButton(
+                        tooltip: context.tr('阅读设置', 'Reader settings'),
+                        onPressed: _settings,
+                        icon: const Icon(Icons.tune_rounded),
+                      ),
+                  ],
+                )
+              : null,
+          body: SafeArea(
+            child: SizedBox.expand(key: _viewport, child: _body()),
+          ),
+          bottomNavigationBar: _controls && _count > 1 ? _navigation() : null,
+        ),
+      ),
+    );
+  }
+}
+
+class _PageView extends StatefulWidget {
+  const _PageView({
+    super.key,
+    required this.image,
+    required this.transform,
+    required this.label,
+    required this.controls,
+    required this.toggle,
+    required this.move,
+    required this.zoom,
+  });
+
+  final ui.Image image;
+  final TransformationController transform;
+  final String label;
+  final bool controls;
+  final VoidCallback toggle;
+  final ValueChanged<int> move;
+  final ValueChanged<Offset> zoom;
+
+  @override
+  State<_PageView> createState() => _PageViewState();
+}
+
+class _PageViewState extends State<_PageView> {
+  Offset? _drag;
+  Offset _anchor = Offset.zero;
+  bool get _zoomed => widget.transform.value.getMaxScaleOnAxis() > 1.01;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    image: true,
+    label: widget.label,
+    hint: widget.controls
+        ? context.tr('点按隐藏工具栏', 'Tap to hide controls')
+        : context.tr('点按显示工具栏', 'Tap to show controls'),
+    onTap: widget.toggle,
+    child: GestureDetector(
+      excludeFromSemantics: true,
+      onTap: widget.toggle,
+      onDoubleTapDown: (details) => _anchor = details.localPosition,
+      onDoubleTap: () => widget.zoom(_anchor),
+      child: InteractiveViewer(
+        transformationController: widget.transform,
+        maxScale: 6,
+        onInteractionStart: (details) {
+          _drag = details.pointerCount == 1 && !_zoomed ? Offset.zero : null;
+        },
+        onInteractionUpdate: (details) {
+          if (details.pointerCount != 1 || _zoomed) _drag = null;
+          if (_drag != null) _drag = _drag! + details.focalPointDelta;
+        },
+        onInteractionEnd: (_) {
+          final drag = _drag;
+          _drag = null;
+          if (drag == null ||
+              _zoomed ||
+              drag.dx.abs() < 44 ||
+              drag.dx.abs() < 1.5 * drag.dy.abs()) {
+            return;
+          }
+          widget.move(drag.dx < 0 ? 1 : -1);
+        },
+        child: RawImage(image: widget.image, fit: BoxFit.contain),
+      ),
+    ),
+  );
+}

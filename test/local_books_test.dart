@@ -10,13 +10,17 @@ import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/reading/book_finder.dart';
+import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+
+import 'support/comic_page.dart';
 
 class _Picker extends FileSelectorPlatform {
   XFile? file;
   Completer<XFile?>? pending;
   int calls = 0;
+  List<String> extensions = ['epub'];
   @override
   Future<XFile?> openFile({
     List<XTypeGroup>? acceptedTypeGroups,
@@ -24,7 +28,7 @@ class _Picker extends FileSelectorPlatform {
     String? confirmButtonText,
   }) async {
     calls++;
-    expect(acceptedTypeGroups!.single.extensions, ['epub']);
+    expect(acceptedTypeGroups!.single.extensions, extensions);
     return pending == null ? file : await pending!.future;
   }
 }
@@ -118,17 +122,24 @@ Future<void> _openEpub(WidgetTester t) async {
   await t.pumpAndSettle();
   await t.tap(target);
   await t.pump();
-  // The real parser and digest run on background isolates, outside the
-  // widget test clock. Keep pumping until the picker has settled.
+  await _waitFor(
+    t,
+    () =>
+        find.byType(LinearProgressIndicator).evaluate().isEmpty ||
+        find.byType(EpubReaderScreen).evaluate().isNotEmpty,
+  );
+}
+
+// The real parser, decoder and digest run outside the widget test clock.
+Future<void> _waitFor(WidgetTester t, bool Function() ready) async {
   final clock = Stopwatch()..start();
-  while (find.byType(LinearProgressIndicator).evaluate().isNotEmpty &&
-      find.byType(EpubReaderScreen).evaluate().isEmpty &&
-      clock.elapsed < const Duration(seconds: 8)) {
+  while (!ready() && clock.elapsed < const Duration(seconds: 8)) {
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await t.pump(const Duration(milliseconds: 16));
   }
+  expect(ready(), isTrue, reason: 'Background book processing did not finish');
   await t.pumpAndSettle(
     const Duration(milliseconds: 80),
     EnginePhase.sendSemanticsUpdate,
@@ -220,4 +231,56 @@ void main() {
     expect(find.byType(EpubReaderScreen), findsNothing);
     expect(t.takeException(), isNull);
   }, variant: desktop);
+
+  testWidgets(
+    'CBZ pages resume only after display and stay separate from EPUB positions',
+    (t) async {
+      // Widths identify the decoded pages even if the counter is correct.
+      final zip = Archive()
+        ..add(ArchiveFile.bytes('10.png', comicPageBytes(10, 8)))
+        ..add(ArchiveFile.bytes('2.png', comicPageBytes(2, 8)));
+      picker
+        ..extensions = ['cbz', 'zip']
+        ..file = XFile.fromData(ZipEncoder().encodeBytes(zip));
+      await _start(t, scale: 1.3);
+
+      Future<void> page(String action, int number) async {
+        final target = action == 'open'
+            ? find.text('Open CBZ')
+            : find.byTooltip('Next page');
+        await t.ensureVisible(target);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pump();
+        await _waitFor(
+          t,
+          () =>
+              find.byType(CbzReaderScreen).evaluate().isNotEmpty &&
+              find.text('$number / 2').evaluate().isNotEmpty &&
+              find.byTooltip('Zoom in').evaluate().isNotEmpty,
+        );
+        expect(find.bySemanticsLabel('Page $number of 2'), findsWidgets);
+        final image = find.descendant(
+          of: find.byType(CbzReaderScreen),
+          matching: find.byType(RawImage),
+        );
+        expect(t.widget<RawImage>(image).image!.width, number == 1 ? 2 : 10);
+      }
+
+      await page('open', 1);
+      await page('next', 2);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await page('open', 2);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      picker
+        ..extensions = ['epub']
+        ..file = XFile.fromData(_book());
+      await _openEpub(t);
+      expect(find.text('Waiting on the platform.'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+    variant: desktop,
+  );
 }
