@@ -103,11 +103,12 @@ class ShioriShare {
     }
   }
 
-  static Future<void> openWithFeedback(BuildContext context, String url) async {
+  static Future<bool> openWithFeedback(BuildContext context, String url) async {
     final opened = await openExternalUrl(url);
     if (!opened && context.mounted) {
       _toast(context, context.tr('无法打开这个链接', 'Could not open this link'));
     }
+    return opened;
   }
 
   /// Shows the native share actions inside a [NouveauGlassBottomSheet].

@@ -4,9 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/reading/lnovel_catalog.dart';
 import 'package:shiori/data/reading/lnovel_client.dart';
+import 'package:shiori/data/reading/lnovel_history.dart';
 import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -118,13 +120,19 @@ ReadingTitle _novel({
 void main() {
   late _Directory directory;
   late List<String> opened;
+  late LNovelHistory history;
 
   Future<void> mount(
     WidgetTester tester, {
     bool compact = false,
     ReadingTitle title = _title,
     TitleIndex? index,
+    Future<bool> Function()? handoff,
+    LNovelHistory? storage,
+    double? scale,
   }) async {
+    SharedPreferences.setMockInitialValues({});
+    history = storage ?? LNovelHistory();
     directory = _Directory();
     opened = [];
     await tester.binding.setSurfaceSize(
@@ -141,16 +149,20 @@ void main() {
         localizationsDelegates: AppLanguage.localizationsDelegates,
         supportedLocales: AppLanguage.supportedLocales,
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(compact ? 1.8 : 1)),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale ?? (compact ? 1.8 : 1)),
+          ),
           child: child!,
         ),
         home: NovelSourceScreen(
           title: title,
           titleIndex: index,
           client: directory,
-          open: (context, url) async => opened.add(url),
+          history: history,
+          open: (context, url) async {
+            opened.add(url);
+            return handoff?.call() ?? true;
+          },
         ),
       ),
     );
@@ -171,6 +183,167 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
   }
+
+  Future<void> showVolumes(WidgetTester tester, LNovelDetails listing) async {
+    if (!directory.requests.single.isCompleted) {
+      directory.requests.single.complete(_catalog);
+      await tester.pumpAndSettle();
+    }
+    await tap(tester, row('夜航'));
+    directory.listings.last.complete(listing);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'returns to an ID after reordering without launching a second link',
+    (tester) async {
+      await mount(tester);
+      await showVolumes(tester, _volumes(80));
+      await tap(tester, find.byTooltip('Reverse order'));
+      await tap(tester, row('Volume 80'));
+      expect(find.textContaining('Last opened'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final reordered = LNovelDetails.decode(
+        _data({
+          ..._book,
+          'volumes': [
+            for (var i = 1; i <= 1000; ++i)
+              {
+                'nid': 7,
+                'vid': i == 753 ? 180 : 1000 + i,
+                'title': i == 753 ? '夜航 番外' : '夜航 $i',
+              },
+          ],
+        }),
+        7,
+      );
+      await showVolumes(tester, reordered);
+      expect(opened, ['https://www.linovelib.com/novel/7/vol_180.html']);
+      expect(find.textContaining('Last opened').hitTestable(), findsOneWidget);
+      expect(find.text('番外').hitTestable(), findsOneWidget);
+      expect(find.text('Volume 752').hitTestable(), findsOneWidget);
+      expect(find.text('Volume 754').hitTestable(), findsOneWidget);
+      expect(find.text('Volume 80'), findsNothing);
+      expect(find.byType(PrismPress).evaluate().length, lessThan(50));
+      await tap(tester, find.byTooltip('Reverse order'));
+      expect(find.text('Volume 1000').hitTestable(), findsOneWidget);
+      await tap(tester, find.byTooltip('Refresh catalog'));
+      directory.listings.last.complete(reordered);
+      await tester.pumpAndSettle();
+      expect(find.text('番外').hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Volume 754')).dy,
+        lessThan(tester.getTopLeft(find.text('Volume 752')).dy),
+      );
+      await tap(tester, find.byTooltip('Refresh catalog'));
+      directory.listings.last.complete(_volumes(10));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Last opened'), findsNothing);
+      expect(await LNovelHistory().lastFor(7, [180]), isNull);
+      expect(opened, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'book links, declined launches and pending prompts are not history',
+    (tester) async {
+      final pending = Completer<bool>();
+      await mount(
+        tester,
+        handoff: () => switch (opened.length) {
+          1 => Future.value(true),
+          2 => Future.value(false),
+          _ => pending.future,
+        },
+      );
+      await showVolumes(tester, _volumes(4));
+      await tap(tester, find.text('lnovel'));
+      await tap(tester, row('Volume 2'));
+      await tap(tester, row('Volume 3'));
+      expect(find.textContaining('Last opened'), findsNothing);
+      expect(await history.lastFor(7, [102, 103]), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await history.remember(9, 201, Future.value(true));
+      await tap(tester, find.byTooltip('Clear volume history'));
+      await tap(tester, find.text('Cancel'));
+      expect(await history.lastFor(9, [201]), 201);
+      await tap(tester, find.byTooltip('Clear volume history'));
+      await tap(tester, find.text('Clear'));
+      pending.complete(true);
+      await tester.pumpAndSettle();
+      expect(await LNovelHistory().lastFor(9, [201]), isNull);
+      expect(await LNovelHistory().lastFor(7, [102, 103]), isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('the last volume and its clear action fit at 280 px and 2×', (
+    tester,
+  ) async {
+    await mount(tester, compact: true, scale: 2);
+    await history.remember(7, 180, Future.value(true));
+    await history.remember(8, 222, Future.value(true));
+    await showVolumes(tester, _volumes(80));
+    await tester.binding.setSurfaceSize(const Size(280, 480));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('上次打开 ·').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('清除此书的记录').hitTestable(), findsOneWidget);
+    await tap(tester, find.byTooltip('清除此书的记录'));
+    expect(await LNovelHistory().lastFor(7, [180]), isNull);
+    expect(await LNovelHistory().lastFor(8, [222]), 222);
+    expect(opened, isEmpty);
+    expect(find.textContaining('上次打开 ·'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('清空分卷记录'));
+    await tap(tester, find.text('清空'));
+    expect(await LNovelHistory().lastFor(8, [222]), isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an outage retains the pointer, a removed book clears it', (
+    tester,
+  ) async {
+    await mount(tester);
+    await history.remember(7, 101, Future.value(true));
+    await showVolumes(tester, _volumes(1));
+    expect(find.text('Volume 1').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Last opened').hitTestable(), findsOneWidget);
+    await tap(tester, find.byTooltip('Refresh catalog'));
+    directory.listings.last.completeError(LNovelFailure.network);
+    await tester.pumpAndSettle();
+    expect(await LNovelHistory().lastFor(7, [101]), 101);
+    await tap(tester, find.text('Retry'));
+    directory.listings.last.completeError(LNovelFailure.unavailable);
+    await tester.pumpAndSettle();
+    expect(await LNovelHistory().lastFor(7, [101]), isNull);
+    expect(opened, isEmpty);
+  });
+
+  testWidgets('storage errors cannot block links or claim a successful clear', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      storage: LNovelHistory(
+        preferences: () async => throw StateError('storage offline'),
+      ),
+    );
+    await showVolumes(tester, _volumes(1));
+    await tap(tester, row('Volume 1'));
+    expect(opened, hasLength(1));
+    expect(find.textContaining('could not be saved'), findsOneWidget);
+    expect(find.textContaining('Last opened'), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Clear volume history'));
+    await tap(tester, find.text('Clear'));
+    expect(find.textContaining('Could not clear'), findsOneWidget);
+  });
 
   testWidgets(
     'an explicit anime relation offers a local search without picking a book',

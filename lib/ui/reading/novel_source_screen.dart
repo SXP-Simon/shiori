@@ -4,6 +4,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/reading/lnovel_catalog.dart';
 import 'package:shiori/data/reading/lnovel_client.dart';
+import 'package:shiori/data/reading/lnovel_history.dart';
 import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -16,13 +17,15 @@ class NovelSourceScreen extends StatefulWidget {
     required this.title,
     this.client,
     this.titleIndex,
+    this.history,
     this.open = ShioriShare.openWithFeedback,
   });
 
   final ReadingTitle title;
   final LNovelClient? client;
   final TitleIndex? titleIndex;
-  final Future<void> Function(BuildContext, String) open;
+  final LNovelHistory? history;
+  final Future<bool> Function(BuildContext, String) open;
 
   @override
   State<NovelSourceScreen> createState() => _NovelSourceScreenState();
@@ -32,6 +35,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
   static final _directory = LNovelClient();
 
   LNovelClient get _client => widget.client ?? _directory;
+  LNovelHistory get _history => widget.history ?? LNovelHistory.instance;
   late final _query = TextEditingController(text: widget.title.name);
   final _focus = FocusNode();
   // The index is lazy. Only a failed initial search should need it.
@@ -97,6 +101,41 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
     });
   }
 
+  Future<void> _clearHistory() async {
+    _focus.unfocus();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.all(20),
+        titleTextStyle: Theme.of(dialog).textTheme.titleMedium,
+        title: Text(
+          context.tr(
+            '清空本机 lnovel 的所有“上次打开”记录？',
+            'Clear all lnovel volume history on this device?',
+          ),
+        ),
+        contentTextStyle: Theme.of(dialog).textTheme.bodySmall,
+        content: Text(
+          context.tr('收藏和阅读进度不变。', 'Bookmarks and progress stay unchanged.'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(context.tr('取消', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(context.tr('清空', 'Clear')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final cleared = await _history.clear();
+    if (mounted) _clearFeedback(context, cleared, all: true);
+  }
+
   Future<void> _showBook(LNovelBook book) async {
     if (_opening) return;
     _opening = true;
@@ -104,8 +143,12 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) =>
-              _Volumes(book: book, client: _client, open: widget.open),
+          builder: (_) => _Volumes(
+            book: book,
+            client: _client,
+            open: widget.open,
+            history: _history,
+          ),
         ),
       );
     } finally {
@@ -122,6 +165,11 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
     return _page(
       context,
       title: context.tr('轻小说 · lnovel', 'Light novels · lnovel'),
+      action: IconButton(
+        tooltip: context.tr('清空分卷记录', 'Clear volume history'),
+        icon: const Icon(Icons.history_toggle_off_rounded),
+        onPressed: _clearHistory,
+      ),
       busy: loading,
       refresh: () => _load(refresh: true),
       error: _error,
@@ -216,23 +264,79 @@ class _Volumes extends StatefulWidget {
     required this.book,
     required this.client,
     required this.open,
+    required this.history,
   });
 
   final LNovelBook book;
   final LNovelClient client;
-  final Future<void> Function(BuildContext, String) open;
+  final LNovelHistory history;
+  final Future<bool> Function(BuildContext, String) open;
 
   @override
   State<_Volumes> createState() => _VolumesState();
 }
 
 class _VolumesState extends State<_Volumes> {
-  late Future<LNovelDetails> _request = widget.client.details(widget.book);
+  Future<LNovelDetails>? _request;
   bool _reverse = false;
+  int? _last;
+  int? _start;
+
+  Future<LNovelDetails> _load() async {
+    final book = widget.book;
+    try {
+      final result = await widget.client.details(book);
+      if (!mounted) return result;
+      final volumes = result.volumes;
+      _last = await widget.history.lastFor(book.id, volumes.map((v) => v.id));
+      final index = volumes.indexWhere((v) => v.id == _last);
+      // Anchor only when entering or refreshing. Following a new link or
+      // forgetting it must not move the list under the reader's fingers.
+      _start = index < 0
+          ? null
+          : (_reverse ? volumes.length - index - 1 : index);
+      return result;
+    } on LNovelFailure catch (error) {
+      if (mounted && error == LNovelFailure.unavailable) {
+        await widget.history.clear(book: book.id);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _open(LNovelVolume volume) async {
+    final outcome = await widget.history.remember(
+      widget.book.id,
+      volume.id,
+      widget.open(context, volume.url.toString()),
+    );
+    if (!mounted || outcome == LNovelRecordResult.ignored) return;
+    if (outcome == LNovelRecordResult.saved) {
+      setState(() => _last = volume.id);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              '已打开链接，但未能保存记录。',
+              'Link opened, but the volume could not be saved.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _forget() async {
+    final cleared = await widget.history.clear(book: widget.book.id);
+    if (!mounted) return;
+    if (cleared) setState(() => _last = null);
+    _clearFeedback(context, cleared, all: false);
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<LNovelDetails>(
-    future: _request,
+    future: _request ??= _load(),
     builder: (context, snapshot) {
       final busy = snapshot.connectionState != ConnectionState.done;
       final result = busy ? null : snapshot.data;
@@ -241,14 +345,12 @@ class _VolumesState extends State<_Volumes> {
       final volumes = result?.volumes ?? const <LNovelVolume>[];
       return _page(
         context,
-        title: context.tr('分卷目录', 'Book details'),
+        title: result != null && _start != null
+            ? book.name
+            : context.tr('分卷目录', 'Book details'),
         busy: busy,
-        refresh: () {
-          final request = widget.client.details(book);
-          setState(() {
-            _request = request;
-          });
-        },
+        startAt: result == null ? null : _start,
+        refresh: () => setState(() => _request = null),
         error: busy ? null : snapshot.error,
         header: [
           Text(book.name, style: Theme.of(context).textTheme.titleLarge),
@@ -274,8 +376,8 @@ class _VolumesState extends State<_Volumes> {
               volumes.isEmpty
                   ? context.tr('此书暂时没有分卷。', 'No volumes listed yet.')
                   : context.tr(
-                      '点选分卷将在浏览器中打开哔哩轻小说（linovelib.com）。',
-                      'Select a volume to open BiliNovel (linovelib.com) in your browser.',
+                      '点选分卷将在浏览器中打开哔哩轻小说（linovelib.com）。仅在本机记住上次打开的卷。',
+                      'Volumes open on BiliNovel (linovelib.com) in your browser. The last volume opened is saved on this device.',
                     ),
             ),
           ],
@@ -283,7 +385,10 @@ class _VolumesState extends State<_Volumes> {
         reverse: _reverse,
         onReverse: volumes.length < 2
             ? null
-            : () => setState(() => _reverse = !_reverse),
+            : () => setState(() {
+                _reverse = !_reverse;
+                _start = null;
+              }),
         count: volumes.length,
         row: (index) {
           final volume = volumes[_reverse ? volumes.length - 1 - index : index];
@@ -291,17 +396,63 @@ class _VolumesState extends State<_Volumes> {
           final name = volume.name.startsWith(prefix)
               ? volume.name.substring(prefix.length).trim()
               : volume.name;
-          return _row(
+          final selected = volume.id == _last;
+          final row = _row(
             context,
             title: RegExp(r'^\d{1,4}$').hasMatch(name)
                 ? context.tr('第 $name 卷', 'Volume $name')
                 : name,
             external: true,
-            onTap: () => widget.open(context, volume.url.toString()),
+            onTap: () => _open(volume),
+          );
+          if (!selected) return row;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.nouveau.accentFill,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _hint(
+                        context,
+                        context.tr(
+                          '上次打开 · linovelib.com',
+                          'Last opened · linovelib.com',
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('清除此书的记录', 'Forget last volume'),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: _forget,
+                    ),
+                  ],
+                ),
+                row,
+              ],
+            ),
           );
         },
       );
     },
+  );
+}
+
+void _clearFeedback(BuildContext context, bool ok, {required bool all}) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        !ok
+            ? context.tr('未能清除分卷记录。', 'Could not clear volume history.')
+            : all
+            ? context.tr('已清空分卷记录。', 'Volume history cleared.')
+            : context.tr('已清除此书的记录。', 'Last volume forgotten.'),
+      ),
+    ),
   );
 }
 
@@ -338,12 +489,20 @@ Widget _page(
   required List<Widget> results,
   required int count,
   required Widget Function(int) row,
+  Widget? action,
+  int? startAt,
   bool reverse = false,
   VoidCallback? onReverse,
 }) => Scaffold(
   appBar: AppBar(
-    title: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
+    title: startAt == null
+        ? FittedBox(fit: BoxFit.scaleDown, child: Text(title))
+        : Tooltip(
+            message: title,
+            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
     actions: [
+      ?action,
       if (onReverse != null)
         IconButton(
           tooltip: reverse
@@ -370,11 +529,10 @@ Widget _page(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
-        child: ListView.builder(
+        child: _directoryList(
           // Bring the result of reversing, or an error on refresh, into view.
           key: ValueKey((reverse, error != null)),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+          initial: startAt == null ? null : startAt + 1,
           itemCount: count + 1,
           itemBuilder: (_, index) => index > 0
               ? row(index - 1)
@@ -406,6 +564,53 @@ Widget _page(
     ),
   ),
 );
+
+// Split the lazy list at a stable volume ID. This needs no pixel estimates,
+// even with mixed scripts, wrapped titles and large system type.
+Widget _directoryList({
+  required Key key,
+  required int? initial,
+  required int itemCount,
+  required IndexedWidgetBuilder itemBuilder,
+}) {
+  if (initial == null) {
+    return ListView.builder(
+      key: key,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+      itemCount: itemCount,
+      itemBuilder: itemBuilder,
+    );
+  }
+  const center = ValueKey('last-volume');
+  return CustomScrollView(
+    key: key,
+    center: center,
+    anchor: .22,
+    semanticChildCount: itemCount,
+    slivers: [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+        sliver: SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) => itemBuilder(context, initial - 1 - i),
+            semanticIndexCallback: (_, i) => initial - 1 - i,
+            childCount: initial,
+          ),
+        ),
+      ),
+      SliverPadding(
+        key: center,
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+        sliver: SliverList.builder(
+          itemCount: itemCount - initial,
+          semanticIndexOffset: initial,
+          itemBuilder: (context, i) => itemBuilder(context, initial + i),
+        ),
+      ),
+    ],
+  );
+}
 
 String _failure(BuildContext context, Object error) => switch (error) {
   LNovelFailure.limited => context.tr(
