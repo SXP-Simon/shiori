@@ -1,0 +1,3 @@
+# Incremental AniList English/Romaji title cache for bangumi-data entries.
+# Format: <aniListId>\t<english_or_romaji_title_or_-> (sorted numerically by ID).
+# A single '-' marks an ID checked on AniList with no usable Latin title (negative cache).

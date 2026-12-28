@@ -3087,8 +3087,10 @@ Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Shiori selects unambiguous identifiers, localized titles, premiere date, format,
-recent broadcast dates and selected platform IDs. These fields are normalized,
-grouped by column and compressed. Shiori is independent of the original project.
+recent broadcast dates and selected platform IDs, and may supplement missing
+English or Romaji titles from AniList (https://anilist.co) via
+tool/bangumi/anilist_titles.tsv. These fields are normalized, grouped by column
+and compressed. Shiori is independent of bangumi-data and AniList.
 --------------------------------------------------------------------------------
 ech_http
 

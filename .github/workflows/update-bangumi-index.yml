@@ -1,0 +1,220 @@
+name: Update offline bangumi-data index
+
+# Note: For automated PR creation via GITHUB_TOKEN, enable
+# Settings -> Actions -> General -> Workflow permissions ->
+# "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    # Bi-weekly (1st and 15th at 04:00 UTC) check to keep seasonal anime fresh
+    # while avoiding excessive binary churn in git history.
+    - cron: '0 4 1,15 * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional bangumi-data npm version (defaults to latest)
+        required: false
+        default: latest
+        type: string
+      force:
+        description: Rebuild even when bangumi-data and AniList cache are up to date
+        required: false
+        default: false
+        type: boolean
+      sync_anilist:
+        description: Incrementally fetch missing/recent-year English & Romaji titles from AniList GraphQL (soft-degrades on 429)
+        required: false
+        default: true
+        type: boolean
+      anilist_max_batches:
+        description: Max AniList GraphQL batches (50 IDs/batch) per run (default 60)
+        required: false
+        default: '60'
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-bangumi-index
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BOT_BRANCH: bot/bangumi-data-update
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Carry forward incremental AniList cache from open bot PR if present
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            fetch --depth 1 origin "refs/heads/${BOT_BRANCH}" 2>/dev/null; then
+            if git cat-file -e "FETCH_HEAD:tool/bangumi/anilist_titles.tsv" 2>/dev/null; then
+              git checkout FETCH_HEAD -- tool/bangumi/anilist_titles.tsv
+              echo "Restored in-progress tool/bangumi/anilist_titles.tsv from ${BOT_BRANCH}."
+            fi
+          fi
+
+      - name: Check upstream bangumi-data release and pending AniList titles
+        id: check
+        env:
+          TARGET_VERSION: ${{ inputs.version || 'latest' }}
+          SYNC_ANILIST: ${{ github.event_name == 'schedule' && 'true' || (inputs.sync_anilist == true && 'true' || 'false') }}
+          FORCE_RUN: ${{ inputs.force == true && 'true' || 'false' }}
+        run: |
+          CHECK_ARGS=(--check --version "$TARGET_VERSION" --json)
+          if [ "$SYNC_ANILIST" = "true" ]; then
+            CHECK_ARGS+=(--sync-anilist)
+          fi
+          python3 tool/bangumi/build_index.py "${CHECK_ARGS[@]}" > "$RUNNER_TEMP/check.json"
+          cat "$RUNNER_TEMP/check.json"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, pathlib, sys
+          data = json.load(open(os.environ["RUNNER_TEMP"] + "/check.json"))
+          outdated = bool(data["outdated"])
+          pending = int(data.get("anilist_pending") or 0)
+          sync_al = os.environ["SYNC_ANILIST"] == "true"
+          force = os.environ["FORCE_RUN"] == "true"
+          should_run = outdated or force or (sync_al and pending > 0)
+          print(f"current={data['current']}")
+          print(f"latest={data['latest']}")
+          print(f"outdated={'true' if outdated else 'false'}")
+          print(f"anilist_pending={pending}")
+          print(f"should_run={'true' if should_run else 'false'}")
+          release_yml = pathlib.Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+          m = re.search(r"git clone --branch ['\"]?([0-9]+\.[0-9]+\.[0-9]+)['\"]?", release_yml)
+          if m:
+              print(f"flutter_version={m.group(1)}")
+          else:
+              print("::warning::Could not detect Flutter version from release.yml; falling back to 3.44.8", file=sys.stderr, flush=True)
+              print("flutter_version=3.44.8")
+          PY
+
+      - name: Install Zopfli
+        if: steps.check.outputs.should_run == 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zopfli
+
+      - name: Rebuild snapshot and sync pinned metadata
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          TARGET_VERSION: ${{ steps.check.outputs.latest }}
+          SYNC_ANILIST: ${{ github.event_name == 'schedule' && 'true' || (inputs.sync_anilist == true && 'true' || 'false') }}
+          ANILIST_MAX_BATCHES: ${{ inputs.anilist_max_batches || '60' }}
+        run: |
+          EXTRA_ARGS=()
+          if [ "$SYNC_ANILIST" = "true" ]; then
+            EXTRA_ARGS+=(--sync-anilist --anilist-max-batches "$ANILIST_MAX_BATCHES" --anilist-max-seconds 600)
+          fi
+          python3 tool/bangumi/build_index.py \
+            --update \
+            --version "$TARGET_VERSION" \
+            --save-archive "$RUNNER_TEMP/bangumi-data.tgz" \
+            --zopfli \
+            "${EXTRA_ARGS[@]}" \
+            --summary-file "$RUNNER_TEMP/summary.md"
+
+      - name: Verify snapshot reproducibility and Python builder tests
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          python3 tool/bangumi/build_index.py --verify --archive "$RUNNER_TEMP/bangumi-data.tgz"
+          python3 -m unittest discover -s tool/bangumi -p 'test_*.py' -v
+
+      - name: Run Flutter TitleIndex, Bangumi, and English-bridge tests
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          FLUTTER_VERSION: ${{ steps.check.outputs.flutter_version }}
+        run: |
+          git clone --branch "$FLUTTER_VERSION" --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          flutter test --no-pub \
+            test/bgm_bridge_test.dart \
+            test/bgm_airtime_test.dart \
+            test/bgm_up_next_test.dart \
+            test/bangumi_home_test.dart \
+            test/bangumi_playback_and_settings_test.dart \
+            test/bgm_views_test.dart \
+            test/scene_search_screen_test.dart \
+            test/schedule_and_ecosystem_ui_test.dart \
+            test/audit_perf_mainland_english_test.dart
+
+      - name: Open or update pull request
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.check.outputs.latest }}
+          OLD_VERSION: ${{ steps.check.outputs.current }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BOT_BRANCH"
+          git add -- \
+            assets/catalog/bangumi.tsv.gz \
+            lib/data/title_index.dart \
+            tool/bangumi/build_index.py \
+            tool/bangumi/anilist_titles.tsv \
+            NOTICES
+
+          if git diff --cached --quiet; then
+            echo "No changes staged after rebuild."
+            exit 0
+          fi
+
+          if [ "$OLD_VERSION" = "$NEW_VERSION" ]; then
+            COMMIT_MSG="chore(catalog): enrich AniList English titles for bangumi-data ${NEW_VERSION}"
+            TITLE="chore(catalog): enrich AniList English titles (${NEW_VERSION})"
+          else
+            COMMIT_MSG="chore(catalog): update offline bangumi-data index to ${NEW_VERSION}"
+            TITLE="chore(catalog): update bangumi-data index (${OLD_VERSION} -> ${NEW_VERSION})"
+          fi
+
+          git commit -m "$COMMIT_MSG"
+
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          REMOTE_SHA=$(git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            ls-remote --heads origin "$BOT_BRANCH" | awk '{print $1}')
+          if [ -n "$REMOTE_SHA" ]; then
+            LEASE="refs/heads/${BOT_BRANCH}:${REMOTE_SHA}"
+          else
+            LEASE="refs/heads/${BOT_BRANCH}:"
+          fi
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            push --force-with-lease="$LEASE" origin "HEAD:${BOT_BRANCH}"
+
+          BODY_FILE="$RUNNER_TEMP/pr_body.md"
+          {
+            cat "$RUNNER_TEMP/summary.md"
+            echo ""
+            echo "---"
+            echo "_Generated automatically by \`.github/workflows/update-bangumi-index.yml\`. Verified with \`build_index.py --verify\` and Flutter index tests._"
+          } > "$BODY_FILE"
+
+          EXISTING=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$BOT_BRANCH" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh pr edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$BODY_FILE"
+          else
+            gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base main \
+              --head "$BOT_BRANCH" \
+              --title "$TITLE" \
+              --body-file "$BODY_FILE"
+          fi
