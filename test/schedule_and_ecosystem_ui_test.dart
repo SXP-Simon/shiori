@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi/bangumi_tags.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -17,6 +18,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 class _FakeBangumiClient extends BangumiClient {
   final List<List<String>> airDateQueries = [];
   final List<List<String>> tagQueries = [];
+  final List<List<String>> ratingQueries = [];
 
   @override
   Future<Map<int, List<BangumiSubject>>> calendar() async => {
@@ -74,6 +76,7 @@ class _FakeBangumiClient extends BangumiClient {
   }) async {
     airDateQueries.add(airDates);
     tagQueries.add(tags);
+    ratingQueries.add(rating);
     if (offset > 0) return const BangumiPage(items: [], total: 2);
     return const BangumiPage(
       items: [
@@ -259,8 +262,43 @@ void main() {
     },
   );
 
+  group('Bangumi canonical tag taxonomy (Animeko-aligned)', () {
+    test('provides 10 non-NSFW categories with unique canonical tags', () {
+      expect(BgmTagKind.values, hasLength(10));
+      final allTags = [for (final k in BgmTagKind.values) ...k.tags];
+      expect(allTags.length, greaterThanOrEqualTo(110));
+      expect(allTags.toSet().length, allTags.length);
+      expect(BgmTagKind.matchOrNull('剧场版'), BgmTagKind.category);
+      expect(BgmTagKind.matchOrNull('漫画改'), BgmTagKind.source);
+      expect(BgmTagKind.matchOrNull('异世界'), BgmTagKind.setting);
+      expect(BgmTagKind.matchOrNull('治愈'), BgmTagKind.emotion);
+      expect(BgmTagKind.matchOrNull('R18'), isNull);
+    });
+
+    test('bgmParseTags deduplicates and caps at bgmMaxSearchTags', () {
+      final parsed = bgmParseTags('科幻, 原创， 科幻, 治愈, 悬疑, 异世界, 乐队, 剧场版');
+      expect(parsed, ['科幻', '原创', '治愈', '悬疑', '异世界', '乐队']);
+    });
+
+    test('bgmBuildAirDates covers full 3-month quarters and natural years', () {
+      expect(bgmBuildAirDates(year: 2026), ['>=2026-01-01', '<2027-01-01']);
+      expect(bgmBuildAirDates(year: 2026, season: 1), [
+        '>=2026-01-01',
+        '<2026-04-01',
+      ]);
+      expect(bgmBuildAirDates(year: 2026, season: 4), [
+        '>=2026-10-01',
+        '<2027-01-01',
+      ]);
+      expect(bgmBuildAirDates(year: 2026, month: 10), [
+        '>=2026-10-01',
+        '<2026-11-01',
+      ]);
+    });
+  });
+
   testWidgets(
-    'BgmBrowse presets and quick filter tags work cleanly on 360x780 mobile at 1.3x scale',
+    'BgmBrowse Animeko-style categorized facets compose cleanly on 360x780 mobile at 1.3x scale',
     (t) async {
       t.view.physicalSize = const Size(360, 780);
       t.view.devicePixelRatio = 1;
@@ -278,15 +316,54 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('bgm-search-presets')), findsOneWidget);
-      expect(find.text('本季新番'), findsOneWidget);
-      expect(find.text('高分神作 ≥8★'), findsOneWidget);
+      expect(find.byKey(const ValueKey('bgm-preset-season')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bgm-preset-top')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bgm-facet-year')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bgm-facet-genre')), findsOneWidget);
 
-      // Scroll horizontal preset strip on 360px screen, then tap "剧场版".
-      await t.ensureVisible(find.text('剧场版'));
+      // 1) Toggle "本季新番" -> queries full 3-month quarter airDates.
+      await t.tap(find.byKey(const ValueKey('bgm-preset-season')));
       await t.pumpAndSettle();
+      expect(api.airDateQueries.last, hasLength(2));
+      expect(api.airDateQueries.last.first, startsWith('>='));
+      expect(api.airDateQueries.last.last, startsWith('<'));
+
+      // 2) Open "分类" facet sheet, pick "剧场版", switch inside sheet to "来源",
+      //    pick "原创", and apply -> tags compose with active season without wiping it!
+      final categoryFacet = find.byKey(const ValueKey('bgm-facet-category'));
+      await t.ensureVisible(categoryFacet);
+      await t.pumpAndSettle();
+      await t.tap(categoryFacet);
+      await t.pumpAndSettle();
+
       await t.tap(find.text('剧场版'));
       await t.pumpAndSettle();
-      expect(api.tagQueries.last, contains('剧场版'));
+
+      final sourceTab = find.byKey(const ValueKey('bgm-tag-tab-source'));
+      await t.ensureVisible(sourceTab);
+      await t.pumpAndSettle();
+      await t.tap(sourceTab);
+      await t.pumpAndSettle();
+
+      await t.tap(find.text('原创'));
+      await t.pumpAndSettle();
+
+      await t.tap(find.byKey(const ValueKey('bgm-tag-sheet-apply')));
+      await t.pumpAndSettle();
+
+      expect(api.tagQueries.last, ['剧场版', '原创']);
+      expect(api.airDateQueries.last, hasLength(2));
+
+      // 3) Compose "高分 ≥8★" on top of existing season + tags.
+      final topPreset = find.byKey(const ValueKey('bgm-preset-top'));
+      await t.ensureVisible(topPreset);
+      await t.pumpAndSettle();
+      await t.tap(topPreset);
+      await t.pumpAndSettle();
+
+      expect(api.tagQueries.last, ['剧场版', '原创']);
+      expect(api.ratingQueries.last, ['>=8']);
+      expect(find.byKey(const ValueKey('bgm-active-filters')), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

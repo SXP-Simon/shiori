@@ -449,7 +449,7 @@ void main() {
       await t.pumpWidget(_host(BgmBrowse(controller: app)));
       await t.pumpAndSettle();
 
-      await t.tap(find.text('高分神作 ≥8★'));
+      await t.tap(find.byKey(const ValueKey('bgm-preset-top')));
       await t.pumpAndSettle();
 
       expect(api.ratingCountQueries, isNotEmpty);
