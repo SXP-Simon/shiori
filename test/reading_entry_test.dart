@@ -280,9 +280,11 @@ void main() {
         await _tap(t, find.text('夜间车站').last);
         expect(requests, isEmpty);
         await _tap(t, find.text('lnovel'));
-        final title = t
-            .widget<NovelSourceScreen>(find.byType(NovelSourceScreen))
-            .title;
+        final screen = t.widget<NovelSourceScreen>(
+          find.byType(NovelSourceScreen),
+        );
+        expect(screen.titleIndex, same(f.app.catalog.index));
+        final title = screen.title;
         expect(title.name, '夜间车站');
         expect(title.names, contains('夜の駅'));
         expect((title.bangumiId, title.aniListId), (42, null));

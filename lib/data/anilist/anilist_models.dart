@@ -260,6 +260,7 @@ class AniListRelatedItem {
   const AniListRelatedItem({
     required this.id,
     required this.title,
+    this.animeNativeTitle = '',
     this.coverUrl = '',
     this.relationType = '',
     this.kind = AniListKind.anime,
@@ -271,6 +272,8 @@ class AniListRelatedItem {
 
   final int id;
   final String title;
+  // The anime-only index must not use the default kind for untyped edges.
+  final String animeNativeTitle;
   final String coverUrl;
   final String relationType;
   final AniListKind kind;
@@ -292,6 +295,9 @@ class AniListRelatedItem {
       averageScore: node['averageScore'] as int?,
       rating: edge['rating'] as int?,
       userRating: _string(edge['userRating'] ?? 'NO_RATING'),
+      animeNativeTitle: node['type'] == 'ANIME' && node['isAdult'] == false
+          ? _string(_object(node['title'])['native'])
+          : '',
     );
   }
   final String format;

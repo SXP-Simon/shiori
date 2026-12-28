@@ -4,9 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/reading/lnovel_catalog.dart';
 import 'package:shiori/data/reading/lnovel_client.dart';
 import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/novel_source_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -79,11 +81,50 @@ LNovelDetails _volumes(int count) => LNovelDetails.decode(
   7,
 );
 
+const _anime = {
+  'id': 4654,
+  'type': 'ANIME',
+  'isAdult': false,
+  'title': {'native': '夜の船', 'english': 'Night Voyage'},
+};
+const _rows =
+    '108\t42\t123\t20230301\ttv\t\t\t\t数字冲突\t夜の船\t\t\n'
+    '110\t4654\t5678\t20240401\ttv\t\t\t\t夜航\t夜の船\t\t';
+
+ReadingTitle _novel({
+  String relation = 'ADAPTATION',
+  String format = 'NOVEL',
+  List<AniListJson> nodes = const [_anime],
+}) {
+  final media = AniListMediaInfo.fromGraphQl({
+    'id': 42,
+    'idMal': 123,
+    'type': 'MANGA',
+    'format': format,
+    'isAdult': false,
+    'title': {'native': '夜の船', 'english': 'Night Voyage'},
+    'relations': {
+      'edges': [
+        for (final node in nodes) {'relationType': relation, 'node': node},
+      ],
+    },
+  });
+  return ReadingTitle.fromAniList(
+    media,
+    media.nativeTitle,
+  )!.withName('Night Voyage');
+}
+
 void main() {
   late _Directory directory;
   late List<String> opened;
 
-  Future<void> mount(WidgetTester tester, {bool compact = false}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool compact = false,
+    ReadingTitle title = _title,
+    TitleIndex? index,
+  }) async {
     directory = _Directory();
     opened = [];
     await tester.binding.setSurfaceSize(
@@ -106,7 +147,8 @@ void main() {
           child: child!,
         ),
         home: NovelSourceScreen(
-          title: _title,
+          title: title,
+          titleIndex: index,
           client: directory,
           open: (context, url) async => opened.add(url),
         ),
@@ -129,6 +171,201 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
   }
+
+  testWidgets(
+    'an explicit anime relation offers a local search without picking a book',
+    (tester) async {
+      var loads = 0;
+      final index = TitleIndex(
+        load: () async {
+          loads++;
+          return _rows;
+        },
+      );
+      final title = _novel();
+      await mount(tester, compact: true, title: title, index: index);
+      expect(loads, 0);
+      directory.requests.single.complete(
+        LNovelCatalog.decode(
+          _data([
+            _book,
+            {..._book, 'nid': 8, 'name': '夜航 if'},
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(query(tester), 'Night Voyage');
+      expect(find.text('用关联动画译名搜索'), findsOneWidget);
+      await tap(tester, find.text('用关联动画译名搜索'));
+      expect(query(tester), '夜航');
+      expect(row('夜航'), findsOneWidget);
+      expect(row('夜航 if'), findsOneWidget);
+      expect(loads, 1);
+      expect(directory.refreshes, [false]);
+      expect(directory.books, isEmpty);
+      expect(opened, isEmpty);
+      expect((title.aniListId, title.malId), (42, 123));
+      expect(title.names, ['夜の船', 'Night Voyage']);
+      await tap(tester, find.byTooltip('其他书名'));
+      await tap(tester, find.text('夜の船'));
+      await tester.pumpAndSettle();
+      expect(query(tester), '夜の船');
+    },
+  );
+
+  test(
+    'Only the ID of an explicitly related, same-name anime can supply a hint',
+    () async {
+      var loads = 0;
+      final index = TitleIndex(
+        load: () async {
+          loads++;
+          return _rows;
+        },
+      );
+      for (final title in [
+        _novel(format: 'MANGA'),
+        _novel(format: ''),
+        _novel(relation: 'PREQUEL'),
+        _novel(relation: 'OTHER'),
+        _novel(nodes: const []),
+        for (final invalid in [
+          {'id': 42},
+          {'type': 'MANGA'},
+          {'type': null},
+          {'isAdult': true},
+          {'isAdult': null},
+          {
+            'title': {'native': '夜の船 2'},
+          },
+        ])
+          _novel(
+            nodes: [
+              {..._anime, ...invalid},
+            ],
+          ),
+      ]) {
+        expect(await title.relatedAnimeTranslation(index), isNull);
+      }
+      expect(loads, 0);
+      final novel = _novel(relation: 'SOURCE');
+      expect(await novel.relatedAnimeTranslation(index), '夜航');
+      expect(loads, 1);
+      for (final rows in [
+        _rows.replaceFirst('夜航', 'https://example.org'),
+        _rows.replaceFirst('夜航\t夜の船', '夜航\t夜の船 2'),
+        _rows.replaceFirst('4654', '4655'),
+      ]) {
+        expect(
+          await novel.relatedAnimeTranslation(
+            TitleIndex(load: () async => rows),
+          ),
+          isNull,
+        );
+      }
+      final missing = TitleIndex(
+        load: () async => throw StateError('unavailable'),
+      );
+      expect(await novel.relatedAnimeTranslation(missing), isNull);
+      final multiple = _novel(
+        nodes: [
+          _anime,
+          {..._anime, 'id': 867},
+        ],
+      );
+      final conflicting = TitleIndex(
+        load: () async =>
+            '$_rows\n117\t867\t80\t20230101\ttv\t\t\t\t星空\t夜の船\t\t',
+      );
+      expect(await multiple.relatedAnimeTranslation(conflicting), isNull);
+    },
+  );
+
+  testWidgets('An existing book match needs no anime index', (tester) async {
+    var loads = 0;
+    await mount(
+      tester,
+      title: _novel(),
+      index: TitleIndex(
+        load: () async {
+          loads++;
+          return _rows;
+        },
+      ),
+    );
+    directory.requests.single.complete(
+      LNovelCatalog.decode(
+        _data([
+          {..._book, 'name': 'Night Voyage'},
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(row('Night Voyage'), findsOneWidget);
+    expect(loads, 0);
+    expect(directory.books, isEmpty);
+  });
+
+  testWidgets('A delayed lookup never overwrites a search being edited', (
+    tester,
+  ) async {
+    final rows = Completer<String>();
+    var loads = 0;
+    await mount(
+      tester,
+      title: _novel(),
+      index: TitleIndex(
+        load: () {
+          loads++;
+          return rows.future;
+        },
+      ),
+    );
+    directory.requests.single.complete(_catalog);
+    await tester.pumpAndSettle();
+    expect(loads, 1);
+    await tester.enterText(find.byType(TextField), '星空');
+    rows.complete(_rows);
+    await tester.pumpAndSettle();
+    expect(query(tester), '星空');
+    expect(row('星空物语'), findsOneWidget);
+    expect(find.textContaining('related anime'), findsNothing);
+  });
+
+  testWidgets('No suggestion for partial or duplicate catalog matches', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      title: _novel(),
+      index: TitleIndex(load: () async => _rows),
+    );
+    directory.requests.single.complete(
+      LNovelCatalog.decode(
+        _data([
+          {..._book, 'name': '夜航 if'},
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('related anime'), findsNothing);
+    await tap(tester, find.byTooltip('Refresh catalog'));
+    directory.requests.last.complete(
+      LNovelCatalog.decode(
+        _data([
+          _book,
+          {..._book, 'nid': 8, 'name': '夜·航！'},
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('related anime'), findsNothing);
+    await tap(tester, find.byTooltip('Refresh catalog'));
+    directory.requests.last.complete(_catalog);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('related anime'), findsOneWidget);
+    expect(directory.books, isEmpty);
+  });
 
   testWidgets(
     'chooses a local alias, requests volumes on tap, and only opens explicitly selected links',

@@ -5,6 +5,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/reading/lnovel_catalog.dart';
 import 'package:shiori/data/reading/lnovel_client.dart';
 import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 
@@ -14,11 +15,13 @@ class NovelSourceScreen extends StatefulWidget {
     super.key,
     required this.title,
     this.client,
+    this.titleIndex,
     this.open = ShioriShare.openWithFeedback,
   });
 
   final ReadingTitle title;
   final LNovelClient? client;
+  final TitleIndex? titleIndex;
   final Future<void> Function(BuildContext, String) open;
 
   @override
@@ -31,6 +34,11 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
   LNovelClient get _client => widget.client ?? _directory;
   late final _query = TextEditingController(text: widget.title.name);
   final _focus = FocusNode();
+  // The index is lazy. Only a failed initial search should need it.
+  late final _translation = switch (widget.titleIndex) {
+    final index? => widget.title.relatedAnimeTranslation(index),
+    null => null,
+  };
   LNovelCatalog? _catalog;
   Future<LNovelCatalog>? _request;
   Object? _error;
@@ -107,7 +115,8 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final matches = _catalog?.search(_query.text) ?? const <LNovelBook>[];
+    final catalog = _catalog;
+    final matches = catalog?.search(_query.text) ?? const <LNovelBook>[];
     final blank = _query.text.trim().isEmpty;
     final loading = _request != null;
     return _page(
@@ -147,7 +156,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
             badge: '${matches.length}',
             icon: Icons.menu_book_outlined,
           )
-        else if (!loading && _error == null)
+        else if (!loading && _error == null) ...[
           NouveauCrestEmptyState(
             crestSize: 56,
             horizontalPadding: 8,
@@ -160,6 +169,33 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
               'Try part of the Simplified Chinese title or the author’s name. Some books are missing from this catalog.',
             ),
           ),
+          if (!blank && !_edited && catalog != null)
+            FutureBuilder<String?>(
+              future: _translation,
+              builder: (context, snapshot) {
+                final name = snapshot.data;
+                if (name == null || !catalog.hasUniqueTitle(name)) {
+                  return const SizedBox.shrink();
+                }
+                return _row(
+                  context,
+                  icon: Icons.search_rounded,
+                  title: name,
+                  subtitle: context.tr(
+                    '用关联动画译名搜索',
+                    'Search with the related anime’s Chinese title',
+                  ),
+                  onTap: () {
+                    _focus.unfocus();
+                    setState(() {
+                      _edited = true;
+                      _query.text = name;
+                    });
+                  },
+                );
+              },
+            ),
+        ],
       ],
       count: matches.length,
       row: (index) {
@@ -396,6 +432,7 @@ Widget _row(
   required String title,
   required VoidCallback onTap,
   String subtitle = '',
+  IconData icon = Icons.auto_stories_outlined,
   bool external = false,
 }) => PrismPress(
   onTap: onTap,
@@ -405,7 +442,7 @@ Widget _row(
     child: Row(
       children: [
         if (!external) ...[
-          const PrismGlyphBadge(icon: Icons.auto_stories_outlined),
+          PrismGlyphBadge(icon: icon),
           const SizedBox(width: 12),
         ],
         Expanded(
