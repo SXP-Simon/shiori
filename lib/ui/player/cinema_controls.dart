@@ -10,9 +10,11 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/models/player_inputs.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori/ui/player/cinema_swipe_seek.dart';
+import 'package:shiori/ui/player/player_key_label.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 
 /// Built inside each Video route so layout follows the actual surface, not
@@ -21,6 +23,7 @@ class CinemaControls extends StatefulWidget {
   const CinemaControls({
     super.key,
     required this.video,
+    this.inputs = PlayerInputs.defaults,
     required this.player,
     required this.window,
     required this.style,
@@ -50,6 +53,7 @@ class CinemaControls extends StatefulWidget {
   });
 
   final VideoState video;
+  final PlayerInputs inputs;
   final Player player;
   final ValueListenable<CinemaMode> window;
   final ValueListenable<NouveauCaptionStyle> style;
@@ -81,8 +85,6 @@ class CinemaControls extends StatefulWidget {
   State<CinemaControls> createState() => _CinemaControlsState();
 }
 
-enum _TapZone { left, center, right, mouse }
-
 class _CinemaControlsState extends State<CinemaControls> {
   final _visibleBars = ValueNotifier(false);
   final _localLocked = ValueNotifier(false);
@@ -94,7 +96,7 @@ class _CinemaControlsState extends State<CinemaControls> {
   Timer? _hideFeedback;
   final _feedback = ValueNotifier<IconData?>(null);
   Timer? _tapTimeout;
-  ({Offset point, _TapZone zone, int? generation, Duration? target})? _lastTap;
+  ({Offset point, TapZone zone, int? generation, Duration? target})? _lastTap;
 
   FocusNode get _playerFocus => widget.video.widget.focusNode ?? _focus;
 
@@ -135,10 +137,10 @@ class _CinemaControlsState extends State<CinemaControls> {
   void _tap(TapUpDetails tap, double width, bool desktop) {
     final point = tap.localPosition;
     final zone = switch (point.dx / width) {
-      _ when desktop && tap.kind == PointerDeviceKind.mouse => _TapZone.mouse,
-      < 1 / 3 => _TapZone.left,
-      > 2 / 3 => _TapZone.right,
-      _ => _TapZone.center,
+      _ when desktop && tap.kind == PointerDeviceKind.mouse => TapZone.mouse,
+      < 1 / 3 => TapZone.left,
+      > 2 / 3 => TapZone.right,
+      _ => TapZone.center,
     };
     final seek = widget.swipeSeek;
     final generation = seek?.generation;
@@ -149,15 +151,18 @@ class _CinemaControlsState extends State<CinemaControls> {
         previous.generation == generation &&
         previous.zone == zone &&
         (previous.point - point).distance <= kDoubleTapSlop) {
-      if (zone == _TapZone.mouse) {
+      final action = widget.inputs.tap(zone);
+      if (action == DoubleTapAction.none) return;
+      if (action == DoubleTapAction.fullscreen) {
         unawaited(toggleFullscreen(context));
         return;
       }
-      if (zone == _TapZone.center) {
+      if (action == DoubleTapAction.toggle) {
         _togglePlayback();
         return;
       }
-      final delta = zone == _TapZone.left ? -10 : 10;
+      final seconds = widget.inputs.seekSeconds;
+      final delta = action == DoubleTapAction.backward ? -seconds : seconds;
       if (seek == null) {
         widget.seek(delta);
         return;
@@ -180,7 +185,7 @@ class _CinemaControlsState extends State<CinemaControls> {
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      if (zone == _TapZone.mouse) {
+      if (zone == TapZone.mouse) {
         _togglePlayback();
       } else if (_visibleBars.value) {
         _hide();
@@ -190,60 +195,79 @@ class _CinemaControlsState extends State<CinemaControls> {
     });
   }
 
-  Map<ShortcutActivator, VoidCallback> _shortcuts(bool locked) {
-    final player = widget.player;
-    SingleActivator once(LogicalKeyboardKey key) =>
-        SingleActivator(key, includeRepeats: false);
-    VoidCallback withBars(VoidCallback action) => () {
-      _cancelTap();
-      _showBars();
-      action();
-    };
+  // Resolve shortcuts before a focused button consumes Space. Stay within the
+  // active player route and leave text input, dialogs and menus alone.
+  final _pressed = <PhysicalKeyboardKey, PlayerKey>{};
 
-    return {
-      once(LogicalKeyboardKey.keyL): _toggleLock,
-      if (!locked) ...{
-        once(LogicalKeyboardKey.space): _togglePlayback,
-        once(LogicalKeyboardKey.keyK): _togglePlayback,
-        once(LogicalKeyboardKey.mediaPlayPause): _togglePlayback,
-        once(LogicalKeyboardKey.mediaPlay): () {
-          if (_canPlay) unawaited(player.play());
-        },
-        once(LogicalKeyboardKey.mediaPause): () {
-          if (_canPlay) unawaited(player.pause());
-        },
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): withBars(
-          () => widget.seek(-10),
-        ),
-        const SingleActivator(LogicalKeyboardKey.arrowRight): withBars(
-          () => widget.seek(10),
-        ),
-        const SingleActivator(LogicalKeyboardKey.keyJ): withBars(
-          () => widget.seek(-10),
-        ),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): withBars(
-          () => _setVolume(player, player.state.volume + 5),
-        ),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): withBars(
-          () => _setVolume(player, player.state.volume - 5),
-        ),
-        once(LogicalKeyboardKey.keyM): withBars(() => _toggleMute(player)),
-        if (widget.onSpeedStep case final step?) ...{
-          once(LogicalKeyboardKey.keyA): withBars(() => step(-1)),
-          once(LogicalKeyboardKey.keyS): withBars(() => step(0)),
-          once(LogicalKeyboardKey.keyD): withBars(() => step(1)),
-        },
-        once(LogicalKeyboardKey.keyF): () => toggleFullscreen(context),
-        if (isFullscreen(context))
-          once(LogicalKeyboardKey.escape): () => exitFullscreen(context),
-        if (widget.onToggleInfo != null)
-          once(LogicalKeyboardKey.keyI): widget.onToggleInfo!,
-        if (widget.onNext != null) ...{
-          once(LogicalKeyboardKey.mediaTrackNext): widget.onNext!,
-          once(LogicalKeyboardKey.keyN): widget.onNext!,
-        },
+  KeyEventResult _handleKey(KeyEvent event) {
+    final physical = event.physicalKey;
+    if (event is KeyUpEvent) {
+      _pressed.remove(physical);
+      return KeyEventResult.ignored;
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (event.synthesized ||
+        !_playerFocus.hasFocus ||
+        widget.window.value == CinemaMode.floating ||
+        widget.window.value == CinemaMode.entering ||
+        ModalRoute.isCurrentOf(context) == false ||
+        focus == null ||
+        focus.widget is EditableText ||
+        focus.findAncestorWidgetOfExactType<EditableText>() != null) {
+      _pressed.remove(physical);
+      return KeyEventResult.ignored;
+    }
+
+    final key = PlayerKey.capture(event.logicalKey);
+    if (key == null) return KeyEventResult.ignored;
+    final command = widget.inputs.owner(key);
+    if (command == null || (_isLocked && command != PlayerCommand.lock)) {
+      return KeyEventResult.ignored;
+    }
+    // Releasing Ctrl while holding an ignored Ctrl+Right must not start a seek.
+    if (event is KeyRepeatEvent) {
+      if (_pressed[physical] != key) return KeyEventResult.ignored;
+      if (!command.repeat) return KeyEventResult.handled;
+    }
+    final player = widget.player;
+    final action = switch (command) {
+      PlayerCommand.toggle => _togglePlayback,
+      PlayerCommand.play => () {
+        if (_canPlay) unawaited(player.play());
       },
+      PlayerCommand.pause => () {
+        if (_canPlay) unawaited(player.pause());
+      },
+      PlayerCommand.backward => () => widget.seek(-widget.inputs.seekSeconds),
+      PlayerCommand.forward => () => widget.seek(widget.inputs.seekSeconds),
+      PlayerCommand.next => widget.onNext,
+      PlayerCommand.louder => () => _setVolume(player, player.state.volume + 5),
+      PlayerCommand.quieter => () => _setVolume(
+        player,
+        player.state.volume - 5,
+      ),
+      PlayerCommand.mute => () => _toggleMute(player),
+      PlayerCommand.slower => () => widget.onSpeedStep?.call(-1),
+      PlayerCommand.normal => () => widget.onSpeedStep?.call(0),
+      PlayerCommand.faster => () => widget.onSpeedStep?.call(1),
+      PlayerCommand.fullscreen => () => toggleFullscreen(context),
+      PlayerCommand.exitFullscreen =>
+        isFullscreen(context) ? () => exitFullscreen(context) : null,
+      PlayerCommand.info => widget.onToggleInfo,
+      PlayerCommand.lock => _toggleLock,
     };
+    if (action == null) return KeyEventResult.ignored;
+    _pressed[physical] = key;
+    _cancelTap();
+    if (command.repeat ||
+        command == PlayerCommand.mute ||
+        command == PlayerCommand.slower ||
+        command == PlayerCommand.normal ||
+        command == PlayerCommand.faster) {
+      _showBars();
+    }
+    action();
+    return KeyEventResult.handled;
   }
 
   ValueListenable<bool> get _lockListenable => widget.locked ?? _localLocked;
@@ -252,6 +276,7 @@ class _CinemaControlsState extends State<CinemaControls> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(_handleKey);
     _lockListenable.addListener(_handleLockStateChanged);
     if (_isLocked) {
       _lockHintVisible = true;
@@ -262,6 +287,10 @@ class _CinemaControlsState extends State<CinemaControls> {
   @override
   void didUpdateWidget(covariant CinemaControls oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.inputs != oldWidget.inputs) {
+      _cancelTap();
+      _pressed.clear();
+    }
     final oldLock = oldWidget.locked ?? _localLocked;
     final newLock = _lockListenable;
     if (oldLock != newLock) {
@@ -273,6 +302,7 @@ class _CinemaControlsState extends State<CinemaControls> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_handleKey);
     _lockListenable.removeListener(_handleLockStateChanged);
     _lockHintTimer?.cancel();
     _cancelTap();
@@ -782,7 +812,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                 ),
               ),
             // Limit drags and holds, never taps, to the inset area.
-            if (!pip && !locked && !desktop)
+            if (!pip && !locked && !desktop && widget.inputs.holdRate >= 0)
               Positioned.fill(
                 left: safe.left + 16,
                 right: safe.right + 16,
@@ -793,6 +823,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                   player: widget.player,
                   duration: duration,
                   inset: barHeight,
+                  holdRate: widget.inputs.holdRate,
                 ),
               ),
             if (swipe != null)
@@ -891,7 +922,11 @@ class _CinemaControlsState extends State<CinemaControls> {
                         child: _LivePlayerInfoCard(
                           player: widget.player,
                           sourceLabelBuilder: widget.sourceLabelBuilder,
-                          desktop: desktop,
+                          infoKey: desktop
+                              ? widget.inputs
+                                    .keys(PlayerCommand.info)
+                                    .firstOrNull
+                              : null,
                           onClose: widget.onToggleInfo ?? () {},
                         ),
                       ),
@@ -1036,33 +1071,30 @@ class _CinemaControlsState extends State<CinemaControls> {
                 _revealLockHint(backNotice: true);
               }
             },
-            child: CallbackShortcuts(
-              bindings: _shortcuts(locked),
-              child: Focus(
-                focusNode: _playerFocus,
-                autofocus: true,
-                child: Listener(
-                  onPointerDown: (_) => _playerFocus.requestFocus(),
-                  child: !desktop || locked
-                      ? stage
-                      : ValueListenableBuilder(
-                          valueListenable: _visibleBars,
-                          child: stage,
-                          builder: (_, visible, child) => MouseRegion(
-                            cursor: visible
-                                ? MouseCursor.defer
-                                : SystemMouseCursors.none,
-                            onEnter: (e) {
-                              if (e.kind == PointerDeviceKind.mouse) {
-                                _showBars();
-                              }
-                            },
-                            onHover: (_) => _showBars(),
-                            onExit: (_) => _hide(),
-                            child: child,
-                          ),
+            child: Focus(
+              focusNode: _playerFocus,
+              autofocus: true,
+              child: Listener(
+                onPointerDown: (_) => _playerFocus.requestFocus(),
+                child: !desktop || locked
+                    ? stage
+                    : ValueListenableBuilder(
+                        valueListenable: _visibleBars,
+                        child: stage,
+                        builder: (_, visible, child) => MouseRegion(
+                          cursor: visible
+                              ? MouseCursor.defer
+                              : SystemMouseCursors.none,
+                          onEnter: (e) {
+                            if (e.kind == PointerDeviceKind.mouse) {
+                              _showBars();
+                            }
+                          },
+                          onHover: (_) => _showBars(),
+                          onExit: (_) => _hide(),
+                          child: child,
                         ),
-                ),
+                      ),
               ),
             ),
           );
@@ -1245,11 +1277,13 @@ class _SpeedHold extends StatefulWidget {
     required this.player,
     required this.duration,
     required this.inset,
+    required this.holdRate,
   });
 
   final Player player;
   final Duration duration;
   final double inset;
+  final double holdRate;
 
   @override
   State<_SpeedHold> createState() => _SpeedHoldState();
@@ -1268,7 +1302,7 @@ class _SpeedHoldState extends State<_SpeedHold> {
   void _start() {
     final rate = widget.player.state.rate;
     if (_previous != null) return;
-    final target = _targetFor(rate);
+    final target = widget.holdRate == 0 ? _targetFor(rate) : widget.holdRate;
     setState(() {
       _previous = rate;
       _boostRate = target;
@@ -1344,13 +1378,13 @@ class _LivePlayerInfoCard extends StatefulWidget {
   const _LivePlayerInfoCard({
     required this.player,
     required this.onClose,
-    required this.desktop,
+    required this.infoKey,
     this.sourceLabelBuilder,
   });
 
   final Player player;
   final VoidCallback onClose;
-  final bool desktop;
+  final PlayerKey? infoKey;
   final String Function(BuildContext)? sourceLabelBuilder;
 
   @override
@@ -1381,9 +1415,10 @@ class _LivePlayerInfoCardState extends State<_LivePlayerInfoCard> {
       state: widget.player.state,
       sourceLabel: widget.sourceLabelBuilder?.call(context) ?? '',
     );
+    final key = widget.infoKey?.label(context);
     return NouveauCinemaInfoOverlay(
       title: context.tr('播放信息', 'Player info'),
-      hint: widget.desktop ? context.tr('按 I 隐藏', 'Press I to hide') : null,
+      hint: key == null ? null : context.tr('按 $key 隐藏', 'Press $key to hide'),
       rows: rows,
       onClose: widget.onClose,
     );

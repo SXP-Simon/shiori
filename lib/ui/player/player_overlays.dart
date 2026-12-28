@@ -551,6 +551,7 @@ Future<void> showCinemaMoreSheet(
   bool? rememberSpeed,
   ValueChanged<bool>? onRememberSpeedChanged,
   Widget? audioTracksMenu,
+  ValueChanged<BuildContext>? onInputs,
 }) {
   return _showDarkCinemaPanel<void>(
     context,
@@ -567,6 +568,7 @@ Future<void> showCinemaMoreSheet(
       rememberSpeed: rememberSpeed,
       onRememberSpeedChanged: onRememberSpeedChanged,
       audioTracksMenu: audioTracksMenu,
+      onInputs: onInputs,
     ),
   );
 }
@@ -584,6 +586,7 @@ class _CinemaMorePanel extends StatefulWidget {
     this.rememberSpeed,
     this.onRememberSpeedChanged,
     this.audioTracksMenu,
+    this.onInputs,
   });
 
   final ValueListenable<SleepTimerState> sleepTimer;
@@ -598,6 +601,7 @@ class _CinemaMorePanel extends StatefulWidget {
   final bool? rememberSpeed;
   final ValueChanged<bool>? onRememberSpeedChanged;
   final Widget? audioTracksMenu;
+  final ValueChanged<BuildContext>? onInputs;
 
   @override
   State<_CinemaMorePanel> createState() => _CinemaMorePanelState();
@@ -867,6 +871,16 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                 setState(() => _rememberSpeed = next);
                 widget.onRememberSpeedChanged!(next);
               },
+            ),
+          if (widget.onInputs != null)
+            _tile(
+              icon: Icons.tune_rounded,
+              title: context.tr('快捷键与手势', 'Shortcuts & gestures'),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white70,
+              ),
+              onTap: () => widget.onInputs!(context),
             ),
           ValueListenableBuilder<BoxFit>(
             valueListenable: widget.videoFit,

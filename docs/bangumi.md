@@ -68,7 +68,7 @@ Swipe across the middle of the video to see the seconds skipped, destination and
 
 Tap the video, including the top or bottom edge, to show or hide controls. Double-tap the center to pause or resume. On supported phones, swipe vertically on the left for brightness or on the right for volume. Hold to speed up and release to restore the previous speed. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
 
-On desktop, move the mouse to show controls, click to pause or resume, double-click to toggle fullscreen and scroll to adjust volume. These shortcuts work while the player has focus.
+On desktop, move the mouse to show controls, click to pause or resume, double-click to toggle fullscreen and scroll to adjust volume. These default shortcuts work while the player has focus.
 
 | Keys | Action |
 | --- | --- |
@@ -80,6 +80,10 @@ On desktop, move the mouse to show controls, click to pause or resume, double-cl
 | `F` / `Esc` | Toggle fullscreen / exit fullscreen |
 | `I` | Show or hide player info |
 | `L` | Lock or unlock the player. Only unlock works while locked. |
+
+Open **Settings → Playback & downloads → Shortcuts & gestures** or use **More & playback** in the player. Select an action and press one or more keys or combinations on a hardware keyboard. Use × to remove a binding, or clear and save to disable the action. Only **Replace & save** transfers a conflicting binding. Reset one action or restore all shortcuts and gestures. Tab stays available for focus navigation. Text input, menus and dialogs take priority over the player.
+
+Under **Gestures**, assign separate actions to double taps on the left, center and right and to desktop mouse double-clicks. You can also set the seek step for taps and keys and the temporary hold speed. Changes are saved locally and apply to the open native player immediately.
 
 Use **Take screenshot** to preview, save or share a PNG. When a subtitle is active, choose **Original** or **With subtitles**. Text already burned into the video remains in both.
 

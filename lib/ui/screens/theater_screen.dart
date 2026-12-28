@@ -47,6 +47,7 @@ import 'package:shiori/ui/player/cinema_source_rect.dart';
 import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
+import 'package:shiori/ui/player/player_input_settings.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/player/web_player.dart';
@@ -3705,6 +3706,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         onAutoNextChanged: _setAutoNext,
         rememberSpeed: _rememberSpeed,
         onRememberSpeedChanged: _setRememberSpeed,
+        onInputs: (sheet) =>
+            showPlayerInputSettings(sheet, widget.controller.store),
         audioTracksMenu: ValueListenableBuilder(
           valueListenable: _sourceRevision,
           builder: (sheet, _, _) {
@@ -3729,9 +3732,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (isFullscreen(host)) {
         _webTransition.trackFullscreenRoute(ModalRoute.of(host));
       }
-      final controls = ValueListenableBuilder<List<EpisodeItem>>(
-        valueListenable: _episodesNotifier,
-        builder: (_, episodes, _) => CinemaControls(
+      final inputs = widget.controller.store.playerInputs;
+      final controls = ListenableBuilder(
+        listenable: Listenable.merge([_episodesNotifier, inputs]),
+        builder: (_, _) => CinemaControls(
+          inputs: inputs.value,
           video: state,
           player: _player,
           window: _window,
@@ -3747,7 +3752,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
           capture: _capture,
           float: _enterSmallWindow,
           sources: _openServerSheet,
-          onEpisodes: episodes.length > 1 ? _openEpisodesSheet : null,
+          onEpisodes: _episodesNotifier.value.length > 1
+              ? _openEpisodesSheet
+              : null,
           onMore: _openMoreSheet,
           moreActive: _moreActiveNotifier,
           showInfo: _showPlayerInfo,

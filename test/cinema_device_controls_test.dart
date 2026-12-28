@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shiori/models/player_inputs.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/cinema_swipe_seek.dart';
@@ -67,6 +68,8 @@ _mount(
   TargetPlatform platform = TargetPlatform.android,
   VoidCallback? onToggleInfo,
   VoidCallback? onNext,
+  PlayerInputs inputs = PlayerInputs.defaults,
+  Widget next = const SizedBox.shrink(),
 }) async {
   final backend = _Player();
   final controller = _Video(Player(platformPlayer: backend));
@@ -117,7 +120,8 @@ _mount(
               onNext: onNext,
               speed: const SizedBox.shrink(),
               subtitles: const SizedBox.shrink(),
-              next: const SizedBox.shrink(),
+              next: next,
+              inputs: inputs,
               seek: (delta) => backend.seeks.add(Duration(seconds: delta)),
               capture: (_) {},
               float: (_) {},
@@ -387,6 +391,108 @@ void main() {
     expect(find.byType(CinemaTransport), findsNothing);
     expect(rig.backend.seeks, List.filled(3, const Duration(seconds: 10)));
     expect(rig.backend.toggles, 0);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'custom chords honor modifiers, lock, focus and key-down ownership',
+    (tester) async {
+      final inputs = PlayerInputs.defaults
+          .rebind(PlayerCommand.toggle, const [
+            PlayerKey(LogicalKeyboardKey.keyP, PlayerKey.ctrl),
+          ])
+          .rebind(PlayerCommand.lock, const [
+            PlayerKey(LogicalKeyboardKey.keyQ),
+          ])
+          .rebind(PlayerCommand.mute, const [])
+          .gestures(seconds: 15);
+      final rig = await _mount(tester, inputs: inputs);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      expect(rig.backend.toggles, 0);
+      expect(rig.backend.gains, isEmpty);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      expect(rig.backend.toggles, 1);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      expect(rig.backend.seeks, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(rig.backend.seeks, const [Duration(seconds: 15)]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_rounded), findsNothing);
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'configured tap zones, seek distance and hold rate apply together',
+    (tester) async {
+      final rig = await _mount(
+        tester,
+        inputs: PlayerInputs.defaults.gestures(
+          taps: {
+            TapZone.left: DoubleTapAction.toggle,
+            TapZone.center: DoubleTapAction.forward,
+            TapZone.right: DoubleTapAction.none,
+          },
+          seconds: 30,
+          rate: 2.5,
+        ),
+      );
+      for (final x in [100.0, 320.0, 540.0]) {
+        for (var i = 0; i < 2; i++) {
+          await tester.tapAt(Offset(x, 180));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+      expect(rig.backend.toggles, 1);
+      expect(rig.backend.seeks, const [Duration(minutes: 4, seconds: 30)]);
+      final finger = await tester.startGesture(const Offset(120, 155));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(rig.backend.state.rate, 2.5);
+      await finger.up();
+      expect(rig.backend.state.rate, 1);
+      await _settle(tester);
+    },
+  );
+
+  testWidgets('focused text input and modal routes keep player shortcuts', (
+    tester,
+  ) async {
+    final rig = await _mount(
+      tester,
+      next: const SizedBox(width: 52, child: TextField()),
+    );
+    await tester.tapAt(const Offset(320, 1));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.pumpAndSettle();
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(rig.backend.toggles, 0);
+    expect(rig.backend.seeks, isEmpty);
+    final host = tester.element(find.byType(CinemaControls));
+    unawaited(
+      showDialog<void>(
+        context: host,
+        builder: (_) => const AlertDialog(title: Text('Dialog')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(rig.backend.toggles, 0);
+    Navigator.of(host).pop();
+    await tester.pumpAndSettle();
     await _settle(tester);
   });
 

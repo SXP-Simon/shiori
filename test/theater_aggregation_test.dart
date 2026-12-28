@@ -1363,6 +1363,32 @@ void main() {
   }
 
   testWidgets(
+    'recording from More leaves playback alone and applies to the open episode',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.openMore();
+      await app.tap('Shortcuts & gestures');
+      await app.tap('Play / pause');
+      await app.tap('Clear');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await app.drain();
+      await app.tap('Save');
+      await app.tap('Done');
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+    },
+  );
+
+  testWidgets(
     'theater double tap pauses and resumes, speed keys follow the menu',
     (tester) async {
       final app = _Theater(tester);
