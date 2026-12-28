@@ -45,6 +45,25 @@ class _Session extends BangumiSession {
   List<BangumiEntry> rows = [_entry];
   final marks = <int, BangumiEpisodeState>{};
 
+  bool cloud = false;
+  int nextPages = 0;
+  @override
+  bool get authenticated => cloud;
+  @override
+  BangumiUser? get viewer => cloud ? const BangumiUser(id: 1) : null;
+  @override
+  bool loadedFor(int type) => true;
+  @override
+  bool hasMoreFor(int type) => cloud && nextPages == 0;
+  @override
+  Future<void> loadMore({int type = 2}) async {
+    nextPages++;
+    rows.add(
+      const BangumiEntry(subject: BangumiSubject(id: 4, name: 'Show 4')),
+    );
+    notifyListeners();
+  }
+
   @override
   List<BangumiEntry> entriesFor(int type) => rows;
   @override
@@ -110,6 +129,80 @@ void main() {
     );
     await t.pumpAndSettle();
   }
+
+  for (final width in [390.0, 1024.0]) {
+    testWidgets(
+      'A 1,000-title shelf builds only visible rows at $width and restores each tab',
+      (t) async {
+        t.view.physicalSize = Size(width, 800);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        session.rows = List.generate(
+          1000,
+          (i) => BangumiEntry(
+            subject: BangumiSubject(id: i + 1, name: 'Show ${i + 1}'),
+          ),
+        );
+        await mount(t);
+
+        final cards = find.byTooltip(
+          'Edit tracking status',
+          skipOffstage: false,
+        );
+        expect(cards.evaluate().length, inInclusiveRange(1, 24));
+        expect(find.text('Show 1'), findsOneWidget);
+        expect(find.text('Show 1000', skipOffstage: false), findsNothing);
+        final list = find.byKey(
+          PageStorageKey('shelf.bgm.${BangumiStatus.watching.code}'),
+        );
+        final scroller = find
+            .descendant(of: list, matching: find.byType(Scrollable))
+            .first;
+        ScrollPosition position() =>
+            t.state<ScrollableState>(scroller).position;
+        position().jumpTo(2200);
+        await t.pumpAndSettle();
+        expect(find.text('Show 1', skipOffstage: false), findsNothing);
+        expect(cards.evaluate().length, inInclusiveRange(1, 24));
+
+        await t.ensureVisible(find.text('Plan to watch 0'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Plan to watch 0'));
+        await t.pumpAndSettle();
+        expect(find.text('No anime in Plan to watch'), findsOneWidget);
+        await t.ensureVisible(find.text('Watching 1000'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Watching 1000'));
+        await t.pumpAndSettle();
+        expect(position().pixels, closeTo(2200, .01));
+      },
+    );
+  }
+
+  testWidgets(
+    'Odd desktop rows keep half width and pagination adds the next title',
+    (t) async {
+      session.cloud = true;
+      session.rows = List.generate(
+        3,
+        (i) => BangumiEntry(
+          subject: BangumiSubject(id: i + 1, name: 'Show ${i + 1}'),
+        ),
+      );
+      await mount(t);
+      Rect title(int i) => t.getRect(find.text('Show $i'));
+      expect(title(1).top, title(2).top);
+      expect(title(3).top, greaterThan(title(1).bottom));
+      expect(title(3).left, title(1).left);
+      expect(title(3).width, title(1).width);
+      await t.tap(find.text('Load more'));
+      await t.pumpAndSettle();
+      expect(session.nextPages, 1);
+      expect(title(4).left, title(2).left);
+      expect(title(4).top, title(3).top);
+      expect(find.text('Load more'), findsNothing);
+    },
+  );
 
   testWidgets('The advertised episode matches the actual local checkpoint', (
     t,
