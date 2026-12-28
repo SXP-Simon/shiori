@@ -3629,13 +3629,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
         onVideoFitChanged: (fit) => _videoFit.value = fit,
         autoNext: _autoNext,
         onAutoNextChanged: _setAutoNext,
-        onCaptionStyle: () => _editCaptions(host),
-        onSources: () => _openServerSheet(host),
-        onCapture: () => _capture(host),
         audioTracksMenu: ValueListenableBuilder(
           valueListenable: _sourceRevision,
-          builder: (sheet, _, _) =>
-              _mediaAudioMenu(sheet) ?? const SizedBox.shrink(),
+          builder: (sheet, _, _) {
+            final menu = _mediaAudioMenu(sheet);
+            if (menu == null) return const SizedBox.shrink();
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(color: Colors.white12, height: 18),
+                menu,
+              ],
+            );
+          },
         ),
       ),
     );

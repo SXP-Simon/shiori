@@ -548,9 +548,6 @@ Future<void> showCinemaMoreSheet(
   required ValueChanged<BoxFit> onVideoFitChanged,
   bool? autoNext,
   ValueChanged<bool>? onAutoNextChanged,
-  VoidCallback? onCaptionStyle,
-  VoidCallback? onSources,
-  VoidCallback? onCapture,
   Widget? audioTracksMenu,
 }) {
   return _showDarkCinemaPanel<void>(
@@ -565,24 +562,6 @@ Future<void> showCinemaMoreSheet(
       onVideoFitChanged: onVideoFitChanged,
       autoNext: autoNext,
       onAutoNextChanged: onAutoNextChanged,
-      onCaptionStyle: onCaptionStyle == null
-          ? null
-          : () {
-              Navigator.of(sheet).pop();
-              onCaptionStyle();
-            },
-      onSources: onSources == null
-          ? null
-          : () {
-              Navigator.of(sheet).pop();
-              onSources();
-            },
-      onCapture: onCapture == null
-          ? null
-          : () {
-              Navigator.of(sheet).pop();
-              onCapture();
-            },
       audioTracksMenu: audioTracksMenu,
     ),
   );
@@ -598,9 +577,6 @@ class _CinemaMorePanel extends StatefulWidget {
     required this.onVideoFitChanged,
     this.autoNext,
     this.onAutoNextChanged,
-    this.onCaptionStyle,
-    this.onSources,
-    this.onCapture,
     this.audioTracksMenu,
   });
 
@@ -613,9 +589,6 @@ class _CinemaMorePanel extends StatefulWidget {
   final ValueChanged<BoxFit> onVideoFitChanged;
   final bool? autoNext;
   final ValueChanged<bool>? onAutoNextChanged;
-  final VoidCallback? onCaptionStyle;
-  final VoidCallback? onSources;
-  final VoidCallback? onCapture;
   final Widget? audioTracksMenu;
 
   @override
@@ -925,26 +898,7 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
               ),
             ),
           ),
-          const Divider(color: Colors.white12, height: 18),
-          if (widget.onSources != null)
-            _tile(
-              icon: Icons.dns_rounded,
-              title: context.tr('播放线路', 'Playback sources'),
-              onTap: widget.onSources,
-            ),
           ?widget.audioTracksMenu,
-          if (widget.onCaptionStyle != null)
-            _tile(
-              icon: Icons.text_fields_rounded,
-              title: context.tr('字幕样式', 'Caption style'),
-              onTap: widget.onCaptionStyle,
-            ),
-          if (widget.onCapture != null)
-            _tile(
-              icon: Icons.photo_camera_outlined,
-              title: context.tr('截取画面', 'Take screenshot'),
-              onTap: widget.onCapture,
-            ),
         ],
       ),
     );
