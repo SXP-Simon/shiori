@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
@@ -329,74 +330,89 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           : scanning
           ? context.tr('停止查找', 'Stop search')
           : context.tr('查找剧集', 'Find episodes');
+      final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+      final heroBackdropUrl = s == null
+          ? ''
+          : bangumiCoverAt(s.coverUrl, math.min(available * dpr, 1200));
+      final heroPosterUrl = s == null
+          ? ''
+          : bangumiCoverAt(s.coverUrl, (available < 540 ? 110 : 136) * dpr * 1.2);
       return Scaffold(
         body: RefreshIndicator(
           onRefresh: () => _load(force: true),
           child: CustomScrollView(
+            cacheExtent: 600,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
-                child: NouveauDetailHeroHeader(
-                  loading: loading && (!metadata || noEpisode && isAnime),
-                  title: title,
-                  posterUrl: s?.coverUrl ?? '',
-                  backdropUrl: s?.coverUrl ?? '',
-                  horizontalPadding: x,
-                  backdropHeight: available < 620 ? 220 : 308,
-                  // Bangumi supplies vertical cover art, including when the
-                  // same picture is used across the wide header.
-                  backdropAlignment: const Alignment(0, -.57),
-                  posterPlaceholder: const Center(child: ShioriCrest(size: 58)),
-                  backdropPlaceholder: const Align(
-                    alignment: AlignmentDirectional.bottomEnd,
-                    child: NouveauSprig(),
-                  ),
-                  factChips: [
-                    if (s != null) ...[
-                      if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
-                      if (s.rank > 0) '#${s.rank}',
-                      if (s.platform.isNotEmpty)
-                        s.platform
-                      else
-                        bgmType(context, s.type),
-                      if (s.year > 0) '${s.year}',
-                      if (s.episodeCount > 0 && s.type == 2)
-                        context.tr(
-                          '${s.episodeCount} 集',
-                          '${s.episodeCount} eps',
-                        ),
+                child: RepaintBoundary(
+                  child: NouveauDetailHeroHeader(
+                    loading: loading && (!metadata || noEpisode && isAnime),
+                    title: title,
+                    posterUrl: heroPosterUrl,
+                    backdropUrl: heroBackdropUrl,
+                    horizontalPadding: x,
+                    backdropHeight: available < 620 ? 220 : 308,
+                    // Bangumi supplies vertical cover art, including when the
+                    // same picture is used across the wide header.
+                    backdropAlignment: const Alignment(0, -.57),
+                    posterPlaceholder: const Center(
+                      child: ShioriCrest(size: 58),
+                    ),
+                    backdropPlaceholder: const Align(
+                      alignment: AlignmentDirectional.bottomEnd,
+                      child: NouveauSprig(),
+                    ),
+                    factChips: [
+                      if (s != null) ...[
+                        if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
+                        if (s.rank > 0) '#${s.rank}',
+                        if (s.platform.isNotEmpty)
+                          s.platform
+                        else
+                          bgmType(context, s.type),
+                        if (s.year > 0) '${s.year}',
+                        if (s.episodeCount > 0 && s.type == 2)
+                          context.tr(
+                            '${s.episodeCount} 集',
+                            '${s.episodeCount} eps',
+                          ),
+                      ],
                     ],
-                  ],
-                  primaryActionLabel: detail == null ? null : action,
-                  primaryActionIcon: canPlay
-                      ? Icons.play_arrow_rounded
-                      : active == 0
-                      ? Icons.playlist_add_rounded
-                      : scanning
-                      ? Icons.stop_rounded
-                      : Icons.manage_search_rounded,
-                  onPrimaryAction: detail == null
-                      ? null
-                      : canPlay
-                      ? () => playBgmEpisode(context, app, detail, item)
-                      : active == 0
-                      ? () => openSources(context, app)
-                      : () => _scan(detail),
-                  actionTrailing: s == null
-                      ? null
-                      : BangumiTrackingButton(session: app.bangumi, subject: s),
-                  onBack: () => Navigator.maybePop(context),
-                  isBookmarked: app.isBookmarked(slug),
-                  onToggleBookmark: s == null
-                      ? null
-                      : () => toggleBangumiBookmark(app, s),
-                  bookmarkTooltip: context.tr(
-                    '加入 Shiori 书签',
-                    'Bookmark in Shiori',
-                  ),
-                  unbookmarkTooltip: context.tr(
-                    '移除 Shiori 书签',
-                    'Remove Shiori bookmark',
+                    primaryActionLabel: detail == null ? null : action,
+                    primaryActionIcon: canPlay
+                        ? Icons.play_arrow_rounded
+                        : active == 0
+                        ? Icons.playlist_add_rounded
+                        : scanning
+                        ? Icons.stop_rounded
+                        : Icons.manage_search_rounded,
+                    onPrimaryAction: detail == null
+                        ? null
+                        : canPlay
+                        ? () => playBgmEpisode(context, app, detail, item)
+                        : active == 0
+                        ? () => openSources(context, app)
+                        : () => _scan(detail),
+                    actionTrailing: s == null
+                        ? null
+                        : BangumiTrackingButton(
+                            session: app.bangumi,
+                            subject: s,
+                          ),
+                    onBack: () => Navigator.maybePop(context),
+                    isBookmarked: app.isBookmarked(slug),
+                    onToggleBookmark: s == null
+                        ? null
+                        : () => toggleBangumiBookmark(app, s),
+                    bookmarkTooltip: context.tr(
+                      '加入 Shiori 书签',
+                      'Bookmark in Shiori',
+                    ),
+                    unbookmarkTooltip: context.tr(
+                      '移除 Shiori 书签',
+                      'Remove Shiori bookmark',
+                    ),
                   ),
                 ),
               ),
@@ -506,11 +522,13 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                 if (detail != null) ...[
                   if (!noEpisode)
                     block(
-                      _EpisodeGrid(
-                        app: app,
-                        subject: s,
-                        episodes: episodes,
-                        detail: detail,
+                      RepaintBoundary(
+                        child: _EpisodeGrid(
+                          app: app,
+                          subject: s,
+                          episodes: episodes,
+                          detail: detail,
+                        ),
                       ),
                       top: 20,
                     )
@@ -549,7 +567,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   if (s.ratings.isNotEmpty ||
                       s.collection.isNotEmpty ||
                       s.votes > 0)
-                    block(_Ratings(subject: s), top: 16),
+                    block(RepaintBoundary(child: _Ratings(subject: s)), top: 16),
                   if (metadata && !s.nsfw && !s.locked)
                     block(
                       BgmInfo(

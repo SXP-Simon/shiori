@@ -248,6 +248,9 @@ class BgmInlineEpisodeComments extends StatefulWidget {
     required this.currentEpisode,
     required this.watchUrl,
     this.beforeOpen,
+    this.header,
+    this.padding,
+    this.scrollable = false,
   });
 
   final AppController controller;
@@ -256,6 +259,9 @@ class BgmInlineEpisodeComments extends StatefulWidget {
   final int currentEpisode;
   final String watchUrl;
   final Future<void> Function()? beforeOpen;
+  final Widget? header;
+  final EdgeInsets? padding;
+  final bool scrollable;
 
   @override
   State<BgmInlineEpisodeComments> createState() =>
@@ -280,11 +286,17 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
   static const _cacheTtl = Duration(minutes: 5);
 
   _BgmEpisodeCommentsBundle? _data;
+  List<BgmIndexedPost> _indexedRows = const [];
   Object? _error;
   bool _loading = false;
   bool _latest = false;
   int _generation = 0;
   Object? _lastKey;
+
+  void _rebuildOrder() {
+    final comments = _data?.comments ?? const <BangumiPost>[];
+    _indexedRows = indexBgmPosts(comments, newestFirst: _latest);
+  }
 
   Map<Object, _BgmCachedComments> get _cache =>
       _bgmCommentCaches[widget.controller] ??= <Object, _BgmCachedComments>{};
@@ -347,6 +359,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
       _generation++;
       setState(() {
         _data = null;
+        _indexedRows = const [];
         _error = null;
         _loading = false;
       });
@@ -357,6 +370,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
       _generation++;
       setState(() {
         _data = cached;
+        _rebuildOrder();
         _error = null;
         _loading = false;
       });
@@ -375,6 +389,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
         if (mounted) {
           setState(() {
             _data = cached;
+            _rebuildOrder();
             _error = null;
             _loading = false;
           });
@@ -420,6 +435,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
       _writeCache(key, bundle);
       setState(() {
         _data = bundle;
+        _rebuildOrder();
         _loading = false;
       });
     } catch (e) {
@@ -429,6 +445,13 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
         _loading = false;
       });
     }
+  }
+
+  void _toggleSort() {
+    setState(() {
+      _latest = !_latest;
+      _rebuildOrder();
+    });
   }
 
   Future<void> _linkBangumi() async {
@@ -457,53 +480,82 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
     );
   }
 
+  Widget _wrapScrollable(BuildContext context, List<Widget> slivers) {
+    final pad = widget.padding ?? EdgeInsets.zero;
+    return CustomScrollView(
+      cacheExtent: 560,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      slivers: [
+        if (pad.top > 0) SliverToBoxAdapter(child: SizedBox(height: pad.top)),
+        if (widget.header != null)
+          SliverPadding(
+            padding: EdgeInsets.only(left: pad.left, right: pad.right),
+            sliver: SliverToBoxAdapter(child: widget.header),
+          ),
+        ...slivers,
+        if (pad.bottom > 0)
+          SliverToBoxAdapter(child: SizedBox(height: pad.bottom)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final id = _subjectId;
     final theme = Theme.of(context);
     final scheme = context.nouveau.scheme;
+    final pad = widget.padding ?? EdgeInsets.zero;
+    final hPad = EdgeInsets.only(left: pad.left, right: pad.right);
 
     if (id == null) {
-      if (widget.detail == null) {
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: BgmMessage(
-            context.tr(
-              '尚未关联 Bangumi 条目，无法加载本集评论。',
-              'Link a Bangumi entry to view episode comments.',
-            ),
-            icon: Icons.forum_outlined,
-          ),
-        );
-      }
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: ListTile(
-            leading: const Icon(Icons.link_rounded),
-            title: Text(
-              context.tr('关联 Bangumi 查看本集评论', 'Link Bangumi for comments'),
-            ),
-            subtitle: Text(
-              context.tr(
-                '确认对应的 Bangumi 条目后，即可在这里边看边刷每集吐槽。',
-                'Match this show on Bangumi to browse per-episode comments right here.',
+      final unlinked = widget.detail == null
+          ? Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: BgmMessage(
+                context.tr(
+                  '尚未关联 Bangumi 条目，无法加载本集评论。',
+                  'Link a Bangumi entry to view episode comments.',
+                ),
+                icon: Icons.forum_outlined,
               ),
-            ),
-            onTap: _linkBangumi,
-          ),
+            )
+          : Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.link_rounded),
+                  title: Text(
+                    context.tr(
+                      '关联 Bangumi 查看本集评论',
+                      'Link Bangumi for comments',
+                    ),
+                  ),
+                  subtitle: Text(
+                    context.tr(
+                      '确认对应的 Bangumi 条目后，即可在这里边看边刷每集吐槽。',
+                      'Match this show on Bangumi to browse per-episode comments right here.',
+                    ),
+                  ),
+                  onTap: _linkBangumi,
+                ),
+              ),
+            );
+      if (!widget.scrollable) return unlinked;
+      return _wrapScrollable(context, [
+        SliverPadding(
+          padding: hPad,
+          sliver: SliverToBoxAdapter(child: unlinked),
         ),
-      );
+      ]);
     }
 
     final data = _data;
     final episode = data?.episode;
     final comments = data?.comments ?? const <BangumiPost>[];
-    final rows = _latest
-        ? (comments.toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
-        : comments;
+    final rows = _indexedRows;
     final epNum = widget.currentEpisode;
     final epTitle = episode == null
         ? ''
@@ -514,7 +566,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
               : context.tr('第 $epNum 话讨论', 'EP $epNum discussion'))
         : context.tr('本集评论', 'Episode comments');
 
-    return Column(
+    final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
@@ -531,7 +583,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
             ),
             if (comments.length >= 2)
               TextButton.icon(
-                onPressed: () => setState(() => _latest = !_latest),
+                onPressed: _toggleSort,
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -567,42 +619,79 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
         ],
-        if (_error != null)
-          BgmMessage(bgmError(context, _error), retry: () => _load(force: true))
-        else if (_loading && data == null)
-          const BgmDiscussionSkeleton()
-        else if (episode == null && data != null)
-          BgmMessage(
-            context.tr(
-              '未在 Bangumi 剧集列表中找到当前分集，可切换集数或前往条目页查看。',
-              'Could not match this episode in the Bangumi episode list.',
-            ),
-            icon: Icons.forum_outlined,
-          )
-        else if (rows.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: BgmMessage(
-              episode != null && episode.comments > 0
-                  ? context.tr(
-                      '暂无可展示的评论，请前往 Bangumi 查看',
-                      'See replies on Bangumi',
-                    )
-                  : context.tr(
-                      '本集还没有吐槽，来看看下一集吧',
-                      'No comments on this episode yet',
-                    ),
-              icon: Icons.forum_outlined,
-            ),
-          )
-        else
-          BgmPostColumn(controller: widget.controller, items: rows),
         if (_loading && data != null)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(bottom: 8),
             child: LinearProgressIndicator(minHeight: 2, color: scheme.primary),
+          ),
+      ],
+    );
+
+    Widget? statusWidget;
+    if (_error != null) {
+      statusWidget = BgmMessage(
+        bgmError(context, _error),
+        retry: () => _load(force: true),
+      );
+    } else if (_loading && data == null) {
+      statusWidget = const BgmDiscussionSkeleton();
+    } else if (episode == null && data != null) {
+      statusWidget = BgmMessage(
+        context.tr(
+          '未在 Bangumi 剧集列表中找到当前分集，可切换集数或前往条目页查看。',
+          'Could not match this episode in the Bangumi episode list.',
+        ),
+        icon: Icons.forum_outlined,
+      );
+    } else if (rows.isEmpty) {
+      statusWidget = Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: BgmMessage(
+          episode != null && episode.comments > 0
+              ? context.tr('暂无可展示的评论，请前往 Bangumi 查看', 'See replies on Bangumi')
+              : context.tr(
+                  '本集还没有吐槽，来看看下一集吧',
+                  'No comments on this episode yet',
+                ),
+          icon: Icons.forum_outlined,
+        ),
+      );
+    }
+
+    if (widget.scrollable) {
+      return _wrapScrollable(context, [
+        SliverPadding(
+          padding: hPad,
+          sliver: SliverToBoxAdapter(child: controls),
+        ),
+        if (statusWidget != null)
+          SliverPadding(
+            padding: hPad,
+            sliver: SliverToBoxAdapter(child: statusWidget),
+          )
+        else
+          BgmPostList(
+            controller: widget.controller,
+            items: [for (final r in rows) r.post],
+            floors: [for (final r in rows) r.floor],
+            padding: hPad,
+          ),
+      ]);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        controls,
+        if (statusWidget != null)
+          statusWidget
+        else
+          BgmPostColumn(
+            controller: widget.controller,
+            items: [for (final r in rows) r.post],
+            floors: [for (final r in rows) r.floor],
           ),
       ],
     );

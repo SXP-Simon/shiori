@@ -82,6 +82,8 @@ class BangumiFront extends StatelessWidget {
           return RefreshIndicator(
             onRefresh: app.refreshHome,
             child: ListView(
+              cacheExtent: 600,
+              addAutomaticKeepAlives: false,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(top: 10, bottom: 124),
               children: [
@@ -123,10 +125,12 @@ class BangumiFront extends StatelessWidget {
                 const SizedBox(height: 14),
                 if (picks.isNotEmpty || data.loading)
                   inset(
-                    BangumiSpotlight(
-                      app: app,
-                      items: picks,
-                      fromChart: data.trending.isNotEmpty,
+                    RepaintBoundary(
+                      child: BangumiSpotlight(
+                        app: app,
+                        items: picks,
+                        fromChart: data.trending.isNotEmpty,
+                      ),
                     ),
                   ),
                 if (data.offline) inset(_OfflineInfo(app: app)),

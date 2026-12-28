@@ -212,30 +212,32 @@ class _BgmStripState extends State<BgmStrip> {
       ),
     );
     if (!_canScrollLeft && !_canScrollRight) return scroll;
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) {
-        final fade = bounds.width > 0
-            ? (26.0 / bounds.width).clamp(0.0, 0.25)
-            : 0.0;
-        final stops = <double>[
-          0,
-          if (_canScrollLeft) fade,
-          if (_canScrollRight) 1 - fade,
-          1,
-        ];
-        final colors = <Color>[
-          _canScrollLeft ? Colors.transparent : Colors.black,
-          if (_canScrollLeft) Colors.black,
-          if (_canScrollRight) Colors.black,
-          _canScrollRight ? Colors.transparent : Colors.black,
-        ];
-        return LinearGradient(
-          colors: colors,
-          stops: stops,
-        ).createShader(bounds);
-      },
-      child: scroll,
+    return RepaintBoundary(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) {
+          final fade = bounds.width > 0
+              ? (26.0 / bounds.width).clamp(0.0, 0.25)
+              : 0.0;
+          final stops = <double>[
+            0,
+            if (_canScrollLeft) fade,
+            if (_canScrollRight) 1 - fade,
+            1,
+          ];
+          final colors = <Color>[
+            _canScrollLeft ? Colors.transparent : Colors.black,
+            if (_canScrollLeft) Colors.black,
+            if (_canScrollRight) Colors.black,
+            _canScrollRight ? Colors.transparent : Colors.black,
+          ];
+          return LinearGradient(
+            colors: colors,
+            stops: stops,
+          ).createShader(bounds);
+        },
+        child: scroll,
+      ),
     );
   }
 }
@@ -761,6 +763,7 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
       onRefresh: () => _fetch(reset: true),
       child: CustomScrollView(
         controller: _scroll,
+        cacheExtent: 600,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           for (final child in widget.before) wrap(child),
@@ -829,14 +832,21 @@ class BgmPosterGrid extends StatelessWidget {
   Widget build(BuildContext context) => SliverLayoutBuilder(
     builder: (context, c) {
       final layout = NouveauPosterLayout.of(context, c.crossAxisExtent);
+      final cols = layout.grid.crossAxisCount;
+      final available = math.max(0.0, c.crossAxisExtent - layout.padding * 2);
+      final tileWidth =
+          (available - layout.grid.crossAxisSpacing * (cols - 1)) / cols;
       return SliverPadding(
         padding: EdgeInsets.fromLTRB(layout.padding, 12, layout.padding, 6),
         sliver: SliverGrid.builder(
           gridDelegate: layout.grid,
           itemCount: items.length,
+          addAutomaticKeepAlives: false,
+          addRepaintBoundaries: true,
           itemBuilder: (_, i) => _Poster(
             controller: controller,
             subject: items[i],
+            tileWidth: tileWidth,
             onTap: () => onOpen(items[i]),
           ),
         ),
@@ -866,30 +876,29 @@ class _Poster extends StatelessWidget {
   const _Poster({
     required this.controller,
     required this.subject,
+    required this.tileWidth,
     required this.onTap,
   });
   final AppController controller;
   final BangumiSubject subject;
+  final double tileWidth;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => NouveauPosterCard(
     // Leave room for the hover zoom and avoid a second resample near the
     // exact device resolution, especially on standard-density desktops.
-    builder: (context, box) => NouveauPosterCard(
-      title: bgmTitle(controller, subject),
-      posterUrl: bangumiCoverAt(
-        subject.coverUrl,
-        box.maxWidth *
-            math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
-      ),
-      fallbackUrl: subject.coverUrl,
-      badgeFallback: subject.score > 0
-          ? '★ ${subject.score.toStringAsFixed(1)}'
-          : subject.relation.isNotEmpty
-          ? subject.relation
-          : subject.platform,
-      onTap: onTap,
+    title: bgmTitle(controller, subject),
+    posterUrl: bangumiCoverAt(
+      subject.coverUrl,
+      tileWidth * math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
     ),
+    fallbackUrl: subject.coverUrl,
+    badgeFallback: subject.score > 0
+        ? '★ ${subject.score.toStringAsFixed(1)}'
+        : subject.relation.isNotEmpty
+        ? subject.relation
+        : subject.platform,
+    onTap: onTap,
   );
 }
 
@@ -918,6 +927,9 @@ class BgmShelf extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: inset),
           scrollDirection: Axis.horizontal,
           primary: false,
+          cacheExtent: 420,
+          addAutomaticKeepAlives: false,
+          addRepaintBoundaries: true,
           itemCount: loading ? 6 : items.length,
           separatorBuilder: (_, _) => const SizedBox(width: 12),
           itemBuilder: (_, i) => SizedBox(
@@ -927,6 +939,7 @@ class BgmShelf extends StatelessWidget {
                 : _Poster(
                     controller: controller,
                     subject: items[i],
+                    tileWidth: w,
                     onTap: () => onOpen(items[i]),
                   ),
           ),

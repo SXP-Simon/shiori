@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show HttpOverrides, Platform;
 
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -25,6 +26,7 @@ void main(List<String> arguments) {
   WidgetsFlutterBinding.ensureInitialized();
   registerBangumiLicenses();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 200 << 20;
+  PaintingBinding.instance.imageCache.maximumSize = 1500;
   unawaited(_configureSystemBars());
   final link = arguments
       .where(
@@ -40,6 +42,16 @@ void main(List<String> arguments) {
     ),
   );
 }
+
+const _shioriPageTransitions = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+    TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+  },
+);
 
 Future<void> _configureSystemBars() async {
   try {
@@ -76,16 +88,22 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
   final _phase = ValueNotifier(_StartupPhase.loading);
   BotanicalPalette? _palette;
+  ThemeMode? _themeMode;
+  AppLanguage? _appLanguage;
   Brightness? _brightness;
   bool _restored = false;
   bool _modePrompted = false;
   late ThemeData _lightTheme;
   late ThemeData _darkTheme;
+  late WidgetBuilder _home;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _home = _page((_) => RootShell(controller: widget.controller));
+    _syncAppearanceFields();
+    widget.controller.addListener(_onControllerChanged);
     if (widget.initialize) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -93,6 +111,47 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
         unawaited(_start());
       });
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant ShioriApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _home = _page((_) => RootShell(controller: widget.controller));
+      _syncAppearanceFields();
+    } else if (oldWidget.initialize != widget.initialize) {
+      _home = _page((_) => RootShell(controller: widget.controller));
+    }
+  }
+
+  void _syncAppearanceFields() {
+    final c = widget.controller;
+    if (_palette != c.palette) {
+      _palette = c.palette;
+      _lightTheme = buildNouveauTheme(
+        c.palette,
+        Brightness.light,
+      ).copyWith(pageTransitionsTheme: _shioriPageTransitions);
+      _darkTheme = buildNouveauTheme(
+        c.palette,
+        Brightness.dark,
+      ).copyWith(pageTransitionsTheme: _shioriPageTransitions);
+    }
+    _themeMode = c.themeMode;
+    _appLanguage = c.appLanguage;
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final c = widget.controller;
+    if (_palette == c.palette &&
+        _themeMode == c.themeMode &&
+        _appLanguage == c.appLanguage) {
+      return;
+    }
+    setState(_syncAppearanceFields);
   }
 
   // macOS can receive an open-URL event before the Navigator exists.
@@ -114,7 +173,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
       await controller.bootstrap(
         fetchRemote: false,
         onAppearanceRestored: () {
-          if (mounted) setState(() {});
+          if (mounted) setState(_syncAppearanceFields);
         },
       );
     } catch (_) {
@@ -173,6 +232,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _phase.dispose();
     super.dispose();
@@ -199,104 +259,90 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final home = _page((_) => RootShell(controller: controller));
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        // Boot, home refresh and download progress all signal this controller.
-        // Only an accent change needs a new pair of themes.
-        if (_palette != controller.palette) {
-          _palette = controller.palette;
-          _lightTheme = buildNouveauTheme(controller.palette, Brightness.light);
-          _darkTheme = buildNouveauTheme(controller.palette, Brightness.dark);
+    _syncAppearanceFields();
+    // Interpolating paper and ink through the same grey makes text vanish
+    // halfway through a day/night change. Only animate within one mode.
+    final brightness = switch (controller.themeMode) {
+      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+      ThemeMode.light => Brightness.light,
+      ThemeMode.dark => Brightness.dark,
+    };
+    final animate =
+        _brightness == brightness &&
+        !(widget.initialize && !_restored) &&
+        !MediaQuery.disableAnimationsOf(context);
+    _brightness = brightness;
+    if (_phase.value == _StartupPhase.ready) _restored = true;
+    return MaterialApp(
+      navigatorKey: _navigator,
+      title: 'Shiori',
+      locale: controller.appLanguage.locale,
+      supportedLocales: AppLanguage.supportedLocales,
+      localizationsDelegates: AppLanguage.localizationsDelegates,
+      debugShowCheckedModeBanner: false,
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
+      themeMode: controller.themeMode,
+      themeAnimationDuration: animate ? NouveauMotion.organic : Duration.zero,
+      themeAnimationCurve: NouveauMotion.ease,
+      builder: (context, child) {
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: nouveauSystemBars(Theme.of(context).brightness),
+          child: NouveauNetworkImageScope(
+            resolve: controller.network.bangumi.imageResolver,
+            child: child!,
+          ),
+        );
+      },
+      routes: {'/': _home},
+      initialRoute: widget.initialLink,
+      // Flutter passes the full URI at cold start and a relative route
+      // for subsequent Android intents. Keep Home below the first link.
+      onGenerateInitialRoutes: (name) {
+        final link = AniListLink.parse(name, relative: true);
+        final bgm = BangumiLink.parse(name, relative: true);
+        return [
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: '/'),
+            builder: _home,
+          ),
+          if (bgm != null)
+            MaterialPageRoute<void>(
+              settings: RouteSettings(name: name),
+              builder: _page((_) => bangumiPage(controller, bgm)),
+            )
+          else if (link != null)
+            MaterialPageRoute<void>(
+              settings: RouteSettings(name: name),
+              builder: _page((_) => aniListLinkPage(controller, link)),
+            ),
+        ];
+      },
+      onGenerateRoute: (settings) {
+        final bgm = BangumiLink.parse(settings.name ?? '', relative: true);
+        if (bgm != null) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: _page((_) => bangumiPage(controller, bgm)),
+          );
         }
-        // Interpolating paper and ink through the same grey makes text vanish
-        // halfway through a day/night change. Only animate within one mode.
-        final brightness = switch (controller.themeMode) {
-          ThemeMode.system => MediaQuery.platformBrightnessOf(context),
-          ThemeMode.light => Brightness.light,
-          ThemeMode.dark => Brightness.dark,
-        };
-        final animate =
-            _brightness == brightness &&
-            !(widget.initialize && !_restored) &&
-            !MediaQuery.disableAnimationsOf(context);
-        _brightness = brightness;
-        if (_phase.value == _StartupPhase.ready) _restored = true;
-        return MaterialApp(
-          navigatorKey: _navigator,
-          title: 'Shiori',
-          locale: controller.appLanguage.locale,
-          supportedLocales: AppLanguage.supportedLocales,
-          localizationsDelegates: AppLanguage.localizationsDelegates,
-          debugShowCheckedModeBanner: false,
-          theme: _lightTheme,
-          darkTheme: _darkTheme,
-          themeMode: controller.themeMode,
-          themeAnimationDuration: animate
-              ? NouveauMotion.organic
-              : Duration.zero,
-          themeAnimationCurve: NouveauMotion.ease,
-          builder: (context, child) {
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: nouveauSystemBars(Theme.of(context).brightness),
-              child: NouveauNetworkImageScope(
-                resolve: controller.network.bangumi.imageResolver,
-                child: child!,
-              ),
-            );
-          },
-          routes: {'/': home},
-          initialRoute: widget.initialLink,
-          // Flutter passes the full URI at cold start and a relative route
-          // for subsequent Android intents. Keep Home below the first link.
-          onGenerateInitialRoutes: (name) {
-            final link = AniListLink.parse(name, relative: true);
-            final bgm = BangumiLink.parse(name, relative: true);
-            return [
-              MaterialPageRoute<void>(
-                settings: const RouteSettings(name: '/'),
-                builder: home,
-              ),
-              if (bgm != null)
-                MaterialPageRoute<void>(
-                  settings: RouteSettings(name: name),
-                  builder: _page((_) => bangumiPage(controller, bgm)),
-                )
-              else if (link != null)
-                MaterialPageRoute<void>(
-                  settings: RouteSettings(name: name),
-                  builder: _page((_) => aniListLinkPage(controller, link)),
-                ),
-            ];
-          },
-          onGenerateRoute: (settings) {
-            final bgm = BangumiLink.parse(settings.name ?? '', relative: true);
-            if (bgm != null) {
-              return MaterialPageRoute<void>(
-                settings: settings,
-                builder: _page((_) => bangumiPage(controller, bgm)),
-              );
-            }
-            final link = AniListLink.parse(settings.name ?? '', relative: true);
-            return MaterialPageRoute<void>(
-              settings: settings,
-              builder: _page(
-                (context) => link != null
-                    ? aniListLinkPage(controller, link)
-                    : Scaffold(
-                        appBar: AppBar(title: const Text('AniList')),
-                        body: NouveauCrestEmptyState(
-                          title: context.tr('暂不支持这个链接', 'Unsupported link'),
-                          subtitle: context.tr(
-                            '可以前往 AniList 发现页搜索作品或人物。',
-                            'Try searching for the title or person in AniList Discover.',
-                          ),
-                        ),
+        final link = AniListLink.parse(settings.name ?? '', relative: true);
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: _page(
+            (context) => link != null
+                ? aniListLinkPage(controller, link)
+                : Scaffold(
+                    appBar: AppBar(title: const Text('AniList')),
+                    body: NouveauCrestEmptyState(
+                      title: context.tr('暂不支持这个链接', 'Unsupported link'),
+                      subtitle: context.tr(
+                        '可以前往 AniList 发现页搜索作品或人物。',
+                        'Try searching for the title or person in AniList Discover.',
                       ),
-              ),
-            );
-          },
+                    ),
+                  ),
+          ),
         );
       },
     );

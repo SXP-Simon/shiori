@@ -386,18 +386,20 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   : 20.0;
 
               return CustomScrollView(
+                cacheExtent: 600,
                 physics: const BouncingScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
                 slivers: [
                   SliverToBoxAdapter(
-                    child: NouveauDetailHeroHeader(
-                      loading: pending,
-                      title: title,
-                      backdropUrl: backdropUrl,
-                      posterUrl: posterUrl,
-                      horizontalPadding: hPad,
-                      backdropHeight: viewportWidth < 620 ? 228 : 306,
+                    child: RepaintBoundary(
+                      child: NouveauDetailHeroHeader(
+                        loading: pending,
+                        title: title,
+                        backdropUrl: backdropUrl,
+                        posterUrl: posterUrl,
+                        horizontalPadding: hPad,
+                        backdropHeight: viewportWidth < 620 ? 228 : 306,
                       factChips: _buildFactChips(detail, initial),
                       primaryActionLabel:
                           pending && primaryAction.watchUrl.isEmpty
@@ -435,6 +437,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                           widget.controller.toggleBookmark(payload);
                         }
                       },
+                      ),
                     ),
                   ),
                   SliverToBoxAdapter(

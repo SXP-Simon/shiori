@@ -3732,8 +3732,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
             stage: stage,
             sidebarOpen: _sidebarOpen,
             desktopBottomBar: _buildDesktopBottomBar(context),
-            consoleSidebar: _buildBelowStage(context, showTitleHeader: false),
-            portraitConsole: _buildBelowStage(context, showTitleHeader: true),
+            consoleSidebar: Builder(
+              builder: (ctx) => _buildBelowStage(ctx, showTitleHeader: false),
+            ),
+            portraitConsole: Builder(
+              builder: (ctx) => _buildBelowStage(ctx, showTitleHeader: true),
+            ),
           );
         },
       ),
@@ -4271,106 +4275,119 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final progress =
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
     final watchedSet = progress?.watchedEpisodes ?? const <int>{};
+    final panelPadding = EdgeInsets.fromLTRB(
+      20,
+      16,
+      20,
+      MediaQuery.paddingOf(context).bottom + 24,
+    );
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showTitleHeader) ...[
+          if (showTitle.isNotEmpty)
+            InkWell(
+              onTap: _resolveInfoUrl().isNotEmpty ? _openAnimeDetail : null,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        showTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleLarge?.copyWith(fontSize: 22),
+                      ),
+                    ),
+                    if (_resolveInfoUrl().isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 4),
+          Text(
+            epLine,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: PrismSegmentedPill<_TheaterPanelTab>(
+              key: const ValueKey('theater-panel-tabs'),
+              compact: true,
+              selected: _panelTab,
+              onChanged: (tab) => setState(() => _panelTab = tab),
+              options: [
+                PillOption(
+                  value: _TheaterPanelTab.episodes,
+                  label: context.tr('选集与详情', 'Episodes'),
+                ),
+                PillOption(
+                  value: _TheaterPanelTab.comments,
+                  label: epNum > 0
+                      ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
+                      : context.tr('本集评论', 'Comments'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (_panelTab == _TheaterPanelTab.comments) {
+      return _trackBangumi
+          ? BgmInlineEpisodeComments(
+              controller: widget.controller,
+              detail: _detail,
+              slug: _effectiveSlug,
+              currentEpisode: _currentEpisodeNumber,
+              watchUrl: _currentWatchUrl,
+              beforeOpen: _pauseForNavigation,
+              header: header,
+              padding: panelPadding,
+              scrollable: true,
+            )
+          : AniListInlineEpisodeComments(
+              controller: widget.controller,
+              media: _aniListMatch.media,
+              currentEpisode: _currentEpisodeNumber,
+              resolving: _aniListMatch.loading,
+              onRetry: _aniListMatch.failed
+                  ? _loadAniListRecommendations
+                  : null,
+              beforeOpen: _pauseForNavigation,
+              header: header,
+              padding: panelPadding,
+              scrollable: true,
+            );
+    }
+
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        MediaQuery.paddingOf(context).bottom + 24,
-      ),
+      padding: panelPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showTitleHeader) ...[
-            if (showTitle.isNotEmpty)
-              InkWell(
-                onTap: _resolveInfoUrl().isNotEmpty ? _openAnimeDetail : null,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          showTitle,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleLarge?.copyWith(fontSize: 22),
-                        ),
-                      ),
-                      if (_resolveInfoUrl().isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          size: 22,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            const SizedBox(height: 4),
-            Text(
-              epLine,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.labelMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: PrismSegmentedPill<_TheaterPanelTab>(
-                key: const ValueKey('theater-panel-tabs'),
-                compact: true,
-                selected: _panelTab,
-                onChanged: (tab) => setState(() => _panelTab = tab),
-                options: [
-                  PillOption(
-                    value: _TheaterPanelTab.episodes,
-                    label: context.tr('选集与详情', 'Episodes'),
-                  ),
-                  PillOption(
-                    value: _TheaterPanelTab.comments,
-                    label: epNum > 0
-                        ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
-                        : context.tr('本集评论', 'Comments'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          if (_panelTab == _TheaterPanelTab.comments)
-            if (_trackBangumi)
-              BgmInlineEpisodeComments(
-                controller: widget.controller,
-                detail: _detail,
-                slug: _effectiveSlug,
-                currentEpisode: _currentEpisodeNumber,
-                watchUrl: _currentWatchUrl,
-                beforeOpen: _pauseForNavigation,
-              )
-            else
-              AniListInlineEpisodeComments(
-                controller: widget.controller,
-                media: _aniListMatch.media,
-                currentEpisode: _currentEpisodeNumber,
-                resolving: _aniListMatch.loading,
-                onRetry: _aniListMatch.failed
-                    ? _loadAniListRecommendations
-                    : null,
-                beforeOpen: _pauseForNavigation,
-              )
-          else ...[
+          header,
+          ...[
             // App-styled Theater Console Card
             NouveauTheaterConsoleCard(
               radius: 24,

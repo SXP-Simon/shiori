@@ -520,6 +520,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
         },
         child: CustomScrollView(
           controller: _scroll,
+          cacheExtent: 600,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           physics: const BouncingScrollPhysics(
             parent: AlwaysScrollableScrollPhysics(),
@@ -556,10 +557,14 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                     ? SliverGrid.builder(
                         gridDelegate: layout.grid,
                         itemCount: count,
+                        addAutomaticKeepAlives: false,
+                        addRepaintBoundaries: true,
                         itemBuilder: (_, i) => row(i),
                       )
                     : SliverList.separated(
                         itemCount: wide ? (count + 1) ~/ 2 : count,
+                        addAutomaticKeepAlives: false,
+                        addRepaintBoundaries: true,
                         itemBuilder: (_, i) => wide
                             ? Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
