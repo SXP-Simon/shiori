@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -24,6 +25,7 @@ import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
+import 'package:shiori/ui/reading/book_finder.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -653,6 +655,9 @@ class _Actions extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (ReadingTitle.fromBangumi(subject, bgmTitle(app, subject))
+            case final book?)
+          BookFinderButton(controller: app, title: book),
         if (episodes != null)
           button(
             Icons.checklist_rounded,
