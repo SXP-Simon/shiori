@@ -1381,8 +1381,11 @@ class _FiltersState extends State<_Filters> {
       rating = widget.initial.rating,
       votes = widget.initial.votes;
   late int? season = widget.initial.season;
+  static const int _collapsedTagLimit = 8;
+
   late final tag = TextEditingController(text: widget.initial.tag);
   BgmTagKind _tagKind = BgmTagKind.genre;
+  bool _tagsExpanded = false;
 
   @override
   void dispose() {
@@ -1402,173 +1405,248 @@ class _FiltersState extends State<_Filters> {
     });
   }
 
+  void _apply() {
+    final t = tag.text.trim();
+    if (BangumiLink.sensitive(t) || t.contains('://')) {
+      tag.clear();
+      return;
+    }
+    Navigator.pop(context, (
+      year: year == 0 ? null : year,
+      season: year == 0 ? null : season,
+      month: year == 0 || month == 0 ? null : month,
+      tag: bgmFormatTags(bgmParseTags(t)),
+      rating: rating,
+      votes: votes,
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final today = DateTime.now();
     final now = today.year;
     final all = context.tr('不限', 'Any');
     final parsedTags = bgmParseTags(tag.text);
     final selectedTags = parsedTags.toSet();
     final curSeason = bgmQuarterForMonth(today.month);
+    final kindTags = _tagKind.tags;
+    final canCollapse = kindTags.length > _collapsedTagLimit;
+    final visibleTags = !canCollapse || _tagsExpanded
+        ? kindTags
+        : [
+            ...kindTags.take(_collapsedTagLimit),
+            // Keep selected tags visible even when the category is collapsed.
+            for (final value in kindTags.skip(_collapsedTagLimit))
+              if (selectedTags.contains(value)) value,
+          ];
+    final hiddenCount = kindTags.length - visibleTags.length;
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.85;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        padding: EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 18,
-        ),
-        children: [
-          Row(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxSheetHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  context.tr('筛选', 'Filters'),
-                  style: Theme.of(context).textTheme.titleLarge,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.tr('筛选', 'Filters'),
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, _none),
+                      child: Text(context.tr('重置', 'Reset')),
+                    ),
+                  ],
                 ),
               ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, _none),
-                child: Text(context.tr('重置', 'Reset')),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                  children: [
+                    DropdownButtonFormField<int>(
+                      key: ValueKey(year),
+                      initialValue: year,
+                      decoration: InputDecoration(
+                        labelText: context.tr('年份', 'Year'),
+                        isDense: true,
+                      ),
+                      menuMaxHeight: 340,
+                      items: [
+                        DropdownMenuItem(value: 0, child: Text(all)),
+                        for (int y = now + 1; y >= 1900; y--)
+                          DropdownMenuItem(value: y, child: Text('$y')),
+                      ],
+                      onChanged: (v) => setState(() {
+                        year = v ?? 0;
+                        if (year == 0) {
+                          season = null;
+                          month = 0;
+                        }
+                      }),
+                    ),
+                    if (!widget.local) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          NouveauSelectablePill(
+                            label: context.tr('本季', 'Season'),
+                            selected: year == now && season == curSeason,
+                            onTap: () => setState(() {
+                              year = now;
+                              season = curSeason;
+                              month = 0;
+                            }),
+                          ),
+                          for (int q = 1; q <= 4; q++)
+                            NouveauSelectablePill(
+                              label: _seasonFullLabel(context, q),
+                              selected: year > 0 && season == q,
+                              onTap: () => setState(() {
+                                if (year == 0) year = now;
+                                season = season == q ? null : q;
+                                month = 0;
+                              }),
+                            ),
+                        ],
+                      ),
+                      if (year > 0) ...[
+                        BgmLabel(context.tr('精确月份', 'Exact month')),
+                        BgmTabs<int>(
+                          selected: month,
+                          options: {
+                            0: all,
+                            for (int i = 1; i <= 12; i++) i: '$i',
+                          },
+                          onSelect: (n) => setState(() {
+                            month = n;
+                            if (n > 0) season = null;
+                          }),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: tag,
+                        maxLength: 96,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: context.tr(
+                            '标签，用逗号分隔 (${parsedTags.length}/$bgmMaxSearchTags)',
+                            'Tags, comma-separated (${parsedTags.length}/$bgmMaxSearchTags)',
+                          ),
+                          counterText: '',
+                          hintText: '原创, 科幻, 治愈',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      BgmStrip(
+                        children: [
+                          for (final kind in BgmTagKind.values)
+                            () {
+                              final count = bgmTagsForKind(
+                                parsedTags,
+                                kind,
+                              ).length;
+                              final title = context.tr(kind.zh, kind.en);
+                              return NouveauSelectablePill(
+                                label: count > 0 ? '$title · $count' : title,
+                                selected: kind == _tagKind,
+                                onTap: () => setState(() {
+                                  _tagKind = kind;
+                                  _tagsExpanded = false;
+                                }),
+                              );
+                            }(),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final value in visibleTags)
+                            NouveauSelectablePill(
+                              label: value,
+                              selected: selectedTags.contains(value),
+                              onTap: () => _toggleTag(value),
+                            ),
+                          if (canCollapse)
+                            ActionChip(
+                              key: const ValueKey('bgm-filters-toggle-tags'),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              avatar: Icon(
+                                _tagsExpanded
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                size: 17,
+                                color: scheme.primary,
+                              ),
+                              label: Text(
+                                _tagsExpanded
+                                    ? context.tr('收起', 'Show less')
+                                    : context.tr(
+                                        '展开全部 (+$hiddenCount)',
+                                        'Show all (+$hiddenCount)',
+                                      ),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: scheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onPressed: () => setState(
+                                () => _tagsExpanded = !_tagsExpanded,
+                              ),
+                            ),
+                        ],
+                      ),
+                      BgmLabel(context.tr('最低评分', 'Minimum rating')),
+                      BgmTabs<int>(
+                        options: {0: all, for (int n = 5; n <= 9; n++) n: '$n'},
+                        selected: rating,
+                        onSelect: (n) => setState(() => rating = n),
+                      ),
+                      BgmLabel(context.tr('最少评分人数', 'Minimum votes')),
+                      BgmTabs<int>(
+                        options: {
+                          0: all,
+                          for (final n in [100, 500, 1000, 5000]) n: '$n',
+                        },
+                        selected: votes,
+                        onSelect: (n) => setState(() => votes = n),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                child: FilledButton(
+                  key: const ValueKey('bgm-filters-apply'),
+                  onPressed: _apply,
+                  child: Text(context.tr('查看结果', 'Show results')),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
-            key: ValueKey(year),
-            initialValue: year,
-            decoration: InputDecoration(labelText: context.tr('年份', 'Year')),
-            menuMaxHeight: 340,
-            items: [
-              DropdownMenuItem(value: 0, child: Text(all)),
-              for (int y = now + 1; y >= 1900; y--)
-                DropdownMenuItem(value: y, child: Text('$y')),
-            ],
-            onChanged: (v) => setState(() {
-              year = v ?? 0;
-              if (year == 0) {
-                season = null;
-                month = 0;
-              }
-            }),
-          ),
-          if (!widget.local) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                NouveauSelectablePill(
-                  label: context.tr('本季新番', 'This season'),
-                  selected: year == now && season == curSeason,
-                  onTap: () => setState(() {
-                    year = now;
-                    season = curSeason;
-                    month = 0;
-                  }),
-                ),
-                for (int q = 1; q <= 4; q++)
-                  NouveauSelectablePill(
-                    label: _seasonFullLabel(context, q),
-                    selected: year > 0 && season == q,
-                    onTap: () => setState(() {
-                      if (year == 0) year = now;
-                      season = season == q ? null : q;
-                      month = 0;
-                    }),
-                  ),
-              ],
-            ),
-            if (year > 0) ...[
-              BgmLabel(context.tr('精确月份', 'Exact month')),
-              BgmTabs<int>(
-                selected: month,
-                options: {0: all, for (int i = 1; i <= 12; i++) i: '$i'},
-                onSelect: (n) => setState(() {
-                  month = n;
-                  if (n > 0) season = null;
-                }),
-              ),
-            ],
-            const SizedBox(height: 16),
-            TextField(
-              controller: tag,
-              maxLength: 96,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: context.tr(
-                  '标签，用逗号分隔 (${parsedTags.length}/$bgmMaxSearchTags)',
-                  'Tags, comma-separated (${parsedTags.length}/$bgmMaxSearchTags)',
-                ),
-                counterText: '',
-                hintText: '原创, 科幻, 治愈',
-              ),
-            ),
-            const SizedBox(height: 10),
-            BgmStrip(
-              children: [
-                for (final kind in BgmTagKind.values)
-                  () {
-                    final count = bgmTagsForKind(parsedTags, kind).length;
-                    final title = context.tr(kind.zh, kind.en);
-                    return NouveauSelectablePill(
-                      label: count > 0 ? '$title · $count' : title,
-                      selected: kind == _tagKind,
-                      onTap: () => setState(() => _tagKind = kind),
-                    );
-                  }(),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final value in _tagKind.tags)
-                  NouveauSelectablePill(
-                    label: value,
-                    selected: selectedTags.contains(value),
-                    onTap: () => _toggleTag(value),
-                  ),
-              ],
-            ),
-            BgmLabel(context.tr('最低评分', 'Minimum rating')),
-            BgmTabs<int>(
-              options: {0: all, for (int n = 5; n <= 9; n++) n: '$n'},
-              selected: rating,
-              onSelect: (n) => setState(() => rating = n),
-            ),
-            BgmLabel(context.tr('最少评分人数', 'Minimum votes')),
-            BgmTabs<int>(
-              options: {
-                0: all,
-                for (final n in [100, 500, 1000, 5000]) n: '$n',
-              },
-              selected: votes,
-              onSelect: (n) => setState(() => votes = n),
-            ),
-          ],
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: () {
-              final t = tag.text.trim();
-              if (BangumiLink.sensitive(t) || t.contains('://')) {
-                tag.clear();
-                return;
-              }
-              Navigator.pop(context, (
-                year: year == 0 ? null : year,
-                season: year == 0 ? null : season,
-                month: year == 0 || month == 0 ? null : month,
-                tag: bgmFormatTags(bgmParseTags(t)),
-                rating: rating,
-                votes: votes,
-              ));
-            },
-            child: Text(context.tr('查看结果', 'Show results')),
-          ),
-        ],
+        ),
       ),
     );
   }

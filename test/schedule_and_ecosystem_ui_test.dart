@@ -377,6 +377,30 @@ void main() {
       expect(api.tagQueries.last, ['剧场版', '原创']);
       expect(api.ratingQueries.last, ['>=8']);
       expect(find.byKey(const ValueKey('bgm-active-filters')), findsOneWidget);
+
+      // 4) Open full Filters sheet: "查看结果" must be immediately visible on
+      //    screen without scrolling, and tags must start collapsed.
+      await t.tap(find.byTooltip('筛选'));
+      await t.pumpAndSettle();
+
+      final applyBtn = find.byKey(const ValueKey('bgm-filters-apply'));
+      expect(applyBtn, findsOneWidget);
+      expect(t.getBottomRight(applyBtn).dy, lessThanOrEqualTo(780));
+      expect(
+        find.byKey(const ValueKey('bgm-filters-toggle-tags')),
+        findsOneWidget,
+      );
+      expect(find.text('职场'), findsNothing);
+
+      // Expand tags -> reveals hidden tags while keeping "查看结果" pinned!
+      await t.tap(find.byKey(const ValueKey('bgm-filters-toggle-tags')));
+      await t.pumpAndSettle();
+      expect(find.text('职场'), findsOneWidget);
+      expect(find.text('收起'), findsOneWidget);
+      expect(t.getBottomRight(applyBtn).dy, lessThanOrEqualTo(780));
+
+      await t.tap(applyBtn);
+      await t.pumpAndSettle();
       expect(t.takeException(), isNull);
     },
   );
