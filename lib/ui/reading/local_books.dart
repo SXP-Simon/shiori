@@ -1,23 +1,24 @@
-import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
-import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_book_picker.dart';
 import 'package:shiori/data/reading/local_reading_store.dart';
+import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
-import 'package:shiori/ui/reading/cbz_reader_screen.dart';
-import 'package:shiori/ui/reading/epub_reader_screen.dart';
+import 'package:shiori/ui/reading/komga_library.dart';
+import 'package:shiori/ui/reading/local_reader.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-Future<void> showLocalBooks(BuildContext context) =>
+Future<void> showLocalBooks(BuildContext context, {ReadingTitle? title}) =>
     showNouveauGlassBottomSheet<void>(
       context: context,
       title: context.tr('本地阅读', 'Local books'),
       titleIcon: Icons.auto_stories_outlined,
-      child: const _LocalBooks(),
+      child: _LocalBooks(title),
     );
 
 class _LocalBooks extends StatefulWidget {
-  const _LocalBooks();
+  const _LocalBooks(this.title);
+
+  final ReadingTitle? title;
 
   @override
   State<_LocalBooks> createState() => _LocalBooksState();
@@ -37,7 +38,11 @@ class _LocalBooksState extends State<_LocalBooks> {
       _notice = null;
     });
     try {
-      final reader = await _load(format);
+      final reader = await loadLocalReader(
+        format,
+        () => LocalBookPicker.pick(format),
+        active: () => mounted && _onTop,
+      );
       if (!mounted || !_onTop || reader == null) return;
       await Navigator.of(
         context,
@@ -45,49 +50,18 @@ class _LocalBooksState extends State<_LocalBooks> {
     } catch (error) {
       if (!mounted || !_onTop) return;
       _failed = true;
-      _notice = switch (error) {
-        LocalBookPickFailure.tooLarge => context.tr(
-          '文件超过 ${format.maxBytes >> 20} MiB，请选择较小的版本。',
-          'This file exceeds ${format.maxBytes >> 20} MiB. Choose a smaller edition.',
-        ),
-        EpubFailure.tooLarge => context.tr(
-          '书内文档过大或过于复杂，请选择较小的版本。',
-          'The book is too large or complex. Try a smaller edition.',
-        ),
-        EpubFailure.encrypted => context.tr(
-          '无法打开加密书籍，请选择未加密的 EPUB。',
-          'This book is encrypted. Choose a DRM-free EPUB.',
-        ),
-        EpubFailure.noText => context.tr(
-          '这本书没有可读的文字章节。',
-          'This book has no readable text chapters.',
-        ),
-        EpubFailure.invalid || EpubFailure.unsupported => context.tr(
-          '无法识别这本书，请选择完整的 UTF-8 文字版 EPUB。',
-          'Choose an intact text EPUB with UTF-8 chapters.',
-        ),
-        _ => context.tr(
-          '暂时无法读取文件，请重新选择。',
-          'Could not read the file. Choose it again.',
-        ),
-      };
+      _notice = localReaderError(context, format, error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  // Keep the original file out of the route builder and the EPUB page.
-  Future<Widget?> _load(LocalBookFormat format) async {
-    final bytes = await LocalBookPicker.pick(format);
-    if (!mounted || !_onTop || bytes == null) return null;
-    if (format == LocalBookFormat.cbz) {
-      final session = await LocalReadingStore.instance.open(format, bytes);
-      return CbzReaderScreen(bytes: bytes, session: session);
-    }
-    final book = await compute(parseEpub, bytes);
-    if (!mounted || !_onTop) return null;
-    final session = await LocalReadingStore.instance.open(format, bytes);
-    return EpubReaderScreen(book: book, session: session);
+  void _komga() {
+    if (_busy || !_onTop) return;
+    final title = widget.title;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => KomgaLibraryPage(title: title)),
+    );
   }
 
   Future<void> _clear() async {
@@ -171,6 +145,16 @@ class _LocalBooksState extends State<_LocalBooks> {
               ),
               trailing: const Icon(Icons.folder_open_rounded, size: 20),
               onTap: _busy ? null : () => _open(LocalBookFormat.cbz),
+            ),
+            PrismListRow(
+              leading: const PrismGlyphBadge(icon: Icons.dns_outlined),
+              title: context.tr('Komga 私人书库', 'Komga library'),
+              subtitle: context.tr(
+                '连接自己的 HTTPS 服务',
+                'Connect to your HTTPS server',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+              onTap: _busy ? null : _komga,
             ),
           ],
         ),
