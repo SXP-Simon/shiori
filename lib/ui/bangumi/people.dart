@@ -542,7 +542,9 @@ class _SliverReadState<T> extends State<_SliverRead<T>> {
           child: snapshot.hasError
               ? BgmMessage(
                   bgmError(context, snapshot.error),
-                  retry: () => setState(() => future = widget.load()),
+                  retry: () => setState(() {
+                    future = widget.load();
+                  }),
                 )
               : snapshot.hasData
               ? BgmMessage(context.tr('暂无关联', 'No related entries.'))
