@@ -6,8 +6,11 @@ import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/profile.dart';
+import 'package:shiori/ui/bangumi/rich_text.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+
+export 'package:shiori/ui/bangumi/rich_text.dart' show BgmBody, BgmInlineImage;
 
 part 'group.dart';
 part 'timeline.dart';
@@ -17,6 +20,31 @@ final _protectedTags = RegExp(
   caseSensitive: false,
 );
 bool _protectedTitle(String title) => _protectedTags.hasMatch(title);
+
+String bgmRelativeTime(BuildContext context, int seconds) {
+  if (seconds <= 0) return '';
+  final time = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  final delta = DateTime.now().difference(time);
+  if (!delta.isNegative) {
+    if (delta.inMinutes < 1) return context.tr('刚刚', 'Just now');
+    if (delta.inHours < 1) {
+      return context.isChinese
+          ? '${delta.inMinutes} 分钟前'
+          : '${delta.inMinutes}m ago';
+    }
+    if (delta.inDays < 1) {
+      return context.isChinese
+          ? '${delta.inHours} 小时前'
+          : '${delta.inHours}h ago';
+    }
+    if (delta.inDays < 7) {
+      return context.isChinese
+          ? '${delta.inDays} 天前'
+          : '${delta.inDays}d ago';
+    }
+  }
+  return bgmDate(seconds);
+}
 
 class BgmWebAction extends StatelessWidget {
   const BgmWebAction(this.url, {super.key, this.label});
@@ -190,6 +218,22 @@ class BgmComments extends StatelessWidget {
 }
 
 typedef _Thread = ({BangumiPost? post, List<BangumiPost> replies});
+typedef BgmIndexedPost = ({BangumiPost post, int floor});
+
+/// Builds a stable, cached floor-indexed list (preserving original chronological
+/// `#1..#N` floor numbers even when sorted newest-first).
+List<BgmIndexedPost> indexBgmPosts(
+  List<BangumiPost> posts, {
+  required bool newestFirst,
+}) {
+  final indexed = [
+    for (var i = 0; i < posts.length; i++) (post: posts[i], floor: i + 1),
+  ];
+  if (newestFirst) {
+    indexed.sort((a, b) => b.post.createdAt.compareTo(a.post.createdAt));
+  }
+  return indexed;
+}
 
 class _Discussion extends StatefulWidget {
   const _Discussion({
@@ -212,6 +256,7 @@ class _Discussion extends StatefulWidget {
 
 class _DiscussionState extends State<_Discussion> {
   _Thread? _data;
+  List<BgmIndexedPost> _indexedRows = const [];
   Object? _error;
   bool _busy = false, _latest = false;
 
@@ -219,6 +264,11 @@ class _DiscussionState extends State<_Discussion> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  void _rebuildOrder() {
+    final comments = _data?.replies ?? const <BangumiPost>[];
+    _indexedRows = indexBgmPosts(comments, newestFirst: _latest);
   }
 
   Future<void> _load() async {
@@ -229,10 +279,16 @@ class _DiscussionState extends State<_Discussion> {
     });
     try {
       final data = await widget.load();
-      if (mounted) _data = data;
+      if (mounted) {
+        _data = data;
+        _rebuildOrder();
+      }
     } catch (e) {
       if (mounted) {
-        if (widget.publicOnly) _data = null;
+        if (widget.publicOnly) {
+          _data = null;
+          _indexedRows = const [];
+        }
         _error = e;
       }
     } finally {
@@ -240,19 +296,25 @@ class _DiscussionState extends State<_Discussion> {
     }
   }
 
+  void _toggleSort() {
+    setState(() {
+      _latest = !_latest;
+      _rebuildOrder();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = _data;
     final post = data?.post;
     final comments = data?.replies ?? const <BangumiPost>[];
+    final rows = _indexedRows;
     final app = widget.controller;
     final url = widget.url;
     final title = post?.title ?? '';
-    final rows = _latest
-        ? (comments.toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt)))
-        : comments;
     final count = post?.replies ?? comments.length;
+    final opUserId = post != null && post.user.id > 0 ? post.user.id : null;
+
     return BgmScaffold(
       title: title.isEmpty || _protectedTitle(title) ? widget.title : title,
       url: url,
@@ -265,6 +327,7 @@ class _DiscussionState extends State<_Discussion> {
       child: RefreshIndicator(
         onRefresh: _load,
         child: CustomScrollView(
+          cacheExtent: 600,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             if (_error != null)
@@ -293,17 +356,27 @@ class _DiscussionState extends State<_Discussion> {
                         if (post.group case final parent?)
                           _GroupRow(app, parent),
                         if (_protectedTitle(title))
-                          BgmBody(title, full: true)
+                          BgmBody(
+                            title,
+                            controller: app,
+                            full: true,
+                            selectable: true,
+                          )
                         else if (title.isNotEmpty)
                           Text(
                             title,
                             style: Theme.of(context).textTheme.headlineSmall,
                           ),
                         const SizedBox(height: 12),
-                        _Author(controller: app, post: post),
+                        _Author(controller: app, post: post, isOp: true),
                         if (post.content.isNotEmpty) ...[
                           const SizedBox(height: 16),
-                          BgmBody(post.content, full: true),
+                          BgmBody(
+                            post.content,
+                            controller: app,
+                            full: true,
+                            selectable: true,
+                          ),
                         ],
                         if (widget.related case final related?)
                           related
@@ -327,8 +400,7 @@ class _DiscussionState extends State<_Discussion> {
                         trailing: comments.length < 2
                             ? null
                             : TextButton.icon(
-                                onPressed: () =>
-                                    setState(() => _latest = !_latest),
+                                onPressed: _toggleSort,
                                 icon: const Icon(Icons.sort_rounded, size: 18),
                                 label: Text(
                                   _latest
@@ -342,7 +414,12 @@ class _DiscussionState extends State<_Discussion> {
                 ),
               ),
               if (rows.isNotEmpty)
-                BgmPostList(controller: app, items: rows)
+                BgmPostList(
+                  controller: app,
+                  items: [for (final r in rows) r.post],
+                  floors: [for (final r in rows) r.floor],
+                  opUserId: opUserId,
+                )
               else
                 SliverToBoxAdapter(
                   child: Padding(
@@ -410,12 +487,12 @@ class BgmDiscussionSkeleton extends StatelessWidget {
       children: [
         for (var i = 0; i < (compact ? 6 : 4); i++)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: 10),
             child: Column(
               children: [
                 const Row(
                   children: [
-                    NouveauStreamingShimmer(width: 38, height: 38, radius: 19),
+                    NouveauStreamingShimmer(width: 36, height: 36, radius: 18),
                     SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -454,24 +531,36 @@ class BgmPostList extends StatelessWidget {
     required this.controller,
     required this.items,
     this.isReview,
+    this.floors,
+    this.opUserId,
+    this.padding,
   });
   final AppController controller;
   final List<BangumiPost> items;
   // Null means a short comment or a reply, both displayed in place.
   final bool? isReview;
+  final List<int>? floors;
+  final int? opUserId;
+  final EdgeInsetsGeometry? padding;
+
   @override
   Widget build(BuildContext context) => SliverPadding(
-    padding: bgmPadding(context, top: 0, bottom: 0),
+    padding: padding ?? bgmPadding(context, top: 0, bottom: 0),
     sliver: SliverList.separated(
       itemCount: items.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
+      addAutomaticKeepAlives: false,
+      addRepaintBoundaries: true,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (_, i) {
         final post = items[i];
+        final floor = floors != null && i < floors!.length ? floors![i] : null;
         return _PostRow(
           key: ValueKey((post.siteUrl, post.id)),
           controller: controller,
           post: post,
           isReview: isReview,
+          floor: floor,
+          opUserId: opUserId,
         );
       },
     ),
@@ -479,46 +568,114 @@ class BgmPostList extends StatelessWidget {
 }
 
 /// Non-sliver counterpart of [BgmPostList] for embedding comments inline
-/// inside scrollable panels such as the player's below-stage discussion tab.
-class BgmPostColumn extends StatelessWidget {
+/// inside non-sliver containers. Caps initial layout to avoid stalling on
+/// episodes with hundreds of comments; prefer [BgmPostList] inside a
+/// [CustomScrollView] whenever possible.
+class BgmPostColumn extends StatefulWidget {
   const BgmPostColumn({
     super.key,
     required this.controller,
     required this.items,
     this.isReview,
+    this.floors,
+    this.opUserId,
+    this.pageSize = 30,
   });
   final AppController controller;
   final List<BangumiPost> items;
   final bool? isReview;
+  final List<int>? floors;
+  final int? opUserId;
+  final int pageSize;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (var i = 0; i < items.length; i++) ...[
-        if (i > 0) const Divider(height: 1),
-        _PostRow(
-          key: ValueKey((items[i].siteUrl, items[i].id)),
-          controller: controller,
-          post: items[i],
-          isReview: isReview,
-        ),
+  State<BgmPostColumn> createState() => _BgmPostColumnState();
+}
+
+class _BgmPostColumnState extends State<BgmPostColumn> {
+  late int _limit = widget.pageSize;
+
+  @override
+  void didUpdateWidget(covariant BgmPostColumn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items != widget.items) {
+      _limit = widget.pageSize;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.items.length;
+    final visible = total > _limit ? _limit : total;
+    final remaining = total - visible;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < visible; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          RepaintBoundary(
+            child: _PostRow(
+              key: ValueKey((widget.items[i].siteUrl, widget.items[i].id)),
+              controller: widget.controller,
+              post: widget.items[i],
+              isReview: widget.isReview,
+              floor: widget.floors != null && i < widget.floors!.length
+                  ? widget.floors![i]
+                  : null,
+              opUserId: widget.opUserId,
+            ),
+          ),
+        ],
+        if (remaining > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: () => setState(() => _limit += widget.pageSize),
+                icon: const Icon(Icons.expand_more_rounded, size: 18),
+                label: Text(
+                  context.tr(
+                    '加载更多评论（剩余 $remaining 条）',
+                    'Show more ($remaining remaining)',
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
-    ],
-  );
+    );
+  }
 }
 
 class _Author extends StatelessWidget {
-  const _Author({required this.controller, required this.post});
+  const _Author({
+    required this.controller,
+    required this.post,
+    this.floor,
+    this.subFloor,
+    this.isOp = false,
+    this.compact = false,
+  });
   final AppController controller;
   final BangumiPost post;
+  final int? floor;
+  final String? subFloor;
+  final bool isOp;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final user = post.user;
     final theme = Theme.of(context);
-    final at = bgmDate(post.createdAt);
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final at = bgmRelativeTime(context, post.createdAt);
+    final exactDate = bgmDate(post.createdAt);
+    final avatarSize = compact ? 26.0 : 36.0;
+    final floorTag = subFloor ?? (floor != null ? '#$floor' : null);
+
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
           child: InkWell(
@@ -528,25 +685,71 @@ class _Author extends StatelessWidget {
                 : () => openBgmUser(context, controller, user.username),
             child: Row(
               children: [
-                BgmFace(url: user.avatarUrl, size: 38),
-                const SizedBox(width: 10),
+                BgmFace(
+                  url: user.avatarUrl,
+                  size: avatarSize,
+                  name: user.displayName,
+                ),
+                SizedBox(width: compact ? 8 : 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        user.displayName.isEmpty
-                            ? context.tr('匿名用户', 'Anonymous')
-                            : user.displayName,
-                        style: theme.textTheme.titleSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              user.displayName.isEmpty
+                                  ? context.tr('匿名用户', 'Anonymous')
+                                  : user.displayName,
+                              style:
+                                  (compact
+                                          ? theme.textTheme.labelLarge
+                                          : theme.textTheme.titleSmall)
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (isOp) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.accentFill,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: palette.accentStroke,
+                                  width: 0.7,
+                                ),
+                              ),
+                              child: Text(
+                                context.tr('楼主', 'OP'),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.accentInk,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       if (at.isNotEmpty)
-                        Text(
-                          at,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                        Tooltip(
+                          message: exactDate,
+                          child: Text(
+                            at,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
                     ],
@@ -556,33 +759,84 @@ class _Author extends StatelessWidget {
             ),
           ),
         ),
-        if (post.rate > 0 && post.rate <= 10)
-          Text(
-            '★ ${post.rate}',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: context.nouveau.accentInk,
+        if (post.rate > 0 && post.rate <= 10) ...[
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: palette.accentFill,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '★ ${post.rate}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: palette.accentInk,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
+        ],
+        if (floorTag != null) ...[
+          const SizedBox(width: 6),
+          Text(
+            floorTag,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _PostRow extends StatelessWidget {
+class _PostRow extends StatefulWidget {
   const _PostRow({
     super.key,
     required this.controller,
     required this.post,
     required this.isReview,
+    this.floor,
+    this.opUserId,
   });
   final AppController controller;
   final BangumiPost post;
   final bool? isReview;
+  final int? floor;
+  final int? opUserId;
+
+  @override
+  State<_PostRow> createState() => _PostRowState();
+}
+
+class _PostRowState extends State<_PostRow> {
+  static const _initialInlineReplies = 2;
+  int _inlineLimit = _initialInlineReplies;
+
+  @override
+  void didUpdateWidget(covariant _PostRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.post.id != widget.post.id) {
+      _inlineLimit = _initialInlineReplies;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final kind = isReview;
+    final post = widget.post;
+    final controller = widget.controller;
+    final kind = widget.isReview;
     final theme = Theme.of(context);
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
     final children = post.children;
+    final isOp =
+        widget.opUserId != null &&
+        widget.opUserId! > 0 &&
+        post.user.id == widget.opUserId;
     final open = kind == null
         ? null
         : () => pushBgm<void>(
@@ -595,12 +849,38 @@ class _PostRow extends StatelessWidget {
                   )
                 : BgmGroupTopicPage(controller: controller, id: post.id),
           );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+
+    void openThread() => pushBgm<void>(
+      context,
+      _Discussion(
+        controller: controller,
+        title: context.tr('回复', 'Replies'),
+        url: post.siteUrl,
+        load: () async => (post: post, replies: children),
+      ),
+    );
+
+    final shownChildren = children.length > _inlineLimit
+        ? _inlineLimit
+        : children.length;
+    final hiddenChildren = children.length - shownChildren;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.hairline, width: 0.9),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Author(controller: controller, post: post),
+          _Author(
+            controller: controller,
+            post: post,
+            floor: widget.floor,
+            isOp: isOp,
+          ),
           const SizedBox(height: 10),
           if (open != null)
             InkWell(
@@ -610,25 +890,32 @@ class _PostRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_protectedTitle(post.title))
-                    BgmBody(post.title, preview: true)
+                    BgmBody(post.title, controller: controller, preview: true)
                   else
-                    Text(post.title, style: theme.textTheme.titleMedium),
+                    Text(
+                      post.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   if (post.content.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    BgmBody(post.content, preview: true),
+                    BgmBody(post.content, controller: controller, preview: true),
                   ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Icon(
                         Icons.chat_bubble_outline_rounded,
-                        size: 16,
-                        color: context.nouveau.accentInk,
+                        size: 15,
+                        color: palette.accentInk,
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Text(
                         '${post.replies}',
-                        style: theme.textTheme.labelMedium,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                       const Spacer(),
                       Flexible(
@@ -639,63 +926,109 @@ class _PostRow extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelMedium?.copyWith(
-                            color: context.nouveau.accentInk,
+                            color: palette.accentInk,
                           ),
                         ),
                       ),
-                      const Icon(Icons.chevron_right_rounded, size: 18),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: palette.accentInk,
+                      ),
                     ],
                   ),
                 ],
               ),
             )
           else if (post.content.isNotEmpty)
-            BgmBody(post.content),
+            BgmBody(post.content, controller: controller),
           if (children.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Material(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(16),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => pushBgm<void>(
-                    context,
-                    _Discussion(
-                      controller: controller,
-                      title: context.tr('回复', 'Replies'),
-                      url: post.siteUrl,
-                      load: () async => (post: post, replies: children),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainer.withValues(alpha: 0.62),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border(
+                    left: BorderSide(
+                      color: scheme.primary.withValues(alpha: 0.34),
+                      width: 2.5,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 10,
-                      horizontal: 14,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          children.first.user.displayName,
-                          style: theme.textTheme.labelLarge,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < shownChildren; i++) ...[
+                      if (i > 0)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Divider(height: 1, color: palette.hairline),
                         ),
-                        BgmBody(children.first.content, preview: true),
-                        const SizedBox(height: 5),
-                        Text(
-                          context.tr(
-                            '查看 ${children.length} 条回复',
-                            'View replies (${children.length})',
+                      _SubReplyRow(
+                        controller: controller,
+                        reply: children[i],
+                        subFloor: widget.floor != null
+                            ? '#${widget.floor}-${i + 1}'
+                            : '#${i + 1}',
+                        isOp:
+                            widget.opUserId != null &&
+                            widget.opUserId! > 0 &&
+                            children[i].user.id == widget.opUserId,
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (hiddenChildren > 0)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              minimumSize: const Size(0, 30),
+                            ),
+                            onPressed: () => setState(() => _inlineLimit += 10),
+                            icon: const Icon(
+                              Icons.expand_more_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              context.tr(
+                                '展开其余 $hiddenChildren 条回复',
+                                'Show $hiddenChildren more',
+                              ),
+                            ),
                           ),
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: context.nouveau.accentInk,
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            minimumSize: const Size(0, 30),
+                          ),
+                          onPressed: openThread,
+                          child: Text(
+                            context.tr(
+                              '查看 ${children.length} 条回复',
+                              'View replies (${children.length})',
+                            ),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: palette.accentInk,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -705,140 +1038,37 @@ class _PostRow extends StatelessWidget {
   }
 }
 
-/// Render a small, inert subset of the site's BBCode. A post must never
-/// initiate requests to user-supplied URLs. Spoilers are left out of the
-/// text and accessibility tree until the reader explicitly reveals them.
-class BgmBody extends StatefulWidget {
-  const BgmBody(
-    this.value, {
-    super.key,
-    this.full = false,
-    this.preview = false,
+class _SubReplyRow extends StatelessWidget {
+  const _SubReplyRow({
+    required this.controller,
+    required this.reply,
+    required this.subFloor,
+    required this.isOp,
   });
-  final String value;
-  final bool full, preview;
-  @override
-  State<BgmBody> createState() => _BodyState();
-}
 
-class _BodyState extends State<BgmBody> {
-  static final _tag = RegExp(
-    r'\[(/?)(mask|spoiler|quote|b|s|u|i|size|color|align|font|url|photo|img|code)(?:=[^\]\r\n]{0,2048})?\]',
-    caseSensitive: false,
-  );
-  bool _show = false, _expanded = false;
-
-  @override
-  void didUpdateWidget(BgmBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) {
-      _show = false;
-      _expanded = false;
-    }
-  }
+  final AppController controller;
+  final BangumiPost reply;
+  final String subFloor;
+  final bool isOp;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = widget.value;
-    final spans = <InlineSpan>[];
-    final active = <String, int>{};
-    bool spoiler = false;
-    bool has(String tag) => (active[tag] ?? 0) > 0;
-    bool masked() => (has('mask') || has('spoiler')) && !_show;
-    bool image() => has('photo') || has('img');
-    void add(String value) {
-      if (value.isEmpty || masked() || image()) return;
-      final underline = has('u');
-      final strike = has('s');
-      spans.add(
-        TextSpan(
-          text: value,
-          style: TextStyle(
-            fontWeight: has('b') ? FontWeight.w700 : null,
-            fontStyle: has('i') ? FontStyle.italic : null,
-            color: has('quote') ? theme.colorScheme.onSurfaceVariant : null,
-            decoration: underline || strike
-                ? TextDecoration.combine([
-                    if (underline) TextDecoration.underline,
-                    if (strike) TextDecoration.lineThrough,
-                  ])
-                : null,
-          ),
-        ),
-      );
-    }
-
-    int cursor = 0;
-    for (final match in _tag.allMatches(text)) {
-      add(text.substring(cursor, match.start));
-      cursor = match.end;
-      final tag = match.group(2)!.toLowerCase();
-      final ending = match.group(1) == '/';
-      if (tag == 'mask' || tag == 'spoiler') {
-        spoiler = true;
-        if (!ending && !_show && !masked()) add('  •••  ');
-      }
-      if (!ending && (tag == 'img' || tag == 'photo') && !image()) {
-        add(context.tr('〔图片见原文〕', '[Image in original]'));
-      }
-      if (tag == 'quote') add(ending ? '”\n' : '“');
-      active[tag] = ending
-          ? (has(tag) ? active[tag]! - 1 : 0)
-          : (active[tag] ?? 0) + 1;
-    }
-    add(text.substring(cursor));
-    final long =
-        !widget.full &&
-        !widget.preview &&
-        (text.length > 190 || '\n'.allMatches(text).length > 5);
-    final lines = widget.preview
-        ? 3
-        : long && !_expanded
-        ? 6
-        : null;
-    final content = Text.rich(
-      TextSpan(children: spans),
-      maxLines: lines,
-      overflow: lines == null ? TextOverflow.visible : TextOverflow.ellipsis,
-      style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
-    );
-    if (widget.preview) return content;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SelectionArea(child: content),
-        if (spoiler || long)
-          Wrap(
-            spacing: 6,
-            children: [
-              if (spoiler)
-                TextButton.icon(
-                  onPressed: () => setState(() => _show = !_show),
-                  icon: Icon(
-                    _show
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _show
-                        ? context.tr('隐藏剧透', 'Hide spoilers')
-                        : context.tr('显示剧透', 'Show spoilers'),
-                  ),
-                ),
-              if (long)
-                TextButton(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  child: Text(
-                    _expanded
-                        ? context.tr('收起', 'Collapse')
-                        : context.tr('展开全文', 'Read more'),
-                  ),
-                ),
-            ],
-          ),
+        _Author(
+          controller: controller,
+          post: reply,
+          subFloor: subFloor,
+          isOp: isOp,
+          compact: true,
+        ),
+        if (reply.content.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          BgmBody(reply.content, controller: controller),
+        ],
       ],
     );
   }
 }
+

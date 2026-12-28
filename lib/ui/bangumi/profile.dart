@@ -337,7 +337,9 @@ class _Header extends StatelessWidget {
                     style: text.titleSmall,
                   ),
                   expandedAlignment: Alignment.centerLeft,
-                  children: [BgmBody(profile.bio, full: true)],
+                  children: [
+                    BgmBody(profile.bio, full: true, selectable: true),
+                  ],
                 ),
               ),
           ],

@@ -868,6 +868,7 @@ void main() {
       expect(find.text('Do not expose this'), findsNothing);
       await _tap(t, find.text('Completed 4'));
       expect(api.requests.last.queryParameters['type'], 2);
+      await _tap(t, find.text('Anime 7'));
       await _tap(t, find.text('Books 4'));
       expect(api.requests.last.queryParameters['subject_type'], 1);
       expect(api.requests.last.queryParameters.containsKey('type'), isFalse);

@@ -76,6 +76,8 @@ class _TimelineState extends State<BgmUserTimeline> {
         padding: bgmPadding(context, top: 0, bottom: 0),
         sliver: SliverList.separated(
           itemCount: items.length,
+          addAutomaticKeepAlives: false,
+          addRepaintBoundaries: true,
           separatorBuilder: (_, _) => const Divider(height: 1),
           itemBuilder: (_, i) => _Event(
             key: ValueKey(items[i].post.id),
@@ -169,7 +171,8 @@ class _Event extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           links,
-          if (post.content.isNotEmpty) BgmBody(post.content),
+          if (post.content.isNotEmpty)
+            BgmBody(post.content, controller: controller),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(

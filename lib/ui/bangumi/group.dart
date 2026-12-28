@@ -213,7 +213,8 @@ class _GroupPageState extends State<BgmGroupPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _GroupRow(widget.controller, group, header: true),
-                  if (group.description.isNotEmpty) BgmBody(group.description),
+                  if (group.description.isNotEmpty)
+                    BgmBody(group.description, controller: widget.controller),
                   BgmLabel(context.tr('小组话题', 'Group topics')),
                 ],
               ),
