@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.9-pre.1
+
+- Add full-hierarchy Bangumi and AniList clipboard quick-jump (entries, topics, reply anchors, characters/people, profiles, indexes) with stack-preserving overlays on cold start and resume, mixed-text/multi-link picker sheet, and native metadata probing.
+- Add right-edge screen lock and screenshot rail to the player, expand playback speed to 0.25×–3.0× with global persistence, and trim redundant More menu items.
+- Render Bangumi BBCode community threads natively (spoilers, quotes, code blocks, image galleries, inline replies) and virtualize long comment lists for smoother scrolling and predictive back transitions.
+- Unify status/connection banners onto the atomic `NouveauNoticeBanner` and fix narrow-width alignment across section headers and switch rows.
+- Collapse source previews with a searchable all-sources page, pin the Bangumi Filters apply bar, collapse long tag lists by default, and add horizontal edge-fade scroll cues.
+
 ## v0.0.8
 
 - Power Library directly from Bangumi (with Watching/Wish/On-hold/Completed/Dropped tabs) and AniList, auto-syncing quick bookmarks.
