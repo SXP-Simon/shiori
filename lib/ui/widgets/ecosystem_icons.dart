@@ -1,22 +1,21 @@
 import 'package:flutter/material.dart';
 
 /// Official app/favicon icons for Bangumi (`bgm.tv`), Kazumi (`Predidit/Kazumi`),
-/// and Animeko (`open-ani/animeko`), bundled as compact 128×128 WebP assets
-/// (~9.4 KB total) so source and ecosystem entries are immediately recognizable.
+/// and Animeko (`open-ani/animeko`), bundled as 128×128 RGBA WebP assets with
+/// transparent alpha channels (~16.7 KB total) so they blend natively in both
+/// light and dark themes.
 
 const String _kBangumiAsset = 'assets/icons/bangumi.webp';
 const String _kKazumiAsset = 'assets/icons/kazumi.webp';
 const String _kAnimekoAsset = 'assets/icons/animeko.webp';
 
-const Color _kBangumiBrand = Color(0xFFF09199);
 const Color _kKazumiBrand = Color(0xFF4CAF50);
-const Color _kAnimekoBrand = Color(0xFF56A8F5);
 
 const ColorFilter _kMutedFilter = ColorFilter.matrix(<double>[
   0.2126, 0.7152, 0.0722, 0, 0, //
   0.2126, 0.7152, 0.0722, 0, 0,
   0.2126, 0.7152, 0.0722, 0, 0,
-  0, 0, 0, 0.55, 0,
+  0, 0, 0, 0.50, 0,
 ]);
 
 class _OfficialAssetIcon extends StatelessWidget {
@@ -24,28 +23,22 @@ class _OfficialAssetIcon extends StatelessWidget {
     required this.asset,
     required this.size,
     required this.muted,
-    this.radiusFactor = 0.24,
     this.padding = 0,
-    this.background,
-    this.borderColor,
   });
 
   final String asset;
   final double size;
   final bool muted;
-  final double radiusFactor;
   final double padding;
-  final Color? background;
-  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(size * radiusFactor);
+    final dim = size - padding * 2;
     Widget image = Image.asset(
       asset,
-      width: size - padding * 2,
-      height: size - padding * 2,
-      fit: BoxFit.cover,
+      width: dim,
+      height: dim,
+      fit: BoxFit.contain,
       filterQuality: FilterQuality.medium,
       gaplessPlayback: true,
       excludeFromSemantics: true,
@@ -53,31 +46,20 @@ class _OfficialAssetIcon extends StatelessWidget {
     if (muted) {
       image = ColorFiltered(colorFilter: _kMutedFilter, child: image);
     }
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      padding: padding > 0 ? EdgeInsets.all(padding) : null,
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: radius,
-        border: borderColor == null
-            ? null
-            : Border.all(color: borderColor!, width: 0.8),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Center(
-        child: ClipRRect(
-          borderRadius: padding > 0
-              ? BorderRadius.circular((size - padding * 2) * 0.18)
-              : radius,
-          child: image,
-        ),
-      ),
+      child: padding > 0
+          ? Padding(
+              padding: EdgeInsets.all(padding),
+              child: Center(child: image),
+            )
+          : Center(child: image),
     );
   }
 }
 
-/// Official Bangumi (`bgm.tv`) pink TV icon.
+/// Official Bangumi (`bgm.tv`) pink TV icon with transparent alpha channel.
 class BangumiIcon extends StatelessWidget {
   const BangumiIcon({
     super.key,
@@ -91,17 +73,8 @@ class BangumiIcon extends StatelessWidget {
   final bool muted;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return _OfficialAssetIcon(
-      asset: _kBangumiAsset,
-      size: size,
-      muted: muted,
-      borderColor: (muted ? scheme.outline : _kBangumiBrand).withValues(
-        alpha: 0.28,
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _OfficialAssetIcon(asset: _kBangumiAsset, size: size, muted: muted);
 }
 
 class BangumiGlyphBadge extends StatelessWidget {
@@ -111,21 +84,15 @@ class BangumiGlyphBadge extends StatelessWidget {
   final bool muted;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return _OfficialAssetIcon(
-      asset: _kBangumiAsset,
-      size: size,
-      muted: muted,
-      radiusFactor: 0.30,
-      borderColor: (muted ? scheme.outline : _kBangumiBrand).withValues(
-        alpha: 0.32,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _OfficialAssetIcon(
+    asset: _kBangumiAsset,
+    size: size,
+    muted: muted,
+    padding: size * 0.06,
+  );
 }
 
-/// Official Kazumi (`Predidit/Kazumi`) app icon.
+/// Official Kazumi (`Predidit/Kazumi`) icon with transparent alpha channel.
 class KazumiIcon extends StatelessWidget {
   const KazumiIcon({super.key, this.size = 18, this.color, this.muted = false});
 
@@ -134,18 +101,8 @@ class KazumiIcon extends StatelessWidget {
   final bool muted;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return _OfficialAssetIcon(
-      asset: _kKazumiAsset,
-      size: size,
-      muted: muted,
-      background: scheme.surfaceContainerLowest.withValues(alpha: 0.9),
-      borderColor: (muted ? scheme.outline : _kKazumiBrand).withValues(
-        alpha: 0.28,
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _OfficialAssetIcon(asset: _kKazumiAsset, size: size, muted: muted);
 }
 
 class KazumiGlyphBadge extends StatelessWidget {
@@ -168,10 +125,7 @@ class KazumiGlyphBadge extends StatelessWidget {
       asset: _kKazumiAsset,
       size: size,
       muted: muted,
-      radiusFactor: 0.30,
-      padding: size * 0.06,
-      background: scheme.surfaceContainerLowest.withValues(alpha: 0.94),
-      borderColor: tint.withValues(alpha: 0.32),
+      padding: size * 0.04,
     );
     if (!cdn) return badge;
     return SizedBox(
@@ -182,15 +136,15 @@ class KazumiGlyphBadge extends StatelessWidget {
         children: [
           badge,
           Positioned(
-            right: -3,
-            bottom: -3,
+            right: -2,
+            bottom: -2,
             child: Container(
               width: 15,
               height: 15,
               decoration: BoxDecoration(
                 color: scheme.surface,
                 shape: BoxShape.circle,
-                border: Border.all(color: tint.withValues(alpha: 0.5), width: 1),
+                border: Border.all(color: tint.withValues(alpha: 0.55), width: 1),
               ),
               alignment: Alignment.center,
               child: Icon(Icons.bolt_rounded, size: 11, color: tint),
@@ -202,7 +156,7 @@ class KazumiGlyphBadge extends StatelessWidget {
   }
 }
 
-/// Official Animeko (`open-ani/animeko`) app icon.
+/// Official Animeko (`open-ani/animeko`) circular icon with transparent alpha channel.
 class AnimekoIcon extends StatelessWidget {
   const AnimekoIcon({
     super.key,
@@ -216,17 +170,8 @@ class AnimekoIcon extends StatelessWidget {
   final bool muted;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return _OfficialAssetIcon(
-      asset: _kAnimekoAsset,
-      size: size,
-      muted: muted,
-      borderColor: (muted ? scheme.outline : _kAnimekoBrand).withValues(
-        alpha: 0.28,
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _OfficialAssetIcon(asset: _kAnimekoAsset, size: size, muted: muted);
 }
 
 class AnimekoGlyphBadge extends StatelessWidget {
@@ -236,21 +181,15 @@ class AnimekoGlyphBadge extends StatelessWidget {
   final bool muted;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return _OfficialAssetIcon(
-      asset: _kAnimekoAsset,
-      size: size,
-      muted: muted,
-      radiusFactor: 0.30,
-      borderColor: (muted ? scheme.outline : _kAnimekoBrand).withValues(
-        alpha: 0.32,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _OfficialAssetIcon(
+    asset: _kAnimekoAsset,
+    size: size,
+    muted: muted,
+    padding: size * 0.05,
+  );
 }
 
-/// Dual-mark badge displaying the official Kazumi and Animeko icons side by side.
+/// Dual-mark badge displaying the official transparent Kazumi and Animeko icons.
 class SourceEcosystemGlyphBadge extends StatelessWidget {
   const SourceEcosystemGlyphBadge({super.key, this.size = 38});
 
@@ -258,30 +197,15 @@ class SourceEcosystemGlyphBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final mini = size * 0.58;
+    final mini = size * 0.62;
     return SizedBox(
       width: size,
       height: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            child: KazumiIcon(size: mini),
-          ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(mini * 0.28),
-                border: Border.all(color: scheme.surface, width: 1.5),
-              ),
-              child: AnimekoIcon(size: mini),
-            ),
-          ),
+          Positioned(left: 0, top: 0, child: KazumiIcon(size: mini)),
+          Positioned(right: 0, bottom: 0, child: AnimekoIcon(size: mini)),
         ],
       ),
     );
