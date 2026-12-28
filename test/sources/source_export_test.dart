@@ -86,10 +86,10 @@ void main() {
         (sources.first as Map)['id'],
         'girigiri-ai-dongman',
       ); // T0 before T3
-      expect(
-        ((sources.first as Map)['arguments'] as Map)['channelTiers'],
-        {'简中': 0, '杜比': 6},
-      );
+      expect(((sources.first as Map)['arguments'] as Map)['channelTiers'], {
+        '简中': 0,
+        '杜比': 6,
+      });
       expect(
         ((decodedAk['exportedMediaSourceDataList'] as Map)['mediaSources']
                 as List)
@@ -117,7 +117,10 @@ void main() {
       // Re-import Kazumi export back into Shiori without loss.
       final reimportedKz = await library.preview(kazumiAll.json);
       expect(reimportedKz.skipped, isEmpty);
-      expect(reimportedKz.entries.map((e) => e.name), ['giriGiriLove', 'lzizy']);
+      expect(reimportedKz.entries.map((e) => e.name), [
+        'giriGiriLove',
+        'lzizy',
+      ]);
     },
   );
 
@@ -156,7 +159,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tier badges visible on known sources.
-      expect(find.textContaining('T0  ·  anime.girigirilove.com'), findsOneWidget);
+      expect(
+        find.textContaining('T0  ·  anime.girigirilove.com'),
+        findsOneWidget,
+      );
       expect(find.textContaining('T3  ·  lzizy.example'), findsOneWidget);
 
       // Sort by tier moves giriGiriLove (T0) above lzizy (T3).
@@ -179,6 +185,89 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Animeko JSON'), findsOneWidget);
       expect(find.text('Kazumi JSON'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SourceSettingsScreen caps preview at 5 inline rows and opens searchable all-sources page',
+    (tester) async {
+      final library = await installed(SourceFixture(), [
+        for (var i = 1; i <= 8; i++)
+          xpathRule(name: i == 1 ? 'giriGiriLove' : 'Source $i')
+            ..['baseURL'] = i == 1
+                ? 'https://anime.girigirilove.com/'
+                : 'https://s$i.example/'
+            ..['searchURL'] = i == 1
+                ? 'https://anime.girigirilove.com/s?q=@keyword'
+                : 'https://s$i.example/s?q=@keyword',
+      ]);
+      addTearDown(library.dispose);
+      await library.setEnabled(library.entries[6].id, false);
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.defaultPalette,
+            Brightness.light,
+          ),
+          locale: AppLanguage.zh.locale,
+          localizationsDelegates: AppLanguage.localizationsDelegates,
+          supportedLocales: AppLanguage.supportedLocales,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 780),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: SourceSettingsScreen(library: library),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Main page only previews the top 5 rows with inline switches.
+      expect(find.text('1. giriGiriLove'), findsOneWidget);
+      expect(find.text('5. Source 5'), findsOneWidget);
+      expect(find.text('6. Source 6'), findsNothing);
+      expect(find.byType(Switch), findsNWidgets(5));
+      expect(find.text('管理全部 8 个播放源'), findsOneWidget);
+
+      // Verify Switch stays inline horizontally to the right of title at 1.3x scale.
+      final titleRight = tester.getTopRight(find.text('1. giriGiriLove')).dx;
+      final switchLeft = tester.getTopLeft(find.byType(Switch).first).dx;
+      expect(switchLeft, greaterThanOrEqualTo(titleRight - 4));
+
+      // Navigate to full all-sources page.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('sources-manage-all')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sources-manage-all')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('全部播放源 (7/8)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('all-sources-search')),
+        'T0',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1. giriGiriLove'), findsOneWidget);
+      expect(find.text('2. Source 2'), findsNothing);
+
+      // Clear search and filter to Disabled.
+      await tester.tap(find.byTooltip('清空'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('已停用'));
+      await tester.pumpAndSettle();
+      expect(find.text('7. Source 7'), findsOneWidget);
+      expect(find.text('1. giriGiriLove'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

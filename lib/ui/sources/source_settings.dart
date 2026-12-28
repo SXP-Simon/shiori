@@ -202,11 +202,12 @@ String _uaModeLabel(BuildContext context, SourceUserAgentMode mode) =>
       SourceUserAgentMode.mobile => context.tr('移动 UA', 'Mobile UA'),
     };
 
-SourceUserAgentMode _nextUaMode(SourceUserAgentMode current) => switch (current) {
-  SourceUserAgentMode.auto => SourceUserAgentMode.desktop,
-  SourceUserAgentMode.desktop => SourceUserAgentMode.mobile,
-  SourceUserAgentMode.mobile => SourceUserAgentMode.auto,
-};
+SourceUserAgentMode _nextUaMode(SourceUserAgentMode current) =>
+    switch (current) {
+      SourceUserAgentMode.auto => SourceUserAgentMode.desktop,
+      SourceUserAgentMode.desktop => SourceUserAgentMode.mobile,
+      SourceUserAgentMode.mobile => SourceUserAgentMode.auto,
+    };
 
 class SourceSettingsScreen extends StatelessWidget {
   const SourceSettingsScreen({
@@ -307,13 +308,7 @@ class SourceSettingsScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                [
-                  ?tier,
-                  _kind(entry),
-                  'v${entry.version}',
-                ].join('  ·  '),
-              ),
+              Text([?tier, _kind(entry), 'v${entry.version}'].join('  ·  ')),
               _Guide(entry.domains.join('  ·  ')),
               if (entry.directory != null)
                 SelectableText(
@@ -344,7 +339,8 @@ class SourceSettingsScreen extends StatelessWidget {
                       'User-Agent：${_uaModeLabel(context, entry.userAgentMode)} → ${_uaModeLabel(context, nextUa)}',
                       'User-Agent: ${_uaModeLabel(context, entry.userAgentMode)} → ${_uaModeLabel(context, nextUa)}',
                     ),
-                    () => _save(host, library.setUserAgentMode(entry.id, nextUa)),
+                    () =>
+                        _save(host, library.setUserAgentMode(entry.id, nextUa)),
                   ),
                   if (index > 0) ...[
                     action(
@@ -379,11 +375,52 @@ class SourceSettingsScreen extends StatelessWidget {
     );
   }
 
+  static const int _previewCount = 5;
+
+  void _openAllSources(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _AllSourcesPage(library: library, onOptions: _options),
+      ),
+    );
+  }
+
+  Widget _buildSourceRow(BuildContext context, SourceEntry e, int i) =>
+      PrismListRow(
+        keepTrailingInline: true,
+        leading: switch (e.format) {
+          SourceFormat.api ||
+          SourceFormat.xpath => KazumiGlyphBadge(muted: !e.enabled),
+          SourceFormat.animeko ||
+          SourceFormat.jsonApi => AnimekoGlyphBadge(muted: !e.enabled),
+        },
+        title: '${i + 1}. ${e.name}',
+        subtitle: [
+          ?_tierBadge(e),
+          e.base.host,
+          _kind(e),
+          if (e.userAgentMode != SourceUserAgentMode.auto)
+            _uaModeLabel(context, e.userAgentMode),
+        ].join('  ·  '),
+        trailing: Semantics(
+          label: e.name,
+          child: Switch(
+            value: e.enabled,
+            onChanged: (value) =>
+                _save(context, library.setEnabled(e.id, value)),
+          ),
+        ),
+        onTap: () => _options(context, e, i),
+      );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: library,
     builder: (context, _) {
       final entries = library.entries;
+      final previewEntries = entries.take(_previewCount).toList();
+      final remaining = entries.length - previewEntries.length;
+      final disabledCount = entries.length - library.enabledCount;
       final saved = entries.map((e) => e.directory).whereType<Uri>().toSet();
       final legacy = (legacyRules.isEmpty ? library.legacyRules : legacyRules)
           .where((e) => !e.builtIn)
@@ -401,40 +438,35 @@ class SourceSettingsScreen extends StatelessWidget {
                   badge: '${library.enabledCount} / ${entries.length}',
                   trailing: entries.length > 1
                       ? TextButton(
-                          onPressed: () =>
-                              _save(context, library.sortByTier()),
-                          child: Text(
-                            context.tr('按等级排序', 'Sort by tier'),
-                          ),
+                          onPressed: () => _save(context, library.sortByTier()),
+                          child: Text(context.tr('按等级排序', 'Sort by tier')),
                         )
                       : null,
                 ),
                 children: [
-                  for (final (i, e) in entries.indexed)
+                  for (final (i, e) in previewEntries.indexed)
+                    _buildSourceRow(context, e, i),
+                  if (remaining > 0)
                     PrismListRow(
-                      leading: switch (e.format) {
-                        SourceFormat.api || SourceFormat.xpath =>
-                          KazumiGlyphBadge(muted: !e.enabled),
-                        SourceFormat.animeko || SourceFormat.jsonApi =>
-                          AnimekoGlyphBadge(muted: !e.enabled),
-                      },
-                      title: '${i + 1}. ${e.name}',
-                      subtitle: [
-                        ?_tierBadge(e),
-                        e.base.host,
-                        _kind(e),
-                        if (e.userAgentMode != SourceUserAgentMode.auto)
-                          _uaModeLabel(context, e.userAgentMode),
-                      ].join('  ·  '),
-                      trailing: Semantics(
-                        label: e.name,
-                        child: Switch(
-                          value: e.enabled,
-                          onChanged: (value) =>
-                              _save(context, library.setEnabled(e.id, value)),
-                        ),
+                      key: const ValueKey('sources-manage-all'),
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.view_list_rounded,
                       ),
-                      onTap: () => _options(context, e, i),
+                      title: context.tr(
+                        '管理全部 ${entries.length} 个播放源',
+                        'Manage all ${entries.length} sources',
+                      ),
+                      subtitle: disabledCount > 0
+                          ? context.tr(
+                              '还有 $remaining 个未展示 · 已停用 $disabledCount 个，点此搜索与筛选',
+                              '$remaining more · $disabledCount disabled. Search & filter',
+                            )
+                          : context.tr(
+                              '还有 $remaining 个未展示，点此搜索、筛选或调序',
+                              '$remaining more. Search, filter or reorder',
+                            ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _openAllSources(context),
                     ),
                   PrismListRow(
                     leading: const PrismGlyphBadge(
@@ -655,7 +687,9 @@ class _ExportSheetState extends State<_ExportSheet> {
     setState(() => _sharing = true);
     try {
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}${Platform.pathSeparator}${result.filename}');
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}${result.filename}',
+      );
       await file.writeAsString(result.json);
       if (!context.mounted) return;
       final outcome = await SharePlus.instance.share(
@@ -674,7 +708,10 @@ class _ExportSheetState extends State<_ExportSheet> {
       if (context.mounted) {
         _notice(
           context,
-          context.tr('导出文件失败，请改用复制 JSON', 'File share failed. Copy JSON instead.'),
+          context.tr(
+            '导出文件失败，请改用复制 JSON',
+            'File share failed. Copy JSON instead.',
+          ),
         );
       }
     } finally {
@@ -770,6 +807,206 @@ class _ExportSheetState extends State<_ExportSheet> {
           ],
         ),
       ],
+    );
+  }
+}
+
+enum _SourceFilter { all, enabled, disabled, animeko, kazumi, topTier }
+
+class _AllSourcesPage extends StatefulWidget {
+  const _AllSourcesPage({required this.library, required this.onOptions});
+
+  final SourceLibrary library;
+  final void Function(BuildContext context, SourceEntry entry, int index)
+  onOptions;
+
+  @override
+  State<_AllSourcesPage> createState() => _AllSourcesPageState();
+}
+
+class _AllSourcesPageState extends State<_AllSourcesPage> {
+  final _search = TextEditingController();
+  String _query = '';
+  _SourceFilter _filter = _SourceFilter.all;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(SourceEntry e) {
+    final filterOk = switch (_filter) {
+      _SourceFilter.all => true,
+      _SourceFilter.enabled => e.enabled,
+      _SourceFilter.disabled => !e.enabled,
+      _SourceFilter.animeko =>
+        e.format == SourceFormat.animeko || e.format == SourceFormat.jsonApi,
+      _SourceFilter.kazumi =>
+        e.format == SourceFormat.api || e.format == SourceFormat.xpath,
+      _SourceFilter.topTier => e.effectiveTier <= 1,
+    };
+    if (!filterOk) return false;
+    if (_query.isEmpty) return true;
+    final tier = _tierBadge(e)?.toLowerCase() ?? '';
+    return e.name.toLowerCase().contains(_query) ||
+        e.base.host.toLowerCase().contains(_query) ||
+        tier.contains(_query) ||
+        _kind(e).toLowerCase().contains(_query);
+  }
+
+  String _filterLabel(BuildContext context, _SourceFilter f) => switch (f) {
+    _SourceFilter.all => context.tr('全部', 'All'),
+    _SourceFilter.enabled => context.tr('已启用', 'Enabled'),
+    _SourceFilter.disabled => context.tr('已停用', 'Disabled'),
+    _SourceFilter.animeko => 'Animeko',
+    _SourceFilter.kazumi => 'Kazumi',
+    _SourceFilter.topTier => 'T0–T1',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final library = widget.library;
+    return ListenableBuilder(
+      listenable: library,
+      builder: (context, _) {
+        final entries = library.entries;
+        final indexed = [
+          for (final (i, e) in entries.indexed)
+            if (_matches(e)) (i, e),
+        ];
+
+        return _SourcePage(
+          title: context.tr(
+            '全部播放源 (${library.enabledCount}/${entries.length})',
+            'All sources (${library.enabledCount}/${entries.length})',
+          ),
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: TextField(
+                  key: const ValueKey('all-sources-search'),
+                  controller: _search,
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    hintText: context.tr(
+                      '搜索名称、域名或等级（如 T0）',
+                      'Search name, host or tier (e.g. T0)',
+                    ),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            tooltip: context.tr('清空', 'Clear'),
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final f in _SourceFilter.values) ...[
+                              if (f != _SourceFilter.all)
+                                const SizedBox(width: 6),
+                              NouveauSelectablePill(
+                                label: _filterLabel(context, f),
+                                selected: _filter == f,
+                                onTap: () => setState(() => _filter = f),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (entries.length > 1) ...[
+                      const SizedBox(width: 6),
+                      IconButton.filledTonal(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: context.tr('按等级排序', 'Sort by tier'),
+                        icon: const Icon(Icons.sort_rounded, size: 20),
+                        onPressed: () => _save(context, library.sortByTier()),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Expanded(
+                child: indexed.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            context.tr('没有匹配的播放源', 'No matching sources'),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        padding: _padding,
+                        children: [
+                          PrismGroupedCard(
+                            children: [
+                              for (final (i, e) in indexed)
+                                PrismListRow(
+                                  keepTrailingInline: true,
+                                  leading: switch (e.format) {
+                                    SourceFormat.api || SourceFormat.xpath =>
+                                      KazumiGlyphBadge(muted: !e.enabled),
+                                    SourceFormat.animeko ||
+                                    SourceFormat.jsonApi => AnimekoGlyphBadge(
+                                      muted: !e.enabled,
+                                    ),
+                                  },
+                                  title: '${i + 1}. ${e.name}',
+                                  subtitle: [
+                                    ?_tierBadge(e),
+                                    e.base.host,
+                                    _kind(e),
+                                    if (e.userAgentMode !=
+                                        SourceUserAgentMode.auto)
+                                      _uaModeLabel(context, e.userAgentMode),
+                                  ].join('  ·  '),
+                                  trailing: Semantics(
+                                    label: e.name,
+                                    child: Switch(
+                                      value: e.enabled,
+                                      onChanged: (value) => _save(
+                                        context,
+                                        library.setEnabled(e.id, value),
+                                      ),
+                                    ),
+                                  ),
+                                  onTap: () => widget.onOptions(context, e, i),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
