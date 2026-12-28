@@ -533,9 +533,14 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       _error = null;
       _status = status;
       if (status == AniListMediaStatus.completed) {
-        if (_total != null) _setProgress(_total!);
-        if (_manga && _totalVolumes != null) {
-          _volumes.text = '$_totalVolumes';
+        // Completing may fill missing progress, never lower an older count.
+        final total = _total;
+        final volumes = _totalVolumes;
+        if (total != null && _value < total) _setProgress(total);
+        if (_manga &&
+            volumes != null &&
+            (int.tryParse(_volumes.text) ?? 0) < volumes) {
+          _volumes.text = '$volumes';
         }
       }
       if (status == AniListMediaStatus.repeating) {

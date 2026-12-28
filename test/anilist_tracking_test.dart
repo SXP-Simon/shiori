@@ -779,6 +779,64 @@ void main() {
     },
   );
 
+  final pastTotal = {..._record, 'progress': 26, 'progressVolumes': 8};
+
+  testWidgets('Decreasing past a revised total moves one step at a time', (
+    t,
+  ) async {
+    final c = _Library(entry: pastTotal);
+    await c.open(t);
+    await _tap(t, find.byTooltip('Decrease progress'));
+    await _tap(t, find.byTooltip('Decrease volumes'));
+    final counters = find.byType(TextField);
+    expect(t.widget<TextField>(counters.first).controller!.text, '25');
+    expect(t.widget<TextField>(counters.at(1)).controller!.text, '7');
+
+    await _tap(t, find.text('Save & sync'));
+    expect(find.text('Enter progress from 0 to 18'), findsOneWidget);
+    expect(c.saved, isEmpty);
+    await t.enterText(counters.first, '18');
+    await _tap(t, find.text('Save & sync'));
+    expect(find.text('Enter volumes from 0 to 3'), findsOneWidget);
+    expect(c.saved, isEmpty);
+    await t.enterText(counters.at(1), '3');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progress': 18,
+      'progressVolumes': 3,
+      'private': true,
+    });
+  });
+
+  testWidgets('Completing past a revised total never reduces progress', (
+    t,
+  ) async {
+    final c = _Library(entry: pastTotal);
+    await c.open(t);
+    await _tap(t, find.text('Completed'));
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'status': 'COMPLETED',
+      'private': true,
+    });
+    final saved = c.app.aniListSession.entry(c.media)!;
+    expect((saved.progress, saved.progressVolumes), (26, 8));
+  });
+
+  testWidgets('Notes remain editable past a revised total', (t) async {
+    final c = _Library(entry: pastTotal);
+    await c.open(t);
+    await t.enterText(_notes(), 'A note about the epilogue');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'notes': 'A note about the epilogue',
+      'private': true,
+    });
+  });
+
   testWidgets(
     'A new completion saves chapters and volumes, default privacy and an explicit score',
     (t) async {
