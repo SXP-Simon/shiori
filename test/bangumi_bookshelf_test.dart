@@ -6,6 +6,7 @@ import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/bangumi/hub.dart';
 import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -65,7 +66,20 @@ class _Api extends BangumiClient {
   }) async {
     loads.add((type, offset));
     if (type == 2 && pendingAnime != null) await pendingAnime!.future;
-    final rows = type == 1 ? [_book, _wish] : [_anime];
+    final rows = switch (type) {
+      1 => [_book, _wish],
+      3 => [
+        const BangumiEntry(
+          subject: BangumiSubject(
+            id: 109,
+            type: 3,
+            name: 'Original Soundtrack',
+          ),
+          status: BangumiStatus.watching,
+        ),
+      ],
+      _ => [_anime],
+    };
     return BangumiPage(
       items: rows.skip(offset).take(1).toList(),
       offset: offset,
@@ -89,6 +103,7 @@ class _Fixture {
     AppLanguage language = AppLanguage.en,
     double scale = 1,
     bool signedIn = false,
+    bool hub = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
@@ -119,7 +134,11 @@ class _Fixture {
           child: child!,
         ),
         home: Scaffold(
-          body: SafeArea(child: BangumiShelfPane(controller: app)),
+          body: SafeArea(
+            child: hub
+                ? BangumiHub(controller: app, embedded: true)
+                : BangumiShelfPane(controller: app),
+          ),
         ),
       ),
     );
@@ -132,6 +151,22 @@ Future<void> _tap(WidgetTester t, Finder target) async {
   await t.pumpAndSettle();
   await t.tap(target);
   await t.pumpAndSettle();
+}
+
+// Avoid pumpAndSettle while the anime request keeps a spinner mounted.
+Future<void> _selectDuringSync(WidgetTester t, String type) async {
+  await t.tap(find.byKey(const ValueKey('bgm-library-type-picker')));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 360));
+  await t.tap(
+    find.descendant(
+      of: find.byType(PopupMenuItem<int>),
+      matching: find.text(type),
+    ),
+  );
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 360));
+  await t.pump();
 }
 
 void main() {
@@ -247,4 +282,70 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  for (final last in ['Books', 'Anime', 'Music']) {
+    testWidgets(
+      'during an anime refresh, only the last requested type ($last) loads',
+      (t) async {
+        final f = _Fixture();
+        await f.mount(t, signedIn: true, hub: true);
+        final first = f.api.pendingAnime = Completer<void>();
+        await f.session.setAutoSync(true);
+        await t.pump();
+        await _selectDuringSync(t, 'Books');
+        if (last != 'Books') await _selectDuringSync(t, last);
+        expect(f.api.loads, [(2, 0)]);
+        first.complete();
+        await t.pumpAndSettle();
+        expect(f.api.loads, [
+          (2, 0),
+          if (last == 'Books') (1, 0),
+          if (last == 'Music') (3, 0),
+        ]);
+        final title = switch (last) {
+          'Books' => _book.subject.title,
+          'Music' => 'Original Soundtrack',
+          _ => _anime.subject.title,
+        };
+        expect(find.text(title), findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final stop in ['exit', 'pause', 'logout']) {
+    testWidgets('a bookshelf waiting for anime to sync honors $stop', (
+      t,
+    ) async {
+      final f = _Fixture();
+      await f.mount(t, signedIn: true);
+      final first = f.api.pendingAnime = Completer<void>();
+      await f.session.setAutoSync(true);
+      await t.pump();
+      await t.tap(find.byKey(entry));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 420));
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Bookshelf'),
+        ),
+        findsOneWidget,
+      );
+      expect(f.api.loads, [(2, 0)]);
+      if (stop == 'exit') await t.pageBack();
+      if (stop == 'pause') await f.session.setAutoSync(false);
+      if (stop == 'logout') await f.session.logout();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 440));
+      first.complete();
+      await t.pumpAndSettle();
+      expect(f.api.loads, [(2, 0)]);
+      if (stop == 'pause') {
+        await _tap(t, find.text('Load from Bangumi'));
+        expect(f.api.loads, [(2, 0), (1, 0)]);
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
 }
