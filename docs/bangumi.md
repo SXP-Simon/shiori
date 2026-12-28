@@ -66,7 +66,11 @@ The page may request third-party resources and use existing first-party cookies 
 
 Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
 
-The bottom bar groups play/pause, next episode and playback time on the left. Episodes, speed, subtitles and fullscreen are on the right. On wider screens, use the buttons beside the time to jump back or forward 10 seconds.
+On mobile, the inline player groups play/pause, next episode and time on the left, with speed, subtitles and fullscreen on the right. Choose episodes below the player. Open **More & playback** for screenshots, screen lock and the 85-second skip. Fullscreen and desktop players show those controls directly, with 10-second skip buttons when space permits.
+
+On Android 8 or later, going Home while a native video plays opens picture-in-picture if the device supports it and permission is granted. Pause, resume or jump 10 seconds in either direction in the floating window. Turn off **More & playback → Automatic picture-in-picture** to keep only the manual button. Paused videos, videos awaiting a frame and open menus do not trigger automatic entry. If the window cannot open, playback pauses in the background.
+
+On Android and iOS, the native player pauses when the system reports an audio interruption such as a call or another app taking audio focus. Tap play or double-tap the center to resume when ready.
 
 Tap the video, including the top or bottom edge, to show or hide controls. Double-tap the center to pause or resume. On supported phones, swipe vertically on the left for brightness or on the right for volume. Hold to speed up and release to restore the previous speed. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
 

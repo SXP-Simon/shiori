@@ -228,6 +228,18 @@ class MainActivity : FlutterActivity() {
         clipboardProbe?.onWindowFocusChanged(hasFocus)
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        cinema?.userLeaving()
+    }
+
+    // A visible PiP activity is paused but started. Stop means the window
+    // was dismissed, hidden (e.g. screen off), or entry was not allowed.
+    override fun onStop() {
+        if (!isChangingConfigurations) cinema?.interrupt()
+        super.onStop()
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration,

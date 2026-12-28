@@ -537,6 +537,12 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
 }
 
 /// Opens the extensible top-right `⋮` misc player settings panel.
+typedef CinemaInlineActions = ({
+  VoidCallback capture,
+  VoidCallback lock,
+  VoidCallback skip,
+});
+
 Future<void> showCinemaMoreSheet(
   BuildContext context, {
   required ValueListenable<SleepTimerState> sleepTimer,
@@ -552,6 +558,9 @@ Future<void> showCinemaMoreSheet(
   ValueChanged<bool>? onRememberSpeedChanged,
   Widget? audioTracksMenu,
   ValueChanged<BuildContext>? onInputs,
+  CinemaInlineActions? inlineActions,
+  bool? autoPip,
+  ValueChanged<bool>? onAutoPipChanged,
 }) {
   return _showDarkCinemaPanel<void>(
     context,
@@ -569,6 +578,9 @@ Future<void> showCinemaMoreSheet(
       onRememberSpeedChanged: onRememberSpeedChanged,
       audioTracksMenu: audioTracksMenu,
       onInputs: onInputs,
+      inlineActions: inlineActions,
+      autoPip: autoPip,
+      onAutoPipChanged: onAutoPipChanged,
     ),
   );
 }
@@ -587,6 +599,9 @@ class _CinemaMorePanel extends StatefulWidget {
     this.onRememberSpeedChanged,
     this.audioTracksMenu,
     this.onInputs,
+    this.inlineActions,
+    this.autoPip,
+    this.onAutoPipChanged,
   });
 
   final ValueListenable<SleepTimerState> sleepTimer;
@@ -602,6 +617,9 @@ class _CinemaMorePanel extends StatefulWidget {
   final ValueChanged<bool>? onRememberSpeedChanged;
   final Widget? audioTracksMenu;
   final ValueChanged<BuildContext>? onInputs;
+  final CinemaInlineActions? inlineActions;
+  final bool? autoPip;
+  final ValueChanged<bool>? onAutoPipChanged;
 
   @override
   State<_CinemaMorePanel> createState() => _CinemaMorePanelState();
@@ -609,6 +627,13 @@ class _CinemaMorePanel extends StatefulWidget {
 
 class _CinemaMorePanelState extends State<_CinemaMorePanel> {
   bool _sleepExpanded = false;
+  late bool _autoPip = widget.autoPip ?? true;
+
+  void _setAutoPip(bool value) {
+    setState(() => _autoPip = value);
+    widget.onAutoPipChanged?.call(value);
+  }
+
   late bool _autoNext = widget.autoNext ?? false;
   late bool _rememberSpeed = widget.rememberSpeed ?? true;
 
@@ -719,6 +744,40 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
               ],
             ),
           ),
+          if (widget.inlineActions case final actions?)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final (icon, label, run) in [
+                  (
+                    Icons.photo_camera_outlined,
+                    context.tr('截图', 'Take screenshot'),
+                    actions.capture,
+                  ),
+                  (
+                    Icons.lock_open_rounded,
+                    context.tr('锁定屏幕', 'Lock screen'),
+                    actions.lock,
+                  ),
+                ])
+                  IconButton(
+                    tooltip: label,
+                    color: Colors.white,
+                    icon: Icon(icon),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      run();
+                    },
+                  ),
+                NouveauCinemaSkipButton(
+                  tooltip: context.tr('前进 85 秒', 'Skip 85 seconds'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    actions.skip();
+                  },
+                ),
+              ],
+            ),
           ValueListenableBuilder<SleepTimerState>(
             valueListenable: widget.sleepTimer,
             builder: (context, timer, _) => Column(
@@ -848,6 +907,22 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                 setState(() => _autoNext = next);
                 widget.onAutoNextChanged!(next);
               },
+            ),
+          if (widget.autoPip != null)
+            _tile(
+              icon: Icons.picture_in_picture_alt_outlined,
+              title: context.tr('自动小窗播放', 'Automatic picture-in-picture'),
+              subtitle: context.tr(
+                '播放时回到桌面，自动进入小窗',
+                'Enter PiP when going Home during playback',
+              ),
+              highlighted: _autoPip,
+              trailing: Switch(
+                value: _autoPip,
+                activeThumbColor: accent,
+                onChanged: _setAutoPip,
+              ),
+              onTap: () => _setAutoPip(!_autoPip),
             ),
           if (widget.onRememberSpeedChanged != null)
             _tile(

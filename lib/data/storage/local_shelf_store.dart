@@ -31,6 +31,7 @@ class LocalShelfStore {
   static const String _kCaptionStyle = 'shiori_caption_style_v1';
   static const _kPlayerInputs = 'shiori_player_inputs_v1';
   static const String _kPlaybackRate = 'shiori_playback_rate_v1';
+  static const String _kAutoPip = 'shiori_auto_pip_v1';
   static const String _kRememberPlaybackRate =
       'shiori_remember_playback_rate_v1';
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
@@ -384,6 +385,10 @@ class LocalShelfStore {
         : 1.0;
     await _store.setDouble(_kPlaybackRate, clamped);
   }
+
+  bool loadAutoPip() => _read<bool>(_kAutoPip) ?? true;
+
+  Future<bool> saveAutoPip(bool value) => _store.setBool(_kAutoPip, value);
 
   bool loadRememberPlaybackRate() =>
       _read<bool>(_kRememberPlaybackRate) ?? true;

@@ -400,7 +400,11 @@ void main() {
   testWidgets('edge taps toggle the HUD, controls and drags do not leak taps', (
     tester,
   ) async {
-    final rig = await _mount(tester);
+    var next = 0;
+    final rig = await _mount(
+      tester,
+      next: NouveauCinemaNextButton(onPressed: () => next++),
+    );
     for (final point in [
       const Offset(310, 1),
       const Offset(300, 359),
@@ -410,7 +414,7 @@ void main() {
       await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
       expect(find.byType(CinemaTransport), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.forward_10_rounded));
+      await tester.tap(find.byIcon(Icons.skip_next_rounded));
       await tester.pump(kDoubleTapTimeout);
       expect(find.byType(CinemaTransport), findsOneWidget);
       await tester.tapAt(const Offset(295, 220));
@@ -421,7 +425,8 @@ void main() {
     await tester.dragFrom(const Offset(310, 2), const Offset(0, 100));
     await tester.pump(kDoubleTapTimeout);
     expect(find.byType(CinemaTransport), findsNothing);
-    expect(rig.backend.seeks, List.filled(3, const Duration(seconds: 10)));
+    expect(rig.backend.seeks, isEmpty);
+    expect(next, 3);
     expect(rig.backend.toggles, 0);
     await _settle(tester);
   });
@@ -731,7 +736,11 @@ void main() {
   testWidgets('seeks, button taps and long presses leave device levels alone', (
     tester,
   ) async {
-    final rig = await _mount(tester);
+    var next = 0;
+    final rig = await _mount(
+      tester,
+      next: NouveauCinemaNextButton(onPressed: () => next++),
+    );
     await tester.timedDragFrom(
       const Offset(92, 118),
       const Offset(79, 3),
@@ -740,14 +749,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(rig.backend.seeks, hasLength(1));
     expect(rig.backend.seeks.first, greaterThan(rig.backend.state.position));
-    if (find.byIcon(Icons.forward_10_rounded).evaluate().isEmpty) {
+    if (find.byIcon(Icons.skip_next_rounded).evaluate().isEmpty) {
       await tester.tapAt(const Offset(323, 111));
       await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.byIcon(Icons.forward_10_rounded));
+    await tester.tap(find.byIcon(Icons.skip_next_rounded));
     await tester.pump();
-    expect(rig.backend.seeks.last, const Duration(seconds: 10));
+    expect(next, 1);
+    expect(rig.backend.seeks, hasLength(1));
     final press = await tester.startGesture(const Offset(92, 118));
     await tester.pump(const Duration(milliseconds: 750));
     expect(rig.backend.rates, [2.0]);

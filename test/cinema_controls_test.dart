@@ -38,7 +38,11 @@ class _Video extends Fake implements VideoController {
 }
 
 void main() {
-  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.windows,
+  ]) {
     testWidgets(
       '$platform HUD at small sizes keeps captions and all actions reachable',
       (tester) async {
@@ -121,7 +125,7 @@ void main() {
           tester.widget<Text>(captions).style!.fontSize,
           greaterThanOrEqualTo(15),
         );
-        if (platform == TargetPlatform.android) {
+        if (platform != TargetPlatform.windows) {
           await tester.tapAt(tester.getCenter(find.byType(Video)));
         } else {
           final mouse = await tester.createGesture(
@@ -139,7 +143,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 180));
           expect(tester.takeException(), isNull);
           final videoRect = tester.getRect(find.byType(Video));
-          final mobile = platform == TargetPlatform.android;
+          final mobile = platform != TargetPlatform.windows;
           final play = find.byType(
             mobile
                 ? MaterialPlayOrPauseButton
@@ -190,7 +194,7 @@ void main() {
             expect(transport.center.dy - track, lessThanOrEqualTo(31));
           }
           for (final icon in [
-            Icons.photo_camera_outlined,
+            if (!mobile) Icons.photo_camera_outlined,
             Icons.picture_in_picture_alt_outlined,
             Icons.skip_next_rounded,
             Icons.closed_caption_rounded,
@@ -203,17 +207,28 @@ void main() {
             );
             expect(videoRect.contains(tester.getCenter(button)), isTrue);
           }
-          expect(find.text('85').hitTestable(), findsOneWidget);
+          expect(
+            find.text('85').hitTestable(),
+            mobile ? findsNothing : findsOneWidget,
+          );
+          if (mobile) {
+            expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
+            expect(find.byIcon(Icons.lock_open_rounded), findsNothing);
+            expect(find.byIcon(Icons.forward_10_rounded), findsNothing);
+            expect(find.byType(NouveauCinemaEpisodesButton), findsNothing);
+            expect(find.text(title.value), findsNothing);
+          }
           expect(find.text('1.75×').hitTestable(), findsOneWidget);
           expect(
             tester.getBottomLeft(captions).dy,
             lessThan(tester.getTopLeft(find.byType(CinemaTransport)).dy),
           );
         }
-        await tester.tap(find.byIcon(Icons.photo_camera_outlined));
         await tester.tap(find.byIcon(Icons.picture_in_picture_alt_outlined));
-        expect((captures, floated), (1, 1));
-        if (platform == TargetPlatform.android) {
+        expect(floated, 1);
+        if (platform == TargetPlatform.windows) {
+          await tester.tap(find.byIcon(Icons.photo_camera_outlined));
+          expect(captures, 1);
           await tester.tap(find.byIcon(Icons.forward_10_rounded));
           await tester.tap(find.byIcon(Icons.replay_10_rounded));
           expect(seeks, [10, -10]);
@@ -532,7 +547,7 @@ void main() {
   });
 
   testWidgets(
-    'top bar shows title, subtitle, clock, episodes button, and active more dot',
+    'mobile fullscreen shows title, subtitle, clock, episodes button, and active more dot',
     (tester) async {
       final backend = _Player();
       final controller = _Video(Player(platformPlayer: backend));
@@ -565,6 +580,8 @@ void main() {
                 child: Video(
                   controller: controller,
                   wakelock: false,
+                  onEnterFullscreen: () async {},
+                  onExitFullscreen: () async {},
                   subtitleViewConfiguration: const SubtitleViewConfiguration(
                     visible: false,
                   ),
@@ -593,12 +610,27 @@ void main() {
         ),
       );
       await tester.pump();
+      await enterFullscreen(tester.element(find.byType(CinemaControls)));
+      await tester.pumpAndSettle();
       await tester.tapAt(tester.getCenter(find.byType(Video)));
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.text('葬送的芙莉莲'), findsOneWidget);
       expect(find.text('08 · 葬送的芙莉莲'), findsOneWidget);
       expect(find.text('21:45'), findsOneWidget);
+      expect(
+        find.byIcon(Icons.photo_camera_outlined).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byIcon(Icons.lock_open_rounded).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byIcon(Icons.forward_10_rounded).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('85'), findsOneWidget);
       expect(find.byType(NouveauCinemaEpisodesButton), findsOneWidget);
       final moreButton = tester.widget<NouveauCinemaMoreButton>(
         find.byType(NouveauCinemaMoreButton),
@@ -996,6 +1028,8 @@ void main() {
                                 height: 360,
                                 child: Video(
                                   controller: controller,
+                                  onEnterFullscreen: () async {},
+                                  onExitFullscreen: () async {},
                                   wakelock: false,
                                   subtitleViewConfiguration:
                                       const SubtitleViewConfiguration(
@@ -1036,6 +1070,9 @@ void main() {
       );
 
       await tester.tap(find.text('Open Player'));
+      await tester.pumpAndSettle();
+
+      await enterFullscreen(tester.element(find.byType(CinemaControls)));
       await tester.pumpAndSettle();
 
       // Reveal HUD with a tap on the video surface.
@@ -1125,6 +1162,8 @@ void main() {
         findsOneWidget,
       );
 
+      await exitFullscreen(tester.element(find.byType(CinemaControls)));
+      await tester.pumpAndSettle();
       await nav.maybePop();
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();

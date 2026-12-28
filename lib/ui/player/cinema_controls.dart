@@ -17,6 +17,11 @@ import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori/ui/player/player_key_label.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 
+bool cinemaMobileInline(BuildContext context) =>
+    !isFullscreen(context) &&
+    (Theme.of(context).platform == TargetPlatform.android ||
+        Theme.of(context).platform == TargetPlatform.iOS);
+
 /// Built inside each Video route so layout follows the actual surface, not
 /// the size of the underlying screen or a desktop window including its rail.
 class CinemaControls extends StatefulWidget {
@@ -433,6 +438,10 @@ class _CinemaControlsState extends State<CinemaControls> {
       }
     }
 
+    if (cinemaMobileInline(context)) {
+      // The inline workbench already shows title, episode and episode list.
+      return NouveauCinemaTopBar(title: '', onBack: onBack, trailing: actions);
+    }
     return ValueListenableBuilder<String>(
       valueListenable: widget.title,
       builder: (context, title, _) {
@@ -490,7 +499,9 @@ class _CinemaControlsState extends State<CinemaControls> {
         final captionTop = safe.top + barHeight;
         final captionBottom = safe.bottom + barHeight + seekHeight + 2;
         final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
-        final showSeekButtons = width >= (desktop ? 720 : 560);
+        final inline = cinemaMobileInline(context);
+        final showEpisodes = !inline && widget.onEpisodes != null;
+        final showSeekButtons = !inline && width >= (desktop ? 720 : 560);
         final iconOnlyEpisodes = width < (desktop ? 560 : 450);
         final moveVolume = desktop && width < 490;
         final skip = NouveauCinemaSkipButton(onTap: () => widget.seek(85));
@@ -507,7 +518,7 @@ class _CinemaControlsState extends State<CinemaControls> {
               );
         final actions = <Widget>[
           if (moveVolume) _DesktopVolume(widget.player, width: 40),
-          skip,
+          if (!inline) skip,
           if (widget.sources != null && isFullscreen(context))
             IconButton(
               tooltip: context.tr('播放线路', 'Playback sources'),
@@ -541,7 +552,7 @@ class _CinemaControlsState extends State<CinemaControls> {
         );
         final bottom = CinemaTransport(
           // Reserve room for the clock plus an optional 44px episode picker.
-          minWidth: widget.onEpisodes == null ? 320 : 364,
+          minWidth: showEpisodes ? 364 : 320,
           position: desktop
               ? const MaterialDesktopPositionIndicator(style: time)
               : const MaterialPositionIndicator(style: time),
@@ -580,7 +591,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             ],
           ],
           trailing: [
-            if (widget.onEpisodes != null)
+            if (showEpisodes)
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: iconOnlyEpisodes ? 44 : 104,
@@ -933,7 +944,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                 },
               ),
             // Right-edge screenshot & screen-lock controls (Animeko/Kazumi style).
-            if (!pip)
+            if (!pip && (!inline || locked))
               Positioned(
                 top: sideTop,
                 bottom: sideBottom,
