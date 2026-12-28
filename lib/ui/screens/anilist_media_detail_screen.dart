@@ -353,6 +353,19 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     final inset = aniListInset(width);
     final details = media.details;
     final recommendations = controller.aniListSession.recommended(media);
+    final direct = <String, List<AniListRelatedItem>>{};
+    final others = <AniListRelatedItem>[];
+    for (final item in media.relations) {
+      final type = item.relationType;
+      if (type == 'SOURCE' ||
+          type == 'ADAPTATION' ||
+          (item.kind == media.kind &&
+              (type == 'PREQUEL' || type == 'SEQUEL'))) {
+        (direct[type] ??= []).add(item);
+      } else {
+        others.add(item);
+      }
+    }
     final entry = controller.aniListSession.entry(media);
     final scheme = context.nouveau.scheme;
     final title =
@@ -521,6 +534,19 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             ),
             top: 14,
           ),
+          if (direct.isNotEmpty)
+            padded(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final type in _relationIcons.keys)
+                    if (direct[type] case final items?)
+                      _relationAction(context, type, items),
+                ],
+              ),
+              top: 10,
+            ),
           if (media.nextAiringAt != null && media.nextAiringEpisode != null)
             padded(
               Text(
@@ -559,9 +585,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               inset: inset,
               staff: true,
             ),
-          if (media.relations.isNotEmpty) ...[
+          if (others.isNotEmpty) ...[
             heading(context.tr('关联系列', 'Relations'), Icons.timeline_rounded),
-            _related(context, inset, media.relations),
+            _related(context, inset, others),
           ],
           if (recommendations.isNotEmpty) ...[
             heading(
@@ -780,6 +806,72 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             onTap: () => setState(() => _showSpoilers = !_showSpoilers),
           ),
       ],
+    );
+  }
+
+  static const _relationIcons = {
+    'SOURCE': Icons.auto_stories_outlined,
+    'ADAPTATION': Icons.layers_outlined,
+    'PREQUEL': Icons.skip_previous_rounded,
+    'SEQUEL': Icons.skip_next_rounded,
+  };
+
+  Widget _relationAction(
+    BuildContext context,
+    String type,
+    List<AniListRelatedItem> items,
+  ) {
+    final icon = _relationIcons[type]!;
+    final relation = aniListLabel(type, chinese: context.isChinese);
+    String format(AniListRelatedItem item) {
+      if (item.format.isNotEmpty) {
+        return aniListLabel(item.format, chinese: context.isChinese);
+      }
+      // AniList's MANGA type also includes novels.
+      return item.kind == AniListKind.manga
+          ? context.tr('书籍', 'Book')
+          : item.kind.nameFor(chinese: context.isChinese);
+    }
+
+    final single = items.length == 1 ? items.single : null;
+    return NouveauTheaterRoutePill(
+      icon: icon,
+      iconColor: context.nouveau.scheme.primary,
+      label: single == null
+          ? '$relation · ${items.length}'
+          : '$relation · ${format(single)} · ${single.title}',
+      onTap: () async {
+        final session = controller.aniListSession;
+        final epoch = session.epoch;
+        final choice =
+            single ??
+            await showNouveauSelectOptionSheet<AniListRelatedItem?>(
+              context: context,
+              title: relation,
+              titleIcon: icon,
+              selectedValue: null,
+              options: [
+                for (final item in items)
+                  NouveauSelectOption(
+                    value: item,
+                    label: item.title,
+                    icon: icon,
+                    tag: [
+                      format(item),
+                      if (item.year != null) '${item.year}',
+                      '#${item.id}',
+                    ].join(' · '),
+                  ),
+              ],
+            );
+        if (!context.mounted ||
+            choice == null ||
+            session != controller.aniListSession ||
+            epoch != session.epoch) {
+          return;
+        }
+        await openAniListRef(context, controller, choice.ref);
+      },
     );
   }
 
