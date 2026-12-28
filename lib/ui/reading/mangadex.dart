@@ -1,0 +1,534 @@
+import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/reading/mangadex.dart';
+import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/reading_title_picker.dart';
+
+class MangaDexSearchPage extends StatefulWidget {
+  const MangaDexSearchPage({
+    super.key,
+    required this.title,
+    this.createClient = MangaDexClient.new,
+  });
+
+  final ReadingTitle title;
+  final MangaDexClient Function() createClient;
+
+  @override
+  State<MangaDexSearchPage> createState() => _MangaDexSearchPageState();
+}
+
+class _MangaDexSearchPageState extends State<MangaDexSearchPage> {
+  late final _text = TextEditingController(text: widget.title.name);
+  String? _query;
+  int _search = 0;
+  bool _invalid = false;
+
+  @override
+  void didUpdateWidget(MangaDexSearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.title;
+    final current = widget.title;
+    if (old.name != current.name ||
+        old.aniListId != current.aniListId ||
+        old.bangumiId != current.bangumiId ||
+        old.malId != current.malId) {
+      _text.text = current.name;
+      _query = null;
+      _invalid = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _edit() {
+    if (_query == null && !_invalid) return;
+    setState(() {
+      _query = null;
+      _invalid = false;
+    });
+  }
+
+  void _submit() {
+    FocusScope.of(context).unfocus();
+    final name = _text.text.trim();
+    setState(() {
+      _search++;
+      _invalid = !ReadingTitle.validQuery(name);
+      _query = _invalid ? null : name;
+    });
+  }
+
+  Future<void> _aliases() async {
+    FocusScope.of(context).unfocus();
+    final value = await showReadingTitlePicker(
+      context,
+      names: widget.title.names,
+      selected: _text.text.trim(),
+    );
+    if (!mounted ||
+        value == null ||
+        value == _text.text ||
+        !widget.title.names.contains(value)) {
+      return;
+    }
+    _text.text = value;
+    _edit();
+  }
+
+  Widget _edition(MangaDexTitle title) {
+    final name = _name(context, title);
+    return _ResultRow(
+      title: name,
+      subtitle: [
+        if (title.match == MangaDexMatch.aniList)
+          context.tr('AniList 编号相同', 'AniList ID match')
+        else if (title.match == MangaDexMatch.mal)
+          context.tr('MAL 编号相同', 'MAL ID match'),
+        if (title.year != null) '${title.year}',
+        if (title.authors.isNotEmpty) title.authors,
+        if (name != title.name) title.name,
+      ].join(' · '),
+      leading: PrismGlyphBadge(
+        icon: title.match == MangaDexMatch.unverified
+            ? Icons.menu_book_rounded
+            : Icons.link_rounded,
+      ),
+      trailing: Icons.chevron_right_rounded,
+      onTap: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              _Chapters(title: title, createClient: widget.createClient),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query;
+    return _Page(
+      title: 'MangaDex',
+      header: [
+        PrismSectionHeader(
+          title: context.tr('查找漫画', 'Search'),
+          icon: Icons.menu_book_rounded,
+          trailing: widget.title.names.length < 2
+              ? null
+              : Wrap(
+                  children: [
+                    NouveauTheaterRoutePill(
+                      label: context.tr('切换书名', 'Other titles'),
+                      icon: Icons.translate_rounded,
+                      onTap: _aliases,
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 12),
+        NouveauSearchBar(
+          controller: _text,
+          hintText: context.tr('输入漫画书名', 'Enter a manga title'),
+          onSubmitted: (_) => _submit(),
+          onChanged: (_) => _edit(),
+          leadingAction: const SizedBox(width: 4),
+          trailingAction: IconButton.filled(
+            tooltip: context.tr('搜索', 'Search'),
+            icon: const Icon(Icons.search_rounded),
+            onPressed: _submit,
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (query == null)
+          NouveauNoticeBanner(
+            icon: _invalid ? Icons.edit_outlined : Icons.info_outline_rounded,
+            message: _invalid
+                ? context.tr(
+                    '请输入不超过 160 个字符的书名，避免粘贴链接或授权信息。',
+                    'Enter up to 160 characters without links or credentials.',
+                  )
+                : context.tr(
+                    '搜索时只向 MangaDex 发送当前书名。仅展示标为 safe 的漫画。',
+                    'Search sends only this title to MangaDex. Only titles rated safe are shown.',
+                  ),
+          )
+        else
+          Text(context.tr('请核对作品和版本', 'Choose the matching edition')),
+      ],
+      results: query == null
+          ? null
+          : _Results<MangaDexTitle>(
+              key: ValueKey(_search),
+              createClient: widget.createClient,
+              load: (client, offset) => client.search(
+                query,
+                aniListId: widget.title.aniListId,
+                malId: widget.title.malId,
+                offset: offset,
+              ),
+              id: (title) => title.id,
+              row: _edition,
+              empty: context.tr(
+                '未找到匹配的漫画。试试原名或其他译名。',
+                'No matching safe titles. Try the original title or another translation.',
+              ),
+            ),
+    );
+  }
+}
+
+String _name(BuildContext context, MangaDexTitle title) {
+  final local = context.isChinese ? title.chineseName : title.englishName;
+  return local.isEmpty ? title.name : local;
+}
+
+class _Chapters extends StatefulWidget {
+  const _Chapters({required this.title, required this.createClient});
+
+  final MangaDexTitle title;
+  final MangaDexClient Function() createClient;
+
+  @override
+  State<_Chapters> createState() => _ChaptersState();
+}
+
+class _ChaptersState extends State<_Chapters> {
+  MangaDexLanguage? _language;
+  bool _descending = false;
+
+  MangaDexLanguage _preferredLanguage() {
+    final order = [
+      if (!context.isChinese) MangaDexLanguage.english,
+      MangaDexLanguage.simplified,
+      MangaDexLanguage.traditional,
+      if (context.isChinese) MangaDexLanguage.english,
+      MangaDexLanguage.japanese,
+    ];
+    return order.where(widget.title.languages.contains).firstOrNull ??
+        order.first;
+  }
+
+  String _label(MangaDexLanguage language) => switch (language) {
+    MangaDexLanguage.simplified => context.tr('简中', 'Simplified Chinese'),
+    MangaDexLanguage.traditional => context.tr('繁中', 'Traditional Chinese'),
+    MangaDexLanguage.english => context.tr('英文', 'English'),
+    MangaDexLanguage.japanese => context.tr('日文', 'Japanese'),
+  };
+
+  Widget _chapter(MangaDexChapter item) {
+    final title = [
+      if (item.volume.isNotEmpty)
+        context.tr('第 ${item.volume} 卷', 'Vol. ${item.volume}'),
+      if (item.number.isNotEmpty)
+        context.tr('第 ${item.number} 话', 'Ch. ${item.number}'),
+      if (item.title.isNotEmpty) item.title,
+    ].join(' · ');
+    return _ResultRow(
+      title: title.isEmpty ? context.tr('未命名章节', 'Untitled chapter') : title,
+      subtitle: [
+        item.mangaPlus ? 'MANGA Plus' : 'MangaDex',
+        if (item.groups.isNotEmpty) item.groups,
+      ].join(' · '),
+      trailing: Icons.open_in_new_rounded,
+      onTap: () => ShioriShare.openWithFeedback(context, item.url),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final language = _language ??= _preferredLanguage();
+    final title = widget.title;
+    return _Page(
+      title: _name(context, title),
+      actions: [
+        IconButton(
+          tooltip: context.tr('在 MangaDex 查看作品', 'View title on MangaDex'),
+          onPressed: () => ShioriShare.openWithFeedback(context, title.url),
+          icon: const Icon(Icons.open_in_new_rounded),
+        ),
+      ],
+      header: [
+        PrismSectionHeader(
+          title: context.tr('章节', 'Chapters'),
+          icon: Icons.format_list_bulleted_rounded,
+          trailing: Wrap(
+            children: [
+              NouveauTheaterRoutePill(
+                icon: Icons.swap_vert_rounded,
+                label: _descending
+                    ? context.tr('倒序', 'Last to first')
+                    : context.tr('正序', 'First to last'),
+                onTap: () => setState(() => _descending = !_descending),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final value in MangaDexLanguage.values)
+              Semantics(
+                selected: value == language,
+                child: NouveauTheaterRoutePill(
+                  label: _label(value),
+                  highlighted: value == language,
+                  onTap: () => setState(() => _language = value),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          context.tr(
+            '目录来自 MangaDex。点选章节在原站阅读，进度需手动记录。',
+            'Chapters from MangaDex open on the listed site. Update your progress manually.',
+          ),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+      results: _Results<MangaDexChapter>(
+        key: ValueKey((title.id, language, _descending)),
+        createClient: widget.createClient,
+        load: (client, offset) => client.chapters(
+          title.id,
+          language: language,
+          newestFirst: _descending,
+          offset: offset,
+        ),
+        id: (item) => item.id,
+        row: _chapter,
+        empty: context.tr(
+          '该语言暂无可用章节。试试其他语言或查看原站。',
+          'No available chapters in this language. Try another language or check MangaDex.',
+        ),
+      ),
+    );
+  }
+}
+
+// Edition names often share a long prefix. Keep the suffix and the
+// translation credits visible at narrow widths and larger text sizes.
+class _ResultRow extends StatelessWidget {
+  const _ResultRow({
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+    required this.onTap,
+    this.leading,
+  });
+
+  final String title, subtitle;
+  final Widget? leading;
+  final IconData trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PrismPress(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.bodyLarge),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(subtitle, style: theme.textTheme.bodySmall),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(trailing, size: 20, color: theme.colorScheme.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Page extends StatelessWidget {
+  const _Page({
+    required this.title,
+    required this.header,
+    required this.results,
+    this.actions = const [],
+  });
+
+  final String title;
+  final List<Widget> header, actions;
+  final Widget? results;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Tooltip(
+        message: title,
+        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      actions: actions,
+      scrolledUnderElevation: 0,
+    ),
+    body: SafeArea(
+      top: false,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: CustomScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: header,
+                    ),
+                  ),
+                ),
+                ?results,
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Each submitted title, language or sort order owns one cancellable feed.
+/// Changing its key removes stale results and discards unfinished requests.
+class _Results<T> extends StatefulWidget {
+  const _Results({
+    required super.key,
+    required this.createClient,
+    required this.load,
+    required this.id,
+    required this.row,
+    required this.empty,
+  });
+
+  final MangaDexClient Function() createClient;
+  final Future<MangaDexPage<T>> Function(MangaDexClient, int offset) load;
+  final String Function(T) id;
+  final Widget Function(T) row;
+  final String empty;
+
+  @override
+  State<_Results<T>> createState() => _ResultsState<T>();
+}
+
+class _ResultsState<T> extends State<_Results<T>> {
+  late final _client = widget.createClient();
+  final _items = <T>[];
+  final _seen = <String>{};
+  int? _next = 0;
+  bool _loading = false;
+  MangaDexIssue? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final offset = _next;
+    if (offset == null || _loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final page = await widget.load(_client, offset);
+      if (!mounted) return;
+      _items.addAll(page.items.where((item) => _seen.add(widget.id(item))));
+      _next = page.nextOffset;
+    } on MangaDexFailure catch (error) {
+      _error = error.issue;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Widget _footer(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: LinearProgressIndicator(),
+      );
+    }
+    if (_error != null) {
+      return NouveauNoticeBanner(
+        message: _error == MangaDexIssue.limited
+            ? context.tr(
+                'MangaDex 请求过多，请稍后重试。',
+                'MangaDex rate limit reached. Try again later.',
+              )
+            : context.tr(
+                '无法加载 MangaDex，请检查网络后重试。',
+                'Could not load MangaDex. Check your connection.',
+              ),
+        actionLabel: context.tr('重试', 'Retry'),
+        onTap: _load,
+      );
+    }
+    if (_next != null) {
+      return Column(
+        children: [
+          if (_items.isEmpty)
+            NouveauNoticeBanner(
+              message: context.tr(
+                '当前页没有可用条目，请试试下一页。',
+                'No available matches on this page. Try the next one.',
+              ),
+            ),
+          TextButton.icon(
+            icon: const Icon(Icons.expand_more_rounded),
+            label: Text(context.tr('加载更多', 'Load more')),
+            onPressed: _load,
+          ),
+        ],
+      );
+    }
+    if (_items.isEmpty) return NouveauNoticeBanner(message: widget.empty);
+    return const SizedBox.shrink();
+  }
+
+  @override
+  Widget build(BuildContext context) => SliverMainAxisGroup(
+    slivers: [
+      SliverList.separated(
+        itemCount: _items.length,
+        itemBuilder: (_, index) => widget.row(_items[index]),
+        separatorBuilder: (_, _) => const Divider(height: 1),
+      ),
+      SliverToBoxAdapter(child: _footer(context)),
+    ],
+  );
+}
