@@ -241,15 +241,38 @@ class _BangumiHubState extends State<BangumiHub> {
   );
 }
 
-class _Library extends StatefulWidget {
-  const _Library({required this.app});
+class BangumiBookshelf extends StatelessWidget {
+  const BangumiBookshelf({super.key, required this.app});
   final AppController app;
+
+  @override
+  Widget build(BuildContext context) => BgmScaffold(
+    title: context.tr('书架', 'Bookshelf'),
+    actions: [
+      IconButton(
+        tooltip: context.tr('搜索书籍', 'Search books'),
+        icon: const Icon(Icons.search_rounded),
+        onPressed: () => openBangumiSearch(context, app, type: 1),
+      ),
+    ],
+    child: ListenableBuilder(
+      listenable: app.bangumi,
+      builder: (_, _) =>
+          _Library(key: ValueKey(app.bangumi.epoch), app: app, booksOnly: true),
+    ),
+  );
+}
+
+class _Library extends StatefulWidget {
+  const _Library({super.key, required this.app, this.booksOnly = false});
+  final AppController app;
+  final bool booksOnly;
   @override
   State<_Library> createState() => _LibraryState();
 }
 
 class _LibraryState extends State<_Library> {
-  int type = 2;
+  late int type = widget.booksOnly ? 1 : 2;
   int status = 0;
   final _filterText = TextEditingController();
   String filter = '';
@@ -266,10 +289,13 @@ class _LibraryState extends State<_Library> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
+          session.authenticated &&
           !session.loadedFor(type) &&
           session.autoSync &&
-          !session.syncing) {
-        unawaited(_load());
+          (!session.syncing || widget.booksOnly)) {
+        // Opening books can coincide with the tracking pane's anime refresh.
+        // The session serializes the read and checks account ownership.
+        unawaited(bgmAction(context, () => session.loadCollection(type)));
       }
     });
   }
@@ -289,6 +315,13 @@ class _LibraryState extends State<_Library> {
     });
     if (!session.loadedFor(type) && session.autoSync) unawaited(_load());
   }
+
+  String _filterHint(BuildContext context, bool more) => switch ((type, more)) {
+    (1, true) => context.tr('筛选已载入的书籍', 'Filter loaded books'),
+    (1, false) => context.tr('筛选书名、标签或短评', 'Filter books, tags or notes'),
+    (_, true) => context.tr('筛选已载入片名、标签或短评', 'Filter loaded titles or tags'),
+    _ => context.tr('筛选片名、标签或短评', 'Filter titles, tags or notes'),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -328,20 +361,23 @@ class _LibraryState extends State<_Library> {
                 BgmStrip(
                   key: const ValueKey('bgm-library-filter-strip'),
                   children: [
-                    BgmSelectPill<int>(
-                      key: const ValueKey('bgm-library-type-picker'),
-                      options: {
-                        for (final v in [2, 1, 3, 4, 6]) v: bgmType(context, v),
-                      },
-                      selected: type,
-                      highlighted: type != 2,
-                      onSelect: _type,
-                    ),
-                    Container(
-                      width: 1,
-                      height: 16,
-                      color: context.nouveau.hairline,
-                    ),
+                    if (!widget.booksOnly) ...[
+                      BgmSelectPill<int>(
+                        key: const ValueKey('bgm-library-type-picker'),
+                        options: {
+                          for (final v in [2, 1, 3, 4, 6])
+                            v: bgmType(context, v),
+                        },
+                        selected: type,
+                        highlighted: type != 2,
+                        onSelect: _type,
+                      ),
+                      Container(
+                        width: 1,
+                        height: 16,
+                        color: context.nouveau.hairline,
+                      ),
+                    ],
                     NouveauSelectablePill(
                       label: context.tr('全部', 'All'),
                       selected: status == 0,
@@ -381,15 +417,7 @@ class _LibraryState extends State<_Library> {
                             Icons.search_rounded,
                             size: 19,
                           ),
-                          hintText: more
-                              ? context.tr(
-                                  '筛选已载入片名、标签或短评',
-                                  'Filter loaded titles or tags',
-                                )
-                              : context.tr(
-                                  '筛选片名、标签或短评',
-                                  'Filter titles, tags or notes',
-                                ),
+                          hintText: _filterHint(context, more),
                           suffixIcon: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
