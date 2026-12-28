@@ -144,6 +144,17 @@ class MangaDexChapter {
   final bool mangaPlus;
   final MangaDexLanguage language;
 
+  // MangaDex ChapterVolume allows a decimal and/or a one-letter suffix.
+  // Treat numbers as labels so 0, 1.2 and 1.20 stay distinct.
+  static final _number = RegExp(r'^(0|[1-9][0-9]*)(\.[0-9]+)?[a-zA-Z]?$');
+
+  static String? parseNumber(String input) {
+    final value = input.trim();
+    return value.length <= 8 && _number.hasMatch(value)
+        ? value.toLowerCase()
+        : null;
+  }
+
   // Some feed rows are publisher links, with zero pages on MangaDex.
   // Never hand an arbitrary API URL to the OS.
   static final _viewer = RegExp(

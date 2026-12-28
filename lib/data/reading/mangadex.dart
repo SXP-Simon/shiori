@@ -70,14 +70,24 @@ class MangaDexClient {
   Future<MangaDexPage<MangaDexChapter>> chapters(
     String mangaId, {
     required MangaDexLanguage language,
+    String? chapter,
     bool newestFirst = false,
     int offset = 0,
   }) async {
     if (!_uuid.hasMatch(mangaId)) throw _invalid;
+    final number = chapter == null
+        ? null
+        : MangaDexChapter.parseNumber(chapter);
+    if (chapter != null && number == null) {
+      throw const MangaDexFailure(MangaDexIssue.query);
+    }
     final order = newestFirst ? 'desc' : 'asc';
+    // Only /chapter accepts an exact number. Scope it to this edition and
+    // check both the manga relationship and the number on the way back.
     return _page(
-      '/manga/$mangaId/feed',
+      number == null ? '/manga/$mangaId/feed' : '/chapter',
       {
+        if (number != null) ...{'manga': mangaId, 'chapter': number},
         'translatedLanguage[]': language.codes,
         'includes[]': 'scanlation_group',
         'order[volume]': order,
@@ -85,7 +95,11 @@ class MangaDexClient {
       },
       offset: offset,
       limit: 50,
-      parse: (row) => MangaDexChapter._parse(row, mangaId, language),
+      parse: (row) {
+        final item = MangaDexChapter._parse(row, mangaId, language);
+        if (number != null && item?.number != number) return null;
+        return item;
+      },
     );
   }
 
