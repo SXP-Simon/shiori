@@ -145,6 +145,8 @@ class _TrackingState extends State<_TrackingSheet> {
   late bool _private = _entry?.isPrivate ?? true;
   late final _tags = TextEditingController(text: _entry?.tags.join(' '));
   late final _comment = TextEditingController(text: _entry?.comment);
+  TextEditingController? _chapters, _volumes;
+  final _feedback = GlobalKey();
   bool _busy = false;
   Object? _error;
 
@@ -157,14 +159,97 @@ class _TrackingState extends State<_TrackingSheet> {
 
   @override
   void dispose() {
+    _chapters?.dispose();
+    _volumes?.dispose();
     _tags.dispose();
     _comment.dispose();
     super.dispose();
   }
 
+  void _editReading() {
+    if (_chapters != null) return;
+    setState(() {
+      _chapters = TextEditingController(text: '${_entry?.progress ?? 0}');
+      _volumes = TextEditingController(
+        text: _entry?.volumeProgress?.toString(),
+      );
+    });
+  }
+
+  int? _change(TextEditingController? input, int? before) {
+    if (input == null) return null;
+    final raw = input.text.trim();
+    if (raw.isEmpty && before == null) return null;
+    final count = _parseCount(raw);
+    if (count == null) {
+      throw LocalizedArgumentError(
+        '请用非负整数填写已读进度，填 0 可重置。',
+        'Enter whole numbers for reading progress. Use 0 to reset.',
+      );
+    }
+    return count == before ? null : count;
+  }
+
+  Widget _readingProgress(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final entry = _entry;
+    final chapters = _chapters, volumes = _volumes;
+    if (chapters == null || volumes == null) {
+      return Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (entry != null)
+            Text(bangumiBookProgress(context, entry), style: text.labelMedium),
+          TextButton.icon(
+            key: const ValueKey('bangumi-edit-reading'),
+            onPressed: _busy ? null : _editReading,
+            icon: const Icon(Icons.menu_book_outlined, size: 18),
+            label: Text(context.tr('记录阅读进度', 'Edit reading progress')),
+          ),
+        ],
+      );
+    }
+    final total = subject.eps > 0 ? subject.eps : entry?.subject.eps ?? 0;
+    final count = subject.volumes > 0
+        ? subject.volumes
+        : entry?.subject.volumes ?? 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _BookCounter(
+          field: 'chapters',
+          label: context.tr('已读话数', 'Chapters read'),
+          total: total,
+          input: chapters,
+          enabled: !_busy,
+        ),
+        const SizedBox(height: 8),
+        _BookCounter(
+          field: 'volumes',
+          label: context.tr('已读卷数', 'Volumes read'),
+          total: count,
+          input: volumes,
+          enabled: !_busy,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          context.tr(
+            '话数与卷数分别记录。填 0 可重置，保存后生效。',
+            'Chapters and volumes are independent. Set either to 0 to reset it, then save.',
+          ),
+          style: text.bodySmall?.copyWith(
+            color: context.nouveau.scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _save({bool remove = false}) async {
     if (_busy || session.epoch != _epoch) return;
     final route = ModalRoute.of(context);
+    FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
       _error = null;
@@ -220,13 +305,24 @@ class _TrackingState extends State<_TrackingSheet> {
           comment: _comment.text.trim(),
           tags: tags,
         );
-        await session.save(entry, expected: _entry, verify: true);
+        await session.save(
+          entry,
+          expected: _entry,
+          verify: true,
+          chaptersRead: _change(_chapters, _entry?.progress ?? 0),
+          volumesRead: _change(_volumes, _entry?.volumeProgress),
+        );
       }
       if (mounted && route?.isCurrent == true && session.epoch == _epoch) {
         Navigator.pop(context, !remove);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (!mounted) return;
+      setState(() => _error = e);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _feedback.currentContext;
+        if (target != null) Scrollable.ensureVisible(target, alignment: .8);
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -270,7 +366,26 @@ class _TrackingState extends State<_TrackingSheet> {
     final text = Theme.of(context).textTheme;
     final account = session.viewer;
     final entry = _entry;
+    final pinActions = _chapters != null;
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        NouveauVineButton(
+          key: const ValueKey('bangumi-save'),
+          label: context.tr('保存', 'Save'),
+          icon: Icons.check_rounded,
+          onPressed: _busy ? null : _save,
+        ),
+        NouveauVineButton(
+          label: context.tr('取消', 'Cancel'),
+          secondary: true,
+          onPressed: _busy ? null : () => Navigator.pop(context),
+        ),
+      ],
+    );
     return NouveauGlassBottomSheet(
+      footer: pinActions ? actions : null,
       title: account == null
           ? context.tr('本机收藏', 'Local collection')
           : context.tr('Bangumi 收藏', 'Bangumi collection'),
@@ -281,8 +396,6 @@ class _TrackingState extends State<_TrackingSheet> {
           Text(subject.title, style: text.titleMedium),
           if (account != null)
             Text('@${account.username}', style: text.labelMedium),
-          if (subject.type == 1 && entry != null)
-            Text(bangumiBookProgress(context, entry), style: text.labelMedium),
           if (subject.type == 2 && entry != null && entry.progress > 0)
             Text(
               context.tr(
@@ -314,6 +427,10 @@ class _TrackingState extends State<_TrackingSheet> {
             ],
           ),
           const SizedBox(height: 16),
+          if (subject.type == 1) ...[
+            _readingProgress(context),
+            const SizedBox(height: 10),
+          ],
           if (_status != BangumiStatus.wish) ...[
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -405,6 +522,7 @@ class _TrackingState extends State<_TrackingSheet> {
           if (_error case final Object e) ...[
             const SizedBox(height: 10),
             Semantics(
+              key: _feedback,
               liveRegion: true,
               child: Text(
                 localizedErrorMessage(e, chinese: context.isChinese) ??
@@ -415,29 +533,12 @@ class _TrackingState extends State<_TrackingSheet> {
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              NouveauVineButton(
-                key: const ValueKey('bangumi-save'),
-                label: context.tr('保存', 'Save'),
-                icon: Icons.check_rounded,
-                onPressed: _busy ? null : _save,
-              ),
-              NouveauVineButton(
-                label: context.tr('取消', 'Cancel'),
-                secondary: true,
-                onPressed: _busy ? null : () => Navigator.pop(context),
-              ),
-            ],
-          ),
+          if (!pinActions) ...[const SizedBox(height: 16), actions],
           if (subject.type == 1)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                icon: const Icon(Icons.menu_book_outlined, size: 18),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
                 label: Text(
                   context.tr(
                     '在 Bangumi 管理阅读进度',
@@ -477,4 +578,84 @@ class _TrackingState extends State<_TrackingSheet> {
       ),
     );
   }
+}
+
+// Reject pasted negative and fractional values instead of dropping punctuation.
+int? _parseCount(String text) {
+  if (!RegExp(r'^[0-9]+$').hasMatch(text)) return null;
+  final n = int.tryParse(text);
+  return n != null && n <= 0x7fffffff ? n : null;
+}
+
+class _BookCounter extends StatelessWidget {
+  const _BookCounter({
+    required this.field,
+    required this.label,
+    required this.total,
+    required this.input,
+    required this.enabled,
+  });
+
+  final String field;
+  final String label;
+  final int total;
+  final TextEditingController input;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: input,
+    builder: (context, value, _) {
+      final raw = value.text.trim();
+      final n = raw.isEmpty ? 0 : _parseCount(raw);
+      Widget step(int by, String hint) => IconButton(
+        key: ValueKey('bangumi-$field-${by > 0 ? 'plus' : 'minus'}'),
+        tooltip: '$label · $hint',
+        icon: Icon(by > 0 ? Icons.add_rounded : Icons.remove_rounded),
+        onPressed: enabled && n != null && n + by >= 0 && n + by <= 0x7fffffff
+            ? () => input.text = '${n + by}'
+            : null,
+      );
+      return Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          Text(
+            total > 0 ? '$label / $total' : label,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          SizedBox(
+            width: 176,
+            child: Row(
+              children: [
+                step(-1, context.tr('减少', 'Decrease')),
+                Expanded(
+                  child: Semantics(
+                    label: label,
+                    child: TextField(
+                      key: ValueKey('bangumi-$field'),
+                      controller: input,
+                      enabled: enabled,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 10),
+                        hintText: '—',
+                      ),
+                    ),
+                  ),
+                ),
+                step(1, context.tr('增加', 'Increase')),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }

@@ -185,6 +185,83 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets(
+    'Reading inputs can change independently, survive validation and reset',
+    (t) async {
+      final session = await _mount(t, scale: 1.3);
+      await _tap(t, _key('subject-16'));
+      await _tap(t, _key('bangumi-edit-reading'));
+      await _tap(t, _key('bangumi-chapters-plus'));
+      await _tap(t, _key('bangumi-volumes-plus'));
+      await t.enterText(_key('bangumi-chapters'), '4.5');
+      await _tap(t, _key('bangumi-save'));
+      expect(find.textContaining('Enter whole numbers'), findsOneWidget);
+      expect(session.entry(16), isNull);
+      expect(
+        t.widget<TextField>(_key('bangumi-volumes')).controller!.text,
+        '1',
+      );
+      await t.enterText(_key('bangumi-chapters'), '12');
+      await _tap(t, _key('bangumi-save'));
+      final saved = session.entry(16)!;
+      expect((saved.progress, saved.volumeProgress), (12, 1));
+      expect(saved.isPrivate, isTrue);
+      expect(saved.status, BangumiStatus.watching);
+      await _tap(t, _key('subject-16'));
+      expect(find.text('Ch. 12 · Vol. 1'), findsOneWidget);
+      await _tap(t, _key('bangumi-edit-reading'));
+      await _tap(t, _key('bangumi-volumes-minus'));
+      await _tap(t, _key('bangumi-save'));
+      expect(
+        (session.entry(16)!.progress, session.entry(16)!.volumeProgress),
+        (12, 0),
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'No implicit reading writes on cancel, status change or animation',
+    (t) async {
+      final session = await _mount(t, chinese: true, dark: true, scale: 1.8);
+      t.view.physicalSize = const Size(280, 520);
+      await t.pumpAndSettle();
+      await _tap(t, _key('subject-15'));
+      expect(_key('bangumi-edit-reading'), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await _tap(t, _key('subject-16'));
+      await _tap(t, _key('bangumi-edit-reading'));
+      await t.enterText(_key('bangumi-chapters'), '33');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(session.entry(16), isNull);
+      await _tap(t, _key('subject-16'));
+      await _tap(t, _key('bangumi-status-completed'));
+      await _tap(t, _key('bangumi-save'));
+      expect(session.entry(16)!.status, BangumiStatus.completed);
+      expect(session.entry(16)!.progress, 0);
+      expect(session.entry(16)!.volumeProgress, isNull);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('A new account cannot submit a previous reading draft', (
+    t,
+  ) async {
+    final session = await _mount(t);
+    await _tap(t, _key('subject-16'));
+    await _tap(t, _key('bangumi-edit-reading'));
+    await t.enterText(_key('bangumi-volumes'), '61');
+    await t.runAsync(() => session.login(_testToken));
+    await t.pumpAndSettle();
+    expect(_key('bangumi-save'), findsNothing);
+    expect(find.text('61'), findsNothing);
+    expect(session.pendingCount, 0);
+    expect(session.entry(16), isNull);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('English book entry keeps the draft on validation failure', (
     t,
   ) async {
