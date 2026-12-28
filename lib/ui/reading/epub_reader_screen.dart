@@ -250,6 +250,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final number = extra ? _section - _mainCount + 1 : _section + 1;
     final count = extra ? widget.book.supplements.length : _mainCount;
     final progress = '$number / $count';
+    final scaler = MediaQuery.textScalerOf(context);
     return Scaffold(
       appBar: AppBar(
         title: Tooltip(
@@ -273,7 +274,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: LayoutBuilder(
               builder: (context, bounds) => _AnchoredList(
-                key: ValueKey((_revision, _fontSize, bounds.maxWidth)),
+                key: ValueKey((_revision, _fontSize, bounds.maxWidth, scaler)),
                 start: _offset,
                 count: _current.paragraphs.length,
                 row: _paragraph,
@@ -443,7 +444,14 @@ class _AnchoredListState extends State<_AnchoredList>
     if (state != AppLifecycleState.resumed) _interrupted();
   }
 
-  // A fling can outlive its route. Sample the last painted frame on exit,
+  // Capture the current paragraph before the new viewport reflows the text.
+  @override
+  void didChangeMetrics() => _interrupted();
+
+  @override
+  void didChangeTextScaleFactor() => _interrupted();
+
+  // A fling can outlive its route. Sample the last painted frame on interruption,
   // without measuring or saving every frame of ordinary scrolling.
   void _interrupted() {
     if (_scroll.hasClients && _scroll.position.isScrollingNotifier.value) {
@@ -455,7 +463,7 @@ class _AnchoredListState extends State<_AnchoredList>
     if (!mounted || _exiting) return;
     final viewport = _viewport.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
-    var first = _start;
+    int? first;
     var best = viewport.size.height;
     for (final key in [_before, _after]) {
       final list = key.currentContext?.findRenderObject();
@@ -473,7 +481,7 @@ class _AnchoredListState extends State<_AnchoredList>
         }
       }
     }
-    widget.onStopped?.call(first);
+    if (first != null) widget.onStopped?.call(first);
   }
 
   @override

@@ -69,12 +69,14 @@ void main() {
           BotanicalPalette.coralRose,
           compact ? Brightness.dark : Brightness.light,
         ),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(compact ? 1.8 : 1)),
-          child: child!,
-        ),
+        builder: (context, child) => compact
+            ? MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.8)),
+                child: child!,
+              )
+            : child!,
         home: pushed ? const Scaffold() : reader,
       ),
     );
@@ -270,6 +272,40 @@ void main() {
     expect(forgotten, 1);
     expect(saved, isEmpty);
   });
+
+  testWidgets('system text scaling keeps the first visible paragraph', (
+    tester,
+  ) async {
+    await mount(tester, initial: start);
+    await scroll(tester, 2100);
+    final position = firstVisible(tester);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final factor in [1.6, 2.0, 1.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = factor;
+      await tester.pumpAndSettle();
+      expect(firstVisible(tester), position);
+    }
+    expect(saved.single.offset, position);
+  });
+
+  for (final scale in [true, false]) {
+    final change = scale ? 'system text scaling' : 'window resizing';
+    testWidgets('mid-fling $change reflows around the painted paragraph', (
+      tester,
+    ) async {
+      await mount(tester, initial: start);
+      final position = await fling(tester, back: scale);
+      if (scale) {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      } else {
+        await tester.binding.setSurfaceSize(const Size(320, 680));
+      }
+      await tester.pumpAndSettle();
+      expect(firstVisible(tester), position);
+      expect(saved.single.offset, position);
+    });
+  }
 
   testWidgets(
     'changing text size and width preserves the last visible paragraph',
