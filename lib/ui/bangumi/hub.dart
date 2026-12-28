@@ -242,7 +242,7 @@ class _BangumiHubState extends State<BangumiHub> {
 }
 
 class BangumiBookshelf extends StatelessWidget {
-  const BangumiBookshelf({required this.app});
+  const BangumiBookshelf({super.key, required this.app});
   final AppController app;
 
   @override
