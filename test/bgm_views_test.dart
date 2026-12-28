@@ -139,6 +139,7 @@ class _Api extends BangumiClient {
   bool fail = false, noEpisodes = false, noRecommendations = false;
   BangumiError? recommendationError;
   Object? personError, worksError;
+  List<BangumiSubject> works = _more;
   List<BangumiSubject> Function(List<String>)? filtered;
   Completer<void>? delay;
   Completer<void>? calendarDelay;
@@ -167,7 +168,7 @@ class _Api extends BangumiClient {
     calls.add('subject/$id');
     await delay?.future;
     if (fail) throw StateError('offline');
-    return id == 15 ? _sample : _more.firstWhere((s) => s.id == id);
+    return id == 15 ? _sample : works.firstWhere((s) => s.id == id);
   }
 
   @override
@@ -211,7 +212,7 @@ class _Api extends BangumiClient {
   }) async {
     calls.add('works/$isCharacter/$id');
     if (worksError case final error?) throw error;
-    return _more;
+    return works;
   }
 
   @override
@@ -1777,6 +1778,82 @@ void main() {
       expect(grid.episodes.map((v) => v.number), [4]);
       await app.markBangumiPlayed(_sample.slug, 4, url);
       expect(app.bangumi.entries, isEmpty);
+    },
+  );
+
+  const appearances = [
+    BangumiSubject(id: 305429, type: 1, name: '旅途', relation: '主角'),
+    BangumiSubject(id: 400602, type: 2, name: '旅途', relation: '主角'),
+    BangumiSubject(id: 515759, type: 2, name: '旅途 第二季', relation: '主角'),
+    BangumiSubject(id: 1817, type: 4, name: '王国', relation: '客串'),
+  ];
+
+  testWidgets(
+    'Character works separate a book from an anime with the same title and role',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(420, 980));
+      f.api.works = appearances;
+      await t.pumpWidget(
+        f.host(BgmPersonPage(controller: f.app, initial: _lead), zh: true),
+      );
+      await _frames(t);
+      expect(find.text('旅途'), findsNWidgets(2));
+      expect(find.text('书籍 1'), findsOneWidget);
+      expect(find.text('动画 2'), findsOneWidget);
+      expect(find.text('游戏 1'), findsOneWidget);
+      expect(find.text('音乐 0'), findsNothing);
+      final badges = t
+          .widgetList<NouveauPosterCard>(find.byType(NouveauPosterCard))
+          .map((w) => w.badgeFallback);
+      expect(badges, containsAll(['书籍 · 主角', '动画 · 主角']));
+      await _tap(t, find.text('书籍 1'));
+      expect(find.text('旅途'), findsOneWidget);
+      expect(find.text('旅途 第二季'), findsNothing);
+      expect(f.api.calls.where((v) => v == 'works/true/70'), hasLength(1));
+      await _tap(t, find.text('旅途'));
+      final detail = t.widget<BangumiDetailScreen>(
+        find.byType(BangumiDetailScreen),
+      );
+      expect((detail.id, detail.initial?.type), (305429, 1));
+      expect(f.api.calls, isNot(contains('subject/400602')));
+      expect(f.api.calls, isNot(contains('episodes/305429')));
+    },
+  );
+
+  testWidgets(
+    'Staff works filter in place and hide redundant media controls on a single-type reload',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(315, 820));
+      f.api.works = [
+        ...appearances,
+        const BangumiSubject(id: 88, type: 0, name: 'Unclassified'),
+      ];
+      await t.pumpWidget(
+        f.host(BgmPersonPage(controller: f.app, initial: _actor), scale: 1.25),
+      );
+      await _frames(t);
+      await _tap(t, find.text('Books 1'));
+      expect(t.widget<BgmPosterGrid>(find.byType(BgmPosterGrid)).items, [
+        appearances.first,
+      ]);
+      expect(find.text('Other 1'), findsOneWidget);
+      await _tap(t, find.text('All 5'));
+      expect(
+        t.widget<BgmPosterGrid>(find.byType(BgmPosterGrid)).items,
+        f.api.works,
+      );
+      await _tap(t, find.text('Books 1'));
+      expect(f.api.calls.where((v) => v == 'works/false/22'), hasLength(1));
+      await _tap(t, find.text('Roles'));
+      f.api.works = [appearances[1]];
+      await _tap(t, find.text('Works'));
+      expect(find.text('Books 1'), findsNothing);
+      expect(find.text('Anime 1'), findsNothing);
+      expect(t.widget<BgmPosterGrid>(find.byType(BgmPosterGrid)).items, [
+        appearances[1],
+      ]);
     },
   );
 
