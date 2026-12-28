@@ -566,7 +566,11 @@ class BangumiClient {
     final rows = _array(
       await _read('/v0/subjects/${_id(id)}/subjects', catalog: true),
     );
-    return rows.map(BangumiSubject.fromJson).where(_visible).toList();
+    return rows
+        .where(_hasRelationType)
+        .map(BangumiSubject.fromJson)
+        .where(_visible)
+        .toList();
   });
 
   Future<List<BangumiSubject>> recommendations(BangumiSubject subject) async {
