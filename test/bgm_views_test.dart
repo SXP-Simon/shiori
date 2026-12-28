@@ -714,6 +714,11 @@ void main() {
       find.descendant(of: header, matching: find.byType(IconButton)),
     );
     expect(find.byType(TextField), findsOneWidget);
+    final section = label == 'Staff' ? 'persons' : 'characters';
+    expect(
+      t.widget<BgmScaffold>(find.byType(BgmScaffold)).url,
+      'https://bgm.tv/subject/15/$section',
+    );
   }
 
   testWidgets(
@@ -783,6 +788,54 @@ void main() {
       expect(f.api.calls, contains('person/false/22'));
     },
   );
+
+  testWidgets(
+    'Bangumi credits links open only the selected roster and share the same section',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(300, 640));
+      for (final (section, title, name) in [
+        ('persons', '制作人员', '北川'),
+        ('characters', '角色与配音', '夏希'),
+      ]) {
+        f.api.calls.clear();
+        final link = BangumiLink.parse('https://bgm.tv/subject/15/$section')!;
+        await t.pumpWidget(
+          f.host(bangumiPage(f.app, link), zh: true, scale: 1.3),
+        );
+        await _frames(t);
+        expect(find.byType(BangumiDetailScreen), findsNothing);
+        expect(find.byType(BgmCreditsList), findsOneWidget);
+        expect(find.textContaining(title), findsOneWidget);
+        expect(find.text(name), findsOneWidget);
+        expect(
+          t.widget<BgmScaffold>(find.byType(BgmScaffold)).url,
+          link.siteUrl,
+        );
+        expect(f.api.calls, ['subject/15', '$section/15']);
+      }
+    },
+  );
+
+  testWidgets('A failed public subject check blocks credits until retry', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    f.api.calls.clear();
+    f.api.fail = true;
+    final link = BangumiLink.parse('https://bangumi.tv/subject/15/persons')!;
+    await t.pumpWidget(f.host(bangumiPage(f.app, link)));
+    await _frames(t);
+    expect(f.api.calls, ['subject/15']);
+    expect(find.byType(BangumiDetailScreen), findsNothing);
+    expect(find.byType(BgmCreditsList), findsNothing);
+    f.api.fail = false;
+    f.api.staff = [];
+    await _tap(t, find.byTooltip('Retry'));
+    expect(find.text('No staff credits'), findsOneWidget);
+    expect(f.api.calls, ['subject/15', 'subject/15', 'persons/15']);
+  });
 
   testWidgets(
     'Cold subjects, warm character and rejected credential URLs stay on the correct service',

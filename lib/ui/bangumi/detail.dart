@@ -1044,9 +1044,7 @@ class _Credits extends StatelessWidget {
   final bool characters;
   @override
   Widget build(BuildContext context) {
-    final label = characters
-        ? context.tr('角色与配音', 'Characters & voices')
-        : context.tr('制作人员', 'Staff');
+    final label = bgmCreditsLabel(context, characters);
     return BgmRead<List<BangumiPerson>>(
       load: () => characters
           ? app.bangumi.client.characters(id)
@@ -1102,13 +1100,11 @@ class _Credits extends StatelessWidget {
                     icon: const Icon(Icons.chevron_right_rounded),
                     onPressed: () => pushBgm<void>(
                       context,
-                      BgmScaffold(
-                        title: label,
-                        child: BgmCreditsList(
-                          controller: app,
-                          characters: characters,
-                          items: items,
-                        ),
+                      BgmCreditsPage(
+                        controller: app,
+                        subjectId: id,
+                        characters: characters,
+                        initial: items,
                       ),
                     ),
                   ),
