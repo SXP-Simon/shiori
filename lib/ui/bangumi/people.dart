@@ -446,6 +446,7 @@ class _Profile extends StatefulWidget {
 
 class _ProfileState extends State<_Profile> {
   bool works = true;
+  int _workType = 0;
   final favorite = <int>{};
   bool saving = false;
   AppController get app => widget.app;
@@ -504,6 +505,51 @@ class _ProfileState extends State<_Profile> {
     );
   }
 
+  Widget _works(List<BangumiSubject> items) {
+    const types = [1, 2, 3, 4, 6];
+    int category(BangumiSubject item) =>
+        types.contains(item.type) ? item.type : -1;
+    String label(int type) =>
+        type == -1 ? context.tr('其他', 'Other') : bgmType(context, type);
+    final grouped = <int, List<BangumiSubject>>{};
+    for (final item in items) {
+      (grouped[category(item)] ??= []).add(item);
+    }
+    final mixed = grouped.length > 1;
+    final selected = mixed && grouped.containsKey(_workType) ? _workType : 0;
+    final grid = BgmPosterGrid(
+      controller: app,
+      items: grouped[selected] ?? items,
+      onOpen: (v) => openBgmSubject(context, app, v),
+      // The anime and book often share both a name and a credited role.
+      badgeFor: mixed && selected == 0
+          ? (item) => [
+              label(category(item)),
+              if (item.relation.isNotEmpty) item.relation,
+            ].join(' · ')
+          : null,
+    );
+    if (!mixed) return grid;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: BgmTabs<int>(
+            padding: bgmPadding(context, top: 0, bottom: 0),
+            options: {
+              0: '${context.tr('全部', 'All')} ${items.length}',
+              for (final type in const [...types, -1])
+                if (grouped[type] case final rows?)
+                  type: '${label(type)} ${rows.length}',
+            },
+            selected: selected,
+            onSelect: (type) => setState(() => _workType = type),
+          ),
+        ),
+        grid,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final client = session.client;
@@ -556,7 +602,7 @@ class _ProfileState extends State<_Profile> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                BgmTabs<bool>(
+                BgmUnderlineTabs<bool>(
                   selected: works,
                   options: {
                     true: context.tr('相关作品', 'Works'),
@@ -573,11 +619,7 @@ class _ProfileState extends State<_Profile> {
         if (works)
           _SliverRead<BangumiSubject>(
             load: () => client.personSubjects(p.id, isCharacter: p.isCharacter),
-            builder: (items) => BgmPosterGrid(
-              controller: app,
-              items: items,
-              onOpen: (v) => openBgmSubject(context, app, v),
-            ),
+            builder: _works,
           )
         else
           _SliverRead<BangumiPerson>(
