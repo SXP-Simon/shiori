@@ -58,11 +58,14 @@ const _options = {
 };
 
 class _Library {
-  _Library({String? format = 'POINT_10_DECIMAL', AniListJson? entry = _record})
-    : media = AniListMediaInfo.fromGraphQl({
-        ..._series,
-        'mediaListEntry': entry,
-      }) {
+  _Library({
+    String? format = 'POINT_10_DECIMAL',
+    AniListJson? entry = _record,
+    AniListJson series = _series,
+  }) : media = AniListMediaInfo.fromGraphQl({
+         ...series,
+         'mediaListEntry': entry,
+       }) {
     viewer = {
       'id': 41,
       'name': 'Viewer',
@@ -88,7 +91,7 @@ class _Library {
         return {
           'Viewer': viewer,
           if (vars.containsKey('media'))
-            'Media': {..._series, 'mediaListEntry': entry},
+            'Media': {...series, 'mediaListEntry': entry},
           if (vars.containsKey('entry'))
             'MediaList': {...?entry, 'userId': 41, ...?externalEdit},
         };
@@ -131,7 +134,7 @@ class _Library {
       if (query.contains('Media(')) {
         return mediaRequest?.future ??
             {
-              'Media': {..._series, 'mediaListEntry': entry},
+              'Media': {...series, 'mediaListEntry': entry},
             };
       }
       throw StateError('Unexpected operation');
@@ -714,6 +717,64 @@ void main() {
         'entryId': 101,
         'private': true,
         'viewerScore': 8,
+      });
+    },
+  );
+
+  for (final (label, status, progress, volumes) in [
+    ('Rereading', 'REPEATING', 18, 3),
+    ('Completed', 'COMPLETED', 14, 2),
+    ('Rewatching', 'REPEATING', 18, 0),
+  ]) {
+    testWidgets(
+      'Tapping the selected status $label preserves recorded progress',
+      (t) async {
+        final c = _Library(
+          series: label == 'Rewatching'
+              ? {..._series, 'type': 'ANIME', 'episodes': 18}
+              : _series,
+          entry: {
+            ..._record,
+            'status': status,
+            'progress': progress,
+            'progressVolumes': volumes,
+          },
+        );
+        await c.open(t);
+        await _tap(t, find.text(label));
+        await t.enterText(_notes(), 'Update notes only');
+        await _tap(t, find.text('Save & sync'));
+        expect(c.saved.single, {
+          'entryId': 101,
+          'notes': 'Update notes only',
+          'private': true,
+        });
+        final saved = c.app.aniListSession.entry(c.media)!;
+        expect((saved.progress, saved.progressVolumes), (progress, volumes));
+      },
+    );
+  }
+
+  testWidgets(
+    'Starting a new reread still resets completed chapters and volumes',
+    (t) async {
+      final c = _Library(
+        entry: {
+          ..._record,
+          'status': 'COMPLETED',
+          'progress': 18,
+          'progressVolumes': 3,
+        },
+      );
+      await c.open(t);
+      await _tap(t, find.text('Rereading'));
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved.single, {
+        'entryId': 101,
+        'status': 'REPEATING',
+        'progress': 0,
+        'progressVolumes': 0,
+        'private': true,
       });
     },
   );
