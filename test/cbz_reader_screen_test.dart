@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,11 +11,11 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-ui.Image _image() {
+ui.Image _image({int width = 100, int height = 150}) {
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawColor(Colors.amber, BlendMode.src);
   final picture = recorder.endRecording();
-  final image = picture.toImageSync(100, 150);
+  final image = picture.toImageSync(width, height);
   picture.dispose();
   return image;
 }
@@ -290,6 +291,135 @@ void main() {
     expect(find.byTooltip('Zoom in'), findsOneWidget);
     expect(controller.value.isIdentity(), isTrue);
   });
+
+  testWidgets(
+    'fit width scrolls tall pages without zooming or decoding again',
+    (tester) async {
+      final app = _Harness();
+      for (final index in [0, 1]) {
+        app.book.pending[index] = Completer<ui.Image>()
+          ..complete(_image(width: 256, height: 4096));
+      }
+      await app.show(tester);
+      final viewer = find.byType(InteractiveViewer);
+      final raw = find.byType(RawImage);
+      final bounds = tester.getSize(viewer);
+      expect(tester.getSize(raw), bounds);
+      final image = tester.widget<RawImage>(raw).image;
+      await _tap(tester, find.byTooltip('Reader settings'));
+      await _tap(tester, find.text('Fit width'));
+      final controller = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!;
+      expect(tester.getSize(raw), Size(bounds.width, bounds.width * 16));
+      expect(tester.widget<RawImage>(raw).image, same(image));
+      expect(app.book.requested, [0]);
+      expect(app.writes, [0]);
+      Future<void> wheel(double by) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            kind: ui.PointerDeviceKind.mouse,
+            position: tester.getCenter(viewer),
+            scrollDelta: Offset(0, by),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await wheel(280);
+      expect(controller.value.getTranslation().y, -280);
+      expect(controller.value.getMaxScaleOnAxis(), 1);
+      await wheel(6000);
+      expect(
+        controller.value.getTranslation().y,
+        bounds.height - bounds.width * 16,
+      );
+      await tester.tap(viewer);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(
+        controller.value.getTranslation().y,
+        tester.getSize(viewer).height - bounds.width * 16,
+      );
+      await tester.tap(viewer);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await wheel(-6000);
+      expect(controller.value.isIdentity(), isTrue);
+      tester.semantics.scrollUp();
+      await tester.pumpAndSettle();
+      expect(controller.value.getTranslation().y, -bounds.height * .8);
+      tester.semantics.scrollDown();
+      await tester.pumpAndSettle();
+      expect(controller.value.isIdentity(), isTrue);
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      expect(controller.value.getTranslation().y, -bounds.height * .8);
+      final center = bounds.center(Offset.zero);
+      final panel = controller.toScene(center);
+      await _tap(tester, find.byTooltip('Zoom in'));
+      expect(controller.value.getMaxScaleOnAxis(), 2);
+      expect(controller.toScene(center).dy, closeTo(panel.dy, .001));
+      await wheel(100);
+      expect(controller.value.getMaxScaleOnAxis(), 2);
+      expect(controller.toScene(center).dy, closeTo(panel.dy + 50, .001));
+      await _tap(tester, find.byTooltip('Reset zoom'));
+      expect(controller.toScene(center).dy, closeTo(panel.dy + 50, .001));
+
+      await _tap(tester, find.byTooltip('Next page'));
+      expect(controller.value.isIdentity(), isTrue);
+      expect(tester.getSize(raw).height, bounds.width * 16);
+      await wheel(140);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await wheel(-100);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.value.getMaxScaleOnAxis(), greaterThan(1));
+      await _tap(tester, find.byTooltip('Reader settings'));
+      await _tap(tester, find.text('Fit page'));
+      expect(controller.value.isIdentity(), isTrue);
+      expect(tester.getSize(raw), bounds);
+      expect(app.book.requested, [0, 1]);
+      expect(app.writes, [0, 1]);
+    },
+  );
+
+  testWidgets(
+    'fit width keeps a strip in view through vertical drag and resize',
+    (tester) async {
+      final app = _Harness();
+      app.book.pending[0] = Completer<ui.Image>()
+        ..complete(_image(width: 100, height: 500));
+      await app.show(
+        tester,
+        size: const Size(320, 480),
+        scale: 1.8,
+        language: AppLanguage.zh,
+      );
+      final viewer = find.byType(InteractiveViewer);
+      await _tap(tester, find.byTooltip('阅读设置'));
+      await _tap(tester, find.text('适合宽度'));
+      final controller = tester
+          .widget<InteractiveViewer>(viewer)
+          .transformationController!;
+      await tester.drag(viewer, const Offset(-20, -152));
+      await tester.pumpAndSettle();
+      final y = controller.value.getTranslation().y;
+      expect(y, lessThan(0));
+      expect(app.book.requested, [0]);
+      tester.view.physicalSize = const Size(640, 320);
+      await tester.pumpAndSettle();
+      expect(controller.value.getTranslation().y, closeTo(y * 2, .01));
+
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      expect(controller.value.getTranslation().y, greaterThan(y * 2));
+      await _tap(tester, find.byTooltip('阅读设置'));
+      await _tap(tester, find.text('从右向左翻页'));
+      await tester.drag(viewer, const Offset(120, 0));
+      await tester.pumpAndSettle();
+      expect(app.book.requested, [0, 1]);
+      expect(controller.value.isIdentity(), isTrue);
+    },
+  );
 
   testWidgets('slider previews without decoding until released', (
     tester,

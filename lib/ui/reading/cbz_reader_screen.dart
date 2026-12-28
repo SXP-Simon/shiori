@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -43,18 +45,19 @@ class _Reader extends StatefulWidget {
   State<_Reader> createState() => _ReaderState();
 }
 
-enum _Option { leftToRight, rightToLeft, recording }
+enum _Option { fitPage, fitWidth, leftToRight, rightToLeft, recording }
 
 class _ReaderState extends State<_Reader> {
   late final _book = widget.source.createBook();
   final _transform = TransformationController();
-  final _viewport = GlobalKey();
+  final _page = GlobalKey<_PageViewState>();
   int _count = 0, _index = 0;
   int? _preview;
   ui.Image? _image;
   CbzFailure? _error;
   bool _reading = false, _controls = true, _rtl = false;
   bool _paused = false, _saveFailed = false;
+  bool _fitWidth = false;
   Future<void> _writes = Future.value();
   int _revision = 0;
 
@@ -183,15 +186,6 @@ class _ReaderState extends State<_Reader> {
 
   void _move(int direction) => _jump(_index + (_rtl ? -direction : direction));
 
-  void _zoom(Offset anchor) {
-    if (_image == null) return;
-    _transform.value = _transform.value.getMaxScaleOnAxis() > 1.01
-        ? Matrix4.identity()
-        : (Matrix4.identity()
-            ..translateByDouble(-anchor.dx, -anchor.dy, 0, 1)
-            ..scaleByDouble(2, 2, 1, 1));
-  }
-
   Future<void> _settings() async {
     Widget option(
       _Option value,
@@ -203,6 +197,20 @@ class _ReaderState extends State<_Reader> {
       selected: selected,
       onTap: () => Navigator.of(context).pop(value),
     );
+    final directions = [
+      option(
+        _Option.leftToRight,
+        context.tr('从左向右翻页', 'Left to right'),
+        Icons.arrow_forward_rounded,
+        selected: !_rtl,
+      ),
+      option(
+        _Option.rightToLeft,
+        context.tr('从右向左翻页', 'Right to left'),
+        Icons.arrow_back_rounded,
+        selected: _rtl,
+      ),
+    ];
     final choice = await showNouveauGlassBottomSheet<_Option>(
       context: context,
       title: context.tr('阅读设置', 'Reader settings'),
@@ -211,17 +219,35 @@ class _ReaderState extends State<_Reader> {
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
         children: [
-          option(
-            _Option.leftToRight,
-            context.tr('从左向右翻页', 'Left to right'),
-            Icons.arrow_forward_rounded,
-            selected: !_rtl,
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              ChoiceChip(
+                label: Text(context.tr('适合整页', 'Fit page')),
+                selected: !_fitWidth,
+                onSelected: (_) => Navigator.of(context).pop(_Option.fitPage),
+              ),
+              ChoiceChip(
+                label: Text(context.tr('适合宽度', 'Fit width')),
+                selected: _fitWidth,
+                onSelected: (_) => Navigator.of(context).pop(_Option.fitWidth),
+              ),
+            ],
           ),
-          option(
-            _Option.rightToLeft,
-            context.tr('从右向左翻页', 'Right to left'),
-            Icons.arrow_back_rounded,
-            selected: _rtl,
+          LayoutBuilder(
+            builder: (context, box) {
+              final largeText = MediaQuery.textScalerOf(context).scale(15) > 21;
+              if (box.maxWidth < 520 || largeText) {
+                return Column(spacing: 8, children: directions);
+              }
+              return Row(
+                spacing: 8,
+                children: [
+                  for (final tile in directions) Expanded(child: tile),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 4),
           NouveauNoticeBanner(
@@ -252,6 +278,11 @@ class _ReaderState extends State<_Reader> {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       setState(() => _paused = !_paused);
       if (_paused || _image != null) _remember(_paused ? null : _index);
+    } else if (choice == _Option.fitWidth || choice == _Option.fitPage) {
+      final fitWidth = choice == _Option.fitWidth;
+      if (fitWidth == _fitWidth) return;
+      _transform.value = Matrix4.identity();
+      setState(() => _fitWidth = fitWidth);
     } else {
       setState(() => _rtl = choice == _Option.rightToLeft);
     }
@@ -369,14 +400,14 @@ class _ReaderState extends State<_Reader> {
     final image = _image;
     if (image == null) return const Center(child: CircularProgressIndicator());
     return _PageView(
-      key: ValueKey(_index),
+      key: _page,
       image: image,
+      fitWidth: _fitWidth,
       transform: _transform,
       label: _pageLabel(_index),
       controls: _controls,
       toggle: () => setState(() => _controls = !_controls),
       move: _move,
-      zoom: _zoom,
     );
   }
 
@@ -385,6 +416,12 @@ class _ReaderState extends State<_Reader> {
     final current = _preview ?? _index;
     return CallbackShortcuts(
       bindings: {
+        if (_fitWidth) ...{
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+              _page.currentState?.scroll(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+              _page.currentState?.scroll(1),
+        },
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _move(-1),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _move(1),
         const SingleActivator(LogicalKeyboardKey.pageUp): () =>
@@ -421,10 +458,7 @@ class _ReaderState extends State<_Reader> {
                             tooltip: zoomed
                                 ? context.tr('还原缩放', 'Reset zoom')
                                 : context.tr('放大页面', 'Zoom in'),
-                            onPressed: () {
-                              final size = _viewport.currentContext?.size;
-                              if (size != null) _zoom(size.center(Offset.zero));
-                            },
+                            onPressed: () => _page.currentState?.zoom(),
                             icon: Icon(
                               zoomed
                                   ? Icons.zoom_out_rounded
@@ -442,9 +476,7 @@ class _ReaderState extends State<_Reader> {
                   ],
                 )
               : null,
-          body: SafeArea(
-            child: SizedBox.expand(key: _viewport, child: _body()),
-          ),
+          body: SafeArea(child: SizedBox.expand(child: _body())),
           bottomNavigationBar: _controls && _count > 1 ? _navigation() : null,
         ),
       ),
@@ -461,7 +493,7 @@ class _PageView extends StatefulWidget {
     required this.controls,
     required this.toggle,
     required this.move,
-    required this.zoom,
+    required this.fitWidth,
   });
 
   final ui.Image image;
@@ -470,7 +502,7 @@ class _PageView extends StatefulWidget {
   final bool controls;
   final VoidCallback toggle;
   final ValueChanged<int> move;
-  final ValueChanged<Offset> zoom;
+  final bool fitWidth;
 
   @override
   State<_PageView> createState() => _PageViewState();
@@ -479,44 +511,134 @@ class _PageView extends StatefulWidget {
 class _PageViewState extends State<_PageView> {
   Offset? _drag;
   Offset _anchor = Offset.zero;
-  bool get _zoomed => widget.transform.value.getMaxScaleOnAxis() > 1.01;
+  Matrix4? _beforeWheel;
+  Size _viewport = Size.zero, _canvas = Size.zero;
+
+  TransformationController get _transform => widget.transform;
+  bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
+  bool get _longPage => _canvas.height > _viewport.height;
+
+  void _place(Offset offset, double scale) {
+    scale = math.max(1, scale);
+    final dx = ui.clampDouble(
+      offset.dx,
+      _viewport.width - _canvas.width * scale,
+      0,
+    );
+    final dy = ui.clampDouble(
+      offset.dy,
+      _viewport.height - _canvas.height * scale,
+      0,
+    );
+    _transform.value = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1);
+  }
+
+  void zoom([Offset? focus]) {
+    final anchor = focus ?? _viewport.center(Offset.zero);
+    final scale = _zoomed ? 1.0 : 2.0;
+    _place(anchor - _transform.toScene(anchor) * scale, scale);
+  }
+
+  void scroll(int direction) {
+    _pan(_transform.value, _viewport.height * .8 * direction);
+  }
+
+  void _pan(Matrix4 matrix, double delta) {
+    final position = MatrixUtils.transformPoint(matrix, Offset.zero);
+    _place(position - Offset(0, delta), matrix.getMaxScaleOnAxis());
+  }
+
+  void _layout(Size viewport) {
+    final previous = _viewport;
+    _viewport = viewport;
+    final height = widget.fitWidth
+        ? viewport.width * widget.image.height / widget.image.width
+        : viewport.height;
+    _canvas = Size(viewport.width, math.max(viewport.height, height));
+    if (viewport == previous || previous.isEmpty) return;
+    // Keep the same part of a strip in view on rotation. Also clamp the
+    // bottom edge when hiding the toolbars makes the viewport taller.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || viewport != _viewport) return;
+      final matrix = _transform.value;
+      final offset = MatrixUtils.transformPoint(matrix, Offset.zero);
+      _place(
+        offset * (viewport.width / previous.width),
+        matrix.getMaxScaleOnAxis(),
+      );
+    });
+  }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    image: true,
-    label: widget.label,
-    hint: widget.controls
-        ? context.tr('点按隐藏工具栏', 'Tap to hide controls')
-        : context.tr('点按显示工具栏', 'Tap to show controls'),
-    onTap: widget.toggle,
-    child: GestureDetector(
-      excludeFromSemantics: true,
-      onTap: widget.toggle,
-      onDoubleTapDown: (details) => _anchor = details.localPosition,
-      onDoubleTap: () => widget.zoom(_anchor),
-      child: InteractiveViewer(
-        transformationController: widget.transform,
-        maxScale: 6,
-        onInteractionStart: (details) {
-          _drag = details.pointerCount == 1 && !_zoomed ? Offset.zero : null;
-        },
-        onInteractionUpdate: (details) {
-          if (details.pointerCount != 1 || _zoomed) _drag = null;
-          if (_drag != null) _drag = _drag! + details.focalPointDelta;
-        },
-        onInteractionEnd: (_) {
-          final drag = _drag;
-          _drag = null;
-          if (drag == null ||
-              _zoomed ||
-              drag.dx.abs() < 44 ||
-              drag.dx.abs() < 1.5 * drag.dy.abs()) {
-            return;
-          }
-          widget.move(drag.dx < 0 ? 1 : -1);
-        },
-        child: RawImage(image: widget.image, fit: BoxFit.contain),
-      ),
-    ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      _layout(constraints.biggest);
+      return Semantics(
+        image: true,
+        label: widget.label,
+        hint: widget.controls
+            ? context.tr('点按隐藏工具栏', 'Tap to hide controls')
+            : context.tr('点按显示工具栏', 'Tap to show controls'),
+        onTap: widget.toggle,
+        onScrollUp: _longPage ? () => scroll(1) : null,
+        onScrollDown: _longPage ? () => scroll(-1) : null,
+        child: GestureDetector(
+          key: ValueKey((widget.image, widget.fitWidth)),
+          excludeFromSemantics: true,
+          onTap: widget.toggle,
+          onDoubleTapDown: (details) => _anchor = details.localPosition,
+          onDoubleTap: () => zoom(_anchor),
+          child: Listener(
+            onPointerSignal: (event) {
+              // InteractiveViewer handles the signal first. On a tall page
+              // a plain wheel should pan from the pre-signal transform.
+              final before = _beforeWheel;
+              _beforeWheel = null;
+              if (before != null &&
+                  event is PointerScrollEvent &&
+                  event.kind == ui.PointerDeviceKind.mouse &&
+                  event.scrollDelta.dy != 0 &&
+                  !HardwareKeyboard.instance.isControlPressed) {
+                _pan(before, event.scrollDelta.dy);
+              }
+            },
+            child: InteractiveViewer(
+              constrained: false,
+              transformationController: _transform,
+              maxScale: 6,
+              onInteractionStart: (details) {
+                _beforeWheel = _longPage && details.pointerCount == 0
+                    ? _transform.value
+                    : null;
+                _drag = details.pointerCount == 1 && !_zoomed
+                    ? Offset.zero
+                    : null;
+              },
+              onInteractionUpdate: (details) {
+                if (details.pointerCount != 1 || _zoomed) _drag = null;
+                if (_drag != null) _drag = _drag! + details.focalPointDelta;
+              },
+              onInteractionEnd: (_) {
+                final drag = _drag;
+                _drag = null;
+                if (drag == null ||
+                    _zoomed ||
+                    drag.dx.abs() < 44 ||
+                    drag.dx.abs() < 1.5 * drag.dy.abs()) {
+                  return;
+                }
+                widget.move(drag.dx < 0 ? 1 : -1);
+              },
+              child: SizedBox.fromSize(
+                size: _canvas,
+                child: RawImage(image: widget.image, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
