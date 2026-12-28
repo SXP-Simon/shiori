@@ -241,13 +241,8 @@ class _BangumiHubState extends State<BangumiHub> {
   );
 }
 
-/// The tracking shelf is anime-only. Open books on their own route so the
-/// selected anime status and scroll position survive a visit to the bookshelf.
-Future<void> openBangumiBookshelf(BuildContext context, AppController app) =>
-    pushBgm<void>(context, _Bookshelf(app: app));
-
-class _Bookshelf extends StatelessWidget {
-  const _Bookshelf({required this.app});
+class BangumiBookshelf extends StatelessWidget {
+  const BangumiBookshelf({required this.app});
   final AppController app;
 
   @override

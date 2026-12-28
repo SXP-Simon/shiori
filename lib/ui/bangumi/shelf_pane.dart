@@ -9,7 +9,6 @@ import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
-import 'package:shiori/ui/bangumi/hub.dart' show openBangumiBookshelf;
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
@@ -205,7 +204,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
   Widget _bookLink(BuildContext context, double width) {
     const key = ValueKey('bgm-bookshelf');
     final label = context.tr('书架', 'Bookshelf');
-    void open() => openBangumiBookshelf(context, app);
+    void open() => openBgmBookshelf(context, app);
     if (width < 360 || MediaQuery.textScalerOf(context).scale(14) > 18) {
       return IconButton(
         key: key,
