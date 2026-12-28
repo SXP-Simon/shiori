@@ -583,6 +583,7 @@ class BangumiSession extends ChangeNotifier {
               !sameBangumiFields(remote, current) ||
               current?.updatedAt != remote.updatedAt ||
               current?.progress != remote.progress ||
+              current?.volumeProgress != remote.volumeProgress ||
               !identical(priorMarks, s.episodes[id])) {
             return false;
           }
@@ -731,6 +732,7 @@ class BangumiSession extends ChangeNotifier {
           comment: item.comment.trim(),
           tags: List.unmodifiable(item.tags),
           progress: old?.progress ?? item.progress,
+          volumeProgress: old?.volumeProgress ?? item.volumeProgress,
           updatedAt: _now,
         ),
         enqueue: viewer != null,
@@ -843,6 +845,7 @@ class BangumiSession extends ChangeNotifier {
     if (verify &&
         (!sameBangumiFields(expected, remote) ||
             expected?.progress != remote?.progress ||
+            expected?.volumeProgress != remote?.volumeProgress ||
             expected?.updatedAt != remote?.updatedAt)) {
       throw LocalizedStateError(
         '云端收藏有新修改，请重新核对',

@@ -164,6 +164,27 @@ void main() {
     },
   );
 
+  testWidgets('The collection shows chapter and volume progress separately', (
+    t,
+  ) async {
+    final session = await _mount(t, chinese: true, scale: 1.7);
+    const book = BangumiSubject(
+      id: 16,
+      type: 1,
+      name: 'Novel',
+      eps: 48,
+      volumes: 6,
+      totalEpisodes: 100,
+    );
+    await session.save(
+      const BangumiEntry(subject: book, progress: 24, volumeProgress: 2),
+    );
+    await _tap(t, _key('subject-16'));
+    expect(find.text('24 / 48 话 · 2 / 6 卷'), findsOneWidget);
+    expect(find.textContaining('100'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('English book entry keeps the draft on validation failure', (
     t,
   ) async {

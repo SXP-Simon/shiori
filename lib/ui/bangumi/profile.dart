@@ -486,6 +486,8 @@ class _SubjectCard extends StatelessWidget {
         bgmType(context, subject.type)
       else
         bangumiStatusLabel(context, item.status, type: subject.type),
+      if (item != null && subject.type == 1)
+        bangumiBookProgress(context, item),
       if (item != null && subject.type == 2 && item.progress > 0)
         context.tr(
           '标记进度 ${item.progress} 集',

@@ -515,7 +515,7 @@ class _LibraryState extends State<_Library> {
           }
           final entry = items[i - 1], subject = entry.subject;
           final progress = entry.progress;
-          final count = subject.episodeCount;
+          final count = subject.type == 1 ? subject.eps : subject.episodeCount;
           final pending = session.pending(subject.id);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
@@ -549,7 +549,9 @@ class _LibraryState extends State<_Library> {
                                   entry.status,
                                   type: type,
                                 ),
-                                if (progress > 0 || count > 0)
+                                if (subject.type == 1)
+                                  bangumiBookProgress(context, entry)
+                                else if (progress > 0 || count > 0)
                                   '$progress / ${count == 0 ? '—' : count}',
                                 if (entry.rate > 0) '★ ${entry.rate}',
                                 if (session.viewer != null && entry.isPrivate)

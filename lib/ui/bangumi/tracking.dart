@@ -33,6 +33,25 @@ String bangumiStatusLabel(
   BangumiStatus.dropped => context.tr('抛弃', 'Dropped'),
 };
 
+/// Book counts are independent. In particular total_episodes is never a
+/// substitute for a missing chapter or volume total.
+String bangumiBookProgress(BuildContext context, BangumiEntry entry) {
+  final subject = entry.subject;
+  if (subject.type != 1) return '';
+  String count(int current, int total) =>
+      total > 0 ? '$current / $total' : '$current';
+  final chapters = count(entry.progress, subject.eps);
+  final volumes = entry.volumeProgress;
+  return [
+    context.tr('$chapters 话', 'Ch. $chapters'),
+    if (volumes != null)
+      context.tr(
+        '${count(volumes, subject.volumes)} 卷',
+        'Vol. ${count(volumes, subject.volumes)}',
+      ),
+  ].join(' · ');
+}
+
 class BangumiTrackingButton extends StatelessWidget {
   const BangumiTrackingButton({
     super.key,
@@ -262,6 +281,8 @@ class _TrackingState extends State<_TrackingSheet> {
           Text(subject.title, style: text.titleMedium),
           if (account != null)
             Text('@${account.username}', style: text.labelMedium),
+          if (subject.type == 1 && entry != null)
+            Text(bangumiBookProgress(context, entry), style: text.labelMedium),
           if (subject.type == 2 && entry != null && entry.progress > 0)
             Text(
               context.tr(
