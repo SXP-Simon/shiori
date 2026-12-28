@@ -66,7 +66,20 @@ The page may request third-party resources and use existing first-party cookies 
 
 Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
 
-Tap the video to show the controls. On supported phones, swipe vertically on the left for brightness or on the right for volume, and hold to play at 2×. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
+Tap the video, including the top or bottom edge, to show or hide controls. Double-tap the center to pause or resume. On supported phones, swipe vertically on the left for brightness or on the right for volume. Hold to speed up and release to restore the previous speed. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
+
+On desktop, move the mouse to show controls, click to pause or resume, double-click to toggle fullscreen and scroll to adjust volume. These shortcuts work while the player has focus.
+
+| Keys | Action |
+| --- | --- |
+| Space or `K` | Pause or resume |
+| `←` / `→` | Jump back / forward 10 seconds |
+| `↑` / `↓` or `M` | Adjust volume or toggle mute |
+| `A` / `S` / `D` | Slow down one step / reset to 1× / speed up one step |
+| `N` | Play the next episode if available |
+| `F` / `Esc` | Toggle fullscreen / exit fullscreen |
+| `I` | Show or hide player info |
+| `L` | Lock or unlock the player. Only unlock works while locked. |
 
 Use **Take screenshot** to preview, save or share a PNG. When a subtitle is active, choose **Original** or **With subtitles**. Text already burned into the video remains in both.
 

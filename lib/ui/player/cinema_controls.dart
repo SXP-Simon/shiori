@@ -31,6 +31,8 @@ class CinemaControls extends StatefulWidget {
     required this.speed,
     required this.subtitles,
     required this.next,
+    this.onNext,
+    this.onSpeedStep,
     required this.seek,
     required this.capture,
     required this.float,
@@ -58,6 +60,8 @@ class CinemaControls extends StatefulWidget {
   final Widget speed;
   final Widget subtitles;
   final Widget next;
+  final VoidCallback? onNext;
+  final ValueChanged<int>? onSpeedStep;
   final ValueChanged<int> seek;
   final ValueChanged<BuildContext> capture;
   final ValueChanged<BuildContext> float;
@@ -77,13 +81,170 @@ class CinemaControls extends StatefulWidget {
   State<CinemaControls> createState() => _CinemaControlsState();
 }
 
+enum _TapZone { left, center, right, mouse }
+
 class _CinemaControlsState extends State<CinemaControls> {
-  final _visibleBars = ValueNotifier(0);
+  final _visibleBars = ValueNotifier(false);
   final _localLocked = ValueNotifier(false);
   Timer? _lockHintTimer;
   bool _lockHintVisible = false;
   bool _lockBackNotice = false;
-  bool _showHudOnUnlock = false;
+  final _focus = FocusNode(debugLabel: 'CinemaControls');
+  Timer? _hideBars;
+  Timer? _hideFeedback;
+  final _feedback = ValueNotifier<IconData?>(null);
+  Timer? _tapTimeout;
+  ({Offset point, _TapZone zone, int? generation, Duration? target})? _lastTap;
+
+  FocusNode get _playerFocus => widget.video.widget.focusNode ?? _focus;
+
+  void _showBars() {
+    _feedback.value = null;
+    _visibleBars.value = true;
+    _hideBars?.cancel();
+    _hideBars = Timer(const Duration(seconds: 3), _hide);
+  }
+
+  void _hide() {
+    _hideBars?.cancel();
+    _visibleBars.value = false;
+  }
+
+  void _cancelTap() {
+    _tapTimeout?.cancel();
+    _lastTap = null;
+  }
+
+  bool get _canPlay => widget.swipeSeek?.available() ?? true;
+
+  void _togglePlayback() {
+    if (!_canPlay) return;
+    _cancelTap();
+    final playing = widget.player.state.playing;
+    unawaited(widget.player.playOrPause());
+    if (_visibleBars.value) return;
+    _feedback.value = playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
+    _hideFeedback?.cancel();
+    _hideFeedback = Timer(const Duration(milliseconds: 450), () {
+      _feedback.value = null;
+    });
+  }
+
+  // Only the empty surface receives taps. Wait for the second tap before
+  // mounting buttons, so the first tap cannot put a button under the finger.
+  void _tap(TapUpDetails tap, double width, bool desktop) {
+    final point = tap.localPosition;
+    final zone = switch (point.dx / width) {
+      _ when desktop && tap.kind == PointerDeviceKind.mouse => _TapZone.mouse,
+      < 1 / 3 => _TapZone.left,
+      > 2 / 3 => _TapZone.right,
+      _ => _TapZone.center,
+    };
+    final seek = widget.swipeSeek;
+    final generation = seek?.generation;
+    final previous = _lastTap;
+    _cancelTap();
+    Duration? target;
+    if (previous != null &&
+        previous.generation == generation &&
+        previous.zone == zone &&
+        (previous.point - point).distance <= kDoubleTapSlop) {
+      if (zone == _TapZone.mouse) {
+        unawaited(toggleFullscreen(context));
+        return;
+      }
+      if (zone == _TapZone.center) {
+        _togglePlayback();
+        return;
+      }
+      final delta = zone == _TapZone.left ? -10 : 10;
+      if (seek == null) {
+        widget.seek(delta);
+        return;
+      }
+      target = seek.skip(delta, from: previous.target);
+      if (target == null) return;
+    }
+    _lastTap = (
+      point: point,
+      zone: zone,
+      generation: generation,
+      target: target,
+    );
+    _tapTimeout = Timer(kDoubleTapTimeout, () {
+      _lastTap = null;
+      if (target != null ||
+          generation != widget.swipeSeek?.generation ||
+          widget.window.value == CinemaMode.floating ||
+          _isLocked ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (zone == _TapZone.mouse) {
+        _togglePlayback();
+      } else if (_visibleBars.value) {
+        _hide();
+      } else {
+        _showBars();
+      }
+    });
+  }
+
+  Map<ShortcutActivator, VoidCallback> _shortcuts(bool locked) {
+    final player = widget.player;
+    SingleActivator once(LogicalKeyboardKey key) =>
+        SingleActivator(key, includeRepeats: false);
+    VoidCallback withBars(VoidCallback action) => () {
+      _cancelTap();
+      _showBars();
+      action();
+    };
+
+    return {
+      once(LogicalKeyboardKey.keyL): _toggleLock,
+      if (!locked) ...{
+        once(LogicalKeyboardKey.space): _togglePlayback,
+        once(LogicalKeyboardKey.keyK): _togglePlayback,
+        once(LogicalKeyboardKey.mediaPlayPause): _togglePlayback,
+        once(LogicalKeyboardKey.mediaPlay): () {
+          if (_canPlay) unawaited(player.play());
+        },
+        once(LogicalKeyboardKey.mediaPause): () {
+          if (_canPlay) unawaited(player.pause());
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): withBars(
+          () => widget.seek(-10),
+        ),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): withBars(
+          () => widget.seek(10),
+        ),
+        const SingleActivator(LogicalKeyboardKey.keyJ): withBars(
+          () => widget.seek(-10),
+        ),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): withBars(
+          () => _setVolume(player, player.state.volume + 5),
+        ),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): withBars(
+          () => _setVolume(player, player.state.volume - 5),
+        ),
+        once(LogicalKeyboardKey.keyM): withBars(() => _toggleMute(player)),
+        if (widget.onSpeedStep case final step?) ...{
+          once(LogicalKeyboardKey.keyA): withBars(() => step(-1)),
+          once(LogicalKeyboardKey.keyS): withBars(() => step(0)),
+          once(LogicalKeyboardKey.keyD): withBars(() => step(1)),
+        },
+        once(LogicalKeyboardKey.keyF): () => toggleFullscreen(context),
+        if (isFullscreen(context))
+          once(LogicalKeyboardKey.escape): () => exitFullscreen(context),
+        if (widget.onToggleInfo != null)
+          once(LogicalKeyboardKey.keyI): widget.onToggleInfo!,
+        if (widget.onNext != null) ...{
+          once(LogicalKeyboardKey.mediaTrackNext): widget.onNext!,
+          once(LogicalKeyboardKey.keyN): widget.onNext!,
+        },
+      },
+    };
+  }
 
   ValueListenable<bool> get _lockListenable => widget.locked ?? _localLocked;
   bool get _isLocked => _lockListenable.value;
@@ -114,6 +275,11 @@ class _CinemaControlsState extends State<CinemaControls> {
   void dispose() {
     _lockListenable.removeListener(_handleLockStateChanged);
     _lockHintTimer?.cancel();
+    _cancelTap();
+    _hideBars?.cancel();
+    _hideFeedback?.cancel();
+    _feedback.dispose();
+    _focus.dispose();
     _visibleBars.dispose();
     _localLocked.dispose();
     super.dispose();
@@ -133,10 +299,11 @@ class _CinemaControlsState extends State<CinemaControls> {
   void _handleLockStateChanged() {
     if (!mounted) return;
     _lockHintTimer?.cancel();
+    _cancelTap();
     if (_isLocked) {
       widget.swipeSeek?.cancel();
       setState(() {
-        _showHudOnUnlock = false;
+        _hide();
         _lockHintVisible = true;
         _lockBackNotice = false;
       });
@@ -145,7 +312,7 @@ class _CinemaControlsState extends State<CinemaControls> {
       setState(() {
         _lockHintVisible = false;
         _lockBackNotice = false;
-        _showHudOnUnlock = true;
+        _showBars();
       });
     }
   }
@@ -207,8 +374,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             builder: (context, _) {
               final previewing =
                   !pip && !locked && widget.swipeSeek?.visible.value == true;
-              final bars =
-                  !pip && !locked && !previewing && _visibleBars.value > 0;
+              final bars = !pip && !locked && !previewing && _visibleBars.value;
               return NouveauCinemaCaption(
                 cue: cue,
                 style: style,
@@ -226,10 +392,6 @@ class _CinemaControlsState extends State<CinemaControls> {
       },
     );
   }
-
-  // The stage owns a continuous status from discovery through buffering.
-  // Drawing a second indicator here would obscure it during source changes.
-  Widget _buffering(BuildContext _) => const SizedBox.shrink();
 
   Widget _buildTitleBar(BuildContext context, List<Widget> actions) {
     final subtitleListenable = widget.subtitle;
@@ -305,8 +467,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             safe.top +
             barHeight +
             (desktop ? 0 : inset(middle) + primaryHeight + 2);
-        final captionBottom =
-            safe.bottom + barHeight + (desktop ? 18 : seekHeight + 2);
+        final captionBottom = safe.bottom + barHeight + seekHeight + 2;
         final margin = EdgeInsets.symmetric(horizontal: compact ? 6 : 14);
         final moveNext = width < (desktop ? 414 : 286);
         final moveVolume = desktop && width < 490;
@@ -348,22 +509,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             ),
           ?moreButton,
         ];
-        final top = [
-          Expanded(
-            child: _HudLifetime(
-              onChanged: (visible) {
-                if (mounted) {
-                  _visibleBars.value += visible ? 1 : -1;
-                  if (visible && _showHudOnUnlock) _showHudOnUnlock = false;
-                }
-              },
-              child: Listener(
-                onPointerDown: (_) => widget.swipeSeek?.buttonDown(),
-                child: _buildTitleBar(context, actions),
-              ),
-            ),
-          ),
-        ];
+        final top = _buildTitleBar(context, actions);
         const time = TextStyle(
           fontFamily: kNouveauCjkFont,
           color: Colors.white,
@@ -372,32 +518,28 @@ class _CinemaControlsState extends State<CinemaControls> {
           fontWeight: FontWeight.w500,
           fontFeatures: [FontFeature.tabularFigures()],
         );
-        final bottom = [
-          Expanded(
-            child: CinemaTransport(
-              position: desktop
-                  ? const MaterialDesktopPositionIndicator(style: time)
-                  : const MaterialPositionIndicator(style: time),
-              leading: [
-                if (desktop) const MaterialDesktopPlayOrPauseButton(),
-                if (desktop && !moveVolume) _DesktopVolume(widget.player),
-              ],
-              trailing: [
-                if (widget.onEpisodes != null)
-                  NouveauCinemaEpisodesButton(
-                    onTap: () => widget.onEpisodes!(context),
-                  ),
-                widget.speed,
-                widget.subtitles,
-                if (!moveNext) widget.next,
-                if (desktop)
-                  const MaterialDesktopFullscreenButton()
-                else
-                  const MaterialFullscreenButton(),
-              ],
-            ),
-          ),
-        ];
+        final bottom = CinemaTransport(
+          position: desktop
+              ? const MaterialDesktopPositionIndicator(style: time)
+              : const MaterialPositionIndicator(style: time),
+          leading: [
+            if (desktop) const MaterialDesktopPlayOrPauseButton(),
+            if (desktop && !moveVolume) _DesktopVolume(widget.player),
+          ],
+          trailing: [
+            if (widget.onEpisodes != null)
+              NouveauCinemaEpisodesButton(
+                onTap: () => widget.onEpisodes!(context),
+              ),
+            widget.speed,
+            widget.subtitles,
+            if (!moveNext) widget.next,
+            if (desktop)
+              const MaterialDesktopFullscreenButton()
+            else
+              const MaterialFullscreenButton(),
+          ],
+        );
         final duration = MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 180);
@@ -406,102 +548,56 @@ class _CinemaControlsState extends State<CinemaControls> {
             ? widget.swipeSeek
             : null;
         final sensitivity = math.max(300.0, height * 1.6);
-        final showOnMount = _visibleBars.value > 0 || _showHudOnUnlock;
         final mobileTheme = MaterialVideoControlsThemeData(
-          visibleOnMount: showOnMount,
-          volumeGesture: false,
-          brightnessGesture: false,
-          // The stock gesture scales each pixel by the entire movie length.
-          // Keep the timeline, and coordinate swipes with double taps.
-          seekGesture: false,
-          seekOnDoubleTap: swipe == null,
-          speedUpOnLongPress: false,
-          controlsTransitionDuration: duration,
-          backdropColor: const Color(0x66000000),
           seekBarPositionColor: accent,
           seekBarThumbColor: accent,
           seekBarBufferColor: accent.withValues(alpha: 0.30),
           seekBarContainerHeight: seekHeight,
           seekBarAlignment: Alignment.center,
-          seekBarMargin: EdgeInsets.only(
-            left: 14,
-            right: 14,
-            bottom: barHeight,
-          ),
-          buttonBarHeight: barHeight,
-          topButtonBarMargin: margin,
-          bottomButtonBarMargin: margin,
-          topButtonBar: top,
-          bottomButtonBar: bottom,
-          bufferingIndicatorBuilder: _buffering,
-          primaryButtonBar: [
-            Expanded(
-              child: LayoutBuilder(
-                builder: (_, bounds) => Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: EdgeInsets.only(top: inset(bounds.maxHeight)),
-                    child: SizedBox(
-                      height: primaryHeight,
-                      child: Listener(
-                        onPointerDown: (_) => swipe?.buttonDown(),
-                        child: Row(
-                          children: [
-                            const Spacer(flex: 2),
-                            IconButton(
-                              tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
-                              icon: const Icon(
-                                Icons.replay_10_rounded,
-                                color: Colors.white,
-                              ),
-                              onPressed: () => widget.seek(-10),
-                            ),
-                            const Spacer(),
-                            MaterialPlayOrPauseButton(
-                              iconSize: compact ? 36 : 48,
-                            ),
-                            const Spacer(),
-                            IconButton(
-                              tooltip: context.tr(
-                                '前进 10 秒',
-                                'Forward 10 seconds',
-                              ),
-                              icon: const Icon(
-                                Icons.forward_10_rounded,
-                                color: Colors.white,
-                              ),
-                              onPressed: () => widget.seek(10),
-                            ),
-                            const Spacer(flex: 2),
-                          ],
-                        ),
-                      ),
+          seekBarMargin: const EdgeInsets.symmetric(horizontal: 14),
+        );
+        final primary = Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: EdgeInsets.only(top: inset(middle)),
+            child: SizedBox(
+              height: primaryHeight,
+              child: Row(
+                children: [
+                  const Spacer(flex: 2),
+                  IconButton(
+                    tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
+                    icon: const Icon(
+                      Icons.replay_10_rounded,
+                      color: Colors.white,
                     ),
+                    onPressed: () => widget.seek(-10),
                   ),
-                ),
+                  const Spacer(),
+                  MaterialPlayOrPauseButton(iconSize: compact ? 36 : 48),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: context.tr('前进 10 秒', 'Forward 10 seconds'),
+                    icon: const Icon(
+                      Icons.forward_10_rounded,
+                      color: Colors.white,
+                    ),
+                    onPressed: () => widget.seek(10),
+                  ),
+                  const Spacer(flex: 2),
+                ],
               ),
             ),
-          ],
+          ),
         );
         final desktopTheme = MaterialDesktopVideoControlsThemeData(
-          visibleOnMount: showOnMount,
-          playAndPauseOnTap: true,
-          toggleFullscreenOnDoublePress: true,
-          modifyVolumeOnScroll: true,
-          hideMouseOnControlsRemoval: true,
-          controlsTransitionDuration: duration,
+          seekBarContainerHeight: seekHeight,
           seekBarPositionColor: accent,
           seekBarThumbColor: accent,
           seekBarColor: const Color(0x4DFFFFFF),
           seekBarBufferColor: accent.withValues(alpha: 0.30),
           seekBarHeight: 3,
           seekBarHoverHeight: 5,
-          buttonBarHeight: barHeight,
-          topButtonBarMargin: margin,
-          bottomButtonBarMargin: margin,
-          topButtonBar: top,
-          bottomButtonBar: bottom,
-          bufferingIndicatorBuilder: _buffering,
         );
 
         final deviceHud = pip || locked || device == null
@@ -536,30 +632,91 @@ class _CinemaControlsState extends State<CinemaControls> {
                 },
               );
 
-        // media_kit_video 2.0.1 caches the first theme in its injector.
-        // Replace only the controls at breakpoints or palette switches.
+        // Keep the public media_kit timeline and buttons. Its stock gesture
+        // layer toggles on pointer down and excludes the edges even when the
+        // bars are hidden. Only actual controls should block the tap surface.
         final controls = MaterialDesktopVideoControlsTheme(
-          key: ValueKey((
-            context.nouveau.kind,
-            desktop,
-            compact,
-            moveNext,
-            moveVolume,
-            barHeight,
-            mode,
-            duration,
-            Localizations.localeOf(context),
-            widget.onEpisodes != null,
-            widget.onMore != null,
-            widget.subtitle != null,
-            device != null,
-          )),
           normal: desktopTheme,
           fullscreen: desktopTheme,
           child: MaterialVideoControlsTheme(
             normal: mobileTheme,
             fullscreen: mobileTheme,
-            child: AdaptiveVideoControls(widget.video),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([_visibleBars, swipe?.visible]),
+                  builder: (_, child) {
+                    final show =
+                        _visibleBars.value && swipe?.visible.value != true;
+                    return IgnorePointer(
+                      ignoring: !show,
+                      child: AnimatedSwitcher(
+                        duration: duration,
+                        child: show ? child : null,
+                      ),
+                    );
+                  },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(
+                        child: desktop
+                            ? const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0x61000000),
+                                      Colors.transparent,
+                                      Colors.transparent,
+                                      Color(0x61000000),
+                                    ],
+                                    stops: [0, .2, .5, 1],
+                                  ),
+                                ),
+                              )
+                            : const ColoredBox(color: Color(0x66000000)),
+                      ),
+                      Padding(
+                        padding: safe,
+                        child: Listener(
+                          onPointerDown: (_) {
+                            _cancelTap();
+                            _hideBars?.cancel();
+                          },
+                          onPointerUp: (_) => _showBars(),
+                          onPointerCancel: (_) => _showBars(),
+                          child: Column(
+                            children: [
+                              Container(
+                                height: barHeight,
+                                margin: margin,
+                                child: top,
+                              ),
+                              if (desktop) ...[
+                                const Spacer(),
+                                const MaterialDesktopSeekBar(),
+                              ] else ...[
+                                Expanded(child: primary),
+                                const MaterialSeekBar(),
+                              ],
+                              Container(
+                                height: barHeight,
+                                margin: margin,
+                                child: bottom,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         );
 
@@ -571,8 +728,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                 ? 10.0
                 : 14.0);
         final sideTop = safe.top + barHeight;
-        final sideBottom =
-            safe.bottom + barHeight + (desktop ? 8.0 : seekHeight);
+        final sideBottom = safe.bottom + barHeight + seekHeight;
         final sideButtonSize = height < 190
             ? 30.0
             : compact
@@ -606,17 +762,26 @@ class _CinemaControlsState extends State<CinemaControls> {
                 },
               ),
             if (!pip && !locked)
-              if (swipe == null)
-                controls
-              else
-                ValueListenableBuilder(
-                  valueListenable: swipe.visible,
-                  child: controls,
-                  builder: (_, seeking, controls) =>
-                      Offstage(offstage: seeking, child: controls),
+              Listener(
+                onPointerSignal: (event) {
+                  if (desktop &&
+                      event is PointerScrollEvent &&
+                      event.scrollDelta.dy != 0) {
+                    _setVolume(
+                      widget.player,
+                      widget.player.state.volume -
+                          event.scrollDelta.dy.sign * 5,
+                    );
+                  }
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTapUp: (tap) => _tap(tap, box.maxWidth, desktop),
+                  onTapCancel: _cancelTap,
                 ),
-            // Keep the hold outside the keyed media_kit controls. A resize
-            // may replace those controls before the user's finger lifts.
+              ),
+            // Limit drags and holds, never taps, to the inset area.
             if (!pip && !locked && !desktop)
               Positioned.fill(
                 left: safe.left + 16,
@@ -641,7 +806,6 @@ class _CinemaControlsState extends State<CinemaControls> {
                   size: Size(width, height),
                 ),
               ),
-            // Leave taps and the seek bar to media_kit.
             if (!pip && !locked && !desktop && device != null)
               Positioned.fill(
                 left: safe.left + 16,
@@ -663,6 +827,27 @@ class _CinemaControlsState extends State<CinemaControls> {
                   ),
                 ),
               ),
+            if (!pip && !locked) ...[
+              IgnorePointer(
+                child: ValueListenableBuilder(
+                  valueListenable: _feedback,
+                  builder: (_, icon, _) => Center(
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      child: icon == null
+                          ? null
+                          : CircleAvatar(
+                              key: ValueKey(icon),
+                              radius: 26,
+                              backgroundColor: Colors.black54,
+                              child: Icon(icon, size: 34, color: Colors.white),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              controls,
+            ],
             // While locked, absorb all stage gestures and toggle only the
             // right-edge unlock button on tap.
             if (locked)
@@ -731,7 +916,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                       final seeking = widget.swipeSeek?.visible.value == true;
                       final showRail = locked
                           ? _lockHintVisible
-                          : (!seeking && _visibleBars.value > 0);
+                          : (!seeking && _visibleBars.value);
                       return IgnorePointer(
                         ignoring: !showRail,
                         child: ExcludeSemantics(
@@ -743,8 +928,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Listener(
-                                onPointerDown: (_) =>
-                                    widget.swipeSeek?.buttonDown(),
+                                onPointerDown: (_) => _cancelTap(),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -853,13 +1037,33 @@ class _CinemaControlsState extends State<CinemaControls> {
               }
             },
             child: CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.keyL): _toggleLock,
-                if (widget.onToggleInfo != null)
-                  const SingleActivator(LogicalKeyboardKey.keyI):
-                      widget.onToggleInfo!,
-              },
-              child: stage,
+              bindings: _shortcuts(locked),
+              child: Focus(
+                focusNode: _playerFocus,
+                autofocus: true,
+                child: Listener(
+                  onPointerDown: (_) => _playerFocus.requestFocus(),
+                  child: !desktop || locked
+                      ? stage
+                      : ValueListenableBuilder(
+                          valueListenable: _visibleBars,
+                          child: stage,
+                          builder: (_, visible, child) => MouseRegion(
+                            cursor: visible
+                                ? MouseCursor.defer
+                                : SystemMouseCursors.none,
+                            onEnter: (e) {
+                              if (e.kind == PointerDeviceKind.mouse) {
+                                _showBars();
+                              }
+                            },
+                            onHover: (_) => _showBars(),
+                            onExit: (_) => _hide(),
+                            child: child,
+                          ),
+                        ),
+                ),
+              ),
             ),
           );
         }
@@ -925,8 +1129,22 @@ class _CinemaSideButton extends StatelessWidget {
   }
 }
 
-// media_kit removes the volume button when its bars fade. Keep the gain on
-// the player so unmuting after a fade, resize or fullscreen switch is safe.
+// The button and keyboard share the last audible gain across HUD rebuilds.
+final _beforeMute = Expando<double>();
+
+void _setVolume(Player player, double value) {
+  final level = value.clamp(0.0, 100.0);
+  if (level == 0 && player.state.volume > 0) {
+    _beforeMute[player] = player.state.volume;
+  }
+  unawaited(player.setVolume(level).catchError((_) {}));
+}
+
+void _toggleMute(Player player) => _setVolume(
+  player,
+  player.state.volume == 0 ? _beforeMute[player] ?? 100 : 0,
+);
+
 class _DesktopVolume extends StatefulWidget {
   const _DesktopVolume(this.player, {this.width = 52});
 
@@ -938,17 +1156,9 @@ class _DesktopVolume extends StatefulWidget {
 }
 
 class _DesktopVolumeState extends State<_DesktopVolume> {
-  static final _beforeMute = Expando<double>();
   bool _hover = false;
 
-  void _set(double value) {
-    final player = widget.player;
-    final level = value.clamp(0.0, 100.0);
-    if (level == 0 && player.state.volume > 0) {
-      _beforeMute[player] = player.state.volume;
-    }
-    unawaited(player.setVolume(level).catchError((_) {}));
-  }
+  void _set(double value) => _setVolume(widget.player, value);
 
   Widget _slider(double level) => SizedBox(
     width: widget.width + 18,
@@ -1012,8 +1222,7 @@ class _DesktopVolumeState extends State<_DesktopVolume> {
                     duration: duration,
                     child: Icon(icon, key: ValueKey(icon)),
                   ),
-                  onPressed: () =>
-                      _set(level == 0 ? _beforeMute[player] ?? 100 : 0),
+                  onPressed: () => _toggleMute(player),
                 ),
                 const SizedBox(width: 12),
                 AnimatedSize(
@@ -1220,41 +1429,4 @@ class CinemaTransport extends StatelessWidget {
       );
     },
   );
-}
-
-/// media_kit mounts the bars only while the overlay is showing. Track that
-/// lifetime rather than running a separate hide timer for the captions.
-class _HudLifetime extends StatefulWidget {
-  const _HudLifetime({required this.onChanged, required this.child});
-  final ValueChanged<bool> onChanged;
-  final Widget child;
-
-  @override
-  State<_HudLifetime> createState() => _HudLifetimeState();
-}
-
-class _HudLifetimeState extends State<_HudLifetime> {
-  bool _reported = false;
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _reported = true;
-        widget.onChanged(true);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    if (_reported) {
-      final notify = widget.onChanged;
-      WidgetsBinding.instance.addPostFrameCallback((_) => notify(false));
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

@@ -2571,6 +2571,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _stepPlaybackRate(int direction) {
+    final rate = switch (direction) {
+      < 0 => _speedSteps.lastWhere(
+        (r) => r < _playbackRate,
+        orElse: () => _speedSteps.first,
+      ),
+      > 0 => _speedSteps.firstWhere(
+        (r) => r > _playbackRate,
+        orElse: () => _speedSteps.last,
+      ),
+      _ => 1.0,
+    };
+    if (rate != _playbackRate) unawaited(_setPlaybackRate(rate));
+  }
+
   Future<void> _setPlaybackRate(double rate) async {
     final clamped = rate.clamp(
       LocalShelfStore.minPlaybackRate,
@@ -3726,6 +3741,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
           speed: _buildSpeedPopupButton(),
           subtitles: _buildSubtitlePopupButton(host),
           next: _buildNextEpisodeHudButton(),
+          onNext: () => _switchEpisode(_nextUrlNotifier.value),
+          onSpeedStep: _stepPlaybackRate,
           seek: _seekBy,
           capture: _capture,
           float: _enterSmallWindow,

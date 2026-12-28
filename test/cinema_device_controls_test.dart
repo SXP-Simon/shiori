@@ -19,6 +19,15 @@ class _Player extends PlatformPlayer {
     );
   }
 
+  int toggles = 0;
+
+  @override
+  Future<void> playOrPause() async {
+    toggles++;
+    state = state.copyWith(playing: !state.playing);
+    playingController.add(state.playing);
+  }
+
   final gains = <double>[];
   final seeks = <Duration>[];
   final rates = <double>[];
@@ -56,6 +65,8 @@ _mount(
   WidgetTester tester, {
   Future<dynamic> Function(MethodCall)? handler,
   TargetPlatform platform = TargetPlatform.android,
+  VoidCallback? onToggleInfo,
+  VoidCallback? onNext,
 }) async {
   final backend = _Player();
   final controller = _Video(Player(platformPlayer: backend));
@@ -92,6 +103,8 @@ _mount(
           child: Video(
             controller: controller,
             wakelock: false,
+            onEnterFullscreen: () async {},
+            onExitFullscreen: () async {},
             controls: (state) => CinemaControls(
               video: state,
               player: controller.player,
@@ -100,6 +113,8 @@ _mount(
               title: title,
               deviceControls: controls,
               swipeSeek: swipe,
+              onToggleInfo: onToggleInfo,
+              onNext: onNext,
               speed: const SizedBox.shrink(),
               subtitles: const SizedBox.shrink(),
               next: const SizedBox.shrink(),
@@ -280,7 +295,7 @@ void main() {
   );
 
   testWidgets(
-    'repeated side taps advance in tens while a central tap stays put',
+    'repeated side taps advance in tens then center double tap only plays',
     (tester) async {
       final rig = await _mount(tester);
       for (final x in [540.0, 540.0, 540.0, 320.0, 320.0]) {
@@ -288,10 +303,177 @@ void main() {
         await tester.pump(const Duration(milliseconds: 90));
       }
       await tester.pump(const Duration(seconds: 1));
+      expect(rig.backend.toggles, 1);
       expect(rig.backend.seeks, const [
         Duration(minutes: 4, seconds: 10),
         Duration(minutes: 4, seconds: 20),
       ]);
+      await _settle(tester);
+    },
+  );
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    testWidgets(
+      '$platform double taps pause and resume without flashing the bars',
+      (tester) async {
+        final rig = await _mount(tester, platform: platform);
+        rig.backend.state = rig.backend.state.copyWith(playing: true);
+        for (final expected in [false, true]) {
+          await tester.tapAt(const Offset(320, 154));
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(find.byType(CinemaTransport), findsNothing);
+          await tester.tapAt(const Offset(324, 156));
+          await tester.pump();
+          expect(
+            find.byIcon(
+              expected ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            ),
+            findsOneWidget,
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(rig.backend.state.playing, expected);
+          expect(find.byType(CinemaTransport), findsNothing);
+        }
+        expect(rig.backend.toggles, 2);
+        expect(rig.backend.seeks, isEmpty);
+        await _settle(tester);
+      },
+    );
+  }
+
+  testWidgets('a source change and a cancelled pointer break a tap pair', (
+    tester,
+  ) async {
+    final rig = await _mount(tester);
+    final controls = tester.widget<CinemaControls>(find.byType(CinemaControls));
+    const point = Offset(315, 170);
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 80));
+    controls.swipeSeek!.cancel();
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 80));
+    final finger = await tester.startGesture(point);
+    await finger.cancel();
+    await tester.tapAt(point);
+    await tester.pump(kDoubleTapTimeout);
+    expect(rig.backend.toggles, 0);
+    expect(find.byType(CinemaTransport), findsOneWidget);
+    await _settle(tester);
+  });
+
+  testWidgets('edge taps toggle the HUD, controls and drags do not leak taps', (
+    tester,
+  ) async {
+    final rig = await _mount(tester);
+    for (final point in [
+      const Offset(310, 1),
+      const Offset(300, 359),
+      const Offset(2, 150),
+    ]) {
+      await tester.tapAt(point);
+      await tester.pump(kDoubleTapTimeout);
+      await tester.pumpAndSettle();
+      expect(find.byType(CinemaTransport), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.forward_10_rounded));
+      await tester.pump(kDoubleTapTimeout);
+      expect(find.byType(CinemaTransport), findsOneWidget);
+      await tester.tapAt(const Offset(295, 220));
+      await tester.pump(kDoubleTapTimeout);
+      await tester.pumpAndSettle();
+      expect(find.byType(CinemaTransport), findsNothing);
+    }
+    await tester.dragFrom(const Offset(310, 2), const Offset(0, 100));
+    await tester.pump(kDoubleTapTimeout);
+    expect(find.byType(CinemaTransport), findsNothing);
+    expect(rig.backend.seeks, List.filled(3, const Duration(seconds: 10)));
+    expect(rig.backend.toggles, 0);
+    await _settle(tester);
+  });
+
+  testWidgets(
+    'shortcuts work with hidden bars, ignore modifiers, repeats and lock',
+    (tester) async {
+      var info = 0;
+      var next = 0;
+      final rig = await _mount(
+        tester,
+        platform: TargetPlatform.linux,
+        onToggleInfo: () => info++,
+        onNext: () => next++,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      expect(rig.backend.toggles, 1);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(rig.backend.toggles, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+      expect(info, 1);
+      expect(rig.backend.seeks, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      expect(rig.backend.gains, [95, 0, 95]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+      for (final key in [
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.keyI,
+        LogicalKeyboardKey.keyN,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
+      expect(rig.backend.toggles, 1);
+      expect(rig.backend.seeks, const [
+        Duration(seconds: -10),
+        Duration(seconds: 10),
+      ]);
+      expect((info, next), (1, 0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaTrackNext);
+      expect(rig.backend.toggles, 2);
+      expect(next, 1);
+      await _settle(tester);
+    },
+  );
+
+  testWidgets(
+    'mouse double click and Escape change fullscreen without toggling playback',
+    (tester) async {
+      final rig = await _mount(tester, platform: TargetPlatform.linux);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      const point = Offset(300, 190);
+      await mouse.addPointer(location: point);
+      addTearDown(mouse.removePointer);
+      for (var i = 0; i < 2; i++) {
+        await mouse.down(point);
+        await mouse.up();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+      expect(
+        isFullscreen(tester.element(find.byType(CinemaControls).last)),
+        isTrue,
+      );
+      expect(rig.backend.toggles, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        isFullscreen(tester.element(find.byType(CinemaControls).last)),
+        isFalse,
+      );
+      await mouse.down(point);
+      await mouse.up();
+      await tester.pump(kDoubleTapTimeout);
+      expect(rig.backend.toggles, 1);
       await _settle(tester);
     },
   );
@@ -422,6 +604,7 @@ void main() {
     expect(rig.backend.seeks.first, greaterThan(rig.backend.state.position));
     if (find.byIcon(Icons.forward_10_rounded).evaluate().isEmpty) {
       await tester.tapAt(const Offset(323, 111));
+      await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
     }
     await tester.tap(find.byIcon(Icons.forward_10_rounded));

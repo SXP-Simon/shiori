@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide AudioTrack;
 import 'package:media_kit/media_kit.dart' as native show AudioTrack;
@@ -108,6 +109,10 @@ class _Backend extends Fake implements NativePlayer {
     state = state.copyWith(playing: false);
     _events.playing(false);
   }
+
+  @override
+  Future<void> playOrPause({bool notify = true, bool synchronized = true}) =>
+      state.playing ? pause() : play();
 
   @override
   Future<void> play({bool synchronized = true}) async {
@@ -590,7 +595,7 @@ class _Theater {
   Future<void> releaseSwipe(TestGesture finger) async {
     await finger.up();
     await tester.pump();
-    // media_kit starts a three-second controls timer on pointer down.
+    // Let any seek feedback and control bars time out.
     await tester.pump(const Duration(seconds: 3));
   }
 
@@ -1356,6 +1361,44 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     return app;
   }
+
+  testWidgets(
+    'theater double tap pauses and resumes, speed keys follow the menu',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final video = find.byType(CinemaControls).first;
+      expect(app.backend.state.playing, isTrue);
+      for (final playing in [false, true]) {
+        await tester.tap(video);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(video);
+        await app.drain();
+        expect(app.backend.state.playing, playing);
+      }
+      expect(app.backend.seeks, isEmpty);
+      for (final (key, rate) in [
+        (LogicalKeyboardKey.keyD, 1.25),
+        (LogicalKeyboardKey.keyA, 1.0),
+        (LogicalKeyboardKey.keyA, .75),
+        (LogicalKeyboardKey.keyS, 1.0),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(app.backend.state.rate, rate);
+        expect(
+          tester
+              .widget<NouveauCinemaSpeedPopupButton>(
+                find.byType(NouveauCinemaSpeedPopupButton).first,
+              )
+              .currentRate,
+          rate,
+        );
+      }
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
 
   testWidgets('a right double tap still seeks forward once', (tester) async {
     final app = await doubleTapForward(tester);

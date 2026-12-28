@@ -184,8 +184,7 @@ void main() {
         }
         mode.value = CinemaMode.floating;
         await tester.pumpWidget(page(220));
-        // media_kit retains the one-shot auto-hide timer for three seconds.
-        // It must not remount controls or update the disposed overlay.
+        // A pending auto-hide timer must not remount controls in PiP.
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(captions, findsOneWidget);
