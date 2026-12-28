@@ -620,13 +620,19 @@ class WatchProgress {
   DateTime? get watchedAt =>
       updatedAtMs > 0 ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs) : null;
 
+  // Compare local calendar dates on a fixed timeline. Local midnights can
+  // be only 23 hours apart when daylight saving starts.
+  static int _calendarDays(DateTime now, DateTime watched) {
+    DateTime date(DateTime local) =>
+        DateTime.utc(local.year, local.month, local.day);
+    return date(now).difference(date(watched)).inDays;
+  }
+
   WatchHistoryBucket historyBucket({DateTime? now}) {
     final stamp = watchedAt;
     if (stamp == null) return WatchHistoryBucket.earlier;
-    final ref = now ?? DateTime.now();
-    final todayStart = DateTime(ref.year, ref.month, ref.day);
-    final stampDay = DateTime(stamp.year, stamp.month, stamp.day);
-    final dayDiff = todayStart.difference(stampDay).inDays;
+    final ref = now?.toLocal() ?? DateTime.now();
+    final dayDiff = _calendarDays(ref, stamp);
     if (dayDiff <= 0) return WatchHistoryBucket.today;
     if (dayDiff == 1) return WatchHistoryBucket.yesterday;
     if (dayDiff < 7) return WatchHistoryBucket.thisWeek;
@@ -637,7 +643,7 @@ class WatchProgress {
   String formatWatchedAt({required bool chinese, DateTime? now}) {
     final stamp = watchedAt;
     if (stamp == null) return '';
-    final ref = now ?? DateTime.now();
+    final ref = now?.toLocal() ?? DateTime.now();
     final diff = ref.difference(stamp);
     final hh = stamp.hour.toString().padLeft(2, '0');
     final mm = stamp.minute.toString().padLeft(2, '0');
@@ -652,9 +658,7 @@ class WatchProgress {
       }
     }
 
-    final todayStart = DateTime(ref.year, ref.month, ref.day);
-    final stampDay = DateTime(stamp.year, stamp.month, stamp.day);
-    final dayDiff = todayStart.difference(stampDay).inDays;
+    final dayDiff = _calendarDays(ref, stamp);
     if (dayDiff == 0) {
       return chinese ? '今天 $hm' : 'Today $hm';
     }
