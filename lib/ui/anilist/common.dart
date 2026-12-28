@@ -290,12 +290,13 @@ class AniListFavouriteButton extends StatelessWidget {
                 color: color,
               );
         Future<void> toggle() async {
+          final epoch = session.epoch;
           if (!await requireAniListAccount(context, controller) ||
-              !context.mounted) {
+              !context.mounted ||
+              epoch != session.epoch) {
             return;
           }
           try {
-            final epoch = session.epoch;
             await session.toggleFavourite(controller.anilistToken, ref);
             if (!context.mounted || epoch != session.epoch) return;
             final saved = session.favourite(ref).selected;
@@ -309,9 +310,16 @@ class AniListFavouriteButton extends StatelessWidget {
                   : Icons.favorite_border_rounded,
             );
           } catch (e) {
-            if (context.mounted) {
-              showErrorToast(context, aniListError(context, e));
-            }
+            if (!context.mounted || epoch != session.epoch) return;
+            showErrorToast(
+              context,
+              session.needsFavouriteCheck(ref.key)
+                  ? context.tr(
+                      '喜欢状态未确认，再点一次会先核对。',
+                      'Favorite not confirmed. Tap again to check first.',
+                    )
+                  : aniListError(context, e),
+            );
           }
         }
 
