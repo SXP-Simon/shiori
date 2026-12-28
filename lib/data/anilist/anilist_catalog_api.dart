@@ -310,24 +310,33 @@ mixin _CatalogQueries on _AniListTransport {
   Future<AniListPage<AniListCredit>> fetchCredits({
     required AniListRef person,
     required AniListCreditType type,
+    AniListKind? mediaType,
     String sort = 'START_DATE_DESC',
     String? language = 'JAPANESE',
     int page = 1,
     String? token,
   }) async {
-    final appearances = type == AniListCreditType.appearances;
+    if (mediaType != null && (!type.supportsMediaType || !mediaType.isMedia)) {
+      throw LocalizedArgumentError('不支持此作品类型', 'Unsupported media filter');
+    }
+    final voices =
+        type == AniListCreditType.appearances && mediaType != AniListKind.manga;
     final fields = switch (type) {
+      AniListCreditType.appearances when !voices => 'characterRole',
       AniListCreditType.appearances =>
         'characterRole voiceActors(language:\$language,sort:RELEVANCE) { $_personFields languageV2 }',
       AniListCreditType.voice => 'characterRole characters { $_personFields }',
       AniListCreditType.production => 'staffRole',
       AniListCreditType.studio => '',
     };
+    final languageVariable = voices ? r',$language:StaffLanguage' : '';
+    final typeVariable = mediaType == null ? '' : r',$type:MediaType!';
+    final typeArgument = mediaType == null ? '' : r',type:$type';
     final query =
         '''
-      query (\$id:Int!,\$page:Int!,\$sort:[MediaSort] ${appearances ? r',$language:StaffLanguage' : ''}) {
+      query (\$id:Int!,\$page:Int!,\$sort:[MediaSort]$languageVariable$typeVariable) {
         profile: ${_entityName(person.kind)}(id:\$id) {
-          credits: ${type.field}(sort:\$sort,page:\$page,perPage:24) {
+          credits: ${type.field}(sort:\$sort,page:\$page,perPage:24$typeArgument) {
             pageInfo { hasNextPage } edges { $fields node { $_cardFields } }
           }
         }
@@ -340,14 +349,20 @@ mixin _CatalogQueries on _AniListTransport {
         'id': person.id,
         'page': page,
         'sort': [sort],
-        if (appearances && language != null) 'language': language,
+        if (voices && language != null) 'language': language,
+        if (mediaType != null) 'type': mediaType.type,
       },
     );
     return AniListPage.parse(
       _node(data['profile'])['credits'],
       'edges',
       AniListCredit.fromEdge,
-      where: (edge) => edge['node'] is Map && _publicMedia(_node(edge['node'])),
+      where: (edge) {
+        final node = edge['node'];
+        return node is Map &&
+            _publicMedia(_node(node)) &&
+            (mediaType == null || node['type'] == mediaType.type);
+      },
     );
   }
 

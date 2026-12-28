@@ -295,6 +295,10 @@ enum AniListCreditType {
   studio('制作作品', 'media');
 
   const AniListCreditType(this.label, this.field);
+
+  // Character.media and Staff.staffMedia accept a MediaType argument.
+  bool get supportsMediaType => this == appearances || this == production;
+
   final String label;
   final String field;
   String nameFor({required bool chinese}) => chinese
