@@ -107,6 +107,7 @@ class ShioriApp extends StatefulWidget {
     this.initialLink,
     this.initialize = false,
     this.promptModeOnFirstLaunch = true,
+    this.clipboardProbe,
     this.clipboardHasStrings,
     this.clipboardReadText,
     this.clipboardCheckDelay = const Duration(milliseconds: 200),
@@ -117,6 +118,7 @@ class ShioriApp extends StatefulWidget {
   final bool promptModeOnFirstLaunch;
   final String? initialLink;
   final AppController controller;
+  final Future<String?> Function(String? lastToken)? clipboardProbe;
   final Future<bool> Function()? clipboardHasStrings;
   final Future<String?> Function()? clipboardReadText;
   final Duration clipboardCheckDelay;
@@ -148,8 +150,26 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _clipboardDetector = ClipboardLinkDetector(
+      probeClip: widget.clipboardProbe,
       hasStrings: widget.clipboardHasStrings,
       readText: widget.clipboardReadText,
+      loadPersistedDigest: () =>
+          widget.controller.store.loadLastClipboardDigest(),
+      loadPersistedToken: () =>
+          widget.controller.store.loadLastClipboardToken(),
+      savePersistedFingerprint: (digest, token) => unawaited(
+        widget.controller.store.saveLastClipboardFingerprint(
+          digest: digest,
+          token: token,
+        ),
+      ),
+    );
+    _clipboardDetector.restorePersistedFingerprint();
+    ClipboardLinkDetector.setWindowFocusListener(_onNativeWindowFocused);
+    ClipboardLinkDetector.setSelfCopyDigestHook(
+      (digest) => unawaited(
+        widget.controller.store.saveLastClipboardFingerprint(digest: digest),
+      ),
     );
     if (widget.initialLink != null) {
       _clipboardDetector.markHandled(widget.initialLink!);
@@ -241,6 +261,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     if (!mounted) return;
     // Set homeLoading before revealing Home so a fresh install goes straight
     // to its skeleton. Neither network request gates a restored page.
+    _clipboardDetector.restorePersistedFingerprint();
     unawaited(controller.refreshHome());
     _phase.value = _StartupPhase.ready;
     unawaited(controller.updates.initialize());
@@ -275,9 +296,17 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
       (!widget.initialize || _phase.value == _StartupPhase.ready) &&
       !_clipboardSheetOpen;
 
-  void _scheduleClipboardCheck() {
+  void _onNativeWindowFocused() {
+    _scheduleClipboardCheck(immediate: true);
+  }
+
+  void _scheduleClipboardCheck({bool immediate = false}) {
     if (!_readyForClipboard) return;
     _clipboardTimer?.cancel();
+    if (immediate) {
+      unawaited(_runClipboardCheck(force: true));
+      return;
+    }
     final delay = widget.clipboardCheckDelay;
     if (delay <= Duration.zero) {
       unawaited(_runClipboardCheck());
@@ -288,9 +317,9 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _runClipboardCheck() async {
+  Future<void> _runClipboardCheck({bool force = false}) async {
     if (!_readyForClipboard || _routeTracker.hasPopupOnTop) return;
-    final detection = await _clipboardDetector.inspectClipboard();
+    final detection = await _clipboardDetector.inspectClipboard(force: force);
     if (detection == null ||
         !_readyForClipboard ||
         _routeTracker.hasPopupOnTop) {
@@ -417,6 +446,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _clipboardTimer?.cancel();
+    ClipboardLinkDetector.setWindowFocusListener(null);
+    ClipboardLinkDetector.setSelfCopyDigestHook(null);
     widget.controller.removeListener(_onControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _phase.dispose();

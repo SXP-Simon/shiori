@@ -41,6 +41,8 @@ class LocalShelfStore {
   static const String _kAniListPublicUpdates =
       'shiori_anilist_public_updates_v1';
   static const String _kClipboardLinkDetect = 'shiori_clipboard_link_detect_v1';
+  static const String _kLastClipboardDigest = 'shiori_clipboard_last_digest_v1';
+  static const String _kLastClipboardToken = 'shiori_clipboard_last_token_v1';
 
   SharedPreferences? _prefs;
 
@@ -491,5 +493,37 @@ class LocalShelfStore {
 
   Future<void> saveClipboardLinkDetect(bool value) async {
     await _store.setBool(_kClipboardLinkDetect, value);
+  }
+
+  /// Persisted SHA-256 digest of the last processed clipboard payload so the
+  /// same link never re-triggers auto-jump on subsequent cold launches.
+  String? loadLastClipboardDigest() {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    final value = prefs.get(_kLastClipboardDigest);
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  /// Persisted OS clipboard version token (Android timestamp / iOS changeCount)
+  /// to skip reading unchanged clips on cold start as well.
+  String? loadLastClipboardToken() {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    final value = prefs.get(_kLastClipboardToken);
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  Future<void> saveLastClipboardFingerprint({
+    String? digest,
+    String? token,
+  }) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    if (digest != null && digest.isNotEmpty) {
+      await prefs.setString(_kLastClipboardDigest, digest);
+    }
+    if (token != null && token.isNotEmpty) {
+      await prefs.setString(_kLastClipboardToken, token);
+    }
   }
 }

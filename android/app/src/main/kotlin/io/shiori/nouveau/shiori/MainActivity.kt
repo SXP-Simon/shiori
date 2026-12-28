@@ -223,6 +223,11 @@ class MainActivity : FlutterActivity() {
         result?.error("install_unavailable", error.message, null)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        clipboardProbe?.onWindowFocusChanged(hasFocus)
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration,

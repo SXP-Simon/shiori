@@ -832,5 +832,172 @@ https://bgm.tv/group/topic/9988
         expect(await detector.checkClipboard(), isEmpty);
       },
     );
+
+    test('extracts URLs glued directly to CJK text and mobile mirror hosts', () {
+      final glued = ClipboardLinkDetector.extractLinks(
+        '快看https://bgm.tv/subject/458742这部番超好看，还有https://anilist.co/anime/154587强烈推荐',
+      );
+      expect(glued, hasLength(2));
+      expect(glued[0].canonicalRoute, 'https://bgm.tv/subject/458742');
+      expect(glued[1].canonicalRoute, 'https://anilist.co/anime/154587');
+
+      final mirrors = ClipboardLinkDetector.extractLinks(
+        'https://m.bangumi.tv/subject/425998 https://next.chii.in/subject/395378',
+      );
+      expect(mirrors, hasLength(2));
+      expect(mirrors[0].canonicalRoute, 'https://bgm.tv/subject/425998');
+      expect(mirrors[1].canonicalRoute, 'https://bgm.tv/subject/395378');
+    });
+
+    test(
+      'pending_focus does not burn cooldown and persisted fingerprint prevents re-trigger across restarts',
+      () async {
+        var now = DateTime(2026, 12, 28, 15, 0, 0);
+        String? storedDigest;
+        String? storedToken;
+        var probeToken = ClipboardLinkDetector.pendingFocusToken;
+        var clip = 'https://bgm.tv/subject/458742';
+        var readCount = 0;
+
+        ClipboardLinkDetector makeDetector() => ClipboardLinkDetector(
+          probeClip: (_) async => probeToken,
+          readText: () async {
+            readCount++;
+            return clip;
+          },
+          loadPersistedDigest: () => storedDigest,
+          loadPersistedToken: () => storedToken,
+          savePersistedFingerprint: (digest, token) {
+            if (digest != null) storedDigest = digest;
+            if (token != null) storedToken = token;
+          },
+          now: () => now,
+        );
+
+        final firstSession = makeDetector();
+        // During Recents animation, Activity lacks window focus -> skipped without burning cooldown.
+        expect(await firstSession.checkClipboard(), isEmpty);
+        expect(readCount, 0);
+
+        // 150ms later (still within 800ms cooldown), focus settles -> succeeds immediately!
+        now = now.add(const Duration(milliseconds: 150));
+        probeToken = 'a:9001';
+        final jumped = await firstSession.checkClipboard();
+        expect(jumped, hasLength(1));
+        expect(jumped.single.bangumi!.id, 458742);
+        expect(readCount, 1);
+        expect(storedDigest, isNotNull);
+        expect(storedToken, 'a:9001');
+
+        // Simulated cold restart (brand-new detector instance) with same link still in clipboard:
+        // 1) Matching persisted token -> skips readText completely.
+        final restartedSameToken = makeDetector();
+        now = now.add(const Duration(hours: 2));
+        expect(await restartedSameToken.checkClipboard(), isEmpty);
+        expect(readCount, 1);
+
+        // 2) Even after reboot where OS timestamp resets, persisted SHA-256 digest blocks repeat jump!
+        probeToken = 'a:100';
+        final restartedAfterReboot = makeDetector();
+        now = now.add(const Duration(hours: 1));
+        expect(await restartedAfterReboot.checkClipboard(), isEmpty);
+        expect(readCount, 2);
+
+        // 3) User copies unrelated text, then intentionally copies the link again later -> jumps once!
+        probeToken = 'a:200';
+        clip = '明天一起看动画';
+        now = now.add(const Duration(seconds: 5));
+        expect(await restartedAfterReboot.checkClipboard(), isEmpty);
+
+        probeToken = 'a:300';
+        clip = 'https://bgm.tv/subject/458742';
+        now = now.add(const Duration(seconds: 5));
+        final reCopied = await restartedAfterReboot.checkClipboard();
+        expect(reCopied, hasLength(1));
+        expect(reCopied.single.bangumi!.id, 458742);
+      },
+    );
+
+    testWidgets(
+      'Android Recents switch triggers jump once native windowFocused arrives and never repeats after restart',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'shiori_viewing_mode_v1': ['mainland', 'bangumi'],
+        });
+        var hasFocus = false;
+        const clip = 'https://bgm.tv/user/sai/timeline';
+        var readCount = 0;
+
+        final controller1 = AppController(
+          bangumi: BangumiSession(client: _OfflineBangumiClient()),
+        );
+        await tester.runAsync(() => controller1.bootstrap(fetchRemote: false));
+        addTearDown(controller1.dispose);
+
+        await tester.pumpWidget(
+          ShioriApp(
+            key: const ValueKey('session-1'),
+            controller: controller1,
+            initialize: false,
+            promptModeOnFirstLaunch: false,
+            clipboardCheckDelay: Duration.zero,
+            clipboardProbe: (_) async =>
+                hasFocus ? 'a:7777' : ClipboardLinkDetector.pendingFocusToken,
+            clipboardReadText: () async {
+              readCount++;
+              return clip;
+            },
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        // Before window focus settles, nothing jumped and readText wasn't touched.
+        expect(find.byType(BgmUserPage), findsNothing);
+        expect(readCount, 0);
+
+        // Native Activity.onWindowFocusChanged(true) invokes windowFocused on the channel!
+        hasFocus = true;
+        final codec = const StandardMethodCodec();
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'io.shiori.nouveau.shiori/clipboard',
+          codec.encodeMethodCall(const MethodCall('windowFocused')),
+          (_) {},
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(find.byType(BgmUserPage), findsOneWidget);
+        expect(readCount, 1);
+        await tester.pump(const Duration(seconds: 3));
+
+        // Simulate killing and reopening Shiori with the same link still in clipboard -> no repeat jump!
+        final controller2 = AppController(
+          bangumi: BangumiSession(client: _OfflineBangumiClient()),
+        );
+        await tester.runAsync(() => controller2.bootstrap(fetchRemote: false));
+        addTearDown(controller2.dispose);
+
+        await tester.pumpWidget(
+          ShioriApp(
+            key: const ValueKey('session-2'),
+            controller: controller2,
+            initialize: false,
+            promptModeOnFirstLaunch: false,
+            clipboardCheckDelay: Duration.zero,
+            clipboardProbe: (_) async => 'a:7777',
+            clipboardReadText: () async {
+              readCount++;
+              return clip;
+            },
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+
+        expect(find.byType(BgmUserPage), findsNothing);
+        expect(readCount, 1);
+      },
+    );
   });
 }

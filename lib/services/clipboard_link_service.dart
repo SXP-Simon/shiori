@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -293,6 +296,7 @@ class ResolvedClipboardLink {
 /// can verify navigation readiness before committing the clip as consumed.
 typedef ClipboardDetection = ({
   String raw,
+  String digest,
   String? token,
   List<ResolvedClipboardLink> links,
 });
@@ -301,16 +305,20 @@ typedef ClipboardDetection = ({
 ///
 /// Designed for minimal overhead and OS privacy hygiene:
 /// - Never polls or runs background timers.
-/// - On Android & iOS, probes native clipboard metadata first (timestamp /
-///   `EXTRA_IS_SENSITIVE` / `changeCount` / `detectPatterns(.probableWebURL)`)
+/// - On Android & iOS, probes native clipboard metadata first (window focus /
+///   timestamp / `EXTRA_IS_SENSITIVE` / `changeCount` / `detectPatterns`)
 ///   so unchanged or non-URL clips never trigger system paste prompts/toasts.
+/// - Persists only a SHA-256 digest + opaque OS clip token so the same link
+///   triggers auto-jump at most once even across app restarts.
 /// - Applies O(1) length caps and lowercase host pre-filters before regex.
-/// - Deduplicates repeated clipboard reads and suppresses self-copied links.
 class ClipboardLinkDetector {
   ClipboardLinkDetector({
     Future<String?> Function(String? lastToken)? probeClip,
     Future<bool> Function()? hasStrings,
     Future<String?> Function()? readText,
+    String? Function()? loadPersistedDigest,
+    String? Function()? loadPersistedToken,
+    void Function(String? digest, String? token)? savePersistedFingerprint,
     DateTime Function()? now,
     this.cooldown = const Duration(milliseconds: 800),
   }) : _probeClip =
@@ -319,6 +327,9 @@ class ClipboardLinkDetector {
                ? (_) async => (await hasStrings()) ? '' : null
                : _defaultProbeClip),
        _readText = readText ?? _defaultReadText,
+       _loadPersistedDigest = loadPersistedDigest,
+       _loadPersistedToken = loadPersistedToken,
+       _savePersistedFingerprint = savePersistedFingerprint,
        _now = now ?? DateTime.now;
 
   static const int maxClipboardLength = 4096;
@@ -327,6 +338,31 @@ class ClipboardLinkDetector {
     'io.shiori.nouveau.shiori/clipboard',
   );
   static const _unknownToken = 'a:unknown';
+  static const pendingFocusToken = 'pending_focus';
+
+  static VoidCallback? _windowFocusListener;
+  static void Function(String digest)? _selfCopyDigestHook;
+
+  /// Registers a callback invoked when Android's `Activity.onWindowFocusChanged(true)`
+  /// fires (e.g. after Recents zoom-in, gesture bar, or floating window return).
+  static void setWindowFocusListener(VoidCallback? onFocused) {
+    _windowFocusListener = onFocused;
+    if (onFocused == null) {
+      _probeChannel.setMethodCallHandler(null);
+      return;
+    }
+    _probeChannel.setMethodCallHandler((call) async {
+      if (call.method == 'windowFocused') {
+        _windowFocusListener?.call();
+      }
+    });
+  }
+
+  /// Registers an optional persistence hook invoked whenever Shiori itself
+  /// copies text via [ignoreText], preventing self-bounce even after restart.
+  static void setSelfCopyDigestHook(void Function(String digest)? hook) {
+    _selfCopyDigestHook = hook;
+  }
 
   // Bounded ring of self-copied strings (e.g. from ShioriShare) so copying a
   // link inside Shiori never prompts the user to jump back to it on resume.
@@ -336,6 +372,10 @@ class ClipboardLinkDetector {
   static String _normalizeRaw(String raw) =>
       raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
 
+  /// Returns a privacy-safe SHA-256 hex digest of normalized clipboard text.
+  static String fingerprint(String raw) =>
+      sha256.convert(utf8.encode(_normalizeRaw(raw))).toString();
+
   static void ignoreText(String text) {
     final normalized = _normalizeRaw(text);
     if (normalized.isEmpty) return;
@@ -344,6 +384,7 @@ class ClipboardLinkDetector {
     if (_ignoredSelfCopies.length > _maxIgnoredCopies) {
       _ignoredSelfCopies.removeAt(0);
     }
+    _selfCopyDigestHook?.call(fingerprint(normalized));
   }
 
   @visibleForTesting
@@ -354,6 +395,7 @@ class ClipboardLinkDetector {
     caseSensitive: false,
   );
   static final _trailingPunct = RegExp(r'[\])},.;；!?！？、：]+$');
+  static final _nonAscii = RegExp(r'[^\x21-\x7E]');
 
   static bool _mightContainSupportedHost(String raw) {
     final lower = raw.toLowerCase();
@@ -362,6 +404,16 @@ class ClipboardLinkDetector {
         lower.contains('chii.in') ||
         lower.contains('anilist.co') ||
         lower.contains('shiori://');
+  }
+
+  static ResolvedClipboardLink? _tryResolveCandidate(String candidate) {
+    if (candidate.isEmpty) return null;
+    if (candidate.indexOf('://') != candidate.lastIndexOf('://')) return null;
+    final bgm = BangumiLink.parse(candidate);
+    if (bgm != null) return ResolvedClipboardLink.bangumi(bgm);
+    final al = AniListLink.parse(candidate);
+    if (al != null) return ResolvedClipboardLink.anilist(al, rawUrl: candidate);
+    return null;
   }
 
   /// Extracts up to [maxLinks] distinct, validated Bangumi/AniList links from
@@ -382,27 +434,20 @@ class ClipboardLinkDetector {
     final seen = <String>{};
     final out = <ResolvedClipboardLink>[];
     for (final match in _candidateUrl.allMatches(trimmed)) {
-      var candidate = match[0]!.replaceFirst(_trailingPunct, '');
-      if (candidate.isEmpty) continue;
-      if (candidate.indexOf('://') != candidate.lastIndexOf('://')) continue;
-
-      final bgm = BangumiLink.parse(candidate);
-      if (bgm != null) {
-        final resolved = ResolvedClipboardLink.bangumi(bgm);
-        if (seen.add(resolved.canonicalRoute)) {
-          out.add(resolved);
-          if (out.length >= maxLinks) break;
-        }
-        continue;
+      final candidate = match[0]!.replaceFirst(_trailingPunct, '');
+      var resolved = _tryResolveCandidate(candidate);
+      // Handle CJK text glued directly after a URL without a space or
+      // punctuation (e.g. "https://bgm.tv/subject/458742这部番超好看").
+      if (resolved == null && _nonAscii.hasMatch(candidate)) {
+        final asciiPrefix = candidate
+            .split(_nonAscii)
+            .first
+            .replaceFirst(_trailingPunct, '');
+        resolved = _tryResolveCandidate(asciiPrefix);
       }
-
-      final al = AniListLink.parse(candidate);
-      if (al != null) {
-        final resolved = ResolvedClipboardLink.anilist(al, rawUrl: candidate);
-        if (seen.add(resolved.canonicalRoute)) {
-          out.add(resolved);
-          if (out.length >= maxLinks) break;
-        }
+      if (resolved != null && seen.add(resolved.canonicalRoute)) {
+        out.add(resolved);
+        if (out.length >= maxLinks) break;
       }
     }
     return out;
@@ -410,13 +455,17 @@ class ClipboardLinkDetector {
 
   final Future<String?> Function(String? lastToken) _probeClip;
   final Future<String?> Function() _readText;
+  final String? Function()? _loadPersistedDigest;
+  final String? Function()? _loadPersistedToken;
+  final void Function(String? digest, String? token)? _savePersistedFingerprint;
   final DateTime Function() _now;
   final Duration cooldown;
 
   bool _checking = false;
+  bool _hydratedPersisted = false;
   DateTime? _lastCheckedAt;
   String? _lastProbeToken;
-  String? _lastProcessedRaw;
+  String? _lastProcessedDigest;
   String? _lastHandledCanonical;
 
   static Future<String?> _defaultProbeClip(String? lastToken) async {
@@ -452,9 +501,43 @@ class ClipboardLinkDetector {
     }
   }
 
+  String? _cacheableToken(String? token) {
+    if (token == null ||
+        token.isEmpty ||
+        token == _unknownToken ||
+        token == pendingFocusToken) {
+      return null;
+    }
+    return token;
+  }
+
   void _recordToken(String? token) {
-    if (token != null && token.isNotEmpty && token != _unknownToken) {
-      _lastProbeToken = token;
+    final valid = _cacheableToken(token);
+    if (valid != null) _lastProbeToken = valid;
+  }
+
+  void _persist({String? digest, String? token}) {
+    final validToken = _cacheableToken(token);
+    if ((digest == null || digest.isEmpty) && validToken == null) return;
+    _savePersistedFingerprint?.call(digest, validToken);
+  }
+
+  /// Hydrates the last consumed clipboard digest & native token from storage
+  /// once the app store finishes initializing.
+  void restorePersistedFingerprint() {
+    final persistedDigest = _loadPersistedDigest?.call();
+    final persistedToken = _loadPersistedToken?.call();
+    if (_lastProcessedDigest == null &&
+        persistedDigest != null &&
+        persistedDigest.isNotEmpty) {
+      _lastProcessedDigest = persistedDigest;
+      _hydratedPersisted = true;
+    }
+    if (_lastProbeToken == null &&
+        persistedToken != null &&
+        persistedToken.isNotEmpty) {
+      _lastProbeToken = persistedToken;
+      _hydratedPersisted = true;
     }
   }
 
@@ -464,6 +547,7 @@ class ClipboardLinkDetector {
   /// or player route opens concurrently.
   Future<ClipboardDetection?> inspectClipboard({bool force = false}) async {
     if (_checking) return null;
+    if (!_hydratedPersisted) restorePersistedFingerprint();
     final now = _now();
     if (!force &&
         _lastCheckedAt != null &&
@@ -475,9 +559,14 @@ class ClipboardLinkDetector {
     try {
       final token = await _probeClip(_lastProbeToken);
       if (token == null) return null;
-      if (token.isNotEmpty &&
-          token != _unknownToken &&
-          token == _lastProbeToken) {
+      if (token == pendingFocusToken) {
+        // Window focus hasn't settled yet (e.g. Android Recents animation).
+        // Do not burn cooldown so the subsequent windowFocused callback runs immediately.
+        _lastCheckedAt = null;
+        return null;
+      }
+      final cacheableToken = _cacheableToken(token);
+      if (cacheableToken != null && cacheableToken == _lastProbeToken) {
         return null;
       }
       final text = await _readText();
@@ -485,42 +574,53 @@ class ClipboardLinkDetector {
       final normalized = _normalizeRaw(text);
       if (normalized.isEmpty) {
         _recordToken(token);
+        _persist(token: token);
         return null;
       }
-      if (normalized == _lastProcessedRaw) {
+      final digest = fingerprint(normalized);
+      if (digest == _lastProcessedDigest) {
         _recordToken(token);
+        _persist(token: token);
         return null;
       }
       if (_ignoredSelfCopies.contains(normalized)) {
-        _lastProcessedRaw = normalized;
+        _lastProcessedDigest = digest;
         _recordToken(token);
+        _persist(digest: digest, token: token);
         return null;
       }
       final links = extractLinks(normalized);
       if (links.isEmpty) {
-        _lastProcessedRaw = normalized;
+        _lastProcessedDigest = digest;
+        _lastHandledCanonical = null;
         _recordToken(token);
+        _persist(digest: digest, token: token);
         return null;
       }
       if (links.length == 1 &&
           _lastHandledCanonical != null &&
           links.first.canonicalRoute == _lastHandledCanonical) {
-        _lastProcessedRaw = normalized;
+        _lastProcessedDigest = digest;
         _recordToken(token);
+        _persist(digest: digest, token: token);
         return null;
       }
-      return (raw: normalized, token: token, links: links);
+      return (raw: normalized, digest: digest, token: token, links: links);
     } finally {
       _checking = false;
     }
   }
 
-  /// Marks a [ClipboardDetection] returned by [inspectClipboard] as consumed.
+  /// Marks a [ClipboardDetection] returned by [inspectClipboard] as consumed
+  /// and persists its SHA-256 fingerprint so it triggers at most once.
   void commitDetection(ClipboardDetection detection) {
-    _lastProcessedRaw = detection.raw;
+    _lastProcessedDigest = detection.digest;
     _recordToken(detection.token);
+    _persist(digest: detection.digest, token: detection.token);
     if (detection.links.length == 1) {
       _lastHandledCanonical = detection.links.first.canonicalRoute;
+    } else {
+      _lastHandledCanonical = null;
     }
   }
 
@@ -536,12 +636,15 @@ class ClipboardLinkDetector {
 
   void markHandled(String raw, {String? token}) {
     final normalized = _normalizeRaw(raw);
+    String? digest;
     if (normalized.isNotEmpty) {
-      _lastProcessedRaw = normalized;
+      digest = fingerprint(normalized);
+      _lastProcessedDigest = digest;
       final canonical = ResolvedClipboardLink.canonicalizeUrl(normalized);
       if (canonical != null) _lastHandledCanonical = canonical;
     }
     _recordToken(token);
+    _persist(digest: digest, token: token);
   }
 
   /// Clears the burst cooldown when leaving the foreground so a fast

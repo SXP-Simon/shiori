@@ -35,8 +35,12 @@ const _bangumiHosts = {
   'next.bgm.tv',
   'bangumi.tv',
   'www.bangumi.tv',
+  'm.bangumi.tv',
+  'next.bangumi.tv',
   'chii.in',
   'www.chii.in',
+  'm.chii.in',
+  'next.chii.in',
 };
 
 bool isBangumiOrigin(Uri uri) =>
