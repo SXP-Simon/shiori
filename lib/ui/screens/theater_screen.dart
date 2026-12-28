@@ -355,6 +355,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   final ValueNotifier<List<EpisodeItem>> _episodesNotifier =
       ValueNotifier<List<EpisodeItem>>(const []);
   final ValueNotifier<bool> _showPlayerInfo = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _screenLocked = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _moreActiveNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<BoxFit> _videoFit = ValueNotifier<BoxFit>(BoxFit.contain);
   final ValueNotifier<SleepTimerState> _sleepTimer =
@@ -368,7 +369,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
   late final _swipeSeek = CinemaSwipeSeek(
     player: _player,
     available: () =>
-        _liveNative && !_resolving && !_suspendProbe && _startCheck == null,
+        _liveNative &&
+        !_resolving &&
+        !_suspendProbe &&
+        _startCheck == null &&
+        !_screenLocked.value,
     seekTo: _seekTo,
   );
   late final _deviceControls = CinemaDeviceControls(
@@ -499,7 +504,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _player = provided.player;
       _videoController = provided;
     }
-    _window.addListener(_swipeSeek.cancel);
+    _window.addListener(_onWindowModeChanged);
     _bindPlayerStreams();
     _syncControlNotifiers();
 
@@ -513,6 +518,19 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     if (_detail != null) {
       _loadAniListRecommendations();
+    }
+  }
+
+  void _setScreenLocked(bool locked) {
+    if (_screenLocked.value == locked) return;
+    _screenLocked.value = locked;
+    if (locked) _swipeSeek.cancel();
+  }
+
+  void _onWindowModeChanged() {
+    _swipeSeek.cancel();
+    if (_window.value != CinemaMode.inline) {
+      _setScreenLocked(false);
     }
   }
 
@@ -726,6 +744,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       sub.cancel();
     }
     _webTransition.dispose();
+    _window.removeListener(_onWindowModeChanged);
     _window.dispose();
     _swipeSeek.dispose();
     _captionStyle.dispose();
@@ -737,6 +756,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _episodeSubtitleNotifier.dispose();
     _episodesNotifier.dispose();
     _showPlayerInfo.dispose();
+    _screenLocked.dispose();
     _moreActiveNotifier.dispose();
     _videoFit.dispose();
     _sleepTimer.dispose();
@@ -1892,6 +1912,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _stopWithMessage(String text) {
     _cancelProbeTimer();
+    _setScreenLocked(false);
     _resolving = false;
     _resolveError = text;
     _sourceChanged();
@@ -2636,6 +2657,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     required bool autoSwitchOnSniff,
   }) async {
     if (!_supportsWebPlayer || !_isCurrentMedia(generation)) return;
+    _setScreenLocked(false);
     if (!await _webTransition.waitUntilInline() ||
         !_isCurrentMedia(generation)) {
       return;
@@ -3452,6 +3474,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       (_player.state.height ?? 0) > 1;
 
   Future<void> _enterSmallWindow(BuildContext host) async {
+    _setScreenLocked(false);
     if (!_hasFrame || _capturing) {
       _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
       return;
@@ -3677,6 +3700,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
           sourceLabelBuilder: _pickerStatus,
           deviceControls: _deviceControls,
           swipeSeek: _swipeSeek,
+          locked: _screenLocked,
+          onLockChanged: _setScreenLocked,
         ),
       );
       if (!isFullscreen(host)) return controls;
@@ -3697,6 +3722,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _exitNativeFullscreen() async {
+    _setScreenLocked(false);
     _swipeSeek.cancel();
     final exit = defaultExitNativeFullscreen();
     _webTransition.fullscreenExited();

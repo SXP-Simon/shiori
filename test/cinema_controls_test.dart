@@ -11,6 +11,7 @@ import 'package:shiori/models/anime_models.dart' show EpisodeItem;
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
+import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -881,6 +882,194 @@ void main() {
         (SleepTimerMode.afterEpisode, null),
         (SleepTimerMode.custom, Duration(minutes: 42)),
       ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'right-edge screenshot and screen lock block gestures, intercept back, and restore HUD on unlock',
+    (tester) async {
+      final backend = _Player();
+      final controller = _Video(Player(platformPlayer: backend));
+      final mode = ValueNotifier(CinemaMode.inline);
+      final style = ValueNotifier(const NouveauCaptionStyle());
+      final title = ValueNotifier('Lock Test');
+      final locked = ValueNotifier(false);
+      final deviceControls = CinemaDeviceControls(usePlatformChannel: false);
+      final swipeSeeks = <Duration>[];
+      final swipeSeek = CinemaSwipeSeek(
+        player: controller.player,
+        available: () => !locked.value,
+        seekTo: swipeSeeks.add,
+      );
+      addTearDown(backend.dispose);
+      addTearDown(controller.notifier.dispose);
+      addTearDown(mode.dispose);
+      addTearDown(style.dispose);
+      addTearDown(title.dispose);
+      addTearDown(locked.dispose);
+      addTearDown(deviceControls.dispose);
+      addTearDown(swipeSeek.dispose);
+
+      var captures = 0;
+      late NavigatorState nav;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.celadon,
+            Brightness.dark,
+          ).copyWith(platform: TargetPlatform.android),
+          home: Builder(
+            builder: (context) {
+              nav = Navigator.of(context);
+              return Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      nav.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => Scaffold(
+                            body: Center(
+                              child: SizedBox(
+                                width: 640,
+                                height: 360,
+                                child: Video(
+                                  controller: controller,
+                                  wakelock: false,
+                                  subtitleViewConfiguration:
+                                      const SubtitleViewConfiguration(
+                                        visible: false,
+                                      ),
+                                  controls: (state) => CinemaControls(
+                                    video: state,
+                                    player: controller.player,
+                                    window: mode,
+                                    style: style,
+                                    title: title,
+                                    speed: const SizedBox.shrink(),
+                                    subtitles: const SizedBox.shrink(),
+                                    next: const SizedBox.shrink(),
+                                    seek: (_) {},
+                                    capture: (_) => captures++,
+                                    float: (_) {},
+                                    deviceControls: deviceControls,
+                                    swipeSeek: swipeSeek,
+                                    locked: locked,
+                                    onLockChanged: (value) =>
+                                        locked.value = value,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Open Player'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Player'));
+      await tester.pumpAndSettle();
+
+      // Reveal HUD with a tap on the video surface.
+      await tester.tapAt(tester.getCenter(find.byType(Video)));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final videoRect = tester.getRect(find.byType(Video));
+      final shotFinder = find.byIcon(Icons.photo_camera_outlined);
+      final lockFinder = find.byIcon(Icons.lock_open_rounded);
+      expect(shotFinder.hitTestable(), findsOneWidget);
+      expect(lockFinder.hitTestable(), findsOneWidget);
+
+      // Both controls live on the right edge, with lock below screenshot.
+      final shotCenter = tester.getCenter(shotFinder);
+      final lockCenterBefore = tester.getCenter(lockFinder);
+      expect(shotCenter.dx, greaterThan(videoRect.center.dx + 200));
+      expect(lockCenterBefore.dx, closeTo(shotCenter.dx, 1.0));
+      expect(lockCenterBefore.dy, greaterThan(shotCenter.dy));
+
+      // Tapping right-edge screenshot must not trigger swipe double-tap seek.
+      await tester.tap(shotFinder);
+      await tester.pump();
+      expect(captures, 1);
+      expect(swipeSeeks, isEmpty);
+
+      // Lock the screen: top/bottom HUD and screenshot disappear, captions remain,
+      // and unlock button stays at the exact same vertical spot.
+      await tester.tap(lockFinder);
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(locked.value, isTrue);
+      expect(find.byType(CinemaTransport), findsNothing);
+      expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
+      expect(find.text('Shiori · 字幕 · テスト'), findsOneWidget);
+
+      final unlockFinder = find.byIcon(Icons.lock_rounded);
+      expect(unlockFinder.hitTestable(), findsOneWidget);
+      expect(
+        tester.getCenter(unlockFinder).dy,
+        closeTo(lockCenterBefore.dy, 1.0),
+      );
+
+      // Unlock button auto-hides after 2 seconds while locked.
+      await tester.pump(const Duration(seconds: 2, milliseconds: 250));
+      expect(unlockFinder.hitTestable(), findsNothing);
+
+      // Gestures (brightness/volume vertical drag & horizontal swipe) are blocked.
+      await tester.timedDragFrom(
+        videoRect.centerLeft + const Offset(60, 0),
+        const Offset(0, 120),
+        const Duration(milliseconds: 200),
+      );
+      await tester.timedDragFrom(
+        videoRect.center,
+        const Offset(140, 0),
+        const Duration(milliseconds: 200),
+      );
+      await tester.pump();
+      expect(deviceControls.brightness, 1.0);
+      expect(deviceControls.volume, 1.0);
+      expect(swipeSeeks, isEmpty);
+      expect(find.byType(NouveauCinemaGestureHud), findsNothing);
+
+      // Wait for gesture-triggered unlock hint to hide, then test back press interception.
+      await tester.pump(const Duration(seconds: 3, milliseconds: 250));
+      expect(unlockFinder.hitTestable(), findsNothing);
+
+      await nav.maybePop();
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(find.byType(CinemaControls), findsOneWidget);
+      expect(find.text('Open Player'), findsNothing);
+      expect(unlockFinder.hitTestable(), findsOneWidget);
+      expect(find.text('Screen locked · tap right to unlock'), findsOneWidget);
+
+      // Tap unlock button -> restores HUD immediately and re-enables back navigation.
+      await tester.tap(find.byTooltip('Unlock screen'));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(locked.value, isFalse);
+      expect(find.byType(CinemaTransport), findsOneWidget);
+      expect(
+        find.byIcon(Icons.photo_camera_outlined).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byIcon(Icons.lock_open_rounded).hitTestable(),
+        findsOneWidget,
+      );
+
+      await nav.maybePop();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(find.byType(CinemaControls), findsNothing);
+      expect(find.text('Open Player'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

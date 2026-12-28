@@ -43,6 +43,8 @@ class CinemaControls extends StatefulWidget {
     this.sourceLabelBuilder,
     this.deviceControls,
     this.swipeSeek,
+    this.locked,
+    this.onLockChanged,
   });
 
   final VideoState video;
@@ -68,6 +70,8 @@ class CinemaControls extends StatefulWidget {
   final String Function(BuildContext)? sourceLabelBuilder;
   final CinemaDeviceControls? deviceControls;
   final CinemaSwipeSeek? swipeSeek;
+  final ValueListenable<bool>? locked;
+  final ValueChanged<bool>? onLockChanged;
 
   @override
   State<CinemaControls> createState() => _CinemaControlsState();
@@ -75,15 +79,113 @@ class CinemaControls extends StatefulWidget {
 
 class _CinemaControlsState extends State<CinemaControls> {
   final _visibleBars = ValueNotifier(0);
+  final _localLocked = ValueNotifier(false);
+  Timer? _lockHintTimer;
+  bool _lockHintVisible = false;
+  bool _lockBackNotice = false;
+  bool _showHudOnUnlock = false;
+
+  ValueListenable<bool> get _lockListenable => widget.locked ?? _localLocked;
+  bool get _isLocked => _lockListenable.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _lockListenable.addListener(_handleLockStateChanged);
+    if (_isLocked) {
+      _lockHintVisible = true;
+      _scheduleLockHintHide(const Duration(seconds: 2));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant CinemaControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldLock = oldWidget.locked ?? _localLocked;
+    final newLock = _lockListenable;
+    if (oldLock != newLock) {
+      oldLock.removeListener(_handleLockStateChanged);
+      newLock.addListener(_handleLockStateChanged);
+      _handleLockStateChanged();
+    }
+  }
 
   @override
   void dispose() {
+    _lockListenable.removeListener(_handleLockStateChanged);
+    _lockHintTimer?.cancel();
     _visibleBars.dispose();
+    _localLocked.dispose();
     super.dispose();
+  }
+
+  void _setLocked(bool value) {
+    if (_isLocked == value) return;
+    if (widget.onLockChanged != null) {
+      widget.onLockChanged!(value);
+    } else if (widget.locked == null) {
+      _localLocked.value = value;
+    }
+  }
+
+  void _toggleLock() => _setLocked(!_isLocked);
+
+  void _handleLockStateChanged() {
+    if (!mounted) return;
+    _lockHintTimer?.cancel();
+    if (_isLocked) {
+      widget.swipeSeek?.cancel();
+      setState(() {
+        _showHudOnUnlock = false;
+        _lockHintVisible = true;
+        _lockBackNotice = false;
+      });
+      _scheduleLockHintHide(const Duration(seconds: 2));
+    } else {
+      setState(() {
+        _lockHintVisible = false;
+        _lockBackNotice = false;
+        _showHudOnUnlock = true;
+      });
+    }
+  }
+
+  void _scheduleLockHintHide(Duration delay) {
+    _lockHintTimer?.cancel();
+    _lockHintTimer = Timer(delay, () {
+      if (!mounted) return;
+      setState(() {
+        _lockHintVisible = false;
+        _lockBackNotice = false;
+      });
+    });
+  }
+
+  void _revealLockHint({bool backNotice = false}) {
+    if (!_isLocked) return;
+    setState(() {
+      _lockHintVisible = true;
+      if (backNotice) _lockBackNotice = true;
+    });
+    _scheduleLockHintHide(const Duration(seconds: 3));
+  }
+
+  void _toggleLockHint() {
+    if (!_isLocked) return;
+    if (_lockHintVisible) {
+      _lockHintTimer?.cancel();
+      setState(() {
+        _lockHintVisible = false;
+        _lockBackNotice = false;
+      });
+    } else {
+      _revealLockHint();
+    }
   }
 
   Widget _captions(
     bool pip, {
+    required bool locked,
     required double top,
     required double bottom,
     required double previewTop,
@@ -104,8 +206,9 @@ class _CinemaControlsState extends State<CinemaControls> {
             ]),
             builder: (context, _) {
               final previewing =
-                  !pip && widget.swipeSeek?.visible.value == true;
-              final bars = !pip && !previewing && _visibleBars.value > 0;
+                  !pip && !locked && widget.swipeSeek?.visible.value == true;
+              final bars =
+                  !pip && !locked && !previewing && _visibleBars.value > 0;
               return NouveauCinemaCaption(
                 cue: cue,
                 style: style,
@@ -175,6 +278,7 @@ class _CinemaControlsState extends State<CinemaControls> {
           Brightness.dark,
         ).cinemaAccent;
         final pip = mode == CinemaMode.floating;
+        final locked = !pip && _isLocked;
         final desktop = switch (Theme.of(context).platform) {
           TargetPlatform.android || TargetPlatform.iOS => false,
           _ => true,
@@ -242,22 +346,16 @@ class _CinemaControlsState extends State<CinemaControls> {
               ),
               onPressed: () => widget.float(context),
             ),
-          IconButton(
-            tooltip: context.tr('截图', 'Take screenshot'),
-            icon: const Icon(
-              Icons.photo_camera_outlined,
-              size: 22,
-              color: Colors.white,
-            ),
-            onPressed: () => widget.capture(context),
-          ),
           ?moreButton,
         ];
         final top = [
           Expanded(
             child: _HudLifetime(
               onChanged: (visible) {
-                if (mounted) _visibleBars.value += visible ? 1 : -1;
+                if (mounted) {
+                  _visibleBars.value += visible ? 1 : -1;
+                  if (visible && _showHudOnUnlock) _showHudOnUnlock = false;
+                }
               },
               child: Listener(
                 onPointerDown: (_) => widget.swipeSeek?.buttonDown(),
@@ -304,12 +402,13 @@ class _CinemaControlsState extends State<CinemaControls> {
             ? Duration.zero
             : const Duration(milliseconds: 180);
         final device = widget.deviceControls;
-        final swipe = !pip && !desktop && mode != CinemaMode.entering
+        final swipe = !pip && !locked && !desktop && mode != CinemaMode.entering
             ? widget.swipeSeek
             : null;
         final sensitivity = math.max(300.0, height * 1.6);
+        final showOnMount = _visibleBars.value > 0 || _showHudOnUnlock;
         final mobileTheme = MaterialVideoControlsThemeData(
-          visibleOnMount: _visibleBars.value > 0,
+          visibleOnMount: showOnMount,
           volumeGesture: false,
           brightnessGesture: false,
           // The stock gesture scales each pixel by the entire movie length.
@@ -385,7 +484,7 @@ class _CinemaControlsState extends State<CinemaControls> {
           ],
         );
         final desktopTheme = MaterialDesktopVideoControlsThemeData(
-          visibleOnMount: _visibleBars.value > 0,
+          visibleOnMount: showOnMount,
           playAndPauseOnTap: true,
           toggleFullscreenOnDoublePress: true,
           modifyVolumeOnScroll: true,
@@ -405,7 +504,7 @@ class _CinemaControlsState extends State<CinemaControls> {
           bufferingIndicatorBuilder: _buffering,
         );
 
-        final deviceHud = pip || device == null
+        final deviceHud = pip || locked || device == null
             ? null
             : ListenableBuilder(
                 listenable: device,
@@ -464,6 +563,32 @@ class _CinemaControlsState extends State<CinemaControls> {
           ),
         );
 
+        final sideRight =
+            safe.right +
+            (height < 190
+                ? 6.0
+                : compact
+                ? 10.0
+                : 14.0);
+        final sideTop = safe.top + barHeight;
+        final sideBottom =
+            safe.bottom + barHeight + (desktop ? 8.0 : seekHeight);
+        final sideButtonSize = height < 190
+            ? 30.0
+            : compact
+            ? 36.0
+            : 42.0;
+        final sideIconSize = height < 190
+            ? 17.0
+            : compact
+            ? 19.0
+            : 21.0;
+        final sideGap = height < 190
+            ? 4.0
+            : compact
+            ? 8.0
+            : 10.0;
+
         Widget stage = Stack(
           fit: StackFit.expand,
           children: [
@@ -480,7 +605,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                   );
                 },
               ),
-            if (!pip)
+            if (!pip && !locked)
               if (swipe == null)
                 controls
               else
@@ -492,7 +617,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                 ),
             // Keep the hold outside the keyed media_kit controls. A resize
             // may replace those controls before the user's finger lifts.
-            if (!pip && !desktop)
+            if (!pip && !locked && !desktop)
               Positioned.fill(
                 left: safe.left + 16,
                 right: safe.right + 16,
@@ -517,7 +642,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                 ),
               ),
             // Leave taps and the seek bar to media_kit.
-            if (!pip && !desktop && device != null)
+            if (!pip && !locked && !desktop && device != null)
               Positioned.fill(
                 left: safe.left + 16,
                 right: safe.right + 16,
@@ -538,12 +663,27 @@ class _CinemaControlsState extends State<CinemaControls> {
                   ),
                 ),
               ),
+            // While locked, absorb all stage gestures and toggle only the
+            // right-edge unlock button on tap.
+            if (locked)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: _toggleLockHint,
+                  onDoubleTap: _revealLockHint,
+                  onLongPress: _revealLockHint,
+                  onHorizontalDragStart: (_) => _revealLockHint(),
+                  onVerticalDragStart: (_) => _revealLockHint(),
+                ),
+              ),
             // Keep the cue's own bounds when the shortcut Focus surrounds
             // the video. Otherwise the entire player is labelled as a cue.
             Semantics(
               explicitChildNodes: true,
               child: _captions(
                 pip,
+                locked: locked,
                 top: captionTop,
                 bottom: captionBottom,
                 previewTop: box.maxHeight * .68,
@@ -561,15 +701,141 @@ class _CinemaControlsState extends State<CinemaControls> {
                     bottom: safe.bottom + barHeight + 12,
                     child: Align(
                       alignment: Alignment.topLeft,
-                      child: _LivePlayerInfoCard(
-                        player: widget.player,
-                        sourceLabelBuilder: widget.sourceLabelBuilder,
-                        desktop: desktop,
-                        onClose: widget.onToggleInfo ?? () {},
+                      child: IgnorePointer(
+                        ignoring: locked,
+                        child: _LivePlayerInfoCard(
+                          player: widget.player,
+                          sourceLabelBuilder: widget.sourceLabelBuilder,
+                          desktop: desktop,
+                          onClose: widget.onToggleInfo ?? () {},
+                        ),
                       ),
                     ),
                   );
                 },
+              ),
+            // Right-edge screenshot & screen-lock controls (Animeko/Kazumi style).
+            if (!pip)
+              Positioned(
+                top: sideTop,
+                bottom: sideBottom,
+                right: sideRight,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([
+                      _visibleBars,
+                      widget.swipeSeek?.visible,
+                    ]),
+                    builder: (host, _) {
+                      final seeking = widget.swipeSeek?.visible.value == true;
+                      final showRail = locked
+                          ? _lockHintVisible
+                          : (!seeking && _visibleBars.value > 0);
+                      return IgnorePointer(
+                        ignoring: !showRail,
+                        child: ExcludeSemantics(
+                          excluding: !showRail,
+                          child: AnimatedOpacity(
+                            opacity: showRail ? 1 : 0,
+                            duration: duration,
+                            curve: Curves.easeOutCubic,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Listener(
+                                onPointerDown: (_) =>
+                                    widget.swipeSeek?.buttonDown(),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (!locked)
+                                      _CinemaSideButton(
+                                        tooltip: host.tr(
+                                          '截图',
+                                          'Take screenshot',
+                                        ),
+                                        icon: Icons.photo_camera_outlined,
+                                        size: sideButtonSize,
+                                        iconSize: sideIconSize,
+                                        accent: accent,
+                                        onPressed: () => widget.capture(host),
+                                      )
+                                    else
+                                      SizedBox(
+                                        width: sideButtonSize,
+                                        height: sideButtonSize,
+                                      ),
+                                    SizedBox(height: sideGap),
+                                    _CinemaSideButton(
+                                      tooltip: locked
+                                          ? host.tr('解锁屏幕', 'Unlock screen')
+                                          : host.tr('锁定屏幕', 'Lock screen'),
+                                      icon: locked
+                                          ? Icons.lock_rounded
+                                          : Icons.lock_open_rounded,
+                                      size: sideButtonSize,
+                                      iconSize: sideIconSize,
+                                      accent: accent,
+                                      active: locked,
+                                      onPressed: _toggleLock,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            if (locked && _lockHintVisible && _lockBackNotice)
+              Positioned(
+                top: safe.top + (compact ? 10 : 18),
+                left: safe.left + 16,
+                right: safe.right + 16,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xCC0E1116),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.65),
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_rounded, size: 14, color: accent),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              context.tr(
+                                '屏幕已锁定，点击右侧图标解锁',
+                                'Screen locked · tap right to unlock',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: kNouveauCjkFont,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             if (swipe != null)
               CinemaSwipeFeedback(seek: swipe, child: deviceHud)
@@ -578,19 +844,85 @@ class _CinemaControlsState extends State<CinemaControls> {
           ],
         );
 
-        if (widget.onToggleInfo != null) {
-          stage = CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.keyI):
-                  widget.onToggleInfo!,
+        if (!pip) {
+          stage = PopScope(
+            canPop: !locked,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && _isLocked) {
+                _revealLockHint(backNotice: true);
+              }
             },
-            child: stage,
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.keyL): _toggleLock,
+                if (widget.onToggleInfo != null)
+                  const SingleActivator(LogicalKeyboardKey.keyI):
+                      widget.onToggleInfo!,
+              },
+              child: stage,
+            ),
           );
         }
         return stage;
       },
     ),
   );
+}
+
+class _CinemaSideButton extends StatelessWidget {
+  const _CinemaSideButton({
+    required this.tooltip,
+    required this.icon,
+    required this.size,
+    required this.iconSize,
+    required this.accent,
+    required this.onPressed,
+    this.active = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final double size;
+  final double iconSize;
+  final Color accent;
+  final VoidCallback onPressed;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(size * 0.34);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? const Color(0xBD0E1116) : const Color(0x7A0E1116),
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: active
+                ? accent.withValues(alpha: 0.85)
+                : Colors.white.withValues(alpha: 0.18),
+            width: active ? 1.1 : 0.8,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          splashColor: Colors.white24,
+          highlightColor: Colors.white12,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: active ? accent : Colors.white,
+              shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // media_kit removes the volume button when its bars fade. Keep the gain on
