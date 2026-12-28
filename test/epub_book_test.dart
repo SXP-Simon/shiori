@@ -102,6 +102,54 @@ void main() {
     },
   );
 
+  test('keeps non-linear text separate without changing the reading order', () {
+    final book = parseEpub(
+      _book(
+        manifest: '''
+          <item id="nav" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>
+          <item id="end" href="end.xhtml" media-type="application/xhtml+xml"/>
+          <item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/>
+          <item id="missing" href="unknown.xhtml" media-type="application/xhtml+xml"/>
+          <item id="broken" href="broken.xhtml" media-type="application/xhtml+xml"/>
+          <item id="remote" href="https://example.org/text.xhtml" media-type="application/xhtml+xml"/>''',
+        spine: '''
+          <itemref idref="end" linear="no"/><itemref idref="ch"/>
+          <itemref idref="missing" linear="no"/><itemref idref="broken" linear="no"/>
+          <itemref idref="remote" linear="no"/><itemref idref="notes" linear="no"/>
+          <itemref idref="end"/>''',
+        body: '<h1>出发</h1><p>离港。</p>',
+        files: {
+          'OPS/toc.xhtml': _html('''
+            <nav role="doc-toc">
+              <a href="text/page.xhtml">第一章</a>
+              <a href="notes.xhtml#甲">地图说明</a>
+              <a href="notes.xhtml#乙">后记</a>
+              <a href="end.xhtml">第二章</a>
+            </nav>'''),
+          'OPS/end.xhtml': _html('<p>归港。</p>'),
+          'OPS/notes.xhtml': _html('<p id="甲">山。</p><p id="乙">海。</p>'),
+          'OPS/broken.xhtml': '<html><broken>',
+        },
+      ),
+    );
+    expect(book.sections.map((s) => s.title), ['第一章', '第二章']);
+    expect(book.supplements.map((s) => s.title), ['地图说明', '后记']);
+    expect(book.supplements.expand((s) => s.paragraphs), ['山。', '海。']);
+    expect(() => book.supplements.clear(), throwsUnsupportedError);
+  });
+
+  test(
+    'can read a misplaced non-linear story when the spine has no other text',
+    () {
+      final book = parseEpub(
+        _book(spine: '<itemref idref="ch" linear="no"/>', body: '<p>唯一一章。</p>'),
+      );
+      expect(book.sections.single.paragraphs, ['唯一一章。']);
+      expect(book.supplements, isEmpty);
+    },
+  );
+
   test('EPUB 2 uses NCX labels for nested points and internal anchors', () {
     final bytes = _book(
       version: '2.0',
@@ -290,6 +338,16 @@ void main() {
         expect(() => parseEpub(bytes), throwsA(EpubFailure.tooLarge));
     tooLarge(Uint8List(maxEpubBytes + 1));
     tooLarge(_book(body: 'a' * (1 << 20)));
+    tooLarge(
+      _book(
+        manifest: '''
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>
+          <item id="extra" href="notes.xhtml" media-type="application/xhtml+xml"/>''',
+        spine: '<itemref idref="ch"/><itemref idref="extra" linear="no"/>',
+        body: 'Main story.',
+        files: {'OPS/notes.xhtml': _html('a' * (1 << 20))},
+      ),
+    );
     tooLarge(_book(body: '${'<div>' * 70}text${'</div>' * 70}'));
     tooLarge(_book(body: '<br/>' * 32010));
   });

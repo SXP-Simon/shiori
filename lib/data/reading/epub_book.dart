@@ -24,11 +24,15 @@ class EpubBook {
     required this.title,
     required this.author,
     required this.sections,
+    this.supplements = const [],
   });
 
   final String title;
   final String author;
   final List<EpubSection> sections;
+
+  /// Non-linear material remains available without shifting chapter indices.
+  final List<EpubSection> supplements;
 }
 
 class EpubSection {
@@ -121,20 +125,20 @@ class _Epub {
       items[spine.getAttribute('toc')],
     );
     final sections = <EpubSection>[];
+    final supplements = <EpubSection>[];
     final seen = <String>{};
     var paragraphs = 0;
     var characters = 0;
-    // ZIP and navigation order can both differ from the reading order.
-    for (final ref in spine.childrenNamed('itemref')) {
-      if (ref.getAttribute('linear') == 'no') continue;
+
+    void append(XmlElement ref, List<EpubSection> destination) {
       final item = items[ref.getAttribute('idref')];
       if (item == null) throw EpubFailure.invalid;
       final type = item.getAttribute('media-type');
-      if (type != 'application/xhtml+xml' && type != 'text/html') continue;
-      if (item == nav && navDocument == null) continue;
+      if (type != 'application/xhtml+xml' && type != 'text/html') return;
+      if (item == nav && navDocument == null) return;
       final target = _resolve(package.path, item.getAttribute('href'));
       if (target == null) throw EpubFailure.invalid;
-      if (!seen.add(target.path)) continue;
+      if (!seen.add(target.path)) return;
       // Only <nav> itself is excluded from text. A navigation document may
       // contain other chapters, so reuse it without charging its bytes twice.
       final document = item == nav
@@ -145,23 +149,47 @@ class _Epub {
         throw EpubFailure.invalid;
       }
       for (final section in _sections(body, labels[target.path] ?? const {})) {
-        sections.add(section);
+        destination.add(section);
         paragraphs += section.paragraphs.length;
         for (final text in section.paragraphs) {
           characters += text.length;
         }
-        if (sections.length > 2048 ||
+        if (sections.length + supplements.length > 2048 ||
             paragraphs > 40000 ||
             characters > 2 << 20) {
           throw EpubFailure.tooLarge;
         }
       }
     }
-    if (sections.isEmpty) throw EpubFailure.noText;
+
+    // Finish the linear spine first so a shared resource keeps its place.
+    final refs = spine.childrenNamed('itemref');
+    for (final ref in refs) {
+      if (ref.getAttribute('linear') != 'no') append(ref, sections);
+    }
+    for (final ref in refs) {
+      if (ref.getAttribute('linear') != 'no') continue;
+      try {
+        append(ref, supplements);
+      } on XmlException {
+        // A malformed optional appendix need not block the main text.
+      } on EpubFailure catch (failure) {
+        if (failure != EpubFailure.invalid &&
+            failure != EpubFailure.unsupported) {
+          rethrow;
+        }
+      }
+    }
+    if (sections.isEmpty) {
+      if (supplements.isEmpty) throw EpubFailure.noText;
+      sections.addAll(supplements);
+      supplements.clear();
+    }
     return EpubBook(
       title: title,
       author: authors?.join(' · ') ?? '',
       sections: List.unmodifiable(sections),
+      supplements: List.unmodifiable(supplements),
     );
   }
 
