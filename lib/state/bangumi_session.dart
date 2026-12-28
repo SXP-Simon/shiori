@@ -618,6 +618,9 @@ class BangumiSession extends ChangeNotifier {
         _enabled(ticket, manual) && identical(job, _shelf.pending[id]);
     final remote = await client.collection(id);
     if (!fresh()) return;
+    if (remote != null && remote.subject.type != desired.subject.type) {
+      throw _entryChanged();
+    }
     final previous = remote != null && job.episodes.isNotEmpty
         ? await client.episodeStates(id)
         : <int, BangumiEpisodeState>{};
@@ -643,7 +646,12 @@ class BangumiSession extends ChangeNotifier {
         job = sending;
         if (!fresh()) return;
       }
-      await client.saveCollection(id, edits, create: remote == null);
+      await client.saveCollection(
+        id,
+        edits,
+        create: remote == null,
+        book: desired.subject.type == 1 ? desired.subject : null,
+      );
       if (!_enabled(ticket, manual)) return;
     }
     final acknowledged = <int, BangumiEpisodeState>{};
@@ -668,7 +676,12 @@ class BangumiSession extends ChangeNotifier {
       comment: edits.containsKey('comment') ? desired.comment : null,
       tags: edits.containsKey('tags') ? desired.tags : null,
       isPrivate: edits.containsKey('private') ? desired.isPrivate : null,
-      progress: job.episodes.isEmpty ? null : desired.progress,
+      progress: job.episodes.isNotEmpty || edits.containsKey('ep_status')
+          ? desired.progress
+          : null,
+      volumeProgress: edits.containsKey('vol_status')
+          ? desired.volumeProgress
+          : null,
       updatedAt: desired.updatedAt,
     );
     if (fresh() && job.episodes.isNotEmpty) {
@@ -712,15 +725,33 @@ class BangumiSession extends ChangeNotifier {
     });
   }
 
+  /// Omitted counters are untouched. Book edits are independent of episode
+  /// marks, and zero is an explicit reset on an existing reading record.
   Future<void> save(
     BangumiEntry item, {
     BangumiEntry? expected,
     bool verify = false,
+    int? chaptersRead,
+    int? volumesRead,
   }) async {
     final ticket = epoch;
+    for (final count in [chaptersRead, volumesRead]) {
+      if (count != null &&
+          (item.subject.type != 1 || count < 0 || count > 0x7fffffff)) {
+        throw LocalizedArgumentError(
+          '请为书籍填写非负整数进度',
+          'Use a nonnegative whole number for book progress.',
+        );
+      }
+    }
     await _commit(ticket, (s) {
       final old = s.entries[item.subjectId];
-      if ((verify || expected != null) && !sameBangumiFields(expected, old)) {
+      if (old != null && old.subject.type != item.subject.type ||
+          (verify || expected != null) &&
+              (!sameBangumiFields(expected, old) ||
+                  chaptersRead != null && expected?.progress != old?.progress ||
+                  volumesRead != null &&
+                      expected?.volumeProgress != old?.volumeProgress)) {
         throw LocalizedStateError(
           '收藏已更新，请重新打开后再修改',
           'The collection changed. Reopen the editor.',
@@ -731,8 +762,9 @@ class BangumiSession extends ChangeNotifier {
         item.copyWith(
           comment: item.comment.trim(),
           tags: List.unmodifiable(item.tags),
-          progress: old?.progress ?? item.progress,
-          volumeProgress: old?.volumeProgress ?? item.volumeProgress,
+          progress: chaptersRead ?? old?.progress ?? item.progress,
+          volumeProgress:
+              volumesRead ?? old?.volumeProgress ?? item.volumeProgress,
           updatedAt: _now,
         ),
         enqueue: viewer != null,
@@ -842,6 +874,9 @@ class BangumiSession extends ChangeNotifier {
     if (!_enabled(ticket, true) || !identical(job, _shelf.pending[id])) return;
     final remote = await client.collection(id);
     if (!_current(ticket)) return;
+    if (remote != null && remote.subject.type != entry(id)?.subject.type) {
+      throw _entryChanged();
+    }
     if (verify &&
         (!sameBangumiFields(expected, remote) ||
             expected?.progress != remote?.progress ||

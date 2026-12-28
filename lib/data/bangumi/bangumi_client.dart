@@ -848,9 +848,21 @@ class BangumiClient {
     int subjectId,
     BangumiJson changes, {
     required bool create,
+    BangumiSubject? book,
   }) {
     const keys = {'type', 'rate', 'tags', 'private', 'comment'};
-    if (changes.isEmpty || !changes.keys.every(keys.contains)) {
+    bool allowed(String key) {
+      if (keys.contains(key)) return true;
+      if (key != 'ep_status' && key != 'vol_status') return false;
+      final value = changes[key];
+      return book?.id == subjectId &&
+          book?.type == 1 &&
+          value is int &&
+          value >= 0 &&
+          value <= 0x7fffffff;
+    }
+
+    if (changes.isEmpty || !changes.keys.every(allowed)) {
       throw LocalizedArgumentError('无效的收藏内容', 'Invalid collection fields.');
     }
     return _write(

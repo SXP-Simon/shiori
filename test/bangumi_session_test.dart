@@ -119,8 +119,12 @@ class _Server extends BangumiClient {
     int subjectId,
     BangumiJson changes, {
     required bool create,
+    BangumiSubject? book,
   }) async {
     _check();
+    if (changes.containsKey('ep_status') || changes.containsKey('vol_status')) {
+      expect((book?.type, book?.id), (1, subjectId));
+    }
     final id = owner!.id;
     final rows = records(id);
     final old =
@@ -591,6 +595,205 @@ void main() {
       expect(session.entry(15)?.comment, 'Website');
       expect(session.conflicts, isEmpty);
       expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'Changing one book counter does not roll back an independent edit',
+    () async {
+      final api = _Server();
+      api.records(1)[99] = _read.copyWith(
+        progress: 12,
+        volumeProgress: 1,
+        isPrivate: true,
+      );
+      final session = await _session(api);
+      await session.login(_a);
+      await session.loadCollection(1);
+      final original = session.entry(99)!;
+      await session.save(original, expected: original, chaptersRead: 13);
+      api.records(1)[99] = original.copyWith(
+        volumeProgress: 2,
+        comment: 'From the web',
+      );
+      await session.refresh();
+      expect(api.writes.single.$3, {'ep_status': 13});
+      final saved = session.entry(99)!;
+      expect((saved.progress, saved.volumeProgress), (13, 2));
+      expect(saved.comment, 'From the web');
+      expect(saved.isPrivate, isTrue);
+      await session.save(saved, volumesRead: 0);
+      await session.refresh();
+      expect(api.writes.last.$3, {'vol_status': 0});
+      expect(session.entry(99)!.volumeProgress, 0);
+      await session.save(saved.copyWith(rate: 9));
+      await session.refresh();
+      expect(api.writes.last.$3, {'rate': 9});
+      expect(api.records(1)[99]!.volumeProgress, 0);
+      expect(api.episodeReads, 0);
+    },
+  );
+
+  test(
+    'Chapter and volume conflicts need separate review, including new remote changes',
+    () async {
+      final api = _Server();
+      api.records(1)[99] = _read.copyWith(progress: 12, volumeProgress: 1);
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh(type: 1);
+      await session.save(session.entry(99)!, volumesRead: 2);
+      final web = api.records(1)[99] = _read.copyWith(
+        progress: 13,
+        volumeProgress: 3,
+      );
+      await session.refresh();
+      expect(api.writes, isEmpty);
+      expect(session.conflicts, {99});
+      api.records(1)[99] = web.copyWith(volumeProgress: 4);
+      await expectLater(
+        session.resolve(99, keepLocal: true, expected: web, verify: true),
+        throwsStateError,
+      );
+      expect(api.writes, isEmpty);
+      await session.resolve(
+        99,
+        keepLocal: true,
+        expected: api.records(1)[99],
+        verify: true,
+      );
+      expect(api.writes.single.$3, {'vol_status': 2});
+      expect(api.records(1)[99]!.progress, 13);
+      expect(session.entry(99)!.progress, 13);
+      await session.save(session.entry(99)!, chaptersRead: 17);
+      api.records(1)[99] = web.copyWith(progress: 18);
+      await session.refresh();
+      expect(session.conflicts, {99});
+      await session.resolve(99, keepLocal: false);
+      expect(
+        (session.entry(99)!.progress, session.entry(99)!.volumeProgress),
+        (18, 3),
+      );
+      expect(api.writes, hasLength(1));
+      expect(api.episodeReads, 0);
+    },
+  );
+
+  test(
+    'An acknowledged chapter edit keeps a newer volume draft and a web-only comment',
+    () async {
+      final api = _Server();
+      api.records(1)[99] = _read.copyWith(progress: 3, volumeProgress: 1);
+      final session = await _session(api);
+      await session.login(_a);
+      await session.refresh(type: 1);
+      await session.save(_read, chaptersRead: 4);
+      api.records(1)[99] = api.records(1)[99]!.copyWith(comment: 'remote');
+      api.blockWrite = Completer<void>();
+      final pending = session.refresh();
+      await api.started.future;
+      await session.save(session.entry(99)!, volumesRead: 2);
+      api.blockWrite!.complete();
+      await pending;
+      await session.refresh();
+      expect(api.writes.map((e) => e.$3), [
+        {'ep_status': 4},
+        {'vol_status': 2},
+      ]);
+      final row = api.records(1)[99]!;
+      expect((row.progress, row.volumeProgress, row.comment), (4, 2, 'remote'));
+      expect(session.entry(99)!.comment, 'remote');
+    },
+  );
+
+  test(
+    'A lost response and restart do not duplicate a reading update',
+    () async {
+      final api = _Server();
+      api.records(1)[99] = _read.copyWith(progress: 8, volumeProgress: 2);
+      final session = await _session(api);
+      await session.login(_a);
+      await session.loadCollection(1);
+      api.loseResponse = true;
+      await session.save(session.entry(99)!, chaptersRead: 9, volumesRead: 3);
+      await session.refresh();
+      expect(api.writes.single.$3, {'ep_status': 9, 'vol_status': 3});
+      expect(session.pendingCount, 1);
+      api.loseResponse = false;
+      final restored = await _session(api);
+      await restored.refresh();
+      expect(api.writes, hasLength(1));
+      expect(restored.pendingCount, 0);
+      expect(restored.entry(99)!.volumeProgress, 3);
+    },
+  );
+
+  test(
+    'Book counters stay private offline until a user imports them',
+    () async {
+      final api = _Server();
+      final session = await _session(api);
+      await session.save(_read, chaptersRead: 4, volumesRead: 1);
+      expect(session.entry(99)!.progress, 4);
+      expect(api.writes, isEmpty);
+      await session.login(_a);
+      expect(session.entry(99), isNull);
+      expect(await session.importLocal({99}), 1);
+      await session.refresh();
+      expect(api.writes.single.$3, containsPair('private', true));
+      expect(api.writes.single.$3, containsPair('vol_status', 1));
+      expect(api.writes.single.$3, containsPair('ep_status', 4));
+      expect(api.episodeReads, 0);
+      await session.login(_b);
+      expect(session.entry(99), isNull);
+      await session.save(_read);
+      await session.refresh();
+      expect(api.writes.last.$3.containsKey('ep_status'), isFalse);
+      expect(api.writes.last.$3.containsKey('vol_status'), isFalse);
+    },
+  );
+
+  test(
+    'Old counters, invalid counts and the wrong media type cannot be published',
+    () async {
+      final api = _Server();
+      final session = await _session(api);
+      await session.login(_a);
+      await expectLater(
+        session.save(_plan, volumesRead: 1),
+        throwsArgumentError,
+      );
+      await expectLater(
+        session.save(_watch, chaptersRead: 0),
+        throwsArgumentError,
+      );
+      await expectLater(
+        session.save(_read, chaptersRead: -1),
+        throwsArgumentError,
+      );
+      await expectLater(
+        session.save(_read, volumesRead: 0x80000000),
+        throwsArgumentError,
+      );
+      expect(session.pendingCount, 0);
+      api.records(1)[99] = _read.copyWith(progress: 1, volumeProgress: 4);
+      await session.loadCollection(1);
+      final stale = session.entry(99)!;
+      await session.save(stale, volumesRead: 6);
+      await expectLater(
+        session.save(stale, expected: stale, volumesRead: 5),
+        throwsStateError,
+      );
+      await session.save(stale, expected: stale, chaptersRead: 8);
+      expect(session.entry(99)!.volumeProgress, 6);
+      api.records(1)[99] = _watch.copyWith(
+        subject: const BangumiSubject(id: 99),
+      );
+      await session.refresh();
+      expect(session.lastError, isNotNull);
+      expect(api.writes, isEmpty);
+      expect(session.pending(99), isTrue);
+      expect(api.episodeReads, 0);
     },
   );
 

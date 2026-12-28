@@ -984,6 +984,54 @@ void main() {
   );
 
   test(
+    'Only a matching book permits nonnegative integer reading counters',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      f.status = 204;
+      const book = BangumiSubject(id: 15, type: 1);
+      for (final key in ['ep_status', 'vol_status']) {
+        for (final subject in [
+          null,
+          const BangumiSubject(id: 15),
+          const BangumiSubject(id: 16, type: 1),
+        ]) {
+          expect(
+            () => f.client.saveCollection(
+              15,
+              {key: 3},
+              create: false,
+              book: subject,
+            ),
+            throwsArgumentError,
+          );
+        }
+        for (final value in [-1, 0x80000000, '2', 2.5, null]) {
+          expect(
+            () => f.client.saveCollection(
+              15,
+              {key: value},
+              create: true,
+              book: book,
+            ),
+            throwsArgumentError,
+          );
+        }
+      }
+      expect(f.calls, isEmpty);
+      await f.client.saveCollection(
+        15,
+        {'ep_status': 5, 'vol_status': 0},
+        create: false,
+        book: book,
+      );
+      expect(f.calls.single.method, 'PATCH');
+      expect(f.calls.single.uri.path, '/v0/users/-/collections/15');
+      expect(f.calls.single.data, {'ep_status': 5, 'vol_status': 0});
+    },
+  );
+
+  test(
     'Mutation payloads follow v0 and never use ep_status for animation',
     () async {
       final f = _Probe();
