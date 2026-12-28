@@ -316,12 +316,23 @@ void main() {
       await t.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('bgm-search-presets')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bgm-type-picker')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bgm-sort-picker')), findsOneWidget);
       expect(find.byKey(const ValueKey('bgm-preset-season')), findsOneWidget);
       expect(find.byKey(const ValueKey('bgm-preset-top')), findsOneWidget);
       expect(find.byKey(const ValueKey('bgm-facet-year')), findsOneWidget);
       expect(find.byKey(const ValueKey('bgm-facet-genre')), findsOneWidget);
 
+      // Ensure the entire search + filter chrome stays well under 160px on
+      // 360x780 mobile even at 1.3x text scale (leaving >75% for posters).
+      final toolbarBottom = t
+          .getBottomRight(find.byKey(const ValueKey('bgm-search-presets')))
+          .dy;
+      expect(toolbarBottom, lessThan(150));
+
       // 1) Toggle "本季新番" -> queries full 3-month quarter airDates.
+      await t.ensureVisible(find.byKey(const ValueKey('bgm-preset-season')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('bgm-preset-season')));
       await t.pumpAndSettle();
       expect(api.airDateQueries.last, hasLength(2));

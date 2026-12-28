@@ -73,8 +73,10 @@ class _UserPageState extends State<BgmUserPage> {
     final statuses = profile.counts[_type];
     final header = <Widget>[
       _Header(profile: profile),
-      BgmTabs<_Page>(
-        padding: tabsPadding,
+      BgmUnderlineTabs<_Page>(
+        padding: EdgeInsets.symmetric(
+          horizontal: bgmInset(context) > 10 ? bgmInset(context) - 10 : 6,
+        ),
         selected: _page,
         options: {
           _Page.collection: context.tr('收藏', 'Collection'),
@@ -88,33 +90,36 @@ class _UserPageState extends State<BgmUserPage> {
         onSelect: (v) => setState(() => _page = v),
       ),
       switch (_page) {
-        _Page.collection => Column(
+        _Page.collection => BgmStrip(
+          padding: tabsPadding,
           children: [
-            BgmTabs<int>(
-              padding: tabsPadding,
+            BgmSelectPill<int>(
               options: {
                 for (final type in _types)
                   type: _count(bgmType(context, type), profile.total(type)),
               },
               selected: _type,
+              highlighted: _type != 2,
               onSelect: (v) => setState(() {
                 _type = v;
                 _status = null;
               }),
             ),
-            BgmTabs<int>(
-              padding: tabsPadding,
-              selected: _status?.code ?? 0,
-              options: {
-                0: context.tr('全部', 'All'),
-                for (final state in BangumiStatus.values)
-                  state.code: _count(
-                    bangumiStatusLabel(context, state, type: _type),
-                    statuses?[state],
-                  ),
-              },
-              onSelect: (v) => setState(() => _status = BangumiStatus.parse(v)),
+            Container(width: 1, height: 16, color: context.nouveau.hairline),
+            NouveauSelectablePill(
+              label: context.tr('全部', 'All'),
+              selected: (_status?.code ?? 0) == 0,
+              onTap: () => setState(() => _status = null),
             ),
+            for (final state in BangumiStatus.values)
+              NouveauSelectablePill(
+                label: _count(
+                  bangumiStatusLabel(context, state, type: _type),
+                  statuses?[state],
+                ),
+                selected: _status == state,
+                onTap: () => setState(() => _status = state),
+              ),
           ],
         ),
         _Page.favorites => BgmTabs<bool>(

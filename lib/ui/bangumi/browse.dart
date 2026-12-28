@@ -438,7 +438,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
     );
   }
 
-  Widget _buildAnimeFacetStrip(BuildContext context, EdgeInsets gap) {
+  List<Widget> _animeFacetWidgets(BuildContext context) {
     final now = DateTime.now();
     final curSeason = bgmQuarterForMonth(now.month);
     final seasonActive =
@@ -447,51 +447,45 @@ class _BgmBrowseState extends State<BgmBrowse> {
         filter.month == null;
     final topActive = filter.rating == 8 && filter.votes == 0;
     final selectedTags = _selectedTags;
-    final palette = context.nouveau;
 
-    return BgmStrip(
-      key: const ValueKey('bgm-search-presets'),
-      padding: gap,
-      children: [
-        NouveauSelectablePill(
-          key: const ValueKey('bgm-preset-season'),
-          icon: Icons.calendar_today_rounded,
-          label: context.tr('本季新番', 'This season'),
-          selected: seasonActive,
-          onTap: _toggleThisSeason,
-        ),
-        NouveauSelectablePill(
-          key: const ValueKey('bgm-preset-top'),
-          icon: Icons.star_rounded,
-          label: context.tr('高分 ≥8★', 'Top 8★+'),
-          selected: topActive,
-          onTap: _toggleTopRated,
-        ),
-        Container(width: 1, height: 18, color: palette.hairline),
-        _FacetPill(
-          key: const ValueKey('bgm-facet-year'),
-          label: _periodBadgeLabel(context, filter),
-          selected: filter.year != null,
-          onTap: _openYearSeasonPicker,
-        ),
-        for (final kind in BgmTagKind.values)
-          () {
-            final active = bgmTagsForKind(selectedTags, kind);
-            final label = switch (active.length) {
-              0 => context.tr(kind.zh, kind.en),
-              1 => active.first,
-              2 => '${active[0]}, ${active[1]}',
-              _ => '${active.first} +${active.length - 1}',
-            };
-            return _FacetPill(
-              key: ValueKey('bgm-facet-${kind.name}'),
-              label: label,
-              selected: active.isNotEmpty,
-              onTap: () => _openTagPicker(kind),
-            );
-          }(),
-      ],
-    );
+    return [
+      NouveauSelectablePill(
+        key: const ValueKey('bgm-preset-season'),
+        icon: Icons.calendar_today_rounded,
+        label: context.tr('本季新番', 'This season'),
+        selected: seasonActive,
+        onTap: _toggleThisSeason,
+      ),
+      NouveauSelectablePill(
+        key: const ValueKey('bgm-preset-top'),
+        icon: Icons.star_rounded,
+        label: context.tr('高分 ≥8★', 'Top 8★+'),
+        selected: topActive,
+        onTap: _toggleTopRated,
+      ),
+      _FacetPill(
+        key: const ValueKey('bgm-facet-year'),
+        label: _periodBadgeLabel(context, filter),
+        selected: filter.year != null,
+        onTap: _openYearSeasonPicker,
+      ),
+      for (final kind in BgmTagKind.values)
+        () {
+          final active = bgmTagsForKind(selectedTags, kind);
+          final label = switch (active.length) {
+            0 => context.tr(kind.zh, kind.en),
+            1 => active.first,
+            2 => '${active[0]}, ${active[1]}',
+            _ => '${active.first} +${active.length - 1}',
+          };
+          return _FacetPill(
+            key: ValueKey('bgm-facet-${kind.name}'),
+            label: label,
+            selected: active.isNotEmpty,
+            onTap: () => _openTagPicker(kind),
+          );
+        }(),
+    ];
   }
 
   Widget _buildActiveFiltersStrip(BuildContext context, EdgeInsets gap) {
@@ -559,19 +553,15 @@ class _BgmBrowseState extends State<BgmBrowse> {
   Widget build(BuildContext context) {
     final x = bgmInset(context);
     final gap = EdgeInsets.symmetric(horizontal: x);
-    final selector = BgmTabs<int>(
-      padding: gap,
-      selected: type,
-      onSelect: _setType,
-      options: {
-        2: bgmType(context, 2),
-        _offline: context.tr('离线番库', 'Offline'),
-        for (final v in [1, 3, 4, 6]) v: bgmType(context, v),
-        _character: context.tr('角色', 'Characters'),
-        _staff: context.tr('人物', 'People'),
-        _user: context.tr('用户', 'Users'),
-      },
-    );
+    final palette = context.nouveau;
+    final typeOptions = <int, String>{
+      2: bgmType(context, 2),
+      _offline: context.tr('离线番库', 'Offline'),
+      for (final v in [1, 3, 4, 6]) v: bgmType(context, v),
+      _character: context.tr('角色', 'Characters'),
+      _staff: context.tr('人物', 'People'),
+      _user: context.tr('用户', 'Users'),
+    };
     final bar = NouveauSearchBar(
       controller: text,
       leadingAction: type == 2
@@ -592,17 +582,69 @@ class _BgmBrowseState extends State<BgmBrowse> {
         onPressed: () => _submit(text.text),
       ),
     );
+    final sortOptions = sorts;
+    final activeSort = sortOptions.containsKey(sort)
+        ? sort
+        : sortOptions.keys.first;
     final controls = <Widget>[
-      const SizedBox(height: 2),
-      selector,
-      if (type == 2) ...[
-        const SizedBox(height: 6),
-        _buildAnimeFacetStrip(context, gap),
-      ],
+      Padding(
+        padding: EdgeInsets.fromLTRB(x, 2, x, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: BgmStrip(
+                key: const ValueKey('bgm-search-presets'),
+                children: [
+                  BgmSelectPill<int>(
+                    key: const ValueKey('bgm-type-picker'),
+                    options: typeOptions,
+                    selected: type,
+                    highlighted: type != 2,
+                    tooltip: context.tr('条目类型', 'Category'),
+                    onSelect: _setType,
+                  ),
+                  if (subjects)
+                    BgmSelectPill<String>(
+                      key: const ValueKey('bgm-sort-picker'),
+                      options: sortOptions,
+                      selected: activeSort,
+                      tooltip: context.tr('排序', 'Sort'),
+                      icon: Icons.swap_vert_rounded,
+                      onSelect: (key) => setState(() => sort = key),
+                    ),
+                  if (type == 2) ...[
+                    Container(width: 1, height: 16, color: palette.hairline),
+                    ..._animeFacetWidgets(context),
+                  ],
+                  if (local)
+                    _FacetPill(
+                      key: const ValueKey('bgm-facet-year'),
+                      label: _periodBadgeLabel(context, filter),
+                      selected: filter.year != null,
+                      onTap: _openYearSeasonPicker,
+                    ),
+                ],
+              ),
+            ),
+            if (subjects || local) ...[
+              const SizedBox(width: 6),
+              IconButton.filledTonal(
+                visualDensity: VisualDensity.compact,
+                onPressed: _filters,
+                tooltip: context.tr('筛选', 'Filters'),
+                icon: Badge(
+                  isLabelVisible: criteria > 0,
+                  label: Text('$criteria'),
+                  child: const Icon(Icons.tune_rounded, size: 19),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
       if (query.isEmpty &&
           _recentQueries.isNotEmpty &&
           (subjects || local)) ...[
-        const SizedBox(height: 6),
         BgmStrip(
           padding: gap,
           children: [
@@ -620,58 +662,25 @@ class _BgmBrowseState extends State<BgmBrowse> {
               ),
           ],
         ),
+        const SizedBox(height: 6),
       ],
-      if (subjects || local) ...[
+      if ((subjects || local) && criteria > 0) ...[
+        _buildActiveFiltersStrip(context, gap),
+        const SizedBox(height: 6),
+      ],
+      if (local)
         Padding(
-          padding: EdgeInsets.fromLTRB(x, 6, x, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: local
-                    ? Text(
-                        filter.year == null && query.isEmpty
-                            ? context.tr('最近收录', 'Recent additions')
-                            : context.tr('本地搜索', 'On this device'),
-                        maxLines: 2,
-                      )
-                    : BgmTabs<String>(
-                        selected: sort,
-                        options: sorts,
-                        onSelect: (key) => setState(() => sort = key),
-                      ),
-              ),
-              const SizedBox(width: 6),
-              IconButton.filledTonal(
-                visualDensity: VisualDensity.compact,
-                onPressed: _filters,
-                tooltip: context.tr('筛选', 'Filters'),
-                icon: Badge(
-                  isLabelVisible: criteria > 0,
-                  label: Text('$criteria'),
-                  child: const Icon(Icons.tune_rounded, size: 20),
-                ),
-              ),
-            ],
+          padding: gap,
+          child: BgmMessage(
+            context.tr(
+              '动画名称与播出信息来自 bangumi-data ${TitleIndex.version}。最多显示 200 项，详情优先读取缓存。',
+              'Up to 200 title matches from bangumi-data ${TitleIndex.version}. Cached details appear first.',
+            ),
+            retry: () =>
+                ShioriShare.openWithFeedback(context, TitleIndex.source),
+            action: 'CC BY 4.0',
           ),
         ),
-        if (criteria > 0) ...[
-          _buildActiveFiltersStrip(context, gap),
-          const SizedBox(height: 4),
-        ],
-        if (local)
-          Padding(
-            padding: gap,
-            child: BgmMessage(
-              context.tr(
-                '动画名称与播出信息来自 bangumi-data ${TitleIndex.version}。最多显示 200 项，详情优先读取缓存。',
-                'Up to 200 title matches from bangumi-data ${TitleIndex.version}. Cached details appear first.',
-              ),
-              retry: () =>
-                  ShioriShare.openWithFeedback(context, TitleIndex.source),
-              action: 'CC BY 4.0',
-            ),
-          ),
-      ],
     ];
     final identity = (type, query, sort, filter, revision);
     final body = subjects || local
@@ -756,7 +765,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
           );
     return Column(
       children: [
-        Padding(padding: EdgeInsets.fromLTRB(x, 6, x, 8), child: bar),
+        Padding(padding: EdgeInsets.fromLTRB(x, 6, x, 4), child: bar),
         Expanded(child: body),
       ],
     );

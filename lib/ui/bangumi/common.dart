@@ -227,6 +227,230 @@ class _BgmTabsState<T> extends State<BgmTabs<T>> {
   );
 }
 
+/// Slim underline navigation tabs that separate primary section navigation from
+/// filter pills below without adding bulky stacked capsule height on mobile.
+class BgmUnderlineTabs<T> extends StatefulWidget {
+  const BgmUnderlineTabs({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Map<T, String> options;
+  final T selected;
+  final ValueChanged<T> onSelect;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  State<BgmUnderlineTabs<T>> createState() => _BgmUnderlineTabsState<T>();
+}
+
+class _BgmUnderlineTabsState<T> extends State<BgmUnderlineTabs<T>> {
+  final _key = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal(false);
+  }
+
+  @override
+  void didUpdateWidget(BgmUnderlineTabs<T> old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _reveal(true);
+  }
+
+  void _reveal(bool animate) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _key.currentContext;
+      final render = c?.findRenderObject();
+      if (!mounted || c == null || render == null || !render.attached) return;
+      Scrollable.maybeOf(c, axis: Axis.horizontal)?.position.ensureVisible(
+        render,
+        alignment: .5,
+        duration: animate && !MediaQuery.disableAnimationsOf(c)
+            ? NouveauMotion.quick
+            : Duration.zero,
+        curve: NouveauMotion.ease,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final disableMotion = MediaQuery.disableAnimationsOf(context);
+    final baseStyle = Theme.of(context).textTheme.labelLarge;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.hairline, width: 0.8)),
+      ),
+      child: NouveauDragScroll(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: widget.padding,
+          child: Row(
+            children: [
+              for (final entry in widget.options.entries)
+                () {
+                  final active = entry.key == widget.selected;
+                  return InkWell(
+                    key: active ? _key : null,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(10),
+                    ),
+                    onTap: () {
+                      if (!active) widget.onSelect(entry.key);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            entry.value,
+                            maxLines: 1,
+                            style: baseStyle?.copyWith(
+                              color: active
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                              fontWeight: active
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          AnimatedContainer(
+                            duration: disableMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 200),
+                            curve: NouveauMotion.ease,
+                            height: 2.5,
+                            width: active ? 20 : 0,
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? scheme.primary
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact pill-shaped dropdown selector used to fold secondary dimensions
+/// (like media type or sort order) into a single toolbar row on mobile.
+class BgmSelectPill<T> extends StatelessWidget {
+  const BgmSelectPill({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+    this.highlighted = false,
+    this.tooltip,
+    this.icon,
+  });
+
+  final Map<T, String> options;
+  final T selected;
+  final ValueChanged<T> onSelect;
+  final bool highlighted;
+  final String? tooltip;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final label = options[selected] ?? options.values.firstOrNull ?? '';
+    final fg = highlighted ? scheme.onPrimaryContainer : scheme.onSurface;
+
+    return PopupMenuButton<T>(
+      tooltip: tooltip ?? label,
+      initialValue: selected,
+      position: PopupMenuPosition.under,
+      onSelected: (value) {
+        if (value != selected) onSelect(value);
+      },
+      itemBuilder: (context) => [
+        for (final entry in options.entries)
+          PopupMenuItem<T>(
+            value: entry.key,
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: entry.key == selected
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                      color: entry.key == selected ? scheme.primary : null,
+                    ),
+                  ),
+                ),
+                if (entry.key == selected) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.check_rounded, size: 17, color: scheme.primary),
+                ],
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
+        decoration: BoxDecoration(
+          color: highlighted ? palette.accentFill : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: highlighted ? palette.accentStroke : palette.hairline,
+            width: 0.9,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: fg),
+              const SizedBox(width: 4),
+            ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 120),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 1),
+            Icon(Icons.arrow_drop_down_rounded, size: 17, color: fg),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BgmMessage extends StatelessWidget {
   const BgmMessage(
     this.text, {

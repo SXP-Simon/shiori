@@ -180,7 +180,7 @@ class _BangumiHubState extends State<BangumiHub> {
             children: [
               if (widget.embedded && !compact)
                 Padding(
-                  padding: EdgeInsets.fromLTRB(x, 8, x, 6),
+                  padding: EdgeInsets.fromLTRB(x, 4, x, 0),
                   child: Row(
                     children: [
                       Expanded(
@@ -196,8 +196,10 @@ class _BangumiHubState extends State<BangumiHub> {
                   ),
                 ),
               if (!compact || tab != _Pane.discover)
-                BgmTabs<_Pane>(
-                  padding: EdgeInsets.symmetric(horizontal: x, vertical: 5),
+                BgmUnderlineTabs<_Pane>(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: x > 10 ? x - 10 : 6,
+                  ),
                   options: {
                     _Pane.library: context.tr('收藏', 'Library'),
                     _Pane.discover: context.tr('探索', 'Explore'),
@@ -314,83 +316,148 @@ class _LibraryState extends State<_Library> {
         itemCount: items.length + 2,
         itemBuilder: (context, i) {
           if (i == 0) {
+            final hasUpNext =
+                type == 2 &&
+                session
+                    .entriesFor(2)
+                    .any((e) => e.status == BangumiStatus.watching);
+            final narrow = MediaQuery.sizeOf(context).width < 320;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                BgmTabs<int>(
-                  options: {
-                    for (final v in [2, 1, 3, 4, 6]) v: bgmType(context, v),
-                  },
-                  selected: type,
-                  onSelect: _type,
-                ),
-                const SizedBox(height: 8),
-                BgmTabs<int>(
-                  options: {
-                    0: context.tr('全部', 'All'),
+                BgmStrip(
+                  key: const ValueKey('bgm-library-filter-strip'),
+                  children: [
+                    BgmSelectPill<int>(
+                      key: const ValueKey('bgm-library-type-picker'),
+                      options: {
+                        for (final v in [2, 1, 3, 4, 6]) v: bgmType(context, v),
+                      },
+                      selected: type,
+                      highlighted: type != 2,
+                      onSelect: _type,
+                    ),
+                    Container(
+                      width: 1,
+                      height: 16,
+                      color: context.nouveau.hairline,
+                    ),
+                    NouveauSelectablePill(
+                      label: context.tr('全部', 'All'),
+                      selected: status == 0,
+                      onTap: () => setState(() => status = 0),
+                    ),
                     for (final s in BangumiStatus.values)
-                      s.code: bangumiStatusLabel(context, s, type: type),
-                  },
-                  selected: status,
-                  onSelect: (v) => setState(() => status = v),
+                      NouveauSelectablePill(
+                        label: bangumiStatusLabel(context, s, type: type),
+                        selected: status == s.code,
+                        onTap: () => setState(() => status = s.code),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _filterText,
-                  onChanged: (v) =>
-                      setState(() => filter = v.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    hintText: more
-                        ? context.tr(
-                            '查找已载入的片名、标签或短评',
-                            'Search loaded titles, tags or notes',
-                          )
-                        : context.tr(
-                            '查找片名、标签或短评',
-                            'Search titles, tags or notes',
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _filterText,
+                        onChanged: (v) =>
+                            setState(() => filter = v.trim().toLowerCase()),
+                        style: Theme.of(context).textTheme.bodyMedium,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
                           ),
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (filter.isNotEmpty)
-                          IconButton(
-                            tooltip: context.tr('清空', 'Clear'),
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () {
-                              _filterText.clear();
-                              setState(() => filter = '');
-                            },
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
                           ),
-                        IconButton(
-                          tooltip: highScore
-                              ? context.tr('按最近更新排序', 'Sort by update time')
-                              : context.tr('按我的评分排序', 'Sort by my rating'),
-                          icon: Icon(
-                            highScore
-                                ? Icons.star_rounded
-                                : Icons.update_rounded,
+                          suffixIconConstraints: const BoxConstraints(
+                            minHeight: 36,
                           ),
-                          onPressed: () =>
-                              setState(() => highScore = !highScore),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 19,
+                          ),
+                          hintText: more
+                              ? context.tr(
+                                  '筛选已载入片名、标签或短评',
+                                  'Filter loaded titles or tags',
+                                )
+                              : context.tr(
+                                  '筛选片名、标签或短评',
+                                  'Filter titles, tags or notes',
+                                ),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (filter.isNotEmpty)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: context.tr('清空', 'Clear'),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                  onPressed: () {
+                                    _filterText.clear();
+                                    setState(() => filter = '');
+                                  },
+                                ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: highScore
+                                    ? context.tr(
+                                        '按最近更新排序',
+                                        'Sort by update time',
+                                      )
+                                    : context.tr(
+                                        '按我的评分排序',
+                                        'Sort by my rating',
+                                      ),
+                                icon: Icon(
+                                  highScore
+                                      ? Icons.star_rounded
+                                      : Icons.update_rounded,
+                                  size: 19,
+                                ),
+                                onPressed: () =>
+                                    setState(() => highScore = !highScore),
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    if (hasUpNext) ...[
+                      const SizedBox(width: 6),
+                      narrow
+                          ? IconButton.filledTonal(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: context.tr('追番更新', 'Up next'),
+                              onPressed: () => pushBgm<void>(
+                                context,
+                                BgmUpNextPage(app: app),
+                              ),
+                              icon: const Icon(
+                                Icons.subscriptions_outlined,
+                                size: 19,
+                              ),
+                            )
+                          : NouveauSelectablePill(
+                              icon: Icons.subscriptions_outlined,
+                              label: context.tr('追番更新', 'Up next'),
+                              selected: false,
+                              onTap: () => pushBgm<void>(
+                                context,
+                                BgmUpNextPage(app: app),
+                              ),
+                            ),
+                    ],
+                  ],
                 ),
-                if (type == 2 &&
-                    session
-                        .entriesFor(2)
-                        .any((e) => e.status == BangumiStatus.watching))
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: () =>
-                          pushBgm<void>(context, BgmUpNextPage(app: app)),
-                      icon: const Icon(Icons.subscriptions_outlined),
-                      label: Text(context.tr('追番更新', 'Up next')),
-                    ),
-                  ),
                 if (session.viewer == null)
                   BgmMessage(
                     context.tr(
@@ -408,7 +475,7 @@ class _LibraryState extends State<_Library> {
                     retry: () => showBangumiAccount(context, session),
                     action: context.tr('查看', 'Review'),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
               ],
             );
           }

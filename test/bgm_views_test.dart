@@ -1133,6 +1133,7 @@ void main() {
     );
     await _frames(t);
     expect(f.api.calls.last, 'search//2/heat/日常/>=2025-01-01<2026-01-01');
+    await _tap(t, find.byKey(const ValueKey('bgm-type-picker')));
     await _tap(t, find.text('Offline'));
     final count = f.api.calls.length;
     await t.enterText(find.byType(TextField), '夏日');
