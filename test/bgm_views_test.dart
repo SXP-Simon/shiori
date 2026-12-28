@@ -137,6 +137,7 @@ class _Api extends BangumiClient {
   List<BangumiPerson> staff = const [_actor];
   bool fail = false, noEpisodes = false, noRecommendations = false;
   BangumiError? recommendationError;
+  Object? personError, worksError;
   List<BangumiSubject> Function(List<String>)? filtered;
   Completer<void>? delay;
   Completer<void>? calendarDelay;
@@ -198,6 +199,7 @@ class _Api extends BangumiClient {
   @override
   Future<BangumiPerson> person(int id, {required bool isCharacter}) async {
     calls.add('person/$isCharacter/$id');
+    if (personError case final error?) throw error;
     return isCharacter ? _lead : _actor;
   }
 
@@ -205,7 +207,12 @@ class _Api extends BangumiClient {
   Future<List<BangumiSubject>> personSubjects(
     int id, {
     required bool isCharacter,
-  }) async => _more;
+  }) async {
+    calls.add('works/$isCharacter/$id');
+    if (worksError case final error?) throw error;
+    return _more;
+  }
+
   @override
   Future<List<BangumiPerson>> personPeers(
     int id, {
@@ -2065,6 +2072,38 @@ void main() {
       expect(app.bangumi.entries, isEmpty);
     },
   );
+
+  for (final works in [false, true]) {
+    testWidgets(
+      'Retry recovers a failed Bangumi ${works ? 'works list' : 'profile'} without reopening',
+      (t) async {
+        final f = _Fixture();
+        await f.setup(t, size: const Size(430, 1024));
+        f.api.calls.clear();
+        if (works) {
+          f.api.worksError = StateError('offline');
+        } else {
+          f.api.personError = StateError('offline');
+        }
+        await t.pumpWidget(
+          f.host(BgmPersonPage(controller: f.app, initial: _lead)),
+        );
+        await _frames(t);
+        expect(find.byTooltip('Retry'), findsOneWidget);
+        expect(find.text(_more.first.title), findsNothing);
+        f.api.worksError = f.api.personError = null;
+        await _tap(t, find.byTooltip('Retry'));
+        expect(t.takeException(), isNull);
+        expect(find.text(_more.first.title), findsOneWidget);
+        expect(f.api.calls, [
+          'person/true/70',
+          if (!works) 'person/true/70',
+          'works/true/70',
+          if (works) 'works/true/70',
+        ]);
+      },
+    );
+  }
 
   testWidgets(
     'Loading, offline and retry keep the same subject and never duplicate a request',

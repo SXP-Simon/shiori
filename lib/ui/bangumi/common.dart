@@ -627,7 +627,12 @@ class _BgmReadState<T extends Object> extends State<BgmRead<T>>
     if (old.identity != widget.identity) future = Future.sync(widget.load);
   }
 
-  void _retry() => setState(() => future = Future.sync(widget.load));
+  void _retry() {
+    setState(() {
+      future = Future.sync(widget.load);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
