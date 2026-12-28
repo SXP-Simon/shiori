@@ -28,12 +28,14 @@ class ShelfScreen extends StatefulWidget {
     this.onGoDiscover,
     this.paneNotifier,
     this.settingsOnly = false,
+    this.historyNow = DateTime.now,
   });
 
   final AppController controller;
   final VoidCallback? onGoDiscover;
   final ValueNotifier<int>? paneNotifier;
   final bool settingsOnly;
+  final DateTime Function() historyNow;
 
   @override
   State<ShelfScreen> createState() => _ShelfScreenState();
@@ -319,7 +321,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
       chinese: context.isChinese,
     );
 
-    final now = DateTime.now();
+    final now = widget.historyNow();
     final grouped = <WatchHistoryBucket, List<WatchProgress>>{};
     for (final entry in history) {
       final bucket = entry.historyBucket(now: now);
