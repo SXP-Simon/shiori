@@ -44,6 +44,7 @@ dependencies:
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.13.0
   webview_flutter_wkwebview: ^3.26.2
+  xml: ^7.0.1
   wakelock_plus: ^1.4.0
   shiori_ui:
     git:
