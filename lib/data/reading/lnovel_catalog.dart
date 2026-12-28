@@ -113,8 +113,9 @@ class LNovelCatalog {
 }
 
 class LNovelVolume {
-  const LNovelVolume._(this.name, this.url);
+  const LNovelVolume._(this.id, this.name, this.url);
 
+  final int id;
   final String name;
   final Uri url;
 }
@@ -159,6 +160,7 @@ class LNovelDetails {
       volumes.putIfAbsent(
         id,
         () => LNovelVolume._(
+          id,
           name,
           Uri.https('www.linovelib.com', '/novel/$expectedId/vol_$id.html'),
         ),
