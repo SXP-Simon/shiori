@@ -314,4 +314,30 @@ void main() {
       );
     },
   );
+
+  test(
+    'supports nested JSON player configs, MacPlayerConfig/videoConfig, and iframe src/m3u8 params',
+    () async {
+      final (library, road, reader) = await session();
+      for (final sample in [
+        '<script>var MacPlayerConfig={"video":{"url":"/show.m3u8"}};  </script>',
+        '<script>const videoConfig={"data":{"src":"/show.m3u8"}};</script>',
+        '<script>window.__PLAYER_DATA__={"url":"/show.m3u8"};</script>',
+        '<iframe src="https://player.example.com/embed?src=https%3A%2F%2Fa.example%2Fshow.m3u8"></iframe>',
+        '<iframe src="https://player.example.com/embed?m3u8=https%3A%2F%2Fa.example%2Fshow.m3u8"></iframe>',
+      ]) {
+        reader.requests.clear();
+        reader.reply = (_, _) => sample;
+        final media = await library.resolve(road, 1);
+        expect(media.m3u8Url, 'https://a.example/show.m3u8', reason: sample);
+      }
+      // Trailing script statements remain rejected.
+      reader.reply = (_, _) =>
+          '<script>var videoConfig={"url":"/show.m3u8"};eval("x");</script>';
+      await expectLater(
+        library.resolve(road, 1),
+        rejects(SourceIssue.unsupported),
+      );
+    },
+  );
 }

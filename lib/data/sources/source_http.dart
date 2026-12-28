@@ -440,7 +440,10 @@ class PublicSourceReader implements SourceReader {
           final location = response.headers.value('location');
           if (request.postData != null || location == null) throw _unsafe;
           final next = publicSourceUri(location, base: uri);
-          if (next.origin != uri.origin) throw _unsafe;
+          if (next.origin != uri.origin) {
+            if (next.host != uri.host) throw SourceHostMigrated(next.host);
+            throw _unsafe;
+          }
           uri = next;
           continue;
         }

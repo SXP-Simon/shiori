@@ -94,11 +94,12 @@ _Page _parsePage(SourceDocument page) {
     ));
   }
 
-  void declarations(Object? data) {
+  void declarations(Object? data, {int depth = 0}) {
+    if (depth > 2) return;
     if (data is List) {
       for (final item in data.take(12)) {
         if (item is JsonMap && item['@type'] == 'VideoObject') {
-          declarations(item);
+          declarations(item, depth: depth + 1);
         }
       }
       return;
@@ -126,6 +127,12 @@ _Page _parsePage(SourceDocument page) {
         if (decoded != null) {
           add(decoded, requireFormat: true, mime: data['type']);
         }
+      }
+    }
+    for (final nestedKey in const ['video', 'data']) {
+      final nested = data[nestedKey];
+      if (nested is JsonMap) {
+        declarations(nested, depth: depth + 1);
       }
     }
     final sources = data['sources'];
@@ -200,12 +207,12 @@ _Page _parsePage(SourceDocument page) {
         'application/json',
       ].contains(script.attributes['type']);
       final declaration = RegExp(
-        r'^(?:(?:var|let|const)\s+|window\.)player_\w+\s*=\s*',
+        r'^(?:(?:var|let|const)\s+|window\.)(?:player_\w+|MacPlayerConfig|videoConfig|vid_data|__PLAYER_DATA__)\s*=\s*',
       ).firstMatch(raw);
       if (!typed && declaration == null) continue;
       final literal = declaration == null
           ? raw
-          : raw.substring(declaration.end).replaceFirst(RegExp(r';$'), '');
+          : raw.substring(declaration.end).replaceFirst(RegExp(r';\s*$'), '');
       try {
         final data = jsonDecode(literal);
         if (script.attributes['type'] == 'application/json' &&
@@ -316,7 +323,7 @@ Future<HlsStreamSource> resolveJsonApiMedia(
 }
 
 _Media? _embeddedMediaParam(Uri uri, {required bool hlsOnly}) {
-  for (final param in const ['url', 'v']) {
+  for (final param in const ['url', 'v', 'src', 'm3u8', 'play']) {
     final rawParam = uri.queryParameters[param]?.trim() ?? '';
     if (!rawParam.startsWith('https://')) continue;
     final embedded = _publicLink(rawParam.replaceAll(' ', '%20'), uri);

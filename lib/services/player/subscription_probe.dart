@@ -202,7 +202,7 @@ function (page) {
       document.querySelector('.g-recaptcha,.cf-turnstile,#cf-challenge')) return '';
   if (!window.__shioriObservedMedia) {
     window.open = function () { return null; };
-    var direct = '', playlist = '';
+    var direct = '', playlist = '', videoFile = '';
     function media(raw) {
       try {
         if (!raw || raw.length > 4096 || /[\\\x00-\x20\x7f]/.test(raw)) return '';
@@ -231,7 +231,7 @@ function (page) {
       document.querySelectorAll('iframe[src]').forEach(function (el) {
         try {
           var frameUrl = new URL(el.getAttribute('src'), document.baseURI);
-          ['url', 'v'].forEach(function (key) {
+          ['url', 'v', 'src', 'm3u8', 'play'].forEach(function (key) {
             direct = direct || media(frameUrl.searchParams.get(key));
           });
         } catch (_) {}
@@ -245,9 +245,14 @@ function (page) {
     }
     function resources(list) {
       list.forEach(function (item) {
-        if (!/^(fetch|xmlhttprequest|video)$/.test(item.initiatorType)) return;
+        if (!/^(fetch|xmlhttprequest|video|media)$/.test(item.initiatorType)) return;
         var link = media(item.name);
-        if (!playlist && /\.m3u8(?:\?|$)/i.test(link)) playlist = link;
+        if (!link) return;
+        if (!playlist && /\.m3u8(?:\?|$)/i.test(link)) {
+          playlist = link;
+        } else if (!videoFile && /\.(mp4|m4v|mov|webm|mkv)(?:\?|$)/i.test(link)) {
+          videoFile = link;
+        }
       });
     }
     document.addEventListener('play', function (e) { silence(e.target); }, true);
@@ -261,7 +266,7 @@ function (page) {
           .observe({entryTypes: ['resource']});
     } catch (_) {}
     window.__shioriObservedMedia = function () {
-      return direct || (document.querySelector('video,iframe') ? playlist : '');
+      return direct || (document.querySelector('video,iframe') ? (playlist || videoFile) : '');
     };
   }
   return window.__shioriObservedMedia();

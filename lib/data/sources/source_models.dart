@@ -98,6 +98,21 @@ class NonPublicSourceAddress extends SourceFailure {
   );
 }
 
+/// Cross-origin redirect to a validated public HTTPS host (for example when a
+/// site migrates domains such as `.xyz` → `.cc`). Retains [SourceIssue.blocked]
+/// so SSRF and same-origin boundaries stay unchanged while giving an actionable hint.
+class SourceHostMigrated extends SourceFailure {
+  const SourceHostMigrated(this.targetHost) : super(SourceIssue.blocked);
+
+  final String targetHost;
+
+  @override
+  String message(AppLanguage language) => language.tr(
+    '站点已跳转至新域名 $targetHost，为安全起见已停止读取。请检查订阅更新。',
+    'This site redirected to $targetHost. Loading stopped for safety; check for a subscription update.',
+  );
+}
+
 /// The API refused the episode lookup itself, before selecting a channel.
 /// Other channels using this exact request cannot fix it. A denial from a
 /// particular media server, on the other hand, applies only to that stream.

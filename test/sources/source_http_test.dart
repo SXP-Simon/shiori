@@ -494,7 +494,17 @@ void main() {
             ),
             CancelToken(),
           ),
-          rejects(SourceIssue.blocked),
+          location == 'https://foreign.example/test'
+              ? throwsA(
+                  isA<SourceHostMigrated>()
+                      .having((e) => e.issue, 'issue', SourceIssue.blocked)
+                      .having(
+                        (e) => e.targetHost,
+                        'targetHost',
+                        'foreign.example',
+                      ),
+                )
+              : rejects(SourceIssue.blocked),
         );
         expect(adapter.requests, hasLength(1));
       }
