@@ -21,6 +21,7 @@ import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/download_library.dart';
+import 'package:shiori/ui/widgets/shelf_connect_banner.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -1330,15 +1331,15 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
   Widget _buildConnectBanner(BuildContext context, double inset) {
     return Padding(
       padding: EdgeInsets.fromLTRB(inset, 6, inset, 10),
-      child: NouveauNoticeBanner(
+      child: ShelfConnectBanner(
         key: const ValueKey('shelf-connect-anilist'),
+        service: 'AniList',
         leading: const AniListGlyphBadge(size: 32),
         title: context.tr('同步 AniList 追番列表', 'Sync your AniList'),
         message: context.tr(
           '登录后自动复用在看 / 想看 / 看过 / 搁置 / 抛弃列表',
           'Manage Watching, Planning, Completed, Paused & Dropped directly.',
         ),
-        actionLabel: context.tr('连接', 'Connect'),
         onTap: () => showAniListConnectSheet(context, app),
       ),
     );
