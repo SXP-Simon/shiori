@@ -321,6 +321,7 @@ class TitleRow {
   String get nameCn => _fields[8];
   String get nameNative => _fields[9];
   String get nameEnglish => _fields[10];
+  String get nameHant => _fields[11];
   int? get year =>
       _fields[3].length >= 4 ? int.tryParse(_fields[3].substring(0, 4)) : null;
   String get dateIso => _fields[3].length == 8

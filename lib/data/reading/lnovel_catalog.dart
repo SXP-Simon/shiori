@@ -96,10 +96,19 @@ class LNovelCatalog {
     return partial ?? first ?? '';
   }
 
-  bool hasUniqueTitle(String text) {
-    final query = _key(text);
-    return query.isNotEmpty &&
-        _books.where((book) => book._title == query).take(2).length == 1;
+  /// Offer a translation only if all matching aliases lead to one title.
+  /// If two spellings fold to the same key, prefer the primary translation.
+  String? uniqueTitleQuery(List<String> names) {
+    final aliases = {for (final name in names.reversed) _key(name): name}
+      ..remove('');
+    String? result;
+    for (final book in _books) {
+      final match = aliases[book._title];
+      if (match == null) continue;
+      if (result != null) return null;
+      result = match;
+    }
+    return result;
   }
 
   List<LNovelBook> search(String text) {

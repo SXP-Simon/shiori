@@ -79,6 +79,8 @@ void main() {
     expect(catalog.search('星海物语').map((b) => b.id), [3, 1, 2]);
     expect(catalog.search('星海物語　外傳').first.name, '星海物語 外傳');
     expect(catalog.search('长月').single.authors, ['長月']);
+    expect(catalog.uniqueTitleQuery(['星海物语', '星海物語']), '星海物语');
+    expect(catalog.uniqueTitleQuery(['星海物语', '北风']), isNull);
     expect(catalog.search('星海').map((b) => b.id), [1, 2, 3]);
   });
 
@@ -91,7 +93,7 @@ void main() {
       for (final name in ['發', '髮', '发']) {
         expect(catalog.search(name), hasLength(3));
         expect(catalog.search(name).first.name, name);
-        expect(catalog.hasUniqueTitle(name), isFalse);
+        expect(catalog.uniqueTitleQuery([name]), isNull);
       }
     },
   );

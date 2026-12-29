@@ -362,6 +362,78 @@ void main() {
   );
 
   testWidgets(
+    'a distinct regional alias can offer an editable search when the primary name is missing',
+    (tester) async {
+      final rows = _rows.replaceFirst('夜航', '星空之旅');
+      await mount(
+        tester,
+        compact: true,
+        title: _novel(),
+        index: TitleIndex(load: () async => '$rows星空物語'),
+      );
+      await tester.binding.setSurfaceSize(const Size(320, 480));
+      directory.requests.single.complete(_catalog);
+      await tester.pumpAndSettle();
+      expect(query(tester), 'Night Voyage');
+      expect(find.text('星空物語'), findsOneWidget);
+      expect(find.text('星空物语'), findsNothing);
+      expect(find.text('用关联动画译名搜索').hitTestable(), findsOneWidget);
+      expect(find.text('未找到匹配的书目'), findsNothing);
+      await tester.tap(find.text('用关联动画译名搜索'));
+      await tester.pumpAndSettle();
+      expect(query(tester), '星空物語');
+      expect(row('星空物语'), findsOneWidget);
+      expect(directory.refreshes, [false]);
+      expect(directory.books, isEmpty);
+      expect(opened, isEmpty);
+    },
+  );
+
+  test(
+    'regional hints never drop a season or a side story qualifier',
+    () async {
+      final title = _novel();
+      for (final name in ['夜航 第二季', '夜航 第2クール', '夜航 外传', '夜航 番外']) {
+        final rows = _rows.replaceFirst('夜航', name);
+        final index = TitleIndex(load: () async => '$rows星空物語');
+        expect(await title.relatedAnimeTranslations(index), [name]);
+      }
+    },
+  );
+
+  testWidgets(
+    'skip regional hints when both titles exist, including editions and side stories',
+    (tester) async {
+      await mount(
+        tester,
+        title: _novel(),
+        index: TitleIndex(load: () async => '$_rows星空物語'),
+      );
+      directory.requests.single.complete(_catalog);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('related anime'), findsNothing);
+      for (final titles in [
+        ['星空物語 外传'],
+        ['星空物語', '星空物语'],
+      ]) {
+        await tap(tester, find.byTooltip('Refresh catalog'));
+        directory.requests.last.complete(
+          LNovelCatalog.decode(
+            _data([
+              for (var i = 0; i < titles.length; i++)
+                {..._book, 'nid': i + 1, 'name': titles[i]},
+            ]),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('related anime'), findsNothing);
+      }
+      expect(directory.books, isEmpty);
+      expect(opened, isEmpty);
+    },
+  );
+
+  testWidgets(
     'an explicit anime relation offers a local search without picking a book',
     (tester) async {
       var loads = 0;
@@ -434,11 +506,11 @@ void main() {
             ],
           ),
       ]) {
-        expect(await title.relatedAnimeTranslation(index), isNull);
+        expect(await title.relatedAnimeTranslations(index), isNull);
       }
       expect(loads, 0);
       final novel = _novel(relation: 'SOURCE');
-      expect(await novel.relatedAnimeTranslation(index), '夜航');
+      expect(await novel.relatedAnimeTranslations(index), ['夜航']);
       expect(loads, 1);
       for (final rows in [
         _rows.replaceFirst('夜航', 'https://example.org'),
@@ -446,7 +518,7 @@ void main() {
         _rows.replaceFirst('4654', '4655'),
       ]) {
         expect(
-          await novel.relatedAnimeTranslation(
+          await novel.relatedAnimeTranslations(
             TitleIndex(load: () async => rows),
           ),
           isNull,
@@ -455,7 +527,7 @@ void main() {
       final missing = TitleIndex(
         load: () async => throw StateError('unavailable'),
       );
-      expect(await novel.relatedAnimeTranslation(missing), isNull);
+      expect(await novel.relatedAnimeTranslations(missing), isNull);
       final multiple = _novel(
         nodes: [
           _anime,
@@ -466,7 +538,16 @@ void main() {
         load: () async =>
             '$_rows\n117\t867\t80\t20230101\ttv\t\t\t\t星空\t夜の船\t\t',
       );
-      expect(await multiple.relatedAnimeTranslation(conflicting), isNull);
+      expect(await multiple.relatedAnimeTranslations(conflicting), isNull);
+      final regions = TitleIndex(
+        load: () async =>
+            '$_rows星河\n117\t867\t80\t20230101\ttv\t\t\t\t夜航\t夜の船\t\t銀河',
+      );
+      expect(await multiple.relatedAnimeTranslations(regions), isNull);
+      final unsafe = TitleIndex(
+        load: () async => '${_rows}https://example.org/星河',
+      );
+      expect(await novel.relatedAnimeTranslations(unsafe), ['夜航']);
     },
   );
 
