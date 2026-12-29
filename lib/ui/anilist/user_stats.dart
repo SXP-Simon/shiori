@@ -540,7 +540,7 @@ class _StatusLegend extends StatelessWidget {
     final scheme = palette.scheme;
     Color color(AniListMediaStatus status) => switch (status) {
       AniListMediaStatus.current => scheme.primary,
-      AniListMediaStatus.planning => scheme.primary.withValues(alpha: .32),
+      AniListMediaStatus.planning => palette.accentStroke,
       AniListMediaStatus.completed => scheme.tertiary,
       AniListMediaStatus.paused => palette.brassInk,
       AniListMediaStatus.dropped => scheme.error,
