@@ -118,14 +118,55 @@ class AnimeShare {
         month: month,
       ).format(chinese: chinese);
     }
-    final format = first([bangumi?.platform, aniList?.format, source?.type]);
+    final bgmBook = bangumi?.type == 1;
     final manga = aniList?.isManga ?? false;
-    final count = (bangumi?.type ?? 2) != 2
+    final isBook = bgmBook || manga;
+    final rawFormat = first([bangumi?.platform, aniList?.format, source?.type]);
+    final isLightNovel =
+        isBook &&
+        (rawFormat.contains('轻小说') ||
+            (rawFormat == '小说' &&
+                ((bangumi?.metaTags.contains('轻小说') ?? false) ||
+                    (bangumi?.tags.contains('轻小说') ?? false))) ||
+            (rawFormat.toUpperCase() == 'NOVEL' &&
+                (aniList?.source == 'LIGHT_NOVEL' ||
+                    (aniList?.details.tags.any(
+                          (t) =>
+                              !t.spoiler &&
+                              t.name.toLowerCase() == 'light novel',
+                        ) ??
+                        false) ||
+                    (aniList?.tags.any(
+                          (t) => t.toLowerCase() == 'light novel',
+                        ) ??
+                        false))));
+    final format = isBook
+        ? _bookFormatLabel(
+            rawFormat,
+            lightNovel: isLightNovel,
+            chinese: chinese,
+          )
+        : rawFormat.isEmpty
+        ? ''
+        : aniListLabel(rawFormat, chinese: chinese);
+    final volumes = isBook
+        ? [
+            _positiveInt(bangumi?.info['册数']),
+            _positiveInt(bangumi?.info['卷数']),
+            aniList?.details.volumes,
+          ].whereType<int>().where((n) => n > 0).firstOrNull
+        : null;
+    final count = isBook
+        ? [
+            if (bgmBook) _positiveInt(bangumi?.info['话数']),
+            aniList?.total,
+          ].whereType<int>().where((n) => n > 0).firstOrNull
+        : (bangumi?.type ?? 2) != 2
         ? null
         : [
             bangumi?.episodeCount,
             aniList?.total,
-            if (!manga) int.tryParse(source?.episodesCount ?? ''),
+            int.tryParse(source?.episodesCount ?? ''),
           ].whereType<int>().where((n) => n > 0).firstOrNull;
     final score = (bangumi?.score ?? 0) > 0 && bangumi!.score <= 10
         ? bangumi.score.toStringAsFixed(1)
@@ -134,14 +175,31 @@ class AnimeShare {
         : _sourceRating(source?.score);
     final facts = <String>[
       if (premiere.isNotEmpty) _clip(premiere, 28),
-      if (format.isNotEmpty) _clip(aniListLabel(format, chinese: chinese), 20),
-      if (count != null &&
+      if (format.isNotEmpty) _clip(format, 20),
+      if (isBook) ...[
+        if (isLightNovel) ...[
+          if (volumes != null)
+            chinese
+                ? '$volumes 卷'
+                : '$volumes ${volumes == 1 ? "vol" : "vols"}',
+          if (count != null)
+            chinese
+                ? '$count 话'
+                : '$count ${count == 1 ? "chapter" : "chapters"}',
+        ] else ...[
+          if (count != null)
+            chinese
+                ? '$count 话'
+                : '$count ${count == 1 ? "chapter" : "chapters"}',
+          if (volumes != null)
+            chinese
+                ? '$volumes 卷'
+                : '$volumes ${volumes == 1 ? "vol" : "vols"}',
+        ],
+      ] else if (count != null &&
           count > 0 &&
-          !(count == 1 && format.toUpperCase() == 'MOVIE'))
-        if (chinese)
-          '$count ${manga ? "话" : "集"}'
-        else
-          '$count ${manga ? "chapter" : "episode"}${count == 1 ? "" : "s"}',
+          !(count == 1 && rawFormat.toUpperCase() == 'MOVIE'))
+        if (chinese) '$count 集' else '$count episode${count == 1 ? "" : "s"}',
     ];
 
     final labels = <String>{};
@@ -156,7 +214,13 @@ class AnimeShare {
       // Unrestricted community tags can contain spoilers, names or dates.
       if (isBgm && !_descriptiveTags.contains(label)) continue;
       final tag = _plain(aniListLabel(label, chinese: chinese));
-      if (tag.isNotEmpty && tag.length <= 22 && tag != format && tag != name) {
+      if (tag.isNotEmpty &&
+          tag.length <= 22 &&
+          tag != rawFormat &&
+          tag != format &&
+          tag != name &&
+          !(isLightNovel &&
+              (tag == '轻小说' || tag.toLowerCase() == 'light novel'))) {
         labels.add(tag);
       }
       if (labels.length >= 3) break;
@@ -167,12 +231,17 @@ class AnimeShare {
       aniList?.studios.firstOrNull,
       source?.studios.firstOrNull,
     ]);
+    final bookCredits = isBook && director.isEmpty && studio.isEmpty
+        ? _bookCredits(bangumi: bangumi, aniList: aniList, chinese: chinese)
+        : const <String>[];
     final credits = [
       if (labels.isNotEmpty) labels.join(' / '),
       if (director.isNotEmpty)
         '${chinese ? "导演" : "Dir."} ${_clip(director, 24)}'
       else if (studio.isNotEmpty)
-        _clip(studio, 30),
+        _clip(studio, 30)
+      else
+        ...bookCredits,
     ];
     final description = [
       bangumi?.summary,
@@ -198,6 +267,111 @@ class AnimeShare {
           '',
     );
   }
+
+  static String bookSubjectLabel({
+    required bool chinese,
+    BangumiSubject? bangumi,
+    AniListMediaInfo? aniList,
+  }) {
+    final format = (bangumi?.platform ?? aniList?.format ?? '')
+        .trim()
+        .toUpperCase();
+    if (format == 'NOVEL' || format.contains('小说')) {
+      return chinese ? '小说' : 'Novel';
+    }
+    if (format == 'MANGA' || format == 'ONE_SHOT' || format.contains('漫画')) {
+      return chinese ? '漫画' : 'Manga';
+    }
+    return chinese ? '书籍' : 'Book';
+  }
+}
+
+String _bookFormatLabel(
+  String raw, {
+  required bool lightNovel,
+  required bool chinese,
+}) {
+  if (raw.isEmpty) return '';
+  if (lightNovel) return chinese ? '轻小说' : 'Light novel';
+  final upper = raw.toUpperCase();
+  if (upper == 'MANGA' || raw == '漫画') return chinese ? '漫画' : 'Manga';
+  if (upper == 'NOVEL' || raw == '小说') return chinese ? '小说' : 'Novel';
+  if (upper == 'ONE_SHOT' || raw == '短篇漫画') {
+    return chinese ? '短篇漫画' : 'One-shot';
+  }
+  if (!chinese && raw == '画集') return 'Artbook';
+  return aniListLabel(raw, chinese: chinese);
+}
+
+int? _positiveInt(String? raw) {
+  if (raw == null) return null;
+  final match = RegExp(
+    r'^\s*(?:全\s*)?(\d+)(?:\s*[卷册話话章])?\s*$',
+  ).firstMatch(raw);
+  final value = int.tryParse(match?[1] ?? '');
+  return value != null && value > 0 ? value : null;
+}
+
+List<String> _bookCredits({
+  BangumiSubject? bangumi,
+  AniListMediaInfo? aniList,
+  required bool chinese,
+}) {
+  final result = <String>[];
+  final seen = <String>{};
+  void add(String zhRole, String enRole, String? rawName) {
+    if (result.length >= 2 || rawName == null) return;
+    final clean = _plain(rawName);
+    if (clean.isEmpty ||
+        const {
+          'n/a',
+          'unknown',
+          '-',
+          '?',
+          'null',
+        }.contains(clean.toLowerCase())) {
+      return;
+    }
+    if (!seen.add(clean.toLowerCase())) return;
+    result.add('${chinese ? zhRole : enRole} ${_clip(clean, 24)}');
+  }
+
+  if (bangumi != null) {
+    const roles = <(String, String, List<String>)>[
+      ('作者', 'Author', ['作者', '著者']),
+      ('原作', 'Story', ['原作', '原案']),
+      ('作画', 'Art', ['作画', '作畫', '漫画']),
+      ('插图', 'Illust.', ['插图', '插画', 'イラスト']),
+    ];
+    for (final (zhRole, enRole, keys) in roles) {
+      for (final key in keys) {
+        add(zhRole, enRole, bangumi.info[key]);
+      }
+    }
+  }
+  if (result.isEmpty && aniList != null) {
+    for (final person in aniList.details.staff) {
+      final role = person.subtitle.trim().toLowerCase();
+      if (role == 'story & art') {
+        add('编绘', 'Story & Art', person.name);
+      } else if (role == 'original creator' || role == 'original story') {
+        add('原作', 'Original', person.name);
+      } else if (role == 'story' || role.startsWith('story (')) {
+        add('原作', 'Story', person.name);
+      } else if (role == 'art' || role.startsWith('art (')) {
+        add('作画', 'Art', person.name);
+      } else if (role == 'illustration' ||
+          role == 'illustrator' ||
+          role == 'illustrations' ||
+          role == 'original character design') {
+        add('插图', 'Illust.', person.name);
+      } else if (role == 'author') {
+        add('作者', 'Author', person.name);
+      }
+      if (result.length >= 2) break;
+    }
+  }
+  return result;
 }
 
 final _descriptiveTags = {
