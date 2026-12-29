@@ -74,6 +74,7 @@ class BgmCommunity extends StatefulWidget {
 class _CommunityState extends State<BgmCommunity> {
   _Section _section = _Section.comments;
   int _revision = 0;
+  bool _openingIndex = false;
 
   @override
   Widget build(BuildContext context) {
@@ -95,10 +96,25 @@ class _CommunityState extends State<BgmCommunity> {
           NouveauIconButton(
             tooltip: context.tr('添加到我的目录', 'Add to my index'),
             icon: const Icon(Icons.playlist_add_rounded),
-            onPressed: () async {
-              final changed = await addBgmToIndex(context, app, subject);
-              if (changed && mounted) setState(() => _revision++);
-            },
+            onPressed: _openingIndex
+                ? null
+                : () async {
+                    if (_openingIndex) return;
+                    final epoch = app.bangumi.epoch;
+                    setState(() => _openingIndex = true);
+                    try {
+                      final changed = await addBgmToIndex(
+                        context,
+                        app,
+                        subject,
+                      );
+                      if (changed && mounted && epoch == app.bangumi.epoch) {
+                        setState(() => _revision++);
+                      }
+                    } finally {
+                      if (mounted) setState(() => _openingIndex = false);
+                    }
+                  },
           ),
         BgmWebAction(
           '${subject.siteUrl}/${section == _Section.indexes ? 'index' : section.name}',
