@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/reading/cbz_archive.dart';
 import 'package:shiori/data/reading/epub_archive.dart';
 import 'package:shiori/data/reading/opds_client.dart';
 import 'package:shiori/data/reading/opds_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -511,14 +513,12 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
     }
   }
 
-  Future<void> _openEpubInApp(
-    OpdsEntry entry,
-    OpdsAcquisition acquisition,
-  ) async {
+  Future<void> _openInApp(OpdsEntry entry, OpdsAcquisition acquisition) async {
     final client = _client;
     final server = _activeServer;
     if (client == null || server == null || _downloading) return;
 
+    final isEpub = acquisition.kind == OpdsMediaKind.epub;
     final token = OpdsCancelToken();
     final gen = _generation;
     setState(() {
@@ -533,7 +533,9 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
       final bytes = await client.downloadBook(
         acquisition.href,
         cancelToken: token,
-        maxBytes: EpubArchive.defaultMaxArchiveBytes,
+        maxBytes: isEpub
+            ? EpubArchive.defaultMaxArchiveBytes
+            : CbzArchive.maxArchiveBytes,
         onProgress: (received, total) {
           if (!mounted || gen != _generation) return;
           setState(() {
@@ -555,11 +557,22 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
         _downloadToken = null;
         _history = history;
       });
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => EpubReaderScreen(initialBytes: bytes),
-        ),
-      );
+      if (isEpub) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => EpubReaderScreen(initialBytes: bytes),
+          ),
+        );
+      } else {
+        final archive = CbzArchive.fromBytes(bytes, label: entry.title);
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                CbzReaderScreen(title: entry.title, initialArchive: archive),
+          ),
+        );
+      }
     } on OpdsException catch (error) {
       if (!mounted || gen != _generation) return;
       setState(() {
@@ -575,6 +588,13 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
           icon: Icons.close_rounded,
         );
       }
+    } on CbzException catch (error) {
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _downloading = false;
+        _downloadToken = null;
+      });
+      showErrorToast(context, context.tr(error.zhMessage, error.enMessage));
     }
   }
 
@@ -654,8 +674,9 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
       mimeType: '',
       kind: selected.mediaKind,
     );
-    if (selected.mediaKind == OpdsMediaKind.epub) {
-      await _openEpubInApp(fakeEntry, fakeAcq);
+    if (selected.mediaKind == OpdsMediaKind.epub ||
+        selected.mediaKind == OpdsMediaKind.cbz) {
+      await _openInApp(fakeEntry, fakeAcq);
     } else {
       await _openExternalAcquisition(fakeEntry, fakeAcq);
     }
@@ -956,7 +977,7 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
                                     ),
                                     onPressed: _downloading
                                         ? null
-                                        : () => _openEpubInApp(entry, epub),
+                                        : () => _openInApp(entry, epub),
                                   ),
                                 if (cbz != null)
                                   NouveauButton(
@@ -964,12 +985,20 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
                                         ? NouveauButtonVariant.filled
                                         : NouveauButtonVariant.outlined,
                                     size: NouveauControlSize.compact,
-                                    icon: const Icon(Icons.open_in_new_rounded),
-                                    label: Text(
-                                      context.tr('下载 CBZ', 'Open CBZ'),
+                                    icon: const Icon(
+                                      Icons.collections_bookmark_outlined,
                                     ),
-                                    onPressed: () =>
-                                        _openExternalAcquisition(entry, cbz),
+                                    label: Text(
+                                      epub == null
+                                          ? context.tr(
+                                              '在应用内阅读',
+                                              'Read in Shiori',
+                                            )
+                                          : context.tr('阅读 CBZ', 'Read CBZ'),
+                                    ),
+                                    onPressed: _downloading
+                                        ? null
+                                        : () => _openInApp(entry, cbz),
                                   ),
                                 if (otherAcq != null)
                                   NouveauButton(

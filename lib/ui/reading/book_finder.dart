@@ -8,6 +8,7 @@ import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/reading/komga_screen.dart';
 import 'package:shiori/ui/reading/opds_screen.dart';
@@ -84,6 +85,71 @@ class BookFinderButton extends StatelessWidget {
                     style: Theme.of(sheet).textTheme.titleMedium,
                   ),
                 ),
+              PrismSectionHeader(
+                title: sheet.tr('自备书库与本机阅读', 'Self-hosted & local reading'),
+              ),
+              const SizedBox(height: 6),
+              PrismGroupedCard(
+                children: [
+                  destination(
+                    sheet.tr('OPDS 通用书库', 'OPDS catalog'),
+                    sheet.tr(
+                      '支持 Kavita、Calibre-Web、Suwayomi 与公共书库，直读 EPUB/CBZ',
+                      'Kavita, Calibre-Web, Suwayomi and public catalogs',
+                    ),
+                    Icons.rss_feed_rounded,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => OpdsLibraryScreen(initialQuery: query),
+                      ),
+                    ),
+                  ),
+                  destination(
+                    sheet.tr('Komga 自建书库', 'Komga library'),
+                    sheet.tr(
+                      '按权限检索系列、单册并在应用内直读或续读',
+                      'Search series, volumes and read in app when permitted',
+                    ),
+                    Icons.dns_outlined,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => KomgaLibraryScreen(initialQuery: query),
+                      ),
+                    ),
+                  ),
+                  destination(
+                    sheet.tr('本机 EPUB 轻小说', 'Local EPUB reader'),
+                    sheet.tr(
+                      '目录锚点、注音插图排版与按段续读',
+                      'TOC anchors, ruby furigana, images and resume',
+                    ),
+                    Icons.auto_stories_outlined,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const EpubReaderScreen(),
+                      ),
+                    ),
+                  ),
+                  destination(
+                    sheet.tr('本机 CBZ 漫画', 'Local CBZ reader'),
+                    sheet.tr(
+                      '单页翻页、条漫适宽阅读与本机断点续读',
+                      'Single-page flip, webtoon strip and local resume',
+                    ),
+                    Icons.collections_bookmark_outlined,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CbzReaderScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              PrismSectionHeader(
+                title: sheet.tr('跨站书目与正版试读', 'Cross-catalog & storefronts'),
+              ),
+              const SizedBox(height: 6),
               PrismGroupedCard(
                 children: [
                   if (title.bangumiId == null)
@@ -125,47 +191,6 @@ class BookFinderButton extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (title.format == ReadingFormat.novel ||
-                      title.format == ReadingFormat.book)
-                    destination(
-                      sheet.tr('本机轻小说 EPUB', 'Local EPUB reader'),
-                      sheet.tr(
-                        '目录锚点、注音插图排版与按段续读',
-                        'TOC anchors, ruby furigana, images and resume',
-                      ),
-                      Icons.auto_stories_outlined,
-                      () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const EpubReaderScreen(),
-                        ),
-                      ),
-                    ),
-                  destination(
-                    sheet.tr('OPDS 通用书库', 'OPDS catalog'),
-                    sheet.tr(
-                      '支持 Kavita、Calibre-Web、Suwayomi 与公共书库',
-                      'Kavita, Calibre-Web, Suwayomi and public catalogs',
-                    ),
-                    Icons.rss_feed_rounded,
-                    () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => OpdsLibraryScreen(initialQuery: query),
-                      ),
-                    ),
-                  ),
-                  destination(
-                    sheet.tr('Komga 自建书库', 'Komga library'),
-                    sheet.tr(
-                      '按权限检索系列、单册与续读记录',
-                      'Search series, volumes and resume points',
-                    ),
-                    Icons.dns_outlined,
-                    () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => KomgaLibraryScreen(initialQuery: query),
-                      ),
-                    ),
-                  ),
                   destination(
                     // Permit a line break at the star on narrow screens.
                     'BOOK☆\u200bWALKER',
