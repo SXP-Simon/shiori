@@ -38,6 +38,11 @@ const _series = <String, dynamic>{
   'volumes': 3,
   'title': {'english': 'The paper garden'},
 };
+const _anime = <String, dynamic>{
+  'id': 11,
+  'type': 'ANIME',
+  'title': {'english': 'Animation'},
+};
 const _row = <String, dynamic>{..._record, 'media': _series};
 final _other = <String, dynamic>{
   ..._record,
@@ -226,6 +231,161 @@ Finder _notes() => find.byWidgetPredicate(
 void main() {
   setUp(mockCredentials);
 
+  testWidgets(
+    'Anime pasted episodes stay intact until a whole count is saved',
+    (t) async {
+      // Without a known total even 125 would be accepted by the service.
+      final c = _Library(series: _anime);
+      await c.open(t);
+      final field = find.byType(TextField).first;
+      final controller = t.widget<TextField>(field).controller!;
+      final calls = c.api.calls.length;
+      for (final input in [
+        '12.5',
+        '-1',
+        '12/20',
+        '1234567',
+        '12\n5',
+        '12\r5',
+        '0x10',
+        '1e2',
+        '2147483648',
+        '',
+        '  ',
+      ]) {
+        await t.enterText(field, input);
+        await _tap(t, find.text('Save & sync'));
+        expect(c.saved, isEmpty, reason: input);
+        expect(c.api.calls, hasLength(calls));
+        expect(controller.text, input);
+        expect(find.byType(NouveauFormMessage), findsOneWidget);
+      }
+      await t.showKeyboard(field);
+      const composing = TextEditingValue(
+        text: '1２',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 1, end: 2),
+      );
+      t.testTextInput.updateEditingValue(composing);
+      await t.pump();
+      expect(controller.value, composing);
+      t.testTextInput.updateEditingValue(
+        composing.copyWith(composing: TextRange.empty),
+      );
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved.single, {'entryId': 101, 'private': true, 'progress': 12});
+    },
+  );
+
+  testWidgets('Anime counters and status changes preserve malformed input', (
+    t,
+  ) async {
+    final c = _Library(
+      series: {..._anime, 'episodes': 24},
+      entry: {..._record, 'progress': 4},
+    );
+    await c.open(t);
+    final field = find.byType(TextField).first;
+    final controller = t.widget<TextField>(field).controller!;
+    await t.enterText(field, '1\n2');
+    await t.pumpAndSettle();
+    expect(controller.text, '1\n2');
+    for (final label in ['Decrease progress', 'Increase progress']) {
+      final button = find.byWidgetPredicate(
+        (w) => w is NouveauIconButton && w.tooltip == label,
+      );
+      expect(t.widget<NouveauIconButton>(button).onPressed, isNull);
+    }
+    await _tap(t, find.text('Completed'));
+    await _tap(t, find.text('Rewatching'));
+    await _tap(t, find.text('Save & sync'));
+    expect(controller.text, '1\n2');
+    expect(c.saved, isEmpty);
+    await t.enterText(field, '');
+    await _tap(t, find.byTooltip('Increase progress'));
+    expect(controller.text, '1');
+    await t.enterText(field, '２４');
+    await _tap(t, find.text('Completed'));
+    await _tap(t, find.text('Rewatching'));
+    expect(controller.text, '0');
+  });
+
+  testWidgets('Anime priority and partial dates require intact numbers', (
+    t,
+  ) async {
+    final c = _Library(series: _anime);
+    await c.open(t);
+    await _tap(t, _details());
+    final priority = find
+        .byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.keyboardType == TextInputType.number &&
+              w.decoration?.hintText == null,
+        )
+        .last;
+    final year = _date('YYYY').first;
+    final month = _date('MM').first;
+    final day = _date('DD').first;
+    final calls = c.api.calls.length;
+    Future<void> rejects(Finder field, String input) async {
+      await t.enterText(field, input);
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved, isEmpty);
+      expect(c.api.calls, hasLength(calls));
+      expect(t.widget<TextField>(field).controller!.text, input);
+    }
+
+    for (final input in ['1.5', '２５６', '']) {
+      await rejects(priority, input);
+    }
+    await t.enterText(priority, '０');
+    await rejects(year, '2024-06-17');
+    await rejects(year, '2023');
+    await t.enterText(year, '２０２４');
+    await rejects(month, '0');
+    await rejects(month, '１３');
+    await t.enterText(month, '０２');
+    await rejects(day, '2\n9');
+    await rejects(day, '３０');
+    await t.enterText(month, '');
+    await t.enterText(day, '');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'private': true,
+      'priority': 0,
+      'startedAt': {'year': 2024, 'month': null, 'day': null},
+    });
+  });
+
+  testWidgets(
+    'Anime long input can be corrected after closing a discard prompt',
+    (t) async {
+      final c = _Library(series: _anime);
+      await c.open(
+        t,
+        size: const Size(320, 640),
+        scale: 2,
+        chinese: true,
+        dark: true,
+      );
+      final field = find.byType(TextField).first;
+      final input = '３' * 120;
+      await t.enterText(field, input);
+      await _tap(t, find.text('保存并同步'));
+      expect(c.saved, isEmpty);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await _tap(t, find.text('继续编辑'));
+      expect(t.widget<TextField>(field).controller!.text, input);
+      await t.enterText(field, '０');
+      await _tap(t, find.text('保存并同步'));
+      expect(c.saved.single, {'entryId': 101, 'private': true, 'progress': 0});
+      expect(t.takeException(), isNull);
+    },
+  );
+
   for (final (status, value, action, expected) in [
     ('REPEATING', 12, 'Rewatching', '12'),
     ('CURRENT', 17, 'Completed', '17'),
@@ -237,12 +397,7 @@ void main() {
       t,
     ) async {
       final c = _Library(
-        series: const {
-          'id': 11,
-          'type': 'ANIME',
-          'episodes': 12,
-          'title': {'english': 'Animation'},
-        },
+        series: {..._anime, 'episodes': 12},
         entry: {..._record, 'status': status, 'progress': value},
       );
       await c.open(t);

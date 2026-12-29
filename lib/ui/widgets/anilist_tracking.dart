@@ -6,14 +6,12 @@ class _EntryNumber extends StatelessWidget {
     required this.controller,
     required this.onChanged,
     this.hint,
-    this.length = 6,
   });
 
   final String label;
   final TextEditingController controller;
   final VoidCallback onChanged;
   final String? hint;
-  final int length;
 
   @override
   Widget build(BuildContext context) => NouveauPillFieldSurface(
@@ -29,6 +27,9 @@ class _EntryNumber extends StatelessWidget {
           controller: controller,
           style: hint == null ? null : Theme.of(context).textTheme.bodyMedium,
           keyboardType: TextInputType.number,
+          // Flutter's single-line formatter joins digits on pasted lines.
+          minLines: 1,
+          maxLines: 2,
           textAlign: TextAlign.center,
           textAlignVertical: TextAlignVertical.center,
           textInputAction: hint == null
@@ -37,10 +38,6 @@ class _EntryNumber extends StatelessWidget {
           variant: NouveauFieldStyle.embedded,
           size: NouveauControlSize.compact,
           hint: hint,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(length),
-          ],
           onChanged: (_) => onChanged(),
         ),
       ),
@@ -70,7 +67,7 @@ class _EntryCounter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final value = int.tryParse(controller.text) ?? 0;
+    final value = controller.counterValue;
     final max = limit ?? 999999;
     void set(int next) {
       // Existing progress can exceed a revised total. Each enabled button
@@ -105,7 +102,9 @@ class _EntryCounter extends StatelessWidget {
           children: [
             NouveauIconButton(
               tooltip: decrease,
-              onPressed: value > 0 ? () => set(value - 1) : null,
+              onPressed: value != null && value > 0
+                  ? () => set(value - 1)
+                  : null,
               icon: const Icon(Icons.remove_circle_outline_rounded),
             ),
             Expanded(
@@ -117,7 +116,9 @@ class _EntryCounter extends StatelessWidget {
             ),
             NouveauIconButton(
               tooltip: increase,
-              onPressed: value < max ? () => set(value + 1) : null,
+              onPressed: value != null && value < max
+                  ? () => set(value + 1)
+                  : null,
               icon: const Icon(Icons.add_circle_outline_rounded),
             ),
           ],
@@ -153,9 +154,9 @@ class _DateFields {
   bool get empty => year.text.isEmpty && month.text.isEmpty && day.text.isEmpty;
 
   AniListDate get value => AniListDate(
-    year: int.tryParse(year.text) ?? 0,
-    month: int.tryParse(month.text) ?? 0,
-    day: int.tryParse(day.text) ?? 0,
+    year: year.wholeNumber ?? 0,
+    month: month.wholeNumber ?? 0,
+    day: day.wholeNumber ?? 0,
   );
 
   bool get changed {
@@ -196,14 +197,13 @@ class _EntryDate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    Widget part(TextEditingController controller, String name, int length) =>
+    Widget part(TextEditingController controller, String name, int flex) =>
         Expanded(
-          flex: length == 4 ? 4 : 3,
+          flex: flex,
           child: _EntryNumber(
             label: '$label · $name',
             controller: controller,
             hint: name,
-            length: length,
             onChanged: onChanged,
           ),
         );
@@ -254,9 +254,9 @@ class _EntryDate extends StatelessWidget {
           children: [
             part(fields.year, context.tr('年', 'YYYY'), 4),
             const SizedBox(width: 6),
-            part(fields.month, context.tr('月', 'MM'), 2),
+            part(fields.month, context.tr('月', 'MM'), 3),
             const SizedBox(width: 6),
-            part(fields.day, context.tr('日', 'DD'), 2),
+            part(fields.day, context.tr('日', 'DD'), 3),
           ],
         ),
         if (!fields.valid && fields.changed)
@@ -295,14 +295,17 @@ class _EntryExtras {
       started.changed ||
       finished.changed ||
       hidden != (entry?.hiddenFromStatusLists ?? false) ||
-      (int.tryParse(priority.text) != (entry?.priority ?? 0)) ||
+      (priority.wholeNumber != (entry?.priority ?? 0)) ||
       !setEquals(groups, entry?.customLists ?? const <String>{}) ||
       !mapEquals(scores, entry?.advancedScores ?? const <String, double>{});
 
   String? error(BuildContext context) {
-    final rank = int.tryParse(priority.text);
-    if (rank == null || rank < 0 || rank > 255) {
-      return context.tr('优先级应在 0 到 255 之间', 'Enter a priority from 0 to 255.');
+    final rank = priority.wholeNumber;
+    if (rank == null || rank > 255) {
+      return context.tr(
+        '优先级请填 0 到 255 之间的整数',
+        'Enter a whole number from 0 to 255 for priority.',
+      );
     }
     if (started.changed || finished.changed) {
       if (!started.valid || !finished.valid) {

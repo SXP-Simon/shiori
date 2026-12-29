@@ -12,6 +12,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/custom_list.dart';
 import 'package:shiori/ui/anilist/editor_tools.dart';
+import 'package:shiori/ui/widgets/entry_number_input.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/anilist/tracking_score.dart';
 
@@ -482,12 +483,13 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       ? widget.media.details.volumes
       : null;
   int get _max => _total ?? 999999;
-  int get _value => int.tryParse(_progress.text) ?? 0;
+  int get _value => _progress.wholeNumber ?? 0;
+  int? get _volumeValue =>
+      _manga ? _volumes.wholeNumber : _entry?.progressVolumes ?? 0;
   bool get _dirty =>
       _status != (_entry?.status ?? AniListMediaStatus.current) ||
-      int.tryParse(_progress.text) != _initialProgress ||
-      (_manga &&
-          int.tryParse(_volumes.text) != (_entry?.progressVolumes ?? 0)) ||
+      _progress.wholeNumber != _initialProgress ||
+      _volumeValue != (_entry?.progressVolumes ?? 0) ||
       _notes.text != (_entry?.notes ?? '') ||
       _private != _initialPrivacy ||
       _repeat != (_entry?.repeat ?? 0) ||
@@ -519,18 +521,24 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       _error = null;
       _status = status;
       if (status == AniListMediaStatus.completed) {
-        // Old episode progress can exceed a revised catalog total.
+        // Fill missing counts without replacing malformed input or lowering
+        // progress that exceeds a revised catalog total.
         final total = _total;
-        if (total != null && _value < total) _setProgress(total);
-        if (_manga && _totalVolumes != null) {
-          _volumes.text = '$_totalVolumes';
+        final progress = _progress.counterValue;
+        if (total != null && progress != null && progress < total) {
+          _setProgress(total);
+        }
+        final volumes = _totalVolumes;
+        final read = _volumes.counterValue;
+        if (_manga && volumes != null && read != null && read < volumes) {
+          _volumes.text = '$volumes';
         }
       }
       if (status == AniListMediaStatus.repeating) {
         if (_value == _total) _setProgress(0);
         if (_manga &&
             _totalVolumes != null &&
-            int.tryParse(_volumes.text) == _totalVolumes) {
+            _volumes.wholeNumber == _totalVolumes) {
           _volumes.text = '0';
         }
       }
@@ -642,17 +650,21 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   }
 
   String? _validationError() {
-    if (_progress.text.isEmpty ||
-        (_value > _max && _value != _entry?.progress)) {
+    final progress = _progress.wholeNumber;
+    final volumes = _volumeValue;
+    if (progress == null || volumes == null) {
+      return context.tr(
+        '请用非负整数填写进度，填 0 可重置。',
+        'Enter whole numbers for progress. Use 0 to reset.',
+      );
+    }
+    if (progress > _max && progress != _entry?.progress) {
       return context.isChinese
           ? '请输入 0 到 $_max 之间的进度'
           : 'Enter progress from 0 to $_max';
     }
-    final volumes = int.tryParse(_volumes.text);
     final limit = _totalVolumes ?? 999999;
-    if (_manga &&
-        (volumes == null ||
-            (volumes > limit && volumes != _entry?.progressVolumes))) {
+    if (_manga && volumes > limit && volumes != _entry?.progressVolumes) {
       return context.isChinese
           ? '请输入 0 到 $limit 之间的卷数'
           : 'Enter volumes from 0 to $limit';
@@ -686,8 +698,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           id: _entry?.id ?? 0,
           mediaId: widget.media.id,
           status: _status,
-          progress: _value,
-          progressVolumes: int.parse(_volumes.text),
+          progress: _progress.wholeNumber!,
+          progressVolumes: _volumeValue!,
           score: !native && _score != _initialScore
               ? _score
               : _entry?.score ?? 0,
@@ -697,7 +709,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           notes: _notes.text,
           isPrivate: _private,
           repeat: _repeat,
-          priority: int.parse(_extras.priority.text),
+          priority: _extras.priority.wholeNumber!,
           startedAt: _extras.started.value,
           completedAt: _extras.finished.value,
           hiddenFromStatusLists: _extras.hidden,
