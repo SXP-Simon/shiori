@@ -771,6 +771,31 @@ void main() {
     },
   );
 
+  test('A new wish and later pages keep same-second anime in order', () async {
+    final api = _Server()..perPage = 33;
+    final ids = [for (var i = 0; i < 66; i++) 200 - i];
+    for (final (i, id) in ids.indexed) {
+      api.records(1)[id] = BangumiEntry(
+        subject: BangumiSubject(id: id, name: 'Show $id'),
+        updatedAt: 1700000000 - (i < 2 ? 0 : i),
+      );
+    }
+    final session = await _session(api);
+    await session.login(_a);
+    await session.loadCollection(2);
+    List<int> watching() => [
+      for (final e in session.entriesFor(2))
+        if (e.status == BangumiStatus.watching) e.subjectId,
+    ];
+    expect(watching(), ids.take(33));
+    await session.save(_plan);
+    expect(session.entries.first.subjectId, _plan.subjectId);
+    expect(watching(), ids.take(33));
+    await session.loadMore();
+    expect(watching(), ids);
+    expect(api.writes, isEmpty);
+  });
+
   test(
     'Per-type pagination does not prune other types or unpublished edits',
     () async {
