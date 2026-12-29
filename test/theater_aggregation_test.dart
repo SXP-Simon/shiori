@@ -1201,6 +1201,82 @@ void main() {
       },
     );
 
+    void shortEpisode(_Backend backend, int ending) {
+      chapters(backend);
+      backend.length = const Duration(seconds: 360);
+      backend.properties['chapter-list/3/time'] = '$ending';
+    }
+
+    for (final start in [270, 287, 288]) {
+      for (final finalClock in [true, false]) {
+        testWidgets(
+          'terminal ED at $start of 360 uses the pre-skip position for tracking '
+          '(final clock $finalClock)',
+          (tester) async {
+            final app = _Theater(tester);
+            shortEpisode(app.backend, start);
+            app.backend.omitSeekTick = !finalClock;
+            await app.show(skipSettings: automatic);
+            await play(app, start - 11, start);
+            expect(app.backend.seeks, [app.backend.length]);
+            if (finalClock) {
+              app.backend.finish();
+            } else {
+              app.backend.finishWithoutPosition();
+            }
+            await app.drain();
+            expect(app.library.attempts, ['A1', 'A2']);
+            expect(app.controller.synced, hasLength(start >= 288 ? 1 : 0));
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      'hiding a manual ED skip before its final clock cannot mark it watched',
+      (tester) async {
+        final app = _Theater(tester);
+        shortEpisode(app.backend, 270);
+        app.backend.omitSeekTick = true;
+        await app.show();
+        await play(app, 261, 272);
+        await app.showControls();
+        await tester.tap(find.text('Skip ending').hitTestable());
+        expect(app.backend.seeks, [app.backend.length]);
+        await app.openMore();
+        app.backend.tick(const Duration(seconds: 272));
+        await tester.pump();
+        await app.closeMore();
+        app.backend.finish();
+        await app.drain();
+        expect(app.controller.synced, isEmpty);
+        expect(app.library.attempts, ['A1', 'A2']);
+      },
+    );
+
+    testWidgets('AniList waits for 80% after undoing a terminal ED skip', (
+      tester,
+    ) async {
+      mockCredentials();
+      final tracking = _AniListTracking();
+      final app = _Theater(tester, aniList: tracking.api);
+      shortEpisode(app.backend, 270);
+      await app.show(english: true);
+      await play(app, 261, 272);
+      await app.showControls();
+      await tester.tap(find.text('Skip ending').hitTestable());
+      await app.drain();
+      expect(app.backend.seeks, [app.backend.length]);
+      expect(tracking.checks, 0);
+      await tester.tap(find.text('Undo').hitTestable());
+      await app.drain();
+      expect(app.backend.seeks.last, const Duration(seconds: 272));
+      await play(app, 273, 287);
+      expect(tracking.checks, 0);
+      await play(app, 288, 289);
+      expect(tracking.writes.single['progress'], 1);
+    });
+
     testWidgets(
       'delayed chapter metadata is read once more after playback starts',
       (tester) async {

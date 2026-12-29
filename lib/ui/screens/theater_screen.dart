@@ -1484,7 +1484,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     final durSec = _duration.inSeconds;
-    final posSec = _position.inSeconds;
+    // Whether or not the decoder sends a final clock, an ending skipped to
+    // EOF must not push the watched portion over the tracking threshold.
+    final posSec = (_skips.terminalOrigin(_duration) ?? _position).inSeconds;
     if (durSec <= 0 || posSec <= 0 || posSec / durSec < 0.8) return;
     // A resume timestamp or a seek while paused can also cross 80%.
     if (_selection.active?.motion.confirmed != true ||
