@@ -92,7 +92,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     final read = _loadedDetail;
     bool current() =>
         epoch == controller.aniListSession.epoch &&
-        rule == controller.activeRule;
+        rule == controller.activeRule &&
+        ModalRoute.isCurrentOf(context) != false;
     setState(() => _searchEpoch = epoch);
     try {
       final queries = {media.englishTitle, media.romajiTitle, media.nativeTitle}

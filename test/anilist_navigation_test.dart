@@ -731,6 +731,33 @@ void main() {
     },
   );
 
+  testWidgets('A late source result leaves the cast list on top', (
+    tester,
+  ) async {
+    final match = Completer<void>();
+    final source = _Source()..pendingDetail = match;
+    final controller = await _boot(tester, _Catalog(), source: source);
+    await tester.pumpWidget(
+      _app(
+        AniListMediaDetailScreen(controller: controller, mediaId: _anime.id),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('在 Shiori 搜源观看'));
+    expect(source.detailCalls, 1);
+    await tester.tap(find.text('全部').first);
+    await tester.pumpAndSettle();
+    expect(find.text('全部角色'), findsOneWidget);
+    match.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AnimeDetailScreen), findsNothing);
+    expect(find.text('全部角色'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('在 Shiori 搜源观看'));
+    expect(find.byType(AnimeDetailScreen), findsOneWidget);
+  });
+
   testWidgets('A previous viewer cannot open or block the new source match', (
     tester,
   ) async {
