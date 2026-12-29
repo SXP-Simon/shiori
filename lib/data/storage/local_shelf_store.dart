@@ -558,22 +558,28 @@ class LocalShelfStore {
 
   bool loadAniListAutoSync() => _read<bool>(_kAniListAutoSync) ?? true;
 
-  Future<void> saveAniListAutoSync(bool value) async {
-    await _store.setBool(_kAniListAutoSync, value);
+  Future<void> _saveSwitch(String key, bool value) async {
+    if (!await _store.setBool(key, value)) {
+      throw LocalizedStateError(
+        '设置仅本次有效',
+        'Setting applies to this session only.',
+      );
+    }
   }
+
+  Future<void> saveAniListAutoSync(bool value) =>
+      _saveSwitch(_kAniListAutoSync, value);
 
   bool loadAniListPublicUpdates() =>
       _read<bool>(_kAniListPublicUpdates) ?? true;
 
-  Future<void> saveAniListPublicUpdates(bool value) async {
-    await _store.setBool(_kAniListPublicUpdates, value);
-  }
+  Future<void> saveAniListPublicUpdates(bool value) =>
+      _saveSwitch(_kAniListPublicUpdates, value);
 
   bool loadClipboardLinkDetect() => _read<bool>(_kClipboardLinkDetect) ?? true;
 
-  Future<void> saveClipboardLinkDetect(bool value) async {
-    await _store.setBool(_kClipboardLinkDetect, value);
-  }
+  Future<void> saveClipboardLinkDetect(bool value) =>
+      _saveSwitch(_kClipboardLinkDetect, value);
 
   /// Persisted SHA-256 digest of the last processed clipboard payload so the
   /// same link never re-triggers auto-jump on subsequent cold launches.

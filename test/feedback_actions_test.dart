@@ -6,12 +6,19 @@ import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/screens/shelf_screen.dart';
+import 'package:shiori/ui/widgets/home_recommendation_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'support/home_fixture.dart';
 
 class _Store extends LocalShelfStore {
   bool reject = false;
+
+  @override
+  Future<void> savePersonalizeHome(bool value) async {
+    if (reject) throw StateError('disk full');
+    await super.savePersonalizeHome(value);
+  }
 
   @override
   Future<void> saveProgressMap(Map<String, WatchProgress> map) async {
@@ -76,6 +83,52 @@ void main() {
     await t.tap(find.byTooltip('Remove from history'));
     await t.pumpAndSettle();
   }
+
+  testWidgets(
+    'a rejected preference stays editable, the next attempt replaces the error',
+    (t) async {
+      await t.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.coralRose,
+            Brightness.light,
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showHomeRecommendationSheet(context, app),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      store.reject = true;
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(SwitchListTile));
+      await t.pumpAndSettle();
+      expect(app.personalizeHome, isTrue);
+      expect(
+        find.text('Could not save preferences. Please retry.'),
+        findsOneWidget,
+      );
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Could not save preferences. Please retry.'),
+        findsNothing,
+      );
+      store.reject = false;
+      await t.tap(find.byType(SwitchListTile));
+      await t.pumpAndSettle();
+      expect(app.personalizeHome, isFalse);
+      expect(
+        find.text('Picks will no longer use your activity'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'Removing history offers Undo and preserves episode, timestamp and source on reload',

@@ -225,6 +225,35 @@ void main() {
     },
   );
 
+  testWidgets('a late result cannot replace the latest switch choice', (
+    t,
+  ) async {
+    final context = await _open(t);
+    final first = Completer<void>();
+    var enabled = true;
+    final toggle = reportAction(
+      context,
+      () => first.future,
+      success: 'Enabled',
+      failure: 'Not saved',
+      isRelevant: () => enabled,
+    );
+    enabled = false;
+    await reportAction(
+      context,
+      () async {},
+      success: 'Disabled',
+      failure: 'Not saved',
+      isRelevant: () => !enabled,
+    );
+    await _shown(t);
+    first.completeError(StateError('old response'));
+    await toggle;
+    await t.pump();
+    expect(find.text('Disabled'), findsOneWidget);
+    expect(find.text('Not saved'), findsNothing);
+  });
+
   testWidgets('an expired action cannot return when navigating back', (
     t,
   ) async {

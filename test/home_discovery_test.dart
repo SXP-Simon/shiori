@@ -350,6 +350,7 @@ void main() {
       await t.tap(find.text('不感兴趣'));
       await t.pumpAndSettle();
       expect(f.app.hiddenRecommendations, hasLength(1));
+      expect(find.text('已从推荐中隐藏'), findsOneWidget);
       final after = visibleKeys();
       expect(after.first, isNot(before.first));
       expect(after.skip(1), before.skip(1));
@@ -361,9 +362,11 @@ void main() {
       await t.tap(find.text('恢复 1 部已隐藏的作品'));
       await t.pumpAndSettle();
       expect(f.app.hiddenRecommendations, isEmpty);
+      expect(find.text('已恢复 1 部作品的推荐资格'), findsOneWidget);
       await t.tap(find.text('个性化推荐'));
       await t.pumpAndSettle();
       expect(f.app.personalizeHome, isFalse);
+      expect(find.text('推荐将不再参考个人记录'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(find.text('随便看看'), findsOneWidget);

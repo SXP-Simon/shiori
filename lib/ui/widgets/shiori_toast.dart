@@ -106,17 +106,24 @@ Future<void> reportAction(
   required String success,
   required String failure,
   IconData? icon,
+  bool Function()? isRelevant,
 }) async {
   final route = ModalRoute.of(context);
+  var failed = false;
   try {
     await action();
-    if (context.mounted && route?.isCurrent != false) {
-      showSuccessToast(context, success, icon: icon);
-    }
   } catch (_) {
-    if (context.mounted && route?.isCurrent != false) {
-      showErrorToast(context, failure);
-    }
+    failed = true;
+  }
+  if (!context.mounted ||
+      route?.isCurrent == false ||
+      isRelevant?.call() == false) {
+    return;
+  }
+  if (failed) {
+    showErrorToast(context, failure);
+  } else {
+    showSuccessToast(context, success, icon: icon);
   }
 }
 

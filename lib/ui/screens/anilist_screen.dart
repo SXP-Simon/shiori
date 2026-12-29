@@ -464,6 +464,7 @@ class _AniListScreenState extends State<AniListScreen> {
                     onChanged: (value) => reportAction(
                       context,
                       () => controller.setAniListAutoSync(value),
+                      isRelevant: () => controller.anilistAutoSync == value,
                       success: value
                           ? context.tr(
                               '已开启 AniList 自动同步',
@@ -474,8 +475,8 @@ class _AniListScreenState extends State<AniListScreen> {
                               'AniList auto-sync paused',
                             ),
                       failure: context.tr(
-                        '未能保存同步设置',
-                        'Could not save sync settings.',
+                        '自动同步设置仅本次有效',
+                        'Auto-sync settings apply to this session only.',
                       ),
                     ),
                   ),
@@ -492,6 +493,8 @@ class _AniListScreenState extends State<AniListScreen> {
                     onChanged: (value) => reportAction(
                       context,
                       () => controller.setAniListPublicUpdates(value),
+                      isRelevant: () =>
+                          controller.anilistPublicUpdates == value,
                       success: value
                           ? context.tr('新记录将默认公开', 'New entries will be public')
                           : context.tr(
@@ -499,8 +502,8 @@ class _AniListScreenState extends State<AniListScreen> {
                               'New entries will be private',
                             ),
                       failure: context.tr(
-                        '未能保存隐私设置',
-                        'Could not save privacy settings.',
+                        '隐私设置仅本次有效，重启后请再次确认',
+                        'Privacy settings apply to this session only. Check them after restarting.',
                       ),
                     ),
                   ),

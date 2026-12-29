@@ -12,7 +12,6 @@ Future<void> showHomeRecommendationSheet(
   String? title,
 }) async {
   var saving = false;
-  var failed = false;
   await showNouveauGlassBottomSheet<void>(
     context: context,
     title: context.tr('推荐偏好', 'Recommendation preferences'),
@@ -25,23 +24,31 @@ Future<void> showHomeRecommendationSheet(
           required String confirmation,
         }) async {
           if (saving) return;
-          refresh(() {
-            saving = true;
-            failed = false;
-          });
+          refresh(() => saving = true);
           try {
             await action();
-            if (!sheet.mounted) return;
+            if (!sheet.mounted || ModalRoute.of(sheet)?.isCurrent == false) {
+              return;
+            }
             if (close) {
+              showSuccessToast(sheet, confirmation);
               Navigator.of(sheet).pop();
-              if (context.mounted) showSuccessToast(context, confirmation);
               return;
             }
             showSuccessToast(sheet, confirmation);
           } catch (_) {
-            failed = true;
+            if (sheet.mounted && ModalRoute.of(sheet)?.isCurrent != false) {
+              showErrorToast(
+                sheet,
+                sheet.tr(
+                  '未能保存偏好，请重试',
+                  'Could not save preferences. Please retry.',
+                ),
+              );
+            }
+          } finally {
+            if (sheet.mounted) refresh(() => saving = false);
           }
-          if (sheet.mounted) refresh(() => saving = false);
         }
 
         final hidden = app.hiddenRecommendations.length;
@@ -136,14 +143,6 @@ Future<void> showHomeRecommendationSheet(
                     'Restore hidden titles ($hidden)',
                   ),
                 ),
-              ),
-            if (failed)
-              Text(
-                sheet.tr(
-                  '未能保存偏好，请重试',
-                  'Could not save preferences. Please retry.',
-                ),
-                style: TextStyle(color: Theme.of(sheet).colorScheme.error),
               ),
           ],
         );

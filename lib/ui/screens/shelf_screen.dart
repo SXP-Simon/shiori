@@ -256,10 +256,14 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Future<void> _setClipboard(bool enabled) => reportAction(
     context,
     () => widget.controller.setClipboardLinkDetect(enabled),
+    isRelevant: () => widget.controller.clipboardLinkDetect == enabled,
     success: enabled
         ? context.tr('已开启剪贴板链接直达', 'Clipboard quick jump enabled')
         : context.tr('已关闭剪贴板链接直达', 'Clipboard quick jump disabled'),
-    failure: context.tr('未能保存剪贴板设置', 'Could not save clipboard settings.'),
+    failure: context.tr(
+      '剪贴板设置仅本次有效',
+      'Clipboard settings apply to this session only.',
+    ),
     icon: Icons.content_paste_go_rounded,
   );
 
