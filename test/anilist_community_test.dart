@@ -809,6 +809,54 @@ void main() {
     expect(c.writes.last['rating'], 'NO_RATING');
   });
 
+  testWidgets('A stale review vote cannot toggle twice before rebuild', (
+    t,
+  ) async {
+    final c = _Community();
+    await c.open(t, AniListReviewScreen(controller: c.controller, id: 22));
+    for (final (label, rating) in [
+      ('有用', 'UP_VOTE'),
+      ('取消有用', 'NO_VOTE'),
+      ('无用', 'DOWN_VOTE'),
+    ]) {
+      final before = c.writes.length;
+      final button = find.text(label);
+      await t.tap(button);
+      await t.idle(); // Deliver the mutation while the old button is visible.
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(c.writes.skip(before), [
+        {'id': 22, 'rating': rating},
+      ]);
+    }
+  });
+
+  testWidgets('A stale review vote cannot cross AniList viewers', (t) async {
+    final c = _Community();
+    await c.open(t, AniListReviewScreen(controller: c.controller, id: 22));
+    await _tap(t, find.text('有用'));
+    final respond = c.server.respond;
+    c.server.respond = (query, vars) => query.contains('Viewer')
+        ? {
+            'Viewer': {..._viewer, 'id': 456},
+          }
+        : respond(query, vars);
+    final login = c.controller.connectAniListWithToken('other');
+    await t.idle();
+    expect(c.controller.anilistUser?.id, 456);
+    await t.tap(find.text('取消有用'));
+    await t.idle();
+    // Unhelpful is unselected for both viewers; only the viewer/epoch check blocks it.
+    await t.tap(find.text('无用'));
+    await t.pumpAndSettle();
+    await login;
+    expect(c.writes, [
+      {'id': 22, 'rating': 'UP_VOTE'},
+    ]);
+    await _tap(t, find.text('无用'));
+    expect(c.writes.map((v) => v['rating']), ['UP_VOTE', 'DOWN_VOTE']);
+  });
+
   testWidgets(
     'Library search clears and +1 preserves private progress after reloading',
     (tester) async {

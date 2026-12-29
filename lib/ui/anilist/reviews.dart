@@ -206,14 +206,31 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
     });
   }
 
-  Future<void> _vote(AniListReview review, String vote) async {
+  Future<void> _vote(
+    AniListReview review,
+    String vote, {
+    required int epoch,
+    required int? viewerId,
+    required bool selected,
+  }) async {
     final session = controller.aniListSession;
-    final epoch = session.epoch;
-    if (_busy ||
-        !review.isPublic ||
+    // A prior vote or an account change can land before the next frame.
+    bool current() {
+      final latest = session.review(review);
+      return mounted &&
+          !_busy &&
+          review.isPublic &&
+          epoch == session.epoch &&
+          controller.anilistUser?.id == viewerId &&
+          widget.id == review.id &&
+          latest.id == review.id &&
+          (latest.userRating == vote) == selected;
+    }
+
+    if (!current() ||
         !await requireAniListAccount(context, controller) ||
         !mounted ||
-        epoch != session.epoch ||
+        !current() ||
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
@@ -222,7 +239,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
       final updated = await controller.anilist.rateReview(
         token: controller.anilistToken,
         id: widget.id,
-        rating: review.userRating == vote ? 'NO_VOTE' : vote,
+        rating: selected ? 'NO_VOTE' : vote,
       );
       if (updated.author?.id != review.author?.id ||
           updated.media?.id != review.media?.id) {
@@ -387,11 +404,15 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
           !_canReadReview(controller, result)) {
         throw LocalizedStateError('无法查看这篇长评', 'Review unavailable.');
       }
+      controller.aniListSession.recordReview(result, epoch);
       _updated = null;
       return result;
     },
     builder: (context, initial, refresh) => LayoutBuilder(
       builder: (context, box) {
+        final session = controller.aniListSession;
+        final epoch = session.epoch;
+        final viewerId = controller.anilistUser?.id;
         final review = _updated ?? initial;
         final inset = aniListInset(
           box.maxWidth,
@@ -399,18 +420,29 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
         final self =
             controller.isAniListAuthenticated &&
             review.author != null &&
-            controller.anilistUser?.id == review.author?.id;
-        Widget vote(String value, String label, IconData icon) =>
-            NouveauTheaterRoutePill(
-              highlighted: review.userRating == value,
-              label: review.userRating == value
-                  ? (context.isChinese
-                        ? '取消$label'
-                        : 'Undo ${label.toLowerCase()}')
-                  : label,
-              icon: icon,
-              onTap: _busy ? null : () => _vote(review, value),
-            );
+            viewerId == review.author?.id;
+        Widget vote(String value, String label, IconData icon) {
+          final selected = review.userRating == value;
+          return NouveauTheaterRoutePill(
+            highlighted: selected,
+            label: selected
+                ? (context.isChinese
+                      ? '取消$label'
+                      : 'Undo ${label.toLowerCase()}')
+                : label,
+            icon: icon,
+            onTap: _busy
+                ? null
+                : () => _vote(
+                    review,
+                    value,
+                    epoch: epoch,
+                    viewerId: viewerId,
+                    selected: selected,
+                  ),
+          );
+        }
+
         return NouveauRefreshIndicator(
           onRefresh: refresh,
           child: ListView(
