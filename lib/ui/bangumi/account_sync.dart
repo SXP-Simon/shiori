@@ -173,6 +173,8 @@ extension on _AccountState {
                             value.status,
                             type: value.subject.type,
                           ),
+                          if (value.subject.type == 1)
+                            bangumiBookProgress(ctx, value),
                           if (value.subject.type == 2)
                             ctx.tr(
                               '已看 ${value.progress} 集',

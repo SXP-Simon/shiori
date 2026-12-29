@@ -97,6 +97,7 @@ class BangumiSubject {
     this.summary = '',
     this.platform = '',
     this.eps = 0,
+    this.volumes = 0,
     this.totalEpisodes = 0,
     this.rank = 0,
     this.score = 0,
@@ -112,7 +113,7 @@ class BangumiSubject {
     this.nsfw = false,
     this.locked = false,
   });
-  final int id, type, eps, totalEpisodes, rank, votes, popularity;
+  final int id, type, eps, volumes, totalEpisodes, rank, votes, popularity;
   final String name, nameCn, date, coverUrl, summary, platform, relation;
   final double score;
   final List<String> tags, metaTags, aliases;
@@ -164,6 +165,7 @@ class BangumiSubject {
         _map(platform)['typeCN'] ?? _map(platform)['type'] ?? platform,
       ),
       eps: _i(json['eps']),
+      volumes: _i(json['volumes']),
       totalEpisodes: _i(json['total_episodes']),
       relation: _s(json['relation'] ?? json['staff']),
       rank: _i(rating['rank'] ?? json['rank']),
@@ -204,6 +206,7 @@ class BangumiSubject {
     'summary': summary,
     'platform': platform,
     'eps': eps,
+    if (type == 1 && volumes > 0) 'volumes': volumes,
     'total_episodes': totalEpisodes,
     'relation': relation,
     'rating': {
@@ -400,6 +403,7 @@ class BangumiEntry {
     this.status = BangumiStatus.watching,
     this.rate = 0,
     this.progress = 0,
+    this.volumeProgress,
     this.comment = '',
     this.isPrivate = false,
     this.tags = const [],
@@ -408,6 +412,9 @@ class BangumiEntry {
   final BangumiSubject subject;
   final BangumiStatus status;
   final int rate, progress, updatedAt;
+  // Older caches never stored vol_status. An unknown count is different
+  // from a reader explicitly resetting the volume counter to zero.
+  final int? volumeProgress;
   final String comment;
   final bool isPrivate;
   final List<String> tags;
@@ -415,10 +422,15 @@ class BangumiEntry {
 
   factory BangumiEntry.fromJson(BangumiJson json) {
     final node = _map(json['subject']);
-    final subject = BangumiSubject.fromJson(node);
+    final subject = BangumiSubject.fromJson({
+      if (json['subject_type'] != null) 'type': json['subject_type'],
+      ...node,
+    });
     final status = BangumiStatus.parse(json['type']);
     if (subject.id <= 0 ||
         (json['subject_id'] != null && json['subject_id'] != subject.id) ||
+        (json['subject_type'] != null &&
+            json['subject_type'] != subject.type) ||
         status == null) {
       throw const FormatException('Invalid Bangumi collection record');
     }
@@ -427,6 +439,10 @@ class BangumiEntry {
       status: status,
       rate: _i(json['rate']),
       progress: _i(json['ep_status']),
+      volumeProgress: switch ((subject.type, json['vol_status'])) {
+        (1, final int n) when n >= 0 => n,
+        _ => null,
+      },
       comment: _s(json['comment']),
       isPrivate: json['private'] == true,
       tags: _strings(json['tags']),
@@ -439,6 +455,7 @@ class BangumiEntry {
     BangumiStatus? status,
     int? rate,
     int? progress,
+    int? volumeProgress,
     int? updatedAt,
     String? comment,
     bool? isPrivate,
@@ -448,6 +465,7 @@ class BangumiEntry {
     status: status ?? this.status,
     rate: rate ?? this.rate,
     progress: progress ?? this.progress,
+    volumeProgress: volumeProgress ?? this.volumeProgress,
     comment: comment ?? this.comment,
     isPrivate: isPrivate ?? this.isPrivate,
     tags: tags ?? this.tags,
@@ -460,6 +478,8 @@ class BangumiEntry {
     'type': status.code,
     'rate': rate,
     'ep_status': progress,
+    if (subject.type == 1 && volumeProgress != null)
+      'vol_status': volumeProgress,
     'comment': comment,
     'private': isPrivate,
     'tags': tags,
