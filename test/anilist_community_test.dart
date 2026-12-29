@@ -549,6 +549,55 @@ void main() {
     },
   );
 
+  for (final lostReply in [false, true]) {
+    testWidgets(
+      'A stale Follow tap cannot undo a ${lostReply ? 'verified' : 'successful'} follow',
+      (t) async {
+        final c = _Community();
+        await c.open(
+          t,
+          AniListUserScreen(
+            controller: c.controller,
+            initial: const AniListRef(
+              kind: AniListKind.user,
+              id: 42,
+              name: 'Reader',
+            ),
+          ),
+        );
+        final follow = find.byIcon(Icons.person_add_alt_rounded);
+        if (lostReply) {
+          // Apply the change on the server but lose the mutation result.
+          final respond = c.server.respond;
+          c.server.respond = (query, vars) {
+            final result = respond(query, vars);
+            return query.contains('ToggleFollow') ? {} : result;
+          };
+          await _tap(t, follow);
+          c.server.respond = respond;
+          expect(c.followed, isTrue);
+          expect(follow, findsOneWidget);
+        }
+
+        await t.tap(follow);
+        await t.idle(); // Deliver the result before the old button repaints.
+        expect(c.followed, isTrue);
+        await t.tap(follow);
+        await t.pumpAndSettle();
+        expect(c.writes, [
+          {'id': 42},
+        ]);
+        expect(c.followed, isTrue);
+
+        await _tap(t, find.byIcon(Icons.person_remove_outlined));
+        expect(c.writes, hasLength(1));
+        await _tap(t, find.text('确认取消关注'));
+        expect(c.followed, isFalse);
+        expect(c.writes, hasLength(2));
+      },
+    );
+  }
+
   testWidgets('An old activity heart cannot toggle twice or cross viewers', (
     t,
   ) async {
