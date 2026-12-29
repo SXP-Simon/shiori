@@ -61,10 +61,13 @@ String? bgmBookProgressLabel(BuildContext context, BangumiEntry entry) {
 }
 
 /// Returns a 0..1 progress bar ratio only when granular counts and a positive
-/// total are both known and the entry is not already marked completed.
+/// total are both known. Completed entries without granular counts return null
+/// so the UI never displays a misleading 0% progress bar.
 double? bgmEntryProgressRatio(BangumiEntry entry) {
-  if (entry.status == BangumiStatus.completed) return null;
   final subject = entry.subject;
+  final hasGranular =
+      entry.progress > 0 || (subject.type == 1 && entry.volStatus > 0);
+  if (entry.status == BangumiStatus.completed && !hasGranular) return null;
   if (subject.type == 1) {
     if (entry.progress > 0 && subject.episodeCount > 0) {
       return (entry.progress / subject.episodeCount).clamp(0.0, 1.0);
