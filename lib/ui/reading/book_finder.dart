@@ -10,6 +10,7 @@ import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/reading/narou_screen.dart';
+import 'package:shiori/ui/reading/ranobedb_screen.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -174,6 +175,21 @@ class BookFinderButton extends StatelessWidget {
                         ),
                       );
                     }(),
+                  if (title.format != ReadingFormat.manga)
+                    destination(
+                      'RanobeDB',
+                      sheet.tr(
+                        '核对轻小说文库版分卷、发售日与编号',
+                        'Check bunko volumes, release dates, and IDs',
+                      ),
+                      Icons.auto_stories_outlined,
+                      () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              RanobeDbScreen(title: title.withName(query)),
+                        ),
+                      ),
+                    ),
                   destination(
                     // Permit a line break at the star on narrow screens.
                     'BOOK☆\u200bWALKER',
