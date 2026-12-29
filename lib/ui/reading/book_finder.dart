@@ -8,6 +8,7 @@ import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/reading/komga_screen.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -122,6 +123,19 @@ class BookFinderButton extends StatelessWidget {
                         ),
                       ),
                     ),
+                  destination(
+                    sheet.tr('Komga 自建书库', 'Komga library'),
+                    sheet.tr(
+                      '按权限检索系列、单册与续读记录',
+                      'Search series, volumes and resume points',
+                    ),
+                    Icons.dns_outlined,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => KomgaLibraryScreen(initialQuery: query),
+                      ),
+                    ),
+                  ),
                   destination(
                     // Permit a line break at the star on narrow screens.
                     'BOOK☆\u200bWALKER',
