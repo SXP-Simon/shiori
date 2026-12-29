@@ -2433,8 +2433,8 @@ void main() {
       await app.drain();
       await app.tap('Save');
       await app.tap('Done');
-      await tester.tap(find.byTooltip('Close').last);
-      await app.drain();
+      await app.closeMore();
+      expect(find.text('Shortcuts & gestures'), findsNothing);
       expect(app.backend.state.playing, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await app.drain();
