@@ -10,7 +10,7 @@ export PATH="$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
-flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
+flutter build apk --release --no-pub --split-per-abi --obfuscate --split-debug-info=build/symbols/android
 apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 wc -c "$apk"
 zipalign -c -P 16 4 "$apk"
@@ -20,6 +20,16 @@ apksigner verify --verbose --print-certs "$apk"
 后两条命令使用 Android SDK Build Tools。保留对应的 `build/symbols/android`。打包通用版前先复制各架构的 APK，再去掉 `--split-per-abi` 构建。比对体积时记录签名完成的 APK 字节数。应用内更新传输层的 `.apk.gz` 需要先还原成同一份 APK。
 
 Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 读取签名配置。缺少正式密钥时，本地 Release 使用调试签名，无法覆盖安装正式版。发布流程检查证书、版本号、ABI、16 KiB 对齐以及分架构包与通用包中各架构的库是否一致。保留原有版本号规则，每次正式升级递增 `pubspec.yaml` 中的构建号。
+
+## 对照崩溃记录
+
+Android Release 通过 Flutter 的 `--obfuscate` 缩短 Dart 标识符。业务判断和存储键请使用稳定的显式值，避免依赖 `runtimeType.toString()` 返回的类名。该选项不能保护应用中的密钥。
+
+CI 比对分架构包和通用包中的 `libapp.so`，核对它与对应符号文件的 ELF Build ID。发布时请在工作流产物过期前归档 `symbols-android-<提交 SHA>`，保留版本、运行编号和架构。遇到 Dart 崩溃，按设备实际架构选择同次构建的符号文件。arm64-v8a、armeabi-v7a 和 x86_64 分别对应 `arm64`、`arm` 和 `x64`。例如在 ARM64 本地构建后运行以下命令。
+
+```sh
+flutter symbolize -i stack.txt -d build/symbols/android/app.android-arm64.symbols
+```
 
 ## 构建时处理
 

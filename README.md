@@ -166,7 +166,7 @@ flutter analyze --no-pub
 flutter test --no-pub
 
 # Android, one standalone APK per ABI
-flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
+flutter build apk --release --no-pub --split-per-abi --obfuscate --split-debug-info=build/symbols/android
 
 # Windows, then package the generated bundle with PowerShell 7
 flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
@@ -189,7 +189,7 @@ tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
 On Windows, keep `--dart-define=TreeShakeIcons=true` so Flutter 3.44.8 includes just the icons used by the app. The packaging scripts remove media_kit’s web-only HLS script from the Windows release bundle and the Linux staging copy, updating each asset manifest before archiving.
 
-Omit `--split-per-abi` for a universal APK. Keep the symbols for each build. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
+Omit `--split-per-abi` for a universal APK. Android releases shorten Dart identifiers. Keep each build's symbols by ABI to decode stack traces with `flutter symbolize`. See the [Android release guide](tool/android/README.md) for signing, player sources and the Release workflow input combinations.
 
 On a branch, the [Release workflow](.github/workflows/release.yml) produces build artifacts. The optional `tag` must match `v<version>` from `pubspec.yaml` without its build number. Use `ports_only` or run the [Linux and Apple workflow](.github/workflows/platforms.yml) directly to build just the new ports. The Release workflow publishes from version tags with test inputs disabled and marks tags such as `v0.0.5-pre.2` as prereleases.
 
