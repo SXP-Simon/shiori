@@ -133,8 +133,10 @@ class BookFinderButton extends StatelessWidget {
                       Icons.library_books_outlined,
                       () => Navigator.of(context).push<void>(
                         MaterialPageRoute(
-                          builder: (_) =>
-                              NovelSourceScreen(title: title.withName(query)),
+                          builder: (_) => NovelSourceScreen(
+                            title: title.withName(query),
+                            titleIndex: controller.catalog.index,
+                          ),
                         ),
                       ),
                     ),

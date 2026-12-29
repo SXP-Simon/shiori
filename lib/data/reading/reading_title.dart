@@ -12,6 +12,7 @@ class ReadingTitle {
   const ReadingTitle({
     required this.name,
     required this.names,
+    this.candidateNames = const [],
     this.format = ReadingFormat.book,
     this.aniListId,
     this.malId,
@@ -20,6 +21,10 @@ class ReadingTitle {
 
   final String name;
   final List<String> names;
+
+  /// Optional user-confirmable local/cross-media alias hints. Kept separate
+  /// from verified [names] and never auto-applied as a match or ID.
+  final List<String> candidateNames;
   final ReadingFormat format;
   final int? aniListId, malId, bangumiId;
 
@@ -28,6 +33,7 @@ class ReadingTitle {
       ? ReadingTitle(
           name: value,
           names: names,
+          candidateNames: candidateNames,
           format: format,
           aniListId: aniListId,
           malId: malId,

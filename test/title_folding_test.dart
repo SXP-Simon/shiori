@@ -22,4 +22,9 @@ void main() {
       'Café e\u0301 Ⅲ ｶﾅ',
     );
   });
+
+  test('common author Han variants fold cleanly', () {
+    expect(foldTitleText('高橋・澤村・東野・鎌池・鴨志田', foldHan: true), '高桥・泽村・东野・镰池・鸭志田');
+    expect(foldTitleText('櫻井・渡邊・濱崎・齊藤', foldHan: true), '樱井・渡边・滨崎・齐藤');
+  });
 }
