@@ -571,9 +571,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
                 comments.isNotEmpty ? '$heading (${comments.length})' : heading,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: theme.textTheme.groupHeading,
               ),
             ),
             if (comments.length >= 2)

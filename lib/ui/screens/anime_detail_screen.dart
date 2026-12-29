@@ -1005,10 +1005,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             : Text(
                                 detailRows[i].value,
                                 textAlign: TextAlign.right,
-                                style: textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.35,
-                                ),
+                                style: textTheme.metadataValue,
                               ),
                       ),
                     ],

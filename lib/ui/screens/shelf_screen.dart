@@ -529,9 +529,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         children: [
                           Text(
                             _bucketLabel(context, bucket),
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: textTheme.groupHeading,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -976,12 +974,11 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           ),
           if (_parseError) ...[
             const SizedBox(height: 6),
-            Text(
+            NouveauFormMessage.error(
               context.tr(
                 '规则 JSON 格式无效或测试请求失败',
                 'Check the rule JSON and your connection, then try again.',
               ),
-              style: textTheme.labelSmall?.copyWith(color: scheme.error),
             ),
           ],
           const SizedBox(height: 12),
@@ -1041,9 +1038,8 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 '测试结果 (${_testResults.length})',
                 'Results (${_testResults.length})',
               ),
-              style: textTheme.labelSmall?.copyWith(
+              style: textTheme.metadataLabel?.copyWith(
                 color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 8),

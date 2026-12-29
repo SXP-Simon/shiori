@@ -867,7 +867,6 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final selectedSet = widget.selected.toSet();
     final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.72;
 
@@ -890,9 +889,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
                       children: [
                         Text(
                           context.tr('标签筛选', 'Tag filters'),
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: theme.textTheme.sectionHeading,
                         ),
                         NouveauTokenPill(
                           label: '${widget.selected.length}/$bgmMaxSearchTags',
@@ -921,13 +918,10 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
             if (_limitHint)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                child: Text(
+                child: NouveauFormMessage.error(
                   context.tr(
                     '最多同时组合 $bgmMaxSearchTags 个标签，点已选标签可取消。',
                     'Up to $bgmMaxSearchTags tags can be combined at once.',
-                  ),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.error,
                   ),
                 ),
               ),
@@ -1042,9 +1036,7 @@ class _YearSeasonSheetState extends State<_YearSeasonSheet> {
               Expanded(
                 child: Text(
                   context.tr('年代与季度', 'Year & season'),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: theme.textTheme.sectionHeading,
                 ),
               ),
               if (year > 0)
@@ -1380,7 +1372,6 @@ class _FiltersState extends State<_Filters> {
                                       ),
                                 style: theme.textTheme.labelMedium?.copyWith(
                                   color: scheme.primary,
-                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                               onPressed: () => setState(

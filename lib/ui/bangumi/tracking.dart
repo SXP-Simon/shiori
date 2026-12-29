@@ -374,15 +374,9 @@ class _TrackingState extends State<_TrackingSheet> {
           ),
           if (_error case final Object e) ...[
             const SizedBox(height: 10),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                localizedErrorMessage(e, chinese: context.isChinese) ??
-                    context.tr('无法保存，请重试', 'Could not save. Try again.'),
-                style: text.bodySmall?.copyWith(
-                  color: context.nouveau.scheme.error,
-                ),
-              ),
+            NouveauFormMessage.error(
+              localizedErrorMessage(e, chinese: context.isChinese) ??
+                  context.tr('无法保存，请重试', 'Could not save. Try again.'),
             ),
           ],
           const SizedBox(height: 16),

@@ -138,9 +138,8 @@ class _Guide extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
     child: Text(
       text,
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+      style: Theme.of(context).textTheme.helpParagraph?.copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
-        height: 1.55,
       ),
     ),
   );

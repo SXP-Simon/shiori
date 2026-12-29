@@ -78,12 +78,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              _headline(c),
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                            Text(_headline(c), style: textTheme.groupHeading),
                             const SizedBox(height: 3),
                             Text(
                               _subtitle(c),
@@ -130,12 +125,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                   ],
                   if (problemText != null) ...[
                     const SizedBox(height: 8),
-                    Text(
-                      problemText,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: scheme.error,
-                      ),
-                    ),
+                    NouveauFormMessage.error(problemText),
                   ],
                   if (c.phase == UpdatePhase.ready)
                     UpdatePackageLocation(controller: c),

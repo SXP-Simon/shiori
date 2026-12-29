@@ -39,7 +39,7 @@ class BgmBody extends StatefulWidget {
   final bool full;
   final bool preview;
 
-  /// Avoid wrapping every cell of a long SliverList in its own [SelectionArea]
+  /// Avoid wrapping every cell of a long SliverList in [NouveauSelectionArea]
   /// (each registers a separate SelectableRegion + FocusNode). Prefer enabling
   /// [selectable] on the OP / full article or wrapping a page once.
   final bool selectable;
@@ -454,7 +454,7 @@ class _BgmBodyState extends State<BgmBody> {
     );
 
     final content = widget.selectable
-        ? SelectionArea(child: bodyColumn)
+        ? NouveauSelectionArea(child: bodyColumn)
         : bodyColumn;
 
     if (!_doc.hasSpoilers && !isLong) return content;

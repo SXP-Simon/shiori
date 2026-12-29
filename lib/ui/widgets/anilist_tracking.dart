@@ -260,12 +260,7 @@ class _EntryDate extends StatelessWidget {
           ],
         ),
         if (!fields.valid && fields.changed)
-          Text(
-            context.tr('请核对日期', 'Check this date'),
-            style: text.labelSmall?.copyWith(
-              color: context.nouveau.scheme.error,
-            ),
-          ),
+          NouveauFormMessage.error(context.tr('请核对日期', 'Check this date')),
       ],
     );
   }

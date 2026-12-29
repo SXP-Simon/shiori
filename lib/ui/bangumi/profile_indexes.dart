@@ -725,15 +725,7 @@ class _IndexEditorState extends State<_IndexEditor> {
               if (_error case final error?)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      bgmError(ctx, error),
-                      style: text.bodyMedium?.copyWith(
-                        color: ctx.nouveau.scheme.error,
-                      ),
-                    ),
-                  ),
+                  child: NouveauFormMessage.error(bgmError(ctx, error)),
                 ),
               if (checking || _error != null && index != null && !picking)
                 NouveauButton(

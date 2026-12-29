@@ -279,9 +279,8 @@ class _Author extends StatelessWidget {
                 Flexible(
                   child: Text(
                     user?.name ?? context.tr('匿名用户', 'Anonymous'),
-                    style: text.labelLarge?.copyWith(
+                    style: text.inlineAction?.copyWith(
                       color: context.nouveau.scheme.primary,
-                      fontWeight: FontWeight.w700,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -347,9 +346,7 @@ class _MediaLink extends StatelessWidget {
                 ],
                 Text(
                   media.name,
-                  style: style.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: style.itemTitle,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -550,7 +547,7 @@ class _PostCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               post.subject,
-              style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              style: text.sectionHeading,
               maxLines: expanded ? null : 3,
               overflow: expanded ? null : TextOverflow.ellipsis,
             ),

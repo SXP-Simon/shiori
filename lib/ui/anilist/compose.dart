@@ -339,7 +339,6 @@ class _CommunityEditorState extends State<_CommunityEditor> {
       );
     }
     final theme = Theme.of(context).textTheme;
-    final scheme = context.nouveau.scheme;
     final message = widget.message;
     // A switch can still be toggled back before publishing. Drafts and
     // their local previews stay protected until they are actually posted.
@@ -497,11 +496,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     ),
                   ),
                 ],
-                if (_error != null)
-                  Text(
-                    _error!,
-                    style: theme.bodySmall?.copyWith(color: scheme.error),
-                  ),
+                if (_error != null) NouveauFormMessage.error(_error!),
                 const SizedBox(height: 14),
                 NouveauVineButton(
                   onPressed: _saving ? null : _save,

@@ -111,10 +111,7 @@ class _AppUpdateSheet extends StatelessWidget {
               ],
               if (problemText != null) ...[
                 const SizedBox(height: 6),
-                Text(
-                  problemText,
-                  style: textTheme.labelSmall?.copyWith(color: scheme.error),
-                ),
+                NouveauFormMessage.error(problemText),
               ],
               if (c.phase == UpdatePhase.ready)
                 UpdatePackageLocation(controller: c),

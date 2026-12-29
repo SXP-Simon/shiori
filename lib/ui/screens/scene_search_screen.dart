@@ -203,9 +203,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
     final theme = Theme.of(context);
     final palette = context.nouveau;
     final text = theme.textTheme;
-    final helper = text.bodySmall?.copyWith(
+    final helper = text.helpParagraph?.copyWith(
       color: palette.scheme.onSurfaceVariant,
-      height: 1.55,
     );
     final image = _preview;
     final matches = _matches;
@@ -283,15 +282,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
               children: [
                 if (_error case final message?) ...[
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      message,
-                      style: text.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
+                  NouveauFormMessage.error(message),
                   const SizedBox(height: 12),
                 ],
                 if (matches == null && !_searching)
