@@ -47,44 +47,80 @@ class _Reader extends StatefulWidget {
 
 enum _Option { fitPage, fitWidth, leftToRight, rightToLeft, recording }
 
-class _ReaderState extends State<_Reader> {
+// Millionths of the page height, independent of zoom and window size.
+// A zero offset retains the original page-only behavior.
+const _stripUnits = 1000000;
+
+class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
   late final _book = widget.source.createBook();
   final _transform = TransformationController();
   final _page = GlobalKey<_PageViewState>();
-  int _count = 0, _index = 0;
+  int _count = 0, _index = 0, _offset = 0;
+  LocalReadingPosition? _turnOrigin;
   int? _preview;
   ui.Image? _image;
   CbzFailure? _error;
   bool _reading = false, _controls = true, _rtl = false;
   bool _paused = false, _saveFailed = false;
-  bool _fitWidth = false;
+  bool _fitWidth = false, _closing = false;
   Future<void> _writes = Future.value();
   int _revision = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _open();
   }
 
   @override
   void dispose() {
+    // Closing the worker may synchronously finish a pending page request.
+    _closing = true;
+    WidgetsBinding.instance.removeObserver(this);
     _book.close();
     _image?.dispose();
     _transform.dispose();
     super.dispose();
   }
 
-  bool get _active => mounted && (ModalRoute.of(context)?.isActive ?? true);
+  bool get _active => !_closing && (ModalRoute.of(context)?.isActive ?? true);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _active) _snapshot();
+  }
+
+  LocalReadingPosition? get _position {
+    if (_turnOrigin != null) return _turnOrigin;
+    final page = _page.currentState;
+    if (_image == null || page == null) return null;
+    return LocalReadingPosition(section: _index, offset: page.stripOffset);
+  }
+
+  // Capture a strip on exit or interruption, never on each pan frame.
+  void _snapshot({bool resume = false}) {
+    if (_paused) return;
+    final position = _position;
+    if (position == null || (!resume && position.offset == _offset)) return;
+    _offset = position.offset;
+    _remember(position.section);
+  }
 
   Future<void> _open() async {
     try {
       final count = await _book.open(widget.source.bytes);
       if (!_active) return;
-      final saved = widget.source.session.initial?.section ?? 0;
+      final saved = widget.source.session.initial;
       setState(() {
         _count = count;
-        _index = saved >= 0 && saved < count ? saved : 0;
+        if (saved != null && saved.section >= 0 && saved.section < count) {
+          _index = saved.section;
+          if (saved.offset > 0 && saved.offset < _stripUnits) {
+            _offset = saved.offset;
+            _fitWidth = true;
+          }
+        }
       });
       await _read();
     } on CbzFailure catch (error) {
@@ -117,8 +153,16 @@ class _ReaderState extends State<_Reader> {
         });
         if (image != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (_active && !_paused && identical(_image, image)) {
-              _remember(requested);
+            if (_active && identical(_image, image)) {
+              final origin = _turnOrigin;
+              if (origin != null) {
+                _offset = _fitWidth && origin.section == requested
+                    ? origin.offset
+                    : 0;
+                _turnOrigin = null;
+              }
+              if (_offset > 0) _page.currentState?.restore(_offset);
+              if (!_paused) _remember(requested);
             }
           });
         }
@@ -133,6 +177,7 @@ class _ReaderState extends State<_Reader> {
   // flight, even if the reader closes before that write finishes.
   void _remember(int? page) {
     final session = widget.source.session;
+    final offset = _offset;
     final revision = ++_revision;
     _writes = _writes.then((_) async {
       if (revision != _revision) return;
@@ -140,7 +185,9 @@ class _ReaderState extends State<_Reader> {
       try {
         ok = page == null
             ? await session.forget()
-            : await session.save(LocalReadingPosition(section: page));
+            : await session.save(
+                LocalReadingPosition(section: page, offset: offset),
+              );
       } catch (_) {
         ok = false;
       }
@@ -173,6 +220,10 @@ class _ReaderState extends State<_Reader> {
 
   void _jump(int index) {
     if (index < 0 || index >= _count || index == _index) return;
+    // Keep just the last displayed panel until another page actually paints.
+    // Failed or skipped requests must not replace it or trigger extra writes.
+    _turnOrigin = _paused ? null : _position;
+    if (_turnOrigin == null) _offset = 0;
     _image?.dispose();
     _transform.value = Matrix4.identity();
     setState(() {
@@ -277,10 +328,19 @@ class _ReaderState extends State<_Reader> {
     if (choice == _Option.recording) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       setState(() => _paused = !_paused);
-      if (_paused || _image != null) _remember(_paused ? null : _index);
+      if (_paused) {
+        _turnOrigin = null;
+        _offset = 0;
+        _remember(null);
+      } else {
+        _snapshot(resume: true);
+      }
     } else if (choice == _Option.fitWidth || choice == _Option.fitPage) {
       final fitWidth = choice == _Option.fitWidth;
       if (fitWidth == _fitWidth) return;
+      if (!fitWidth && _turnOrigin != null) {
+        _turnOrigin = LocalReadingPosition(section: _turnOrigin!.section);
+      }
       _transform.value = Matrix4.identity();
       setState(() => _fitWidth = fitWidth);
     } else {
@@ -476,7 +536,12 @@ class _ReaderState extends State<_Reader> {
                   ],
                 )
               : null,
-          body: SafeArea(child: SizedBox.expand(child: _body())),
+          body: PopScope<void>(
+            onPopInvokedWithResult: (popped, _) {
+              if (popped) _snapshot();
+            },
+            child: SafeArea(child: SizedBox.expand(child: _body())),
+          ),
           bottomNavigationBar: _controls && _count > 1 ? _navigation() : null,
         ),
       ),
@@ -513,10 +578,38 @@ class _PageViewState extends State<_PageView> {
   Offset _anchor = Offset.zero;
   Matrix4? _beforeWheel;
   Size _viewport = Size.zero, _canvas = Size.zero;
+  ({Matrix4 matrix, int offset})? _clamped;
 
   TransformationController get _transform => widget.transform;
   bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
   bool get _longPage => _canvas.height > _viewport.height;
+
+  @override
+  void didUpdateWidget(_PageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.fitWidth || widget.image != oldWidget.image) _clamped = null;
+  }
+
+  int get stripOffset {
+    final held = _clamped;
+    if (held != null && identical(held.matrix, _transform.value)) {
+      return held.offset;
+    }
+    if (!_longPage) return 0;
+    return (_transform.toScene(Offset.zero).dy / _canvas.height * _stripUnits)
+        .round()
+        .clamp(0, _stripUnits - 1);
+  }
+
+  void restore(int offset) {
+    final dy = -_canvas.height * offset / _stripUnits;
+    _place(Offset(0, dy), 1);
+    // A taller viewport can show this panel only below the top edge. Keep
+    // its position until a pan or zoom replaces the clamped transform.
+    _clamped = dy < _viewport.height - _canvas.height
+        ? (matrix: _transform.value, offset: offset)
+        : null;
+  }
 
   void _place(Offset offset, double scale) {
     scale = math.max(1, scale);
@@ -552,6 +645,9 @@ class _PageViewState extends State<_PageView> {
 
   void _layout(Size viewport) {
     final previous = _viewport;
+    final position = viewport != previous && widget.fitWidth && !_zoomed
+        ? stripOffset
+        : 0;
     _viewport = viewport;
     final height = widget.fitWidth
         ? viewport.width * widget.image.height / widget.image.width
@@ -562,6 +658,10 @@ class _PageViewState extends State<_PageView> {
     // bottom edge when hiding the toolbars makes the viewport taller.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || viewport != _viewport) return;
+      if (position > 0) {
+        restore(position);
+        return;
+      }
       final matrix = _transform.value;
       final offset = MatrixUtils.transformPoint(matrix, Offset.zero);
       _place(
