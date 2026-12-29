@@ -253,6 +253,8 @@ class _LibraryState extends State<_Library> {
   int type = 2;
   int status = 0;
   final _filterText = TextEditingController();
+  // Count letters across punctuation, e.g. K-ON! or Yu-Gi-Oh!
+  static final _english = RegExp('[a-z].*[a-z].*[a-z]');
   TitleIndex? _preparing;
   String filter = '';
   bool highScore = false;
@@ -308,8 +310,11 @@ class _LibraryState extends State<_Library> {
     final app = widget.app;
     final loaded = session.entriesFor(type);
     final index = app.catalog.index;
-    final local =
-        type == 2 && loaded.isNotEmpty && TitleIndex.hasHanPair(filter);
+    final anime = type == 2 && loaded.isNotEmpty;
+    final local = anime && TitleIndex.hasHanPair(filter);
+    // English names already use literal matching in bgmMatchesTitle.
+    final prepare =
+        anime && !index.prepared && (local || _english.hasMatch(filter));
     final matches = local ? index.bangumiTitleMatcher(filter) : null;
     var waiting = false;
     final items = loaded.where((v) {
@@ -319,7 +324,7 @@ class _LibraryState extends State<_Library> {
           v.tags.any((s) => s.toLowerCase().contains(filter))) {
         return true;
       }
-      if (local && matches == null) waiting = true;
+      if (prepare) waiting = true;
       return matches?.call(v.subjectId) == true;
     }).toList();
     if (waiting && _preparing != index) unawaited(_prepareTitles(index));
