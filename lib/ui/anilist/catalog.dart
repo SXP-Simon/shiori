@@ -39,12 +39,16 @@ class AniListMediaSectionScreen extends StatefulWidget {
     required this.controller,
     required this.media,
     required this.tab,
+    this.initialCharacters,
+    this.initialStaff,
     this.recommendationBlocked,
     this.reviewBlocked,
   });
   final AppController controller;
   final AniListRef media;
   final AniListMediaTab tab;
+  final List<AniListCharacterItem>? initialCharacters;
+  final List<AniListRef>? initialStaff;
   final bool? recommendationBlocked;
   final bool? reviewBlocked;
 
@@ -133,6 +137,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                 return AniListPagedView<AniListCharacterItem>(
                   skeleton: AniListSkeleton.credit(paired: isAnime),
                   requestKey: (epoch, _language, _role),
+                  initialItems: widget.initialCharacters,
                   columns: true,
                   header: Padding(
                     padding: EdgeInsets.fromLTRB(
@@ -187,6 +192,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
             ),
             AniListMediaTab.staff => AniListPagedView<AniListRef>(
               requestKey: epoch,
+              initialItems: widget.initialStaff,
               columns: true,
               emptyLabel: context.tr('暂无制作人员记录', 'No staff credits available'),
               load: (page) => controller.anilist.fetchStaff(

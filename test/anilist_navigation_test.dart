@@ -97,10 +97,12 @@ class _Source extends NineAnimeClient {
   final AnimeCardItem card;
   final searches = <String>[];
   int detailCalls = 0;
+  Completer<void>? pendingDetail;
 
   @override
   Future<AnimeDetail> fetchDetail(String infoUrl) async {
     detailCalls++;
+    if (pendingDetail case final wait?) await wait.future;
     return detail;
   }
 
@@ -174,6 +176,17 @@ class _Catalog extends AniListClient {
   final profiles = <AniListKey>[];
   final credits = <AniListCreditType>[];
   final roles = <(String?, String?)>[];
+  final staffRequests = <int>[];
+
+  @override
+  Future<AniListPage<AniListRef>> fetchStaff({
+    required int mediaId,
+    int page = 1,
+    String? token,
+  }) async {
+    staffRequests.add(mediaId);
+    return const AniListPage([_actor]);
+  }
 
   @override
   Future<AniListUser> fetchViewer(String token) async =>
@@ -451,7 +464,11 @@ void main() {
       );
       expect(page.aniListOrigin, (id: _anime.id, malId: _anime.idMal));
       expect(source.detailCalls, 1);
-      expect(api.mediaRequests.last, (_anime.id, null, null));
+      // Title-only sources still need an authoritative lookup.
+      expect(api.mediaRequests, [
+        (_anime.id, null, null),
+        (_anime.id, null, null),
+      ]);
       expect(find.byType(AniListCastSection), findsOneWidget);
     },
   );
@@ -624,8 +641,75 @@ void main() {
     },
   );
 
+  for (final more in [false, true, null]) {
+    testWidgets('Cast and staff reuse only complete previews (next: $more)', (
+      tester,
+    ) async {
+      AniListJson roster(int id, String name) => {
+        if (more != null) 'pageInfo': {'hasNextPage': more},
+        'edges': [
+          {
+            'node': {
+              'id': id,
+              'name': {'full': name},
+            },
+          },
+        ],
+      };
+      final api = _Catalog()
+        ..anime = AniListMediaInfo.fromGraphQl({
+          'id': _anime.id,
+          'type': 'ANIME',
+          'title': {'english': 'Polar Opposites'},
+          'characters': roster(111, 'Preview character'),
+          'staff': roster(222, 'Preview director'),
+        });
+      final controller = await _boot(tester, api);
+      await tester.pumpWidget(
+        _app(
+          AniListMediaDetailScreen(controller: controller, mediaId: _anime.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder all(bool staff) => find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is AniListCastSection && w.staff == staff,
+        ),
+        matching: find.text('全部'),
+      );
+      await _tap(tester, all(false));
+      expect(api.roles, hasLength(more == false ? 0 : 1));
+      if (more == false) {
+        expect(find.text('Preview character'), findsOneWidget);
+        await _tap(tester, find.text('日语').first);
+        await _tap(tester, find.text('英语').last);
+        expect(api.roles.single, ('ENGLISH', null));
+        expect(find.text('Preview character'), findsNothing);
+        controller.aniListSession.reset();
+        await tester.pumpAndSettle();
+        expect(api.roles, [('ENGLISH', null), ('ENGLISH', null)]);
+      }
+      expect(find.text(_cast.name), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, all(true));
+      expect(api.staffRequests, hasLength(more == false ? 0 : 1));
+      if (more == false) {
+        expect(find.text('Preview director'), findsOneWidget);
+        await tester
+            .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+            .onRefresh();
+        await tester.pumpAndSettle();
+        expect(find.text('Preview director'), findsNothing);
+      }
+      expect(api.staffRequests.single, _anime.id);
+      expect(find.text(_actor.name), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
-    'AniList opens the matching Shiori show and handles cast failures independently',
+    'A verified source keeps the selected cast when AniList goes offline',
     (tester) async {
       final api = _Catalog();
       final controller = await _boot(tester, api, size: const Size(780, 1540));
@@ -636,6 +720,86 @@ void main() {
       api.fail = true;
       await _tap(tester, find.text('在 Shiori 搜源观看'));
       expect(find.byType(AnimeDetailScreen), findsOneWidget);
+      expect(find.text('选集列表'), findsOneWidget);
+      expect(api.mediaRequests, [(_anime.id, null, null)]);
+      expect(find.byType(AniListCastSection), findsOneWidget);
+      expect(find.text('角色与声优暂未加载'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AniListMediaDetailScreen), findsOneWidget);
+      expect(api.mediaRequests, hasLength(1));
+    },
+  );
+
+  testWidgets('A late source result leaves the cast list on top', (
+    tester,
+  ) async {
+    final match = Completer<void>();
+    final source = _Source()..pendingDetail = match;
+    final controller = await _boot(tester, _Catalog(), source: source);
+    await tester.pumpWidget(
+      _app(
+        AniListMediaDetailScreen(controller: controller, mediaId: _anime.id),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('在 Shiori 搜源观看'));
+    expect(source.detailCalls, 1);
+    await tester.tap(find.text('全部').first);
+    await tester.pumpAndSettle();
+    expect(find.text('全部角色'), findsOneWidget);
+    match.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AnimeDetailScreen), findsNothing);
+    expect(find.text('全部角色'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('在 Shiori 搜源观看'));
+    expect(find.byType(AnimeDetailScreen), findsOneWidget);
+  });
+
+  testWidgets('A previous viewer cannot open or block the new source match', (
+    tester,
+  ) async {
+    final old = Completer<void>();
+    final source = _Source()..pendingDetail = old;
+    final api = _Catalog();
+    final controller = await _boot(tester, api, auth: true, source: source);
+    await tester.pumpWidget(
+      _app(
+        AniListMediaDetailScreen(controller: controller, mediaId: _anime.id),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('在 Shiori 搜源观看'));
+    expect(source.detailCalls, 1);
+    await controller.disconnectAniList();
+    await tester.pumpAndSettle();
+    expect(find.text('在 Shiori 搜源观看'), findsOneWidget);
+    source.pendingDetail = Completer<void>();
+    await _tap(tester, find.text('在 Shiori 搜源观看'));
+    expect(source.detailCalls, 2);
+    old.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AnimeDetailScreen), findsNothing);
+    expect(find.text('正在匹配片源…'), findsOneWidget);
+    source.pendingDetail!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AnimeDetailScreen), findsOneWidget);
+    expect(api.mediaRequests, hasLength(2));
+  });
+
+  testWidgets(
+    'A direct source keeps episodes usable when cast fails and supports retry',
+    (tester) async {
+      final api = _Catalog()..fail = true;
+      final controller = await _boot(tester, api, size: const Size(780, 1540));
+      await tester.pumpWidget(
+        _app(
+          AnimeDetailScreen(controller: controller, infoUrl: _detail.infoUrl),
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('选集列表'), findsOneWidget);
       expect(find.text('角色与声优暂未加载'), findsOneWidget);
       api.fail = false;
