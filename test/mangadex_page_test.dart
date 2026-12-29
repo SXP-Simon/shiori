@@ -81,6 +81,7 @@ http.Response _page(Uri uri, List<Object?> data, {int? total}) =>
 class _Harness {
   final calls = <Uri>[];
   final opened = <String>[];
+  Future<bool> Function()? launch;
   Future<http.Response> Function(Uri)? reply;
 
   Future<void> show(
@@ -97,7 +98,7 @@ class _Harness {
       call,
     ) async {
       opened.add(call.arguments['url'] as String);
-      return true;
+      return await launch?.call() ?? true;
     });
     addTearDown(
       () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -324,6 +325,69 @@ void main() {
       expect(app.calls, hasLength(5));
     },
   );
+
+  testWidgets('last opened identifies one translation in this directory only', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') return _page(uri, [_edition('Series')]);
+      return _page(uri, [
+        _chapter('en'),
+        _chapter('en', id: _work, group: 'Team B'),
+      ]);
+    };
+    await app.show(tester);
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('Series'));
+    await _tap(tester, find.text('Find chapter'));
+    await tester.enterText(find.byType(TextField), '2');
+    await _tap(tester, find.byTooltip('Search'));
+    final last = find.textContaining('Last opened');
+    expect(last, findsNothing);
+    final first = Completer<bool>();
+    app.launch = () => first.future;
+    await _tap(tester, find.textContaining('Team A'));
+    expect(last, findsNothing);
+    app.launch = null;
+    await _tap(tester, find.textContaining('Team B'));
+    first.complete(true);
+    await tester.pumpAndSettle();
+    void expectTeam(String team) {
+      expect(last, findsOneWidget);
+      expect(tester.widget<Text>(last).data, contains(team));
+    }
+
+    expectTeam('Team B');
+    app.launch = () async => false;
+    await _tap(tester, find.textContaining('Team A'));
+    expectTeam('Team B');
+
+    // Returning to the directory keeps pending handoffs in this edition.
+    final returning = Completer<bool>();
+    app.launch = () => returning.future;
+    await _tap(tester, find.textContaining('Team A'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expectTeam('Team B');
+    returning.complete(true);
+    await tester.pumpAndSettle();
+    expectTeam('Team A');
+    expect(app.calls, hasLength(3));
+    expect(app.opened, hasLength(4));
+
+    // Closing the edition invalidates even a successful late reply.
+    final closing = Completer<bool>();
+    app.launch = () => closing.future;
+    await _tap(tester, find.textContaining('Team B'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Series'));
+    closing.complete(true);
+    await tester.pumpAndSettle();
+    expect(last, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('chapter lookup accepts the label shown in either language', (
     tester,

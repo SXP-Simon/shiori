@@ -203,9 +203,37 @@ class _Chapters extends StatefulWidget {
   State<_Chapters> createState() => _ChaptersState();
 }
 
+// Shared only by this directory and its lookup route. The browser can
+// confirm a handoff, never that a chapter has been read.
+class _LastOpened extends ValueNotifier<(String, String)?> {
+  _LastOpened() : super(null);
+  int _request = 0;
+
+  Future<void> open(BuildContext context, MangaDexChapter chapter) async {
+    final request = ++_request;
+    final opened = await ShioriShare.openWithFeedback(context, chapter.url);
+    if (opened && request == _request) value = (chapter.id, chapter.url);
+  }
+
+  @override
+  void dispose() {
+    // A lookup row can disappear before the browser replies. Only closing
+    // the whole directory should invalidate its latest handoff.
+    _request++;
+    super.dispose();
+  }
+}
+
 class _ChaptersState extends State<_Chapters> {
   MangaDexLanguage? _language;
   bool _descending = false;
+  final _last = _LastOpened();
+
+  @override
+  void dispose() {
+    _last.dispose();
+    super.dispose();
+  }
 
   // Retain only the first successful, nonempty page per filter while this
   // edition is open. Checking another translation should not reload it.
@@ -276,6 +304,7 @@ class _ChaptersState extends State<_Chapters> {
                   MaterialPageRoute(
                     builder: (_) => _ChapterLookup(
                       title: title,
+                      last: _last,
                       language: language,
                       createClient: widget.createClient,
                     ),
@@ -309,6 +338,7 @@ class _ChaptersState extends State<_Chapters> {
         row: (item) => _chapter(
           context,
           item,
+          _last,
           showLanguage: language == MangaDexLanguage.chinese,
         ),
         volumesUrl: title.japaneseVolumesUrl,
@@ -328,11 +358,13 @@ class _ChaptersState extends State<_Chapters> {
 class _ChapterLookup extends StatefulWidget {
   const _ChapterLookup({
     required this.title,
+    required this.last,
     required this.language,
     required this.createClient,
   });
   final MangaDexTitle title;
   final MangaDexLanguage language;
+  final _LastOpened last;
   final MangaDexClient Function() createClient;
 
   @override
@@ -442,7 +474,8 @@ class _ChapterLookupState extends State<_ChapterLookup> {
                 offset: offset,
               ),
               id: (item) => item.id,
-              row: (item) => _chapter(context, item, showLanguage: true),
+              row: (item) =>
+                  _chapter(context, item, widget.last, showLanguage: true),
               volumesUrl: widget.title.japaneseVolumesUrl,
               publisher: language == MangaDexLanguage.english
                   ? widget.title.englishPublisher
@@ -495,7 +528,8 @@ String _label(BuildContext context, MangaDexLanguage language) =>
 
 Widget _chapter(
   BuildContext context,
-  MangaDexChapter item, {
+  MangaDexChapter item,
+  _LastOpened last, {
   required bool showLanguage,
 }) {
   final title = [
@@ -505,15 +539,23 @@ Widget _chapter(
       context.tr('第 ${item.number} 话', 'Ch. ${item.number}'),
     if (item.title.isNotEmpty) item.title,
   ].join(' · ');
-  return _ResultRow(
-    title: title.isEmpty ? context.tr('未命名章节', 'Untitled chapter') : title,
-    subtitle: [
-      if (showLanguage) _label(context, item.language),
-      item.mangaPlus ? 'MANGA Plus' : 'MangaDex',
-      if (item.groups.isNotEmpty) item.groups,
-    ].join(' · '),
-    trailing: Icons.open_in_new_rounded,
-    onTap: () => ShioriShare.openWithFeedback(context, item.url),
+  return ListenableBuilder(
+    listenable: last,
+    builder: (context, _) {
+      final recent = last.value == (item.id, item.url);
+      return _ResultRow(
+        recent: recent,
+        title: title.isEmpty ? context.tr('未命名章节', 'Untitled chapter') : title,
+        subtitle: [
+          if (recent) context.tr('上次打开', 'Last opened'),
+          if (showLanguage) _label(context, item.language),
+          item.mangaPlus ? 'MANGA Plus' : 'MangaDex',
+          if (item.groups.isNotEmpty) item.groups,
+        ].join(' · '),
+        trailing: Icons.open_in_new_rounded,
+        onTap: () => last.open(context, item),
+      );
+    },
   );
 }
 
@@ -526,9 +568,11 @@ class _ResultRow extends StatelessWidget {
     required this.trailing,
     required this.onTap,
     this.leading,
+    this.recent = false,
   });
 
   final String title, subtitle;
+  final bool recent;
   final Widget? leading;
   final IconData trailing;
   final VoidCallback onTap;
@@ -538,7 +582,13 @@ class _ResultRow extends StatelessWidget {
     final theme = Theme.of(context);
     return PrismPress(
       onTap: onTap,
-      child: Padding(
+      child: Container(
+        decoration: recent
+            ? BoxDecoration(
+                color: context.nouveau.accentFill,
+                borderRadius: BorderRadius.circular(14),
+              )
+            : null,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
         child: Row(
           children: [
