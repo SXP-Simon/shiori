@@ -145,6 +145,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   final GlobalKey _viewportKey = GlobalKey();
 
   EpubBook? _book;
+  EpubTypographyPrefs _prefs = const EpubTypographyPrefs();
+  List<EpubBookmark> _bookmarks = const [];
   int _chapterIndex = 0;
   int _blockIndex = 0;
   List<GlobalKey> _blockKeys = const [];
@@ -162,10 +164,19 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(_loadPrefs());
     final bytes = widget.initialBytes;
     if (bytes != null) {
       unawaited(_openBytes(bytes));
     }
+  }
+
+  Future<void> _loadPrefs() async {
+    try {
+      final loaded = await _history.loadPrefs();
+      if (!mounted) return;
+      setState(() => _prefs = loaded);
+    } catch (_) {}
   }
 
   @override
@@ -248,6 +259,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     try {
       final book = EpubBook.parseBytes(bytes);
       final saved = await _history.loadPosition(book.digest);
+      final bookmarks = await _history.loadBookmarks(book.digest);
       if (!mounted || currentGen != _loadGen) return;
       final chapterIdx = saved == null
           ? 0
@@ -260,6 +272,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
       _imageCache.clear();
       setState(() {
         _book = book;
+        _bookmarks = bookmarks;
         _chapterIndex = chapterIdx;
         _blockIndex = blockIdx;
         _blockKeys = List.generate(
@@ -476,6 +489,102 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     );
   }
 
+  Future<void> _updatePrefs(EpubTypographyPrefs next) async {
+    setState(() => _prefs = next);
+    try {
+      await _history.savePrefs(next);
+    } catch (_) {}
+  }
+
+  Future<void> _openTypographySheet() async {
+    await showNouveauModalSheet<void>(
+      context: context,
+      builder: (_) =>
+          _EpubTypographySheet(initial: _prefs, onChanged: _updatePrefs),
+    );
+  }
+
+  Future<void> _openSearchAndBookmarksSheet() async {
+    final book = _book;
+    if (book == null) return;
+    final chapter = book.chapters[_chapterIndex];
+    final currentExcerpt =
+        chapter.blocks.isNotEmpty && _blockIndex < chapter.blocks.length
+        ? chapter.blocks[_blockIndex].plainText
+        : chapter.title;
+    final target = await showNouveauModalSheet<({int chapter, int block})>(
+      context: context,
+      builder: (_) => _EpubSearchAndBookmarksSheet(
+        book: book,
+        currentChapterIndex: _chapterIndex,
+        currentBlockIndex: _blockIndex,
+        currentChapterTitle: chapter.title,
+        currentExcerpt: currentExcerpt,
+        initialBookmarks: _bookmarks,
+        onAddBookmark: () async {
+          await _history.addBookmark(
+            digest: book.digest,
+            chapterIndex: _chapterIndex,
+            blockIndex: _blockIndex,
+            chapterTitle: chapter.title,
+            excerpt: currentExcerpt,
+          );
+          final refreshed = await _history.loadBookmarks(book.digest);
+          if (mounted) setState(() => _bookmarks = refreshed);
+          return refreshed;
+        },
+        onRemoveBookmark: (bm) async {
+          await _history.removeBookmark(
+            digest: bm.digest,
+            chapterIndex: bm.chapterIndex,
+            blockIndex: bm.blockIndex,
+          );
+          final refreshed = await _history.loadBookmarks(book.digest);
+          if (mounted) setState(() => _bookmarks = refreshed);
+          return refreshed;
+        },
+      ),
+    );
+    if (!mounted || target == null) return;
+    await _goToChapter(target.chapter, blockIdx: target.block, force: true);
+  }
+
+  Future<void> _openImageZoomViewer(Uint8List bytes, String caption) async {
+    await showNouveauDialog<void>(
+      context: context,
+      builder: (dialogCtx) => NouveauPage(
+        appBar: NouveauAppBar(
+          solid: true,
+          title: Text(
+            caption.isNotEmpty
+                ? caption
+                : dialogCtx.tr('插图预览', 'Illustration preview'),
+          ),
+          actions: [
+            NouveauIconButton(
+              key: const ValueKey('epub_image_zoom_close'),
+              tooltip: dialogCtx.tr('关闭预览', 'Close preview'),
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+            ),
+          ],
+        ),
+        body: Center(
+          child: InteractiveViewer(
+            key: const ValueKey('epub_image_interactive_viewer'),
+            minScale: 1.0,
+            maxScale: 4.0,
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              semanticLabel: caption.isNotEmpty ? caption : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final book = _book;
@@ -484,6 +593,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final scheme = palette.scheme;
     final type = Theme.of(context).textTheme;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final baseScaler = MediaQuery.textScalerOf(context);
+    final composedScale = (baseScaler.scale(16) / 16.0) * _prefs.fontScale;
     final isFinalChapter =
         book != null && _chapterIndex == book.chapters.length - 1;
 
@@ -502,6 +613,18 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                 icon: const Icon(Icons.cloud_done_outlined),
                 onPressed: _openSyncSheet,
               ),
+            NouveauIconButton(
+              key: const ValueKey('epub_search_bookmarks'),
+              tooltip: context.tr('检索与书签', 'Search & bookmarks'),
+              icon: const Icon(Icons.search_rounded),
+              onPressed: _openSearchAndBookmarksSheet,
+            ),
+            NouveauIconButton(
+              key: const ValueKey('epub_typography_prefs'),
+              tooltip: context.tr('排版设置', 'Typography'),
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: _openTypographySheet,
+            ),
             NouveauIconButton(
               tooltip: context.tr('目录', 'Table of contents'),
               icon: const Icon(Icons.toc_rounded),
@@ -572,78 +695,87 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 720),
-                            child: NouveauSelectionArea(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Semantics(
-                                    label: context.tr(
-                                      '当前书籍：${book.title}，第 ${_chapterIndex + 1} / ${book.chapters.length} 章',
-                                      '${book.title}, chapter ${_chapterIndex + 1} of ${book.chapters.length}',
-                                    ),
-                                    child: Text(
-                                      [
-                                        book.title,
-                                        if (book.author.isNotEmpty) book.author,
-                                        context.tr(
-                                          '${_chapterIndex + 1} / ${book.chapters.length}',
-                                          '${_chapterIndex + 1} / ${book.chapters.length}',
+                            child: MediaQuery(
+                              data: MediaQuery.of(context).copyWith(
+                                textScaler: TextScaler.linear(composedScale),
+                              ),
+                              child: NouveauSelectionArea(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Semantics(
+                                      label: context.tr(
+                                        '当前书籍：${book.title}，第 ${_chapterIndex + 1} / ${book.chapters.length} 章',
+                                        '${book.title}, chapter ${_chapterIndex + 1} of ${book.chapters.length}',
+                                      ),
+                                      child: Text(
+                                        [
+                                          book.title,
+                                          if (book.author.isNotEmpty)
+                                            book.author,
+                                          context.tr(
+                                            '${_chapterIndex + 1} / ${book.chapters.length}',
+                                            '${_chapterIndex + 1} / ${book.chapters.length}',
+                                          ),
+                                        ].join(' · '),
+                                        style: type.metadataLabel?.copyWith(
+                                          color: scheme.onSurfaceVariant,
                                         ),
-                                      ].join(' · '),
-                                      style: type.metadataLabel?.copyWith(
-                                        color: scheme.onSurfaceVariant,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const NouveauDivider(),
-                                  const SizedBox(height: 18),
-                                  for (
-                                    var i = 0;
-                                    i < chapter.blocks.length;
-                                    i++
-                                  )
-                                    Padding(
-                                      key: _blockKeys[i],
-                                      padding: EdgeInsets.only(
-                                        bottom:
-                                            chapter.blocks[i].kind ==
-                                                EpubBlockKind.heading
-                                            ? 14
-                                            : 16,
+                                    const SizedBox(height: 12),
+                                    const NouveauDivider(),
+                                    const SizedBox(height: 18),
+                                    for (
+                                      var i = 0;
+                                      i < chapter.blocks.length;
+                                      i++
+                                    )
+                                      Padding(
+                                        key: _blockKeys[i],
+                                        padding: EdgeInsets.only(
+                                          bottom:
+                                              chapter.blocks[i].kind ==
+                                                  EpubBlockKind.heading
+                                              ? _prefs.paragraphSpacing * 0.875
+                                              : _prefs.paragraphSpacing,
+                                        ),
+                                        child: _EpubBlockView(
+                                          block: chapter.blocks[i],
+                                          lineHeight: _prefs.lineHeight,
+                                          imageBytes:
+                                              chapter.blocks[i].kind ==
+                                                  EpubBlockKind.image
+                                              ? _loadImage(
+                                                  book,
+                                                  chapter.blocks[i].imagePath,
+                                                )
+                                              : null,
+                                          onTapImage: _openImageZoomViewer,
+                                        ),
                                       ),
-                                      child: _EpubBlockView(
-                                        block: chapter.blocks[i],
-                                        imageBytes:
-                                            chapter.blocks[i].kind ==
-                                                EpubBlockKind.image
-                                            ? _loadImage(
-                                                book,
-                                                chapter.blocks[i].imagePath,
-                                              )
-                                            : null,
+                                    if (isFinalChapter && _canSync) ...[
+                                      const SizedBox(height: 16),
+                                      NouveauNoticeBanner(
+                                        key: const ValueKey(
+                                          'epub_end_sync_banner',
+                                        ),
+                                        icon: Icons.cloud_done_outlined,
+                                        title: context.tr(
+                                          '已到达最后一章',
+                                          'Reached the final chapter',
+                                        ),
+                                        message: context.tr(
+                                          '确认后才会回写至 Bangumi / AniList。',
+                                          'Only updates Bangumi / AniList after you confirm.',
+                                        ),
+                                        actionLabel: context.tr('回写进度', 'Sync'),
+                                        onTap: _openSyncSheet,
                                       ),
-                                    ),
-                                  if (isFinalChapter && _canSync) ...[
-                                    const SizedBox(height: 16),
-                                    NouveauNoticeBanner(
-                                      key: const ValueKey(
-                                        'epub_end_sync_banner',
-                                      ),
-                                      icon: Icons.cloud_done_outlined,
-                                      title: context.tr(
-                                        '已到达最后一章',
-                                        'Reached the final chapter',
-                                      ),
-                                      message: context.tr(
-                                        '确认后才会回写至 Bangumi / AniList。',
-                                        'Only updates Bangumi / AniList after you confirm.',
-                                      ),
-                                      actionLabel: context.tr('回写进度', 'Sync'),
-                                      onTap: _openSyncSheet,
-                                    ),
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -752,10 +884,17 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 }
 
 class _EpubBlockView extends StatelessWidget {
-  const _EpubBlockView({required this.block, this.imageBytes});
+  const _EpubBlockView({
+    required this.block,
+    this.imageBytes,
+    this.lineHeight = 1.72,
+    this.onTapImage,
+  });
 
   final EpubBlock block;
   final Uint8List? imageBytes;
+  final double lineHeight;
+  final void Function(Uint8List bytes, String caption)? onTapImage;
 
   @override
   Widget build(BuildContext context) {
@@ -782,22 +921,51 @@ class _EpubBlockView extends StatelessWidget {
                   560.0,
                 );
             final cacheWidth = (displayWidth * dpr).round().clamp(64, 2048);
+            final imageWidget = Image.memory(
+              bytes,
+              cacheWidth: cacheWidth,
+              fit: BoxFit.contain,
+              semanticLabel: block.alt.isNotEmpty ? block.alt : null,
+              errorBuilder: (_, _, _) => NouveauNoticeBanner(
+                icon: Icons.broken_image_outlined,
+                message: block.alt.isNotEmpty
+                    ? block.alt
+                    : context.tr('插图解码失败', 'Could not decode image'),
+              ),
+            );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: displayWidth),
-                    child: Image.memory(
-                      bytes,
-                      cacheWidth: cacheWidth,
-                      fit: BoxFit.contain,
-                      semanticLabel: block.alt.isNotEmpty ? block.alt : null,
-                      errorBuilder: (_, _, _) => NouveauNoticeBanner(
-                        icon: Icons.broken_image_outlined,
-                        message: block.alt.isNotEmpty
-                            ? block.alt
-                            : context.tr('插图解码失败', 'Could not decode image'),
+                    child: NouveauSelectionArea(
+                      enabled: false,
+                      child: Semantics(
+                        button: onTapImage != null,
+                        label: block.alt.isNotEmpty
+                            ? context.tr(
+                                '${block.alt}（点击放大查看）',
+                                '${block.alt} (tap to zoom)',
+                              )
+                            : context.tr(
+                                '插图（点击放大查看）',
+                                'Illustration (tap to zoom)',
+                              ),
+                        child: GestureDetector(
+                          key: ValueKey('epub_inline_image_${block.index}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onTapImage == null
+                              ? null
+                              : () => onTapImage!(bytes, block.alt),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: imageWidget,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -831,7 +999,7 @@ class _EpubBlockView extends StatelessWidget {
       case EpubBlockKind.paragraph:
         final style = type.bodyLarge?.copyWith(
           color: scheme.onSurface,
-          height: 1.72,
+          height: lineHeight,
         );
         return Semantics(
           label: block.accessibleText,
@@ -1055,6 +1223,375 @@ class _EpubTocSheetState extends State<_EpubTocSheet> {
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EpubTypographySheet extends StatefulWidget {
+  const _EpubTypographySheet({required this.initial, required this.onChanged});
+
+  final EpubTypographyPrefs initial;
+  final Future<void> Function(EpubTypographyPrefs next) onChanged;
+
+  @override
+  State<_EpubTypographySheet> createState() => _EpubTypographySheetState();
+}
+
+class _EpubTypographySheetState extends State<_EpubTypographySheet> {
+  late EpubTypographyPrefs _prefs = widget.initial;
+
+  void _update(EpubTypographyPrefs next) {
+    setState(() => _prefs = next);
+    unawaited(widget.onChanged(next));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final type = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return NouveauGlassBottomSheet(
+      title: context.tr('排版设置', 'Typography'),
+      titleIcon: Icons.tune_rounded,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            context.tr(
+              '字号缩放（与系统字号叠加）：${_prefs.fontScale.toStringAsFixed(2)}×',
+              'Font scale (multiplies system scale): ${_prefs.fontScale.toStringAsFixed(2)}×',
+            ),
+            style: type.groupHeading?.copyWith(color: scheme.onSurface),
+          ),
+          NouveauSlider(
+            key: const ValueKey('epub_font_scale_slider'),
+            value: _prefs.fontScale,
+            min: EpubTypographyPrefs.minFontScale,
+            max: EpubTypographyPrefs.maxFontScale,
+            divisions: 11,
+            label: '${_prefs.fontScale.toStringAsFixed(2)}×',
+            onChanged: (value) => _update(_prefs.copyWith(fontScale: value)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            context.tr(
+              '行距：${_prefs.lineHeight.toStringAsFixed(2)}',
+              'Line height: ${_prefs.lineHeight.toStringAsFixed(2)}',
+            ),
+            style: type.groupHeading?.copyWith(color: scheme.onSurface),
+          ),
+          NouveauSlider(
+            key: const ValueKey('epub_line_height_slider'),
+            value: _prefs.lineHeight,
+            min: EpubTypographyPrefs.minLineHeight,
+            max: EpubTypographyPrefs.maxLineHeight,
+            divisions: 13,
+            label: _prefs.lineHeight.toStringAsFixed(2),
+            onChanged: (value) => _update(_prefs.copyWith(lineHeight: value)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            context.tr(
+              '段距：${_prefs.paragraphSpacing.round()} px',
+              'Paragraph spacing: ${_prefs.paragraphSpacing.round()} px',
+            ),
+            style: type.groupHeading?.copyWith(color: scheme.onSurface),
+          ),
+          NouveauSlider(
+            key: const ValueKey('epub_para_spacing_slider'),
+            value: _prefs.paragraphSpacing,
+            min: EpubTypographyPrefs.minParagraphSpacing,
+            max: EpubTypographyPrefs.maxParagraphSpacing,
+            divisions: 10,
+            label: '${_prefs.paragraphSpacing.round()}',
+            onChanged: (value) =>
+                _update(_prefs.copyWith(paragraphSpacing: value)),
+          ),
+          const SizedBox(height: 12),
+          NouveauButton(
+            variant: NouveauButtonVariant.outlined,
+            icon: const Icon(Icons.restart_alt_rounded),
+            label: Text(context.tr('恢复默认排版', 'Reset typography')),
+            onPressed: () => _update(const EpubTypographyPrefs()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _EpubToolsTab { search, bookmarks }
+
+class _EpubSearchHit {
+  const _EpubSearchHit({
+    required this.chapterIndex,
+    required this.blockIndex,
+    required this.chapterTitle,
+    required this.excerpt,
+  });
+
+  final int chapterIndex;
+  final int blockIndex;
+  final String chapterTitle;
+  final String excerpt;
+}
+
+class _EpubSearchAndBookmarksSheet extends StatefulWidget {
+  const _EpubSearchAndBookmarksSheet({
+    required this.book,
+    required this.currentChapterIndex,
+    required this.currentBlockIndex,
+    required this.currentChapterTitle,
+    required this.currentExcerpt,
+    required this.initialBookmarks,
+    required this.onAddBookmark,
+    required this.onRemoveBookmark,
+  });
+
+  final EpubBook book;
+  final int currentChapterIndex;
+  final int currentBlockIndex;
+  final String currentChapterTitle;
+  final String currentExcerpt;
+  final List<EpubBookmark> initialBookmarks;
+  final Future<List<EpubBookmark>> Function() onAddBookmark;
+  final Future<List<EpubBookmark>> Function(EpubBookmark bookmark)
+  onRemoveBookmark;
+
+  @override
+  State<_EpubSearchAndBookmarksSheet> createState() =>
+      _EpubSearchAndBookmarksSheetState();
+}
+
+class _EpubSearchAndBookmarksSheetState
+    extends State<_EpubSearchAndBookmarksSheet> {
+  final TextEditingController _queryController = TextEditingController();
+  _EpubToolsTab _tab = _EpubToolsTab.search;
+  String _query = '';
+  late List<EpubBookmark> _bookmarks = widget.initialBookmarks;
+  bool _savingBookmark = false;
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  List<_EpubSearchHit> _findHits() {
+    final needle = _query.trim().toLowerCase();
+    if (needle.isEmpty) return const [];
+    final hits = <_EpubSearchHit>[];
+    for (final chapter in widget.book.chapters) {
+      for (final block in chapter.blocks) {
+        if (block.kind == EpubBlockKind.image) continue;
+        final text = block.plainText;
+        final pos = text.toLowerCase().indexOf(needle);
+        if (pos >= 0) {
+          final start = (pos - 16).clamp(0, text.length);
+          final end = (pos + needle.length + 48).clamp(0, text.length);
+          hits.add(
+            _EpubSearchHit(
+              chapterIndex: chapter.index,
+              blockIndex: block.index,
+              chapterTitle: chapter.title,
+              excerpt: text.substring(start, end).trim(),
+            ),
+          );
+          if (hits.length >= 60) return hits;
+        }
+      }
+    }
+    return hits;
+  }
+
+  Future<void> _addCurrentBookmark() async {
+    if (_savingBookmark) return;
+    setState(() => _savingBookmark = true);
+    try {
+      final next = await widget.onAddBookmark();
+      if (!mounted) return;
+      setState(() {
+        _bookmarks = next;
+        _savingBookmark = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _savingBookmark = false);
+    }
+  }
+
+  Future<void> _removeBookmark(EpubBookmark bm) async {
+    final next = await widget.onRemoveBookmark(bm);
+    if (!mounted) return;
+    setState(() => _bookmarks = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxSheetHeight = (MediaQuery.sizeOf(context).height * 0.72).clamp(
+      260.0,
+      620.0,
+    );
+    final hits = _findHits();
+
+    return NouveauGlassBottomSheet(
+      title: context.tr('检索与书签', 'Search & bookmarks'),
+      titleIcon: Icons.search_rounded,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrismSegmentedPill<_EpubToolsTab>(
+              compact: true,
+              selected: _tab,
+              onChanged: (next) => setState(() => _tab = next),
+              options: [
+                PillOption(
+                  value: _EpubToolsTab.search,
+                  label: context.tr('全书检索', 'Search'),
+                  icon: Icons.search_rounded,
+                ),
+                PillOption(
+                  value: _EpubToolsTab.bookmarks,
+                  label: context.tr(
+                    '书签 (${_bookmarks.length})',
+                    'Bookmarks (${_bookmarks.length})',
+                  ),
+                  icon: Icons.bookmark_outline_rounded,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_tab == _EpubToolsTab.search) ...[
+              NouveauSearchBar(
+                key: const ValueKey('epub_keyword_search'),
+                controller: _queryController,
+                hintText: context.tr(
+                  '搜索章节正文关键词',
+                  'Search text across chapters',
+                ),
+                clearTooltip: context.tr('清空关键词', 'Clear query'),
+                onChanged: (value) => setState(() => _query = value),
+                onClear: () {
+                  _queryController.clear();
+                  setState(() => _query = '');
+                },
+              ),
+              const SizedBox(height: 10),
+              if (_query.trim().isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    context.tr(
+                      '输入关键词即可跨章节定位正文段落。',
+                      'Enter a keyword to jump to matching paragraphs.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else if (hits.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    context.tr('未找到匹配内容', 'No matches found'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: hits.length,
+                    itemBuilder: (context, idx) {
+                      final hit = hits[idx];
+                      return NouveauListTile(
+                        leading: const Icon(Icons.find_in_page_outlined),
+                        title: Text(hit.chapterTitle),
+                        subtitle: Text(
+                          hit.excerpt,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => Navigator.of(context).pop((
+                          chapter: hit.chapterIndex,
+                          block: hit.blockIndex,
+                        )),
+                      );
+                    },
+                  ),
+                ),
+            ] else ...[
+              NouveauButton(
+                key: const ValueKey('epub_add_bookmark'),
+                icon: const Icon(Icons.bookmark_add_outlined),
+                loading: _savingBookmark,
+                label: Text(
+                  context.tr(
+                    '添加当前位置书签（第 ${widget.currentChapterIndex + 1} 章）',
+                    'Bookmark current spot (Ch. ${widget.currentChapterIndex + 1})',
+                  ),
+                ),
+                onPressed: _savingBookmark ? null : _addCurrentBookmark,
+              ),
+              const SizedBox(height: 10),
+              if (_bookmarks.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    context.tr('尚未保存本地书签', 'No bookmarks saved yet'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _bookmarks.length,
+                    itemBuilder: (context, idx) {
+                      final bm = _bookmarks[idx];
+                      return NouveauListTile(
+                        leading: const Icon(Icons.bookmark_rounded),
+                        title: Text(
+                          bm.chapterTitle.isNotEmpty
+                              ? bm.chapterTitle
+                              : context.tr(
+                                  '第 ${bm.chapterIndex + 1} 章',
+                                  'Chapter ${bm.chapterIndex + 1}',
+                                ),
+                        ),
+                        subtitle: Text(
+                          bm.excerpt,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: NouveauIconButton(
+                          tooltip: context.tr('删除书签', 'Remove bookmark'),
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          size: NouveauControlSize.compact,
+                          onPressed: () => _removeBookmark(bm),
+                        ),
+                        onTap: () => Navigator.of(
+                          context,
+                        ).pop((chapter: bm.chapterIndex, block: bm.blockIndex)),
+                      );
+                    },
+                  ),
+                ),
+            ],
           ],
         ),
       ),

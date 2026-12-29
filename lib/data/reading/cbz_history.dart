@@ -2,7 +2,95 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum CbzReadMode { flip, strip }
+/// Reading directions/modes supported by the CBZ reader.
+/// - [rtl]: Japanese manga right-to-left page flip (`PageView(reverse: true)`).
+/// - [flip]: Western left-to-right page flip.
+/// - [strip]: Fit-width vertical webtoon scroll.
+enum CbzReadMode { rtl, flip, strip }
+
+/// Persistent CBZ reader layout preferences (`shiori.reading.cbz_prefs.v1`).
+class CbzReaderPrefs {
+  const CbzReaderPrefs({
+    this.defaultMode = CbzReadMode.flip,
+    this.landscapeSpread = false,
+    this.coverAlone = true,
+  });
+
+  final CbzReadMode defaultMode;
+  final bool landscapeSpread;
+  final bool coverAlone;
+
+  CbzReaderPrefs copyWith({
+    CbzReadMode? defaultMode,
+    bool? landscapeSpread,
+    bool? coverAlone,
+  }) => CbzReaderPrefs(
+    defaultMode: defaultMode ?? this.defaultMode,
+    landscapeSpread: landscapeSpread ?? this.landscapeSpread,
+    coverAlone: coverAlone ?? this.coverAlone,
+  );
+
+  Map<String, Object?> toJson() => {
+    'defaultMode': defaultMode.name,
+    'landscapeSpread': landscapeSpread,
+    'coverAlone': coverAlone,
+  };
+
+  static CbzReaderPrefs fromJson(Object? raw) {
+    if (raw is! Map) return const CbzReaderPrefs();
+    final modeRaw = raw['defaultMode'];
+    final mode = switch (modeRaw) {
+      'rtl' => CbzReadMode.rtl,
+      'strip' => CbzReadMode.strip,
+      _ => CbzReadMode.flip,
+    };
+    return CbzReaderPrefs(
+      defaultMode: mode,
+      landscapeSpread: raw['landscapeSpread'] == true,
+      coverAlone: raw['coverAlone'] != false,
+    );
+  }
+}
+
+/// Pure helper computing double-page spreads and cover offsets.
+class CbzSpreadLayout {
+  const CbzSpreadLayout._();
+
+  /// Groups page indices into 1- or 2-page spreads.
+  ///
+  /// When [coverAlone] is true, page `0` occupies its own single spread before
+  /// pairing `[1, 2]`, `[3, 4]`, etc.
+  static List<List<int>> buildSpreads(
+    int pageCount, {
+    required bool coverAlone,
+  }) {
+    if (pageCount <= 0) return const [];
+    final spreads = <List<int>>[];
+    var i = 0;
+    if (coverAlone) {
+      spreads.add([0]);
+      i = 1;
+    }
+    while (i < pageCount) {
+      if (i + 1 < pageCount) {
+        spreads.add([i, i + 1]);
+        i += 2;
+      } else {
+        spreads.add([i]);
+        i++;
+      }
+    }
+    return spreads;
+  }
+
+  /// Returns the spread index containing [pageIndex].
+  static int spreadIndexForPage(List<List<int>> spreads, int pageIndex) {
+    for (var s = 0; s < spreads.length; s++) {
+      if (spreads[s].contains(pageIndex)) return s;
+    }
+    return 0;
+  }
+}
 
 /// Local reading progress keyed by archive SHA-256 digest (never a full path).
 class CbzProgress {
@@ -53,9 +141,11 @@ class CbzProgress {
     if (fraction is! num || !fraction.isFinite) return null;
     if (updated is! int || updated < 0) return null;
 
-    final mode = modeRaw == CbzReadMode.strip.name
-        ? CbzReadMode.strip
-        : CbzReadMode.flip;
+    final mode = switch (modeRaw) {
+      'rtl' => CbzReadMode.rtl,
+      'strip' => CbzReadMode.strip,
+      _ => CbzReadMode.flip,
+    };
     return CbzProgress(
       archiveDigest: digest,
       label: label.trim().length <= 120
@@ -70,14 +160,32 @@ class CbzProgress {
   }
 }
 
-/// Bounded SharedPreferences store keeping up to 32 recent CBZ reading states.
+/// Bounded SharedPreferences store keeping up to 32 recent CBZ reading states
+/// plus persistent default reading mode and landscape spread preferences.
 class CbzHistory {
   CbzHistory({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   static const String storageKey = 'shiori.reading.cbz_history.v1';
+  static const String prefsKey = 'shiori.reading.cbz_prefs.v1';
   static const int maxEntries = 32;
 
   final DateTime Function() _clock;
+
+  Future<CbzReaderPrefs> loadPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(prefsKey);
+    if (raw == null || raw.isEmpty) return const CbzReaderPrefs();
+    try {
+      return CbzReaderPrefs.fromJson(jsonDecode(raw));
+    } on FormatException {
+      return const CbzReaderPrefs();
+    }
+  }
+
+  Future<void> savePrefs(CbzReaderPrefs value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(prefsKey, jsonEncode(value.toJson()));
+  }
 
   Future<List<CbzProgress>> loadAll() async {
     final prefs = await SharedPreferences.getInstance();
