@@ -101,6 +101,74 @@ void main() {
   );
 
   test(
+    'line hints keep the legacy pair and disappear with the position',
+    () async {
+      const line = LocalReadingPosition(section: 7, offset: 12, character: 640);
+      final id = 'epub:${sha256.convert(_file)}';
+      final session = await store.open(_epub, _file);
+      expect(await session.save(line), isTrue);
+      expect(jsonDecode(prefs.writes.single!), {
+        id: [7, 12],
+        '$id:line': [7, 12, 640],
+      });
+      final fresh = LocalReadingStore(preferences: () async => prefs);
+      final next = await fresh.open(_epub, _file);
+      expect(next.initial?.character, 640);
+      expect(await next.save(_position), isTrue);
+      expect(jsonDecode(prefs.value! as String), {
+        id: [7, 12],
+      });
+      expect(await next.save(line), isTrue);
+      expect(await next.forget(), isTrue);
+      expect(prefs.value, isNull);
+      expect(await (await fresh.open(_cbz, _file)).save(line), isFalse);
+    },
+  );
+
+  test('unusable line hints never discard the saved paragraph', () async {
+    final id = 'epub:${sha256.convert(_file)}';
+    for (final hint in [
+      [8, 12, 10],
+      [7, 11, 10],
+      [7, 12],
+      [7, 12, -1],
+      [7, 12, 0x80000000],
+      [7, 12, 'wrong'],
+    ]) {
+      prefs.value = jsonEncode({
+        id: [7, 12],
+        '$id:line': hint,
+      });
+      final fresh = LocalReadingStore(preferences: () async => prefs);
+      final initial = (await fresh.open(_epub, _file)).initial!;
+      expect((initial.section, initial.offset, initial.character), (7, 12, 0));
+    }
+  });
+
+  test('eviction and clearing remove line hints in the same write', () async {
+    final oldest = 'epub:${sha256.convert([0])}';
+    for (var i = 0; i <= 64; i++) {
+      final book = await store.open(_epub, Uint8List.fromList([i]));
+      await book.save(
+        const LocalReadingPosition(
+          section: 2047,
+          offset: 39999,
+          character: 2047,
+        ),
+      );
+    }
+    expect(prefs.writes, hasLength(65));
+    final data = prefs.value! as String;
+    expect(data.length, lessThan(16384));
+    expect(data, isNot(contains(oldest)));
+    final fresh = LocalReadingStore(preferences: () async => prefs);
+    final kept = await fresh.open(_epub, Uint8List.fromList([1]));
+    expect(kept.initial?.character, 2047);
+    expect(await fresh.clear(), isTrue);
+    expect(prefs.value, isNull);
+  });
+
+  test(
     'malformed positions cannot block reading or carry through a save',
     () async {
       final id = 'epub:${sha256.convert(_file)}';
