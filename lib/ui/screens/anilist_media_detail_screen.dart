@@ -503,9 +503,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                         subject: media.isManga
                             ? context.tr('漫画', 'Manga')
                             : context.tr('番剧', 'anime'),
-                        score: media.averageScore == null
-                            ? null
-                            : '${media.averageScore}%',
+                        media: media,
                         malUrl: media.idMal == null
                             ? null
                             : 'https://myanimelist.net/${media.kind.name}/${media.idMal}',

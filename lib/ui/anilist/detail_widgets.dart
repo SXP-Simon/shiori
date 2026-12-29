@@ -102,6 +102,7 @@ Future<void> shareAniList(
   required String title,
   required String url,
   required String subject,
+  AniListMediaInfo? media,
   String? score,
   String? malUrl,
 }) => ShioriShare.showShareSheet(
@@ -109,15 +110,18 @@ Future<void> shareAniList(
   title: title,
   subject: subject,
   score: score,
+  anime: media == null
+      ? null
+      : AnimeShare(title: title, chinese: context.isChinese, aniList: media),
   primaryUrl: url,
   anilistUrl: url,
   malUrl: malUrl,
   onPostToAniList: controller.isAniListAuthenticated
-      ? () async {
+      ? (text) async {
           final posted = await showAniListPostActivitySheet(
             context,
             controller,
-            defaultText: '[$title]($url)',
+            defaultText: media == null ? '[$title]($url)' : text,
           );
           if (posted == true && context.mounted) {
             aniListToast(

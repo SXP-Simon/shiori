@@ -247,8 +247,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         context,
         title: title,
         primaryUrl: id == null ? widget.infoUrl : 'https://bgm.tv/subject/$id',
-        score: detail?.score,
-        season: detail?.season,
+        anime: AnimeShare(
+          title: title,
+          chinese: context.isChinese,
+          bangumi: id == null
+              ? null
+              : widget.controller.catalog.memory(id)?.subject ??
+                    widget.controller.bangumi.entry(id)?.subject,
+          source: detail,
+          card: widget.initialItem,
+        ),
       );
       return;
     }
@@ -260,21 +268,24 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       context,
       title: title,
       primaryUrl: detail?.infoUrl ?? widget.infoUrl,
-      score: detail?.score,
-      season: detail?.season,
+      anime: AnimeShare(
+        title: title,
+        chinese: context.isChinese,
+        aniList: _anilistMedia,
+        source: detail,
+        card: widget.initialItem,
+      ),
       anilistUrl: alUrl.isNotEmpty ? alUrl : null,
       onOpenAniList: alUrl.isEmpty
           ? null
           : () => openAniListUrl(context, widget.controller, alUrl),
       malUrl: malUrl.isNotEmpty ? malUrl : null,
       onPostToAniList: widget.controller.isAniListAuthenticated
-          ? () async {
+          ? (text) async {
               final posted = await showAniListPostActivitySheet(
                 context,
                 widget.controller,
-                defaultText: alUrl.isNotEmpty
-                    ? 'Watching [$title]($alUrl)'
-                    : 'Watching $title',
+                defaultText: text,
               );
               if (posted == true && mounted) {
                 ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -400,43 +411,43 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         posterUrl: posterUrl,
                         horizontalPadding: hPad,
                         backdropHeight: viewportWidth < 620 ? 228 : 306,
-                      factChips: _buildFactChips(detail, initial),
-                      primaryActionLabel:
-                          pending && primaryAction.watchUrl.isEmpty
-                          ? null
-                          : primaryAction.label,
-                      onPrimaryAction: primaryAction.watchUrl.isEmpty
-                          ? null
-                          : () => _openTheater(
-                              watchUrl: primaryAction.watchUrl,
-                              initialProgress: progress,
-                              initialAudio:
-                                  progress?.audio ??
-                                  widget.controller.preferredAudio,
+                        factChips: _buildFactChips(detail, initial),
+                        primaryActionLabel:
+                            pending && primaryAction.watchUrl.isEmpty
+                            ? null
+                            : primaryAction.label,
+                        onPrimaryAction: primaryAction.watchUrl.isEmpty
+                            ? null
+                            : () => _openTheater(
+                                watchUrl: primaryAction.watchUrl,
+                                initialProgress: progress,
+                                initialAudio:
+                                    progress?.audio ??
+                                    widget.controller.preferredAudio,
+                              ),
+                        actionTrailing: PrismSegmentedPill<TitleLanguage>(
+                          compact: true,
+                          selected: widget.controller.titleLanguage,
+                          onChanged: widget.controller.setTitleLanguage,
+                          options: [
+                            const PillOption(
+                              value: TitleLanguage.en,
+                              label: 'EN',
                             ),
-                      actionTrailing: PrismSegmentedPill<TitleLanguage>(
-                        compact: true,
-                        selected: widget.controller.titleLanguage,
-                        onChanged: widget.controller.setTitleLanguage,
-                        options: [
-                          const PillOption(
-                            value: TitleLanguage.en,
-                            label: 'EN',
-                          ),
-                          PillOption(
-                            value: TitleLanguage.jp,
-                            label: context.tr('日本語', 'Romaji'),
-                          ),
-                        ],
-                      ),
-                      onBack: () => Navigator.of(context).maybePop(),
-                      isBookmarked: isBookmarked,
-                      onToggleBookmark: () {
-                        final payload = _bookmarkPayload();
-                        if (payload != null) {
-                          widget.controller.toggleBookmark(payload);
-                        }
-                      },
+                            PillOption(
+                              value: TitleLanguage.jp,
+                              label: context.tr('日本語', 'Romaji'),
+                            ),
+                          ],
+                        ),
+                        onBack: () => Navigator.of(context).maybePop(),
+                        isBookmarked: isBookmarked,
+                        onToggleBookmark: () {
+                          final payload = _bookmarkPayload();
+                          if (payload != null) {
+                            widget.controller.toggleBookmark(payload);
+                          }
+                        },
                       ),
                     ),
                   ),

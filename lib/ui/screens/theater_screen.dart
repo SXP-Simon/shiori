@@ -4773,21 +4773,34 @@ class _TheaterScreenState extends State<TheaterScreen> {
                                 : alId != null && alId > 0
                                 ? 'https://anilist.co/anime/$alId'
                                 : (_detail?.anilistUrl ?? '');
+                            final app = widget.controller;
+                            final bgmId = _trackBangumi
+                                ? app.bangumiSubjectFor(_effectiveSlug)
+                                : null;
+                            final anime = AnimeShare(
+                              title: showTitle,
+                              chinese: context.isChinese,
+                              episode: epNum > 0
+                                  ? context.tr('第 $epNum 集', 'Episode $epNum')
+                                  : null,
+                              aniList: _trackBangumi
+                                  ? null
+                                  : _aniListMatch.media,
+                              bangumi: bgmId == null
+                                  ? null
+                                  : app.catalog.memory(bgmId)?.subject ??
+                                        app.bangumi.entry(bgmId)?.subject,
+                              source: _detail,
+                            );
                             ShioriShare.showShareSheet(
                               context,
                               title: showTitle.isNotEmpty
                                   ? showTitle
                                   : 'Shiori',
-                              episodeLabel: epNum > 0
-                                  ? (context.isChinese
-                                        ? '第 $epNum 集'
-                                        : 'Episode $epNum')
-                                  : null,
-                              primaryUrl: _subscriptionOnly
-                                  ? _resolveInfoUrl()
-                                  : _detail?.infoUrl ??
-                                        widget.infoUrl ??
-                                        _currentWatchUrl,
+                              anime: anime,
+                              primaryUrl: bgmId != null
+                                  ? 'https://bgm.tv/subject/$bgmId'
+                                  : _resolveInfoUrl(),
                               anilistUrl: alUrl.isNotEmpty ? alUrl : null,
                               onOpenAniList: alUrl.isEmpty
                                   ? null
@@ -4808,12 +4821,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
                                           .controller
                                           .isAniListAuthenticated &&
                                       epNum > 0
-                                  ? () => showAniListPostActivitySheet(
+                                  ? (text) => showAniListPostActivitySheet(
                                       context,
                                       widget.controller,
-                                      defaultText: alUrl.isNotEmpty
-                                          ? 'Watching [$showTitle]($alUrl) — EP $epNum'
-                                          : 'Watching $showTitle — EP $epNum',
+                                      defaultText: text,
                                     )
                                   : null,
                             );

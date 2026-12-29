@@ -5,11 +5,14 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:shiori/core/share/anime_share.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/clipboard_link_service.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
+
+export 'package:shiori/core/share/anime_share.dart';
 
 /// PiliPlus-inspired lightweight native sharing & external link helper.
 ///
@@ -24,8 +27,10 @@ class ShioriShare {
     String? episodeLabel,
     String? score,
     String? season,
+    AnimeShare? anime,
     required String url,
   }) {
+    if (anime != null) return anime.text(url);
     final lines = <String>[
       if (episodeLabel != null && episodeLabel.isNotEmpty)
         '$title · $episodeLabel'
@@ -118,17 +123,19 @@ class ShioriShare {
     String? episodeLabel,
     String? score,
     String? season,
+    AnimeShare? anime,
     String? anilistUrl,
     String? malUrl,
-    VoidCallback? onPostToAniList,
+    ValueChanged<String>? onPostToAniList,
     VoidCallback? onOpenAniList,
     String? subject,
     bool showClipboardHint = true,
   }) async {
     subject ??= context.tr('番剧', 'anime');
-    final shareUrl = (anilistUrl != null && anilistUrl.isNotEmpty)
+    final target = (anilistUrl != null && anilistUrl.isNotEmpty)
         ? anilistUrl
         : primaryUrl;
+    final shareUrl = anime == null ? target : _publicTitleUrl(target);
     final supportsClipboardJump =
         showClipboardHint &&
         (BangumiLink.parse(shareUrl) != null ||
@@ -138,6 +145,7 @@ class ShioriShare {
       episodeLabel: episodeLabel,
       score: score,
       season: season,
+      anime: anime,
       url: shareUrl,
     );
 
@@ -150,12 +158,9 @@ class ShioriShare {
         if (!sheet.mounted) return;
         Navigator.of(sheet).pop();
         if (context.mounted) _toast(context, message);
-      } on PlatformException {
-        if (context.mounted) {
-          _toast(
-            context,
-            sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'),
-          );
+      } on Exception {
+        if (sheet.mounted) {
+          _toast(sheet, sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'));
         }
       }
     }
@@ -173,13 +178,16 @@ class ShioriShare {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (anime != null) _SharePreview(anime: anime, url: shareUrl),
               PrismListRow(
                 leading: const PrismGlyphBadge(icon: Icons.ios_share_rounded),
                 title: context.tr('系统分享', 'Share'),
-                subtitle: context.tr(
-                  '调用系统分享面板发送到社交应用',
-                  'Choose an app to share with',
-                ),
+                subtitle: anime != null
+                    ? null
+                    : context.tr(
+                        '调用系统分享面板发送到社交应用',
+                        'Choose an app to share with',
+                      ),
                 onTap: () async {
                   final anchor = origin(sheetCtx);
                   Navigator.of(sheetCtx).pop();
@@ -199,22 +207,25 @@ class ShioriShare {
                   }
                 },
               ),
-              PrismListRow(
-                leading: const PrismGlyphBadge(icon: Icons.link_rounded),
-                title: context.tr('复制链接', 'Copy link'),
-                subtitle: shareUrl,
-                onTap: () => copy(
-                  sheetCtx,
-                  shareUrl,
-                  context.tr('已复制链接', 'Link copied'),
+              if (shareUrl.isNotEmpty)
+                PrismListRow(
+                  leading: const PrismGlyphBadge(icon: Icons.link_rounded),
+                  title: context.tr('复制链接', 'Copy link'),
+                  subtitle: anime == null ? shareUrl : null,
+                  onTap: () => copy(
+                    sheetCtx,
+                    shareUrl,
+                    context.tr('已复制链接', 'Link copied'),
+                  ),
                 ),
-              ),
               PrismListRow(
                 leading: const PrismGlyphBadge(
                   icon: Icons.content_copy_rounded,
                 ),
                 title: (context.isChinese ? '复制$subject信息' : 'Copy details'),
-                subtitle: score?.isNotEmpty == true
+                subtitle: anime != null
+                    ? null
+                    : score?.isNotEmpty == true
                     ? context.tr('标题、评分与链接', 'Title, score and link')
                     : context.tr('标题与链接', 'Title and link'),
                 onTap: () => copy(
@@ -236,7 +247,7 @@ class ShioriShare {
                   ),
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
-                    onPostToAniList();
+                    onPostToAniList(formattedText);
                   },
                 ),
               if (onOpenAniList != null)
@@ -313,6 +324,34 @@ class ShioriShare {
     );
   }
 
+  // A watch URL can contain a session token or point at a local stream.
+  // Only catalog detail links belong in a message.
+  static String _publicTitleUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null ||
+        !{'https', 'http'}.contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort) {
+      return '';
+    }
+    final bgm = BangumiLink.parse(raw);
+    if (bgm?.page == 'subject' && bgm!.id > 0) {
+      return 'https://bgm.tv/subject/${bgm.id}';
+    }
+    final al = AniListLink.parse(raw);
+    if (al != null &&
+        {'anime', 'manga'}.contains(al.page) &&
+        (al.id ?? 0) > 0) {
+      return 'https://anilist.co/${al.page}/${al.id}';
+    }
+    if (uri.host == '9anime.ms' &&
+        RegExp(r'^/info/[a-zA-Z0-9_-]+/?$').hasMatch(uri.path)) {
+      return 'https://9anime.ms${uri.path}';
+    }
+    return '';
+  }
+
   static void _toast(BuildContext context, String message) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
@@ -321,6 +360,98 @@ class ShioriShare {
         content: Text(message),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+}
+
+class _SharePreview extends StatelessWidget {
+  const _SharePreview({required this.anime, required this.url});
+  final AnimeShare anime;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.nouveau;
+    final theme = Theme.of(context).textTheme;
+    final secondary = theme.bodySmall?.copyWith(
+      color: colors.scheme.onSurfaceVariant,
+      height: 1.42,
+    );
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: colors.scheme.surfaceContainerHigh.withValues(alpha: .74),
+        border: Border.all(color: colors.glassBorder),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final showCover =
+                  anime.cover.isNotEmpty &&
+                  constraints.maxWidth >= 234 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 20;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (showCover) ...[
+                    SizedBox(
+                      width: 56,
+                      height: 80,
+                      child: NouveauNetworkImage(
+                        url: anime.cover,
+                        decodeToDisplaySize: true,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          anime.title,
+                          style: theme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (anime.alternative.isNotEmpty)
+                          Text(anime.alternative, style: secondary),
+                        if (anime.facts.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            anime.facts,
+                            style: theme.labelMedium?.copyWith(
+                              color: colors.accentInk,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (anime.credits.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(anime.credits, style: secondary),
+          ],
+          if (anime.summary.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(anime.summary, style: theme.bodyMedium?.copyWith(height: 1.5)),
+          ],
+          if (url.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(url, style: secondary?.copyWith(color: colors.accentInk)),
+          ],
+        ],
       ),
     );
   }
