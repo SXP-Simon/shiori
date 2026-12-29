@@ -7,7 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/reading/local_book_picker.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
 
-String _digest(Uint8List bytes) => sha256.convert(bytes).toString();
+/// Compute on the worker that already has the book. Retain only its digest.
+final class LocalBookFingerprint {
+  LocalBookFingerprint(Uint8List bytes)
+    : _digest = sha256.convert(bytes).toString();
+  final String _digest;
+}
 
 typedef _Positions = Map<String, LocalReadingPosition>;
 
@@ -44,12 +49,21 @@ class LocalReadingStore {
 
   Future<LocalReadingSession> open(LocalBookFormat format, Uint8List bytes) =>
       _ordered(() async {
-        final digest = await compute(_digest, bytes);
-        return _session('${format.name}:$digest');
+        final fingerprint = await compute(LocalBookFingerprint.new, bytes);
+        return _session(format, fingerprint);
       });
 
+  Future<LocalReadingSession> openIdentified(
+    LocalBookFormat format,
+    LocalBookFingerprint fingerprint,
+  ) => _ordered(() => _session(format, fingerprint));
+
   // Bind callbacks here, outside the scope of the original byte buffer.
-  Future<LocalReadingSession> _session(String id) async {
+  Future<LocalReadingSession> _session(
+    LocalBookFormat format,
+    LocalBookFingerprint fingerprint,
+  ) async {
+    final id = '${format.name}:${fingerprint._digest}';
     final token = Object();
     _active.remove(id);
     _active[id] = token;
