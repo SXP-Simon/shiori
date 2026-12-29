@@ -6,6 +6,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/ui/player/skip_controls.dart';
 
 /// Sleep timer presets inspired by Kazumi's player overflow menu.
 enum SleepTimerMode {
@@ -537,11 +539,17 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
 }
 
 /// Opens the extensible top-right `⋮` misc player settings panel.
-typedef CinemaInlineActions = ({
-  VoidCallback capture,
-  VoidCallback lock,
-  VoidCallback skip,
-});
+Future<void> showCinemaSkipSettings(
+  BuildContext context, {
+  required ValueListenable<SkipSettings> settings,
+  required ValueChanged<SkipSettings> onChanged,
+}) => _showDarkCinemaPanel<void>(
+  context,
+  drawerWidth: 390,
+  builder: (_) => SkipSettingsPanel(settings: settings, onChanged: onChanged),
+);
+
+typedef CinemaInlineActions = ({VoidCallback capture, VoidCallback lock});
 
 Future<void> showCinemaMoreSheet(
   BuildContext context, {
@@ -558,6 +566,7 @@ Future<void> showCinemaMoreSheet(
   ValueChanged<bool>? onRememberSpeedChanged,
   Widget? audioTracksMenu,
   ValueChanged<BuildContext>? onInputs,
+  ValueChanged<BuildContext>? onSkips,
   CinemaInlineActions? inlineActions,
   bool? autoPip,
   ValueChanged<bool>? onAutoPipChanged,
@@ -578,6 +587,7 @@ Future<void> showCinemaMoreSheet(
       onRememberSpeedChanged: onRememberSpeedChanged,
       audioTracksMenu: audioTracksMenu,
       onInputs: onInputs,
+      onSkips: onSkips,
       inlineActions: inlineActions,
       autoPip: autoPip,
       onAutoPipChanged: onAutoPipChanged,
@@ -599,6 +609,7 @@ class _CinemaMorePanel extends StatefulWidget {
     this.onRememberSpeedChanged,
     this.audioTracksMenu,
     this.onInputs,
+    this.onSkips,
     this.inlineActions,
     this.autoPip,
     this.onAutoPipChanged,
@@ -617,6 +628,7 @@ class _CinemaMorePanel extends StatefulWidget {
   final ValueChanged<bool>? onRememberSpeedChanged;
   final Widget? audioTracksMenu;
   final ValueChanged<BuildContext>? onInputs;
+  final ValueChanged<BuildContext>? onSkips;
   final CinemaInlineActions? inlineActions;
   final bool? autoPip;
   final ValueChanged<bool>? onAutoPipChanged;
@@ -769,13 +781,6 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                       run();
                     },
                   ),
-                NouveauCinemaSkipButton(
-                  tooltip: context.tr('前进 85 秒', 'Skip 85 seconds'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    actions.skip();
-                  },
-                ),
               ],
             ),
           ValueListenableBuilder<SleepTimerState>(
@@ -946,6 +951,20 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                 setState(() => _rememberSpeed = next);
                 widget.onRememberSpeedChanged!(next);
               },
+            ),
+          if (widget.onSkips != null)
+            _tile(
+              icon: Icons.fast_forward_rounded,
+              title: context.tr('跳过设置', 'Skip settings'),
+              subtitle: context.tr(
+                '片头片尾、广告与快进按钮',
+                'Intros, endings, ads and forward button',
+              ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white70,
+              ),
+              onTap: () => widget.onSkips!(context),
             ),
           if (widget.onInputs != null)
             _tile(

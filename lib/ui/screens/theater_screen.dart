@@ -16,6 +16,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/ani_skip.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
@@ -25,12 +26,15 @@ import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/media_tracks.dart';
 import 'package:shiori/services/player/playback_environment.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/services/player/playback_proxy.dart';
 import 'package:shiori/services/player/playback_session.dart';
+import 'package:shiori/services/player/section_session.dart';
+import 'package:shiori/services/player/section_skip.dart';
 import 'package:shiori/services/player/series_sources.dart';
 import 'package:shiori/services/player/subscription_probe.dart';
 import 'package:shiori/services/player/video_frame.dart';
@@ -54,6 +58,7 @@ import 'package:shiori/ui/player/web_player.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 enum _PauseReason { navigation, sleepTimer }
@@ -114,6 +119,7 @@ class TheaterScreen extends StatefulWidget {
     this.initialAudio,
   }) : _providedVideo = null,
        _gateway = PlaybackGateway.open,
+       _lookup = lookupAniSkip,
        _elapsed = null,
        _sampleNetwork = null;
 
@@ -125,6 +131,7 @@ class TheaterScreen extends StatefulWidget {
     required this.watchUrl,
     required VideoController video,
     PlaybackLink gateway = PlaybackGateway.open,
+    SkipLookup lookup = lookupAniSkip,
     Duration Function()? elapsed,
     Future<String?> Function()? sampleNetwork,
     this.infoUrl,
@@ -134,10 +141,12 @@ class TheaterScreen extends StatefulWidget {
     this.initialAudio,
   }) : _providedVideo = video,
        _gateway = gateway,
+       _lookup = lookup,
        _elapsed = elapsed,
        _sampleNetwork = sampleNetwork;
 
   final PlaybackLink _gateway;
+  final SkipLookup _lookup;
 
   final Duration Function()? _elapsed;
   final Future<String?> Function()? _sampleNetwork;
@@ -336,6 +345,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
     onInterrupt: _interruptPlayback,
   );
   late bool _autoPip;
+  bool _progressWriteFailed = false;
+  final _skips = SectionSkip();
+  late final ValueNotifier<SkipSettings> _skipSettings;
+  late SectionSession _timings;
   bool _chineseControls = false;
   ModalRoute<Object?>? _videoRoute;
   ({Rect rect, Size viewSize})? _windowHint;
@@ -514,6 +527,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _rateNotifier.value = _playbackRate;
     }
     _autoPip = widget.controller.store.loadAutoPip();
+    _skipSettings = ValueNotifier(widget.controller.store.loadSkipSettings());
+    _timings = SectionSession(_skips, widget._lookup);
     unawaited(_window.initialize().then((_) => _syncWindow()));
     final provided = widget._providedVideo;
     if (provided == null) {
@@ -802,6 +817,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _detail = fetched;
       });
       _syncControlNotifiers();
+      _updateTimings();
       _loadAniListRecommendations();
     } catch (_) {
       // Playback can still continue with a resolved watch session.
@@ -860,6 +876,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _episodesNotifier.dispose();
     _showPlayerInfo.dispose();
     _screenLocked.dispose();
+    _timings.close();
+    _skips.dispose();
+    _skipSettings.dispose();
     _moreActiveNotifier.dispose();
     _videoFit.dispose();
     _sleepTimer.dispose();
@@ -932,6 +951,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int _beginMediaChange() {
     _swipeSeek.cancel();
     final generation = ++_mediaGeneration;
+    _timings.close();
+    _skips.reset();
+    _timings = SectionSession(_skips, widget._lookup);
     _finishStartCheck(false);
     _openedAtTarget = _resumeSeekSent = false;
     _preparingNative?.cancel();
@@ -1000,13 +1022,24 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (!await prefs.setBool(_autoNextKey, value)) {
         throw StateError('Autoplay setting was not persisted.');
       }
+      if (mounted && request == _autoNextEdit) {
+        showSuccessToast(
+          context,
+          value
+              ? context.tr('已开启自动连播', 'Autoplay enabled')
+              : context.tr('已关闭自动连播', 'Autoplay disabled'),
+          icon: Icons.playlist_play_rounded,
+        );
+      }
     } catch (_) {
       if (mounted && request == _autoNextEdit) {
-        _notice(
+        showToast(
+          context,
           context.tr(
             '连播设置仅本次有效',
             'Autoplay setting applies to this session only.',
           ),
+          tone: ToastTone.warning,
         );
       }
     }
@@ -1105,6 +1138,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           rate: _player.state.rate,
         );
         _maybeAutoSync();
+        _sampleSections();
       }),
     );
     _subs.add(
@@ -1114,6 +1148,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _nativeHasPlayed |= playing;
         _sourceRevision.value++;
         if (!playing) {
+          _skips.pause();
           _selection.active?.motion.interrupt();
           _probe?.suspend();
           _errorTimer?.cancel();
@@ -1130,6 +1165,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         if (!_liveNative) return;
         _sourceRevision.value++;
         if (buffering) {
+          _skips.pause();
           _selection.active?.motion.interrupt();
         }
       }),
@@ -1173,6 +1209,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onDuration(Duration duration) {
     if (!_liveNative) return;
     _duration = duration;
+    _updateTimings();
     final target = _pendingResume;
     if (duration.inSeconds <= 0 || target == null || _resumeSeekSent) return;
     if (target.position + const Duration(seconds: 4) >= duration) {
@@ -1258,6 +1295,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _finishStartCheck(true);
     }
     if (confirmed) {
+      if (_liveNative) _timings.retryChapters(_player.platform);
       // Web and live streams may never emit a finite native duration. After
       // sustained playback the new clock supersedes the old resume target.
       _pendingResume = null;
@@ -1286,8 +1324,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sleepCountdownTimer?.cancel();
     _sleepCountdownTimer = null;
     if (mode == SleepTimerMode.off) {
+      final wasActive = _sleepTimer.value.mode != SleepTimerMode.off;
       _sleepTimer.value = const SleepTimerState();
       _syncMoreActive();
+      if (wasActive) {
+        showSuccessToast(
+          context,
+          context.tr('已取消定时暂停', 'Sleep timer cancelled'),
+          icon: Icons.timer_off_outlined,
+        );
+      }
       return;
     }
     if (mode == SleepTimerMode.afterEpisode) {
@@ -1295,7 +1341,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         mode: SleepTimerMode.afterEpisode,
       );
       _syncMoreActive();
-      _notice(
+      showSuccessToast(
+        context,
         context.tr('将在本集播完后自动暂停', 'Playback will pause after this episode.'),
       );
       return;
@@ -1320,7 +1367,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _sleepTimer.value = SleepTimerState(mode: mode, remaining: left);
       }
     });
-    _notice(
+    showSuccessToast(
+      context,
       context.isChinese
           ? '将在 ${duration.inMinutes} 分钟后暂停播放'
           : 'Playback will pause in ${duration.inMinutes} min.',
@@ -1337,7 +1385,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final afterEpisode = _sleepTimer.value.mode == SleepTimerMode.afterEpisode;
     _clearSleepTimer();
     unawaited(_pausePlayback(_PauseReason.sleepTimer));
-    _notice(
+    showSuccessToast(
+      context,
       afterEpisode
           ? context.tr(
               '本集播完，已按定时关闭暂停',
@@ -1350,6 +1399,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onCompleted() {
     // Some backends report end-of-media more than once. Only act on the
     // current episode, including when the previous stream has just closed.
+    // After an exact terminal seek mpv can emit EOF without a final time-pos.
+    if (_liveNative && _skips.targetsEnd(_duration)) _position = _duration;
     if (_autoplayPaused || !_atEnd) {
       return;
     }
@@ -1452,7 +1503,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
     } catch (_) {
       if (!mounted || !_deferSync(target, url)) return;
-      _notice(
+      showErrorToast(
+        context,
         target.bangumi
             ? context.tr(
                 '未能更新 Bangumi，本地播放记录仍会保留',
@@ -1578,9 +1630,35 @@ class _TheaterScreenState extends State<TheaterScreen> {
           : ViewingMode.english,
       sourceName: recordedSource,
       watchedSeconds: (prev?.watchedSeconds ?? 0) + deltaWatch,
+      genres: detail != null && detail.genres.isNotEmpty
+          ? detail.genres.take(16).toList()
+          : prev?.genres ?? const [],
     );
 
-    widget.controller.saveProgress(progress, periodic: periodic);
+    unawaited(_persistProgress(progress, periodic: periodic));
+  }
+
+  Future<void> _persistProgress(
+    WatchProgress progress, {
+    required bool periodic,
+  }) async {
+    try {
+      await widget.controller.saveProgress(progress, periodic: periodic);
+      _progressWriteFailed = false;
+    } catch (_) {
+      // Keep playback running. A failed checkpoint is retried by the next
+      // periodic save, so report a continuous outage only once.
+      if (!mounted || _progressWriteFailed) return;
+      _progressWriteFailed = true;
+      showToast(
+        context,
+        context.tr(
+          '观看进度暂未保存，会自动重试',
+          'Could not save progress. Will retry automatically.',
+        ),
+        tone: ToastTone.warning,
+      );
+    }
   }
 
   int get _currentEpisodeNumber {
@@ -2183,14 +2261,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
               !_selection.isCurrent(attempt)) {
             return;
           }
-          final local = await widget._gateway(media, token, (
-            issue, {
-            required startup,
-          }) {
-            if (!_isCurrentMedia(generation) || token.isCancelled) return;
-            _gatewayIssue = (issue: issue, startup: startup);
-            _checkGatewayStartup(generation);
-          });
+          _timings.source = media;
+          final local = await widget._gateway(
+            media,
+            token,
+            (issue, {required startup}) {
+              if (!_isCurrentMedia(generation) || token.isCancelled) return;
+              _gatewayIssue = (issue: issue, startup: startup);
+              _checkGatewayStartup(generation);
+            },
+            filterAds: _skipSettings.value.filterAds,
+            onTimeline: _timings.playlist,
+          );
           if (!_isCurrentMedia(generation) ||
               !_isEnabled(option) ||
               !_selection.isCurrent(attempt)) {
@@ -2250,6 +2332,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     DownloadTaskRecord task,
     int generation,
   ) async {
+    unawaited(_timings.offline(task.localPlaylistPath));
     if (!await _openNativeMedia(Media(task.localPlaylistPath), generation)) {
       return;
     }
@@ -2298,6 +2381,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _preparingNative = null;
       url = source.m3u8Url;
     }
+    if (_selected?.road == null) _timings.source = source;
     final media = Media(url, httpHeaders: source.headers);
     if (!await _openNativeMedia(media, generation, timeout: probeTimeout)) {
       return;
@@ -2590,7 +2674,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } else {
       await _setCaption(SubtitleTrack.no(), -1, request);
       if (mounted && current()) {
-        _notice(
+        showErrorToast(
+          context,
           context.tr(
             '字幕加载失败，可选择其他字幕',
             'Caption unavailable. Try another track.',
@@ -2642,7 +2727,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
             }
           } catch (_) {
             if (mounted && _isCurrentMedia(generation)) {
-              _notice(context.tr('切换音轨失败', 'Could not switch audio tracks.'));
+              showErrorToast(
+                context,
+                context.tr('切换音轨失败', 'Could not switch audio tracks.'),
+              );
             }
           }
         },
@@ -2683,16 +2771,44 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _playbackRate = clamped;
     _rateNotifier.value = clamped;
     if (_rememberSpeed) {
-      unawaited(widget.controller.store.savePlaybackRate(clamped));
+      unawaited(_persistSpeed());
     }
     await _player.setRate(clamped);
   }
 
   void _setRememberSpeed(bool value) {
     _rememberSpeed = value;
-    unawaited(widget.controller.store.saveRememberPlaybackRate(value));
-    if (value) {
-      unawaited(widget.controller.store.savePlaybackRate(_playbackRate));
+    unawaited(_persistSpeed(toggle: true));
+  }
+
+  Future<void> _persistSpeed({bool toggle = false}) async {
+    final remember = _rememberSpeed;
+    final rate = _playbackRate;
+    final store = widget.controller.store;
+    var saved = false;
+    try {
+      final enabledSaved =
+          !toggle || await store.saveRememberPlaybackRate(remember);
+      if (rate != _playbackRate || remember != _rememberSpeed) return;
+      saved = enabledSaved && (!remember || await store.savePlaybackRate(rate));
+    } on PlatformException {
+      // The speed change still takes effect in this player.
+    }
+    if (!mounted || remember != _rememberSpeed || rate != _playbackRate) return;
+    if (!saved) {
+      showToast(
+        context,
+        context.tr('倍速设置仅本次有效', 'Speed settings apply to this session only.'),
+        tone: ToastTone.warning,
+      );
+    } else if (toggle) {
+      showSuccessToast(
+        context,
+        remember
+            ? context.tr('将记住播放倍速', 'Playback speed will be remembered')
+            : context.tr('已关闭倍速记忆', 'Playback speed memory disabled'),
+        icon: Icons.speed_rounded,
+      );
     }
   }
 
@@ -3244,18 +3360,127 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _resolveAndPlay(preservePosition: null);
   }
 
-  void _seekBy(int deltaSeconds) {
+  void _updateTimings() {
+    if (!_liveNative) return;
+    _timings.update(
+      settings: _skipSettings.value,
+      duration: _duration,
+      player: _player.platform,
+      index: widget.controller.catalog.index,
+      episode: _currentEpisodeNumber,
+      mal: _detail?.malId,
+      bangumi: bangumiIdFromSlug(_effectiveSlug),
+      aniList: _session?.anilistId ?? _detail?.anilistId,
+      local: _selected?.local == true,
+    );
+  }
+
+  bool get _canShowSections =>
+      _liveNative &&
+      _duration > Duration.zero &&
+      !_resolving &&
+      !_suspendProbe &&
+      !_screenLocked.value &&
+      !_showPlayerInfo.value &&
+      !_swipeSeek.visible.value &&
+      _videoRoute?.isCurrent == true &&
+      _startCheck == null &&
+      _pendingResume == null;
+
+  void _sampleSections() {
+    final state = _player.state;
+    final target = _skips.sample(
+      now: _selection.elapsed,
+      position: _position,
+      playing: state.playing && !state.buffering && !state.completed,
+      visible: _canShowSections,
+      rate: state.rate,
+    );
+    if (target != null) _seekTo(target, section: true);
+  }
+
+  void _activateSection() {
+    if (!_canShowSections) return;
+    final target = _skips.activate(_position);
+    if (target != null) _seekTo(target, section: true);
+  }
+
+  Future<void> _changeSkipSettings(SkipSettings next) async {
+    if (!mounted) return;
+    final previous = _skipSettings.value;
+    _skipSettings.value = next;
+    _updateTimings();
+    try {
+      if (await widget.controller.store.saveSkipSettings(next)) {
+        if (!mounted || _skipSettings.value != next) return;
+        // Repeated taps on the seconds stepper already give immediate feedback.
+        final message = _skipChangeMessage(previous, next);
+        if (message != null) {
+          showSuccessToast(context, message, icon: Icons.fast_forward_rounded);
+        }
+        return;
+      }
+    } on PlatformException {
+      // The active player can keep using a session-only choice.
+    }
+    if (mounted && _skipSettings.value == next) {
+      showToast(
+        context,
+        context.tr('跳过设置仅本次有效', 'Skip settings apply to this session only.'),
+        tone: ToastTone.warning,
+      );
+    }
+  }
+
+  String? _skipChangeMessage(SkipSettings before, SkipSettings next) {
+    if (next.songs != before.songs) {
+      return switch (next.songs) {
+        SkipMode.off => context.tr(
+          '已关闭片头片尾跳过',
+          'Intro and ending skips disabled',
+        ),
+        SkipMode.prompt => context.tr(
+          '片头片尾将提示跳过',
+          'Skip prompts for intros and endings enabled',
+        ),
+        SkipMode.automatic => context.tr(
+          '已开启片头片尾自动跳过',
+          'Automatic intro and ending skips enabled',
+        ),
+      };
+    }
+    if (next.filterAds != before.filterAds) {
+      return next.filterAds
+          ? context.tr(
+              '下次播放时将过滤 HLS 广告',
+              'HLS ad filtering starts with the next stream',
+            )
+          : context.tr(
+              '下次播放时不再过滤 HLS 广告',
+              'HLS ad filtering stops with the next stream',
+            );
+    }
+    if (next.community != before.community) {
+      return next.community
+          ? context.tr('已开启社区时间点', 'Community timings enabled')
+          : context.tr('已关闭社区时间点', 'Community timings disabled');
+    }
+    return null;
+  }
+
+  void _seekBy(int deltaSeconds, {bool quick = false}) {
     if (_webViewActive) return;
     final target = _position + Duration(seconds: deltaSeconds);
     if (target.isNegative) return _seekTo(Duration.zero);
-    if (_duration > Duration.zero && target > _duration) {
-      return _seekTo(_duration);
-    }
-    _seekTo(target);
+    final end = _duration > Duration.zero && target > _duration
+        ? _duration
+        : target;
+    _seekTo(end, forward: quick ? (end - _position).inSeconds : null);
   }
 
-  void _seekTo(Duration target) {
+  void _seekTo(Duration target, {bool section = false, int? forward}) {
     if (!_liveNative || _startCheck != null) return;
+    if (!section) _skips.manualSeek(forwardSeconds: forward);
     // The first clock from a new mirror may still be outstanding. An
     // explicit choice must supersede automatic resume, even back to zero.
     _pendingResume = null;
@@ -3267,7 +3492,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     unawaited(
       _player.seek(target).catchError((_) {
         if (mounted && _isCurrentMedia(generation) && _liveNative) {
-          _notice(context.tr('暂时无法跳转到此处', 'Could not seek to this position.'));
+          if (section || forward != null) _skips.seekFailed();
+          showErrorToast(
+            context,
+            context.tr('暂时无法跳转到此处', 'Could not seek to this position.'),
+          );
         }
       }),
     );
@@ -3348,7 +3577,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
     } catch (_) {
       if (mounted) {
-        _notice(context.tr('无法保存线路偏好', 'Could not save your preference.'));
+        showErrorToast(
+          context,
+          context.tr('无法保存线路偏好', 'Could not save your preference.'),
+        );
       }
     }
     if (mounted) _sourceChanged();
@@ -3592,17 +3824,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
       );
     } catch (_) {
       if (mounted) {
-        _notice(
+        showToast(
+          context,
           context.tr('字幕样式仅在本次播放生效', 'Style applied to this playback only.'),
         );
       }
     }
-  }
-
-  void _notice(String message) {
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   bool get _hasFrame =>
@@ -3616,7 +3843,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _enterSmallWindow(BuildContext host) async {
     _setScreenLocked(false);
     if (!_hasFrame || _capturing) {
-      _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
+      showToast(context, host.tr('请等视频画面出现', 'Wait for a video frame.'));
       return;
     }
     final state = _player.state;
@@ -3627,7 +3854,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       chinese: host.isChinese,
     );
     if (!ok && mounted) {
-      _notice(
+      showErrorToast(
+        context,
         context.tr('无法打开小窗，请检查画中画权限', 'Check picture-in-picture permission.'),
       );
     }
@@ -3636,7 +3864,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _capture(BuildContext host) async {
     if (_capturing) return;
     if (!_hasFrame) {
-      _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
+      showToast(context, host.tr('请等视频画面出现', 'Wait for a video frame.'));
       return;
     }
     final generation = _mediaGeneration;
@@ -3671,7 +3899,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       );
     } catch (_) {
-      if (mounted) _notice(context.tr('暂时无法截图', 'Could not capture a frame.'));
+      if (mounted) {
+        showErrorToast(
+          context,
+          context.tr('暂时无法截图', 'Could not capture a frame.'),
+        );
+      }
     } finally {
       _capturing = false;
       if (resume &&
@@ -3758,6 +3991,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _openSkipSettings(BuildContext host) {
+    unawaited(
+      showCinemaSkipSettings(
+        host,
+        settings: _skipSettings,
+        onChanged: _changeSkipSettings,
+      ),
+    );
+  }
+
   void _openMoreSheet(BuildContext host) {
     unawaited(
       showCinemaMoreSheet(
@@ -3780,16 +4023,35 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _autoPip = enabled;
           _syncWindow();
           try {
-            if (await widget.controller.store.saveAutoPip(enabled)) return;
+            if (await widget.controller.store.saveAutoPip(enabled)) {
+              if (mounted && enabled == _autoPip) {
+                showSuccessToast(
+                  context,
+                  enabled
+                      ? context.tr(
+                          '已开启自动小窗播放',
+                          'Automatic picture-in-picture enabled',
+                        )
+                      : context.tr(
+                          '已关闭自动小窗播放',
+                          'Automatic picture-in-picture disabled',
+                        ),
+                  icon: Icons.picture_in_picture_alt_rounded,
+                );
+              }
+              return;
+            }
           } on PlatformException {
             // The in-memory choice still applies to this theater.
           }
           if (mounted && enabled == _autoPip) {
-            _notice(
+            showToast(
+              context,
               context.tr(
                 '小窗设置仅本次有效',
                 'PiP setting applies to this session only.',
               ),
+              tone: ToastTone.warning,
             );
           }
         },
@@ -3797,9 +4059,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
             ? (
                 capture: () => _capture(host),
                 lock: () => _setScreenLocked(true),
-                skip: () => _seekBy(85),
               )
             : null,
+        onSkips: _openSkipSettings,
         onInputs: (sheet) =>
             showPlayerInputSettings(sheet, widget.controller.store),
         audioTracksMenu: ValueListenableBuilder(
@@ -3844,6 +4106,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
           onNext: () => _switchEpisode(_nextUrlNotifier.value),
           onSpeedStep: _stepPlaybackRate,
           seek: _seekBy,
+          skipSettings: _skipSettings,
+          onSkipSettings: _openSkipSettings,
+          onForward: (seconds) => _seekBy(seconds, quick: true),
+          skips: _skips,
+          onSection: _activateSection,
           capture: _capture,
           float: _enterSmallWindow,
           sources: _openServerSheet,
@@ -4619,7 +4886,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 6,
-                      alignment: WrapAlignment.end,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (_subscriptionOnly &&
@@ -4658,21 +4924,34 @@ class _TheaterScreenState extends State<TheaterScreen> {
                                 : alId != null && alId > 0
                                 ? 'https://anilist.co/anime/$alId'
                                 : (_detail?.anilistUrl ?? '');
+                            final app = widget.controller;
+                            final bgmId = _trackBangumi
+                                ? app.bangumiSubjectFor(_effectiveSlug)
+                                : null;
+                            final anime = AnimeShare(
+                              title: showTitle,
+                              chinese: context.isChinese,
+                              episode: epNum > 0
+                                  ? context.tr('第 $epNum 集', 'Episode $epNum')
+                                  : null,
+                              aniList: _trackBangumi
+                                  ? null
+                                  : _aniListMatch.media,
+                              bangumi: bgmId == null
+                                  ? null
+                                  : app.catalog.memory(bgmId)?.subject ??
+                                        app.bangumi.entry(bgmId)?.subject,
+                              source: _detail,
+                            );
                             ShioriShare.showShareSheet(
                               context,
                               title: showTitle.isNotEmpty
                                   ? showTitle
                                   : 'Shiori',
-                              episodeLabel: epNum > 0
-                                  ? (context.isChinese
-                                        ? '第 $epNum 集'
-                                        : 'Episode $epNum')
-                                  : null,
-                              primaryUrl: _subscriptionOnly
-                                  ? _resolveInfoUrl()
-                                  : _detail?.infoUrl ??
-                                        widget.infoUrl ??
-                                        _currentWatchUrl,
+                              anime: anime,
+                              primaryUrl: bgmId != null
+                                  ? 'https://bgm.tv/subject/$bgmId'
+                                  : _resolveInfoUrl(),
                               anilistUrl: alUrl.isNotEmpty ? alUrl : null,
                               onOpenAniList: alUrl.isEmpty
                                   ? null
@@ -4693,22 +4972,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
                                           .controller
                                           .isAniListAuthenticated &&
                                       epNum > 0
-                                  ? () => showAniListPostActivitySheet(
+                                  ? (text) => showAniListPostActivitySheet(
                                       context,
                                       widget.controller,
-                                      defaultText: alUrl.isNotEmpty
-                                          ? 'Watching [$showTitle]($alUrl) — EP $epNum'
-                                          : 'Watching $showTitle — EP $epNum',
+                                      defaultText: text,
                                     )
                                   : null,
                             );
                           },
                         ),
-                        if (nextUrl.isNotEmpty)
-                          NouveauTheaterPrimaryPill(
-                            label: context.tr('下一集', 'Next episode'),
-                            onTap: () => _switchEpisode(nextUrl),
-                          ),
                       ],
                     ),
                   ),

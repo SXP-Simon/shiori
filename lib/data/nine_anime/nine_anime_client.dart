@@ -123,8 +123,23 @@ class NineAnimeClient {
         ? '$baseUrl/browse'
         : '$baseUrl/browse?${queryPairs.join('&')}';
     final response = await _getWithRetry(url);
-    return _parser.parseCardListHtml(response.data ?? '');
+    final html = response.data ?? '';
+    if (_customParser != null || kIsWeb || html.length < 16 * 1024) {
+      return _parser.parseCardListHtml(html);
+    }
+    try {
+      return await compute(
+        _parseBrowse,
+        html,
+        debugLabel: 'Shiori.parseBrowse',
+      );
+    } on IsolateSpawnException {
+      return _parser.parseCardListHtml(html);
+    }
   }
+
+  static List<AnimeCardItem> _parseBrowse(String html) =>
+      const NineAnimeParser().parseCardListHtml(html);
 
   Future<String> fetchRandomAnimeUrl() async {
     final response = await _getWithRetry('$baseUrl/random');

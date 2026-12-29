@@ -11,6 +11,7 @@ import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/subscribed_playlist.dart';
+import 'package:shiori/services/player/hls_sections.dart';
 
 typedef GatewayFailure =
     void Function(SourceIssue issue, {required bool startup});
@@ -18,11 +19,13 @@ typedef PlaybackLink =
     Future<Uri> Function(
       HlsStreamSource source,
       CancelToken cancel,
-      GatewayFailure failure,
-    );
+      GatewayFailure failure, {
+      required bool filterAds,
+      required void Function(HlsTimeline) onTimeline,
+    });
 
 typedef _Reader = PublicSourceReader Function();
-typedef _Start = (String, Map<String, String>, SendPort, _Reader?);
+typedef _Start = (String, Map<String, String>, SendPort, _Reader?, bool, bool);
 typedef _Target = ({
   Uri uri,
   MediaPart part,
@@ -47,8 +50,10 @@ class PlaybackGateway {
   static Future<Uri> open(
     HlsStreamSource source,
     CancelToken cancel,
-    GatewayFailure failure,
-  ) => _open(source, cancel, failure, null);
+    GatewayFailure failure, {
+    bool filterAds = true,
+    void Function(HlsTimeline)? onTimeline,
+  }) => _open(source, cancel, failure, null, filterAds, onTimeline);
 
   /// A fixture can map the approved hosts to a loopback TLS test server.
   @visibleForTesting
@@ -56,14 +61,18 @@ class PlaybackGateway {
     HlsStreamSource source,
     CancelToken cancel,
     GatewayFailure failure,
-    PublicSourceReader Function() reader,
-  ) => _open(source, cancel, failure, reader);
+    PublicSourceReader Function() reader, {
+    bool filterAds = true,
+    void Function(HlsTimeline)? onTimeline,
+  }) => _open(source, cancel, failure, reader, filterAds, onTimeline);
 
   static Future<Uri> _open(
     HlsStreamSource source,
     CancelToken cancel,
     GatewayFailure failure,
     _Reader? reader,
+    bool filterAds,
+    void Function(HlsTimeline)? onTimeline,
   ) async {
     if (cancel.isCancelled) throw _cancelled;
     final events = ReceivePort();
@@ -94,6 +103,8 @@ class PlaybackGateway {
           return;
         }
         if (!ready.isCompleted) ready.complete(event.$1);
+      } else if (event is HlsTimeline) {
+        if (ready.isCompleted && !cancel.isCancelled) onTimeline?.call(event);
       } else if (event is SourceIssue) {
         if (!ready.isCompleted) {
           ready.completeError(SourceFailure(event));
@@ -115,7 +126,14 @@ class PlaybackGateway {
     unawaited(
       Isolate.spawn<_Start>(
         _run,
-        (source.m3u8Url, source.headers, events.sendPort, reader),
+        (
+          source.m3u8Url,
+          source.headers,
+          events.sendPort,
+          reader,
+          filterAds,
+          source.subtitles.isNotEmpty,
+        ),
         debugName: 'Shiori media',
         onExit: events.sendPort,
         onError: events.sendPort,
@@ -134,13 +152,15 @@ class PlaybackGateway {
   }
 
   static void _run(_Start start) async {
-    final (url, headers, out, reader) = start;
+    final (url, headers, out, reader, filterAds, sidecars) = start;
     final control = ReceivePort();
     try {
       final gateway = _Gateway(
         reader?.call() ?? PublicSourceReader(),
         headers,
         out,
+        filterAds,
+        sidecars,
       );
       final link = await gateway.bind(url);
       out.send((link, control.sendPort));
@@ -156,7 +176,13 @@ class PlaybackGateway {
 }
 
 class _Gateway {
-  _Gateway(this.reader, Map<String, String> fields, this.report) {
+  _Gateway(
+    this.reader,
+    Map<String, String> fields,
+    this.report,
+    this.filterAds,
+    this.sidecars,
+  ) {
     for (final field in fields.entries) {
       final name = field.key.toLowerCase();
       if (!const {'user-agent', 'referer', 'origin'}.contains(name) ||
@@ -175,6 +201,12 @@ class _Gateway {
 
   final PublicSourceReader reader;
   final SendPort report;
+  final bool filterAds, sidecars;
+  bool _multipleRenditions = false;
+  // A splice must stay stable across probes and seeks. Plain VODs keep
+  // the short cache so signed URLs can still rotate on reconnect.
+  bool _reviewComplete = false;
+  (_Target, Future<Uint8List>)? _reviewed;
   final headers = <String, String>{};
   final _cancel = CancelToken();
   final _random = Random.secure();
@@ -341,6 +373,11 @@ class _Gateway {
         ..set('cache-control', 'no-store')
         ..set('x-content-type-options', 'nosniff')
         ..set('cross-origin-resource-policy', 'same-origin');
+      final reviewed = _reviewed;
+      if (reviewed != null && reviewed.$1 == target) {
+        _manifest(response, await reviewed.$2, request.method);
+        return;
+      }
       final cached = _cache[target];
       if (cached != null && cached.$1 > _watch.elapsedMilliseconds) {
         _manifest(response, cached.$2, request.method);
@@ -411,8 +448,9 @@ class _Gateway {
     _Target target,
     String method,
     String? range,
-    Duration deadline,
-  ) async {
+    Duration deadline, {
+    bool prefix = false,
+  }) async {
     var uri = target.uri;
     final seen = <Uri>{};
     var offSite = target.offSite;
@@ -438,7 +476,7 @@ class _Gateway {
       // the player then no longer match the upstream resource. Serve these
       // segments whole (200). Explicit HLS byte ranges must stay unchanged.
       if (range != null &&
-          !_inspectSegment(target) &&
+          (prefix || !_inspectSegment(target)) &&
           target.part != MediaPart.playlist &&
           target.part != MediaPart.key &&
           (target.part != MediaPart.root ||
@@ -473,6 +511,53 @@ class _Gateway {
       });
     }
     throw _blocked;
+  }
+
+  Future<Duration?> _timestamp(String url) async {
+    if (_closed || !url.startsWith('$_base/')) return null;
+    final target = _routes[url.substring(_base.length)];
+    if (target == null || !_inspectSegment(target)) return null;
+    final deadline = _watch.elapsed + const Duration(seconds: 1);
+    final (_, response, _) = await _fetch(
+      target,
+      'GET',
+      'bytes=0-4095',
+      deadline,
+      prefix: true,
+    );
+    final cursor = StreamIterator<List<int>>(response);
+    try {
+      if (response.statusCode == 206 &&
+          response.headers.value('content-range')?.startsWith('bytes 0-') !=
+              true) {
+        return null;
+      }
+      final bytes = BytesBuilder(copy: false);
+      while (bytes.length < 4096 &&
+          await cursor.moveNext().timeout(_remaining(deadline))) {
+        bytes.add(cursor.current.take(4096 - bytes.length).toList());
+      }
+      return firstVideoTimestamp(bytes.takeBytes());
+    } finally {
+      await cursor.cancel();
+    }
+  }
+
+  Future<Uint8List> _review(Uint8List original, String text) async {
+    try {
+      final result = await reviewHls(
+        text,
+        filterAds: filterAds,
+        allowEdits: !sidecars,
+        probe: _timestamp,
+      );
+      if (!_closed && result.timeline != null) report.send(result.timeline);
+      if (result.replacement case final edited?) return utf8.encode(edited);
+    } catch (_) {
+      // All resources were already screened. Keep that complete playlist
+      // if an optional inspection fails.
+    }
+    return original;
   }
 
   Future<void> _forward(
@@ -569,7 +654,27 @@ class _Gateway {
             offSite: offSite,
           ));
         });
-        if (!result.live) {
+        var bytesToServe = result.bytes;
+        if (!result.live && !_multipleRenditions && !_reviewComplete) {
+          final text = utf8.decode(result.bytes);
+          if (text.contains('#EXT-X-STREAM-INF:') ||
+              text.contains('#EXT-X-MEDIA:')) {
+            _multipleRenditions = count != 1 || text.contains('#EXT-X-MEDIA:');
+          } else if (text.contains('#EXT-X-ENDLIST')) {
+            final reviewed = _reviewed ??= (
+              target,
+              _review(result.bytes, text),
+            );
+            if (target == reviewed.$1) {
+              bytesToServe = await reviewed.$2;
+              _reviewComplete = true;
+              if (identical(bytesToServe, result.bytes)) _reviewed = null;
+            }
+          }
+        } else if (_reviewed case final reviewed? when target == reviewed.$1) {
+          bytesToServe = await reviewed.$2;
+        }
+        if (!result.live && _reviewed?.$1 != target) {
           // mpv probes a VOD playlist twice on open. Never cache live reloads.
           _cached -= _cache.remove(target)?.$2.length ?? 0;
           if (_cached + result.bytes.length <= PublicSourceReader.maxBytes &&
@@ -579,7 +684,7 @@ class _Gateway {
           }
         }
         if (target.part == MediaPart.root) _opened = true;
-        _manifest(out, result.bytes, method);
+        _manifest(out, bytesToServe, method);
         return;
       }
       // Do not let a server disguise a playlist, HTML or a DASH manifest as

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:shiori/models/playback_sections.dart';
+
 enum TitleLanguage { en, jp }
 
 enum AudioTrack { sub, dub }
@@ -10,6 +12,14 @@ enum ViewingMode { english, mainland }
 
 /// Chronological time bucket used to group watch history entries.
 enum WatchHistoryBucket { today, yesterday, thisWeek, earlier }
+
+List<String> _genres(Object? value) => value is List
+    ? value
+          .whereType<String>()
+          .where((s) => s.isNotEmpty && s.length <= 36)
+          .take(16)
+          .toList()
+    : const [];
 
 class AnimeCardItem {
   const AnimeCardItem({
@@ -23,6 +33,7 @@ class AnimeCardItem {
     this.subCount = 0,
     this.dubCount = 0,
     this.meta = '',
+    this.genres = const [],
     this.rank,
     this.directWatchUrl = '',
     this.ref = '',
@@ -39,6 +50,7 @@ class AnimeCardItem {
   final int subCount;
   final int dubCount;
   final String meta;
+  final List<String> genres;
   final int? rank;
   final String directWatchUrl;
   final String ref;
@@ -60,6 +72,7 @@ class AnimeCardItem {
     'subCount': subCount,
     'dubCount': dubCount,
     'meta': meta,
+    if (genres.isNotEmpty) 'genres': genres,
     'rank': rank,
     'directWatchUrl': directWatchUrl,
     'ref': ref,
@@ -81,6 +94,7 @@ class AnimeCardItem {
         ? json['dubCount'] as int
         : int.tryParse('${json['dubCount'] ?? 0}') ?? 0,
     meta: (json['meta'] ?? '').toString(),
+    genres: _genres(json['genres']),
     rank: json['rank'] is int ? json['rank'] as int : null,
     directWatchUrl: (json['directWatchUrl'] ?? '').toString(),
     ref: (json['ref'] ?? '').toString(),
@@ -354,6 +368,7 @@ class AnimeDetail {
     subCount: subCount,
     dubCount: dubCount,
     meta: [type, year].where((e) => e.isNotEmpty).join(' · '),
+    genres: _genres(genres),
     directWatchUrl: episodes.isNotEmpty ? episodes.first.watchUrl : '',
   );
 }
@@ -397,6 +412,7 @@ class HlsStreamSource {
     this.headers = const {},
     this.subtitles = const [],
     this.durationSeconds,
+    this.sections = const [],
   });
 
   final String id;
@@ -406,6 +422,7 @@ class HlsStreamSource {
   final Map<String, String> headers;
   final List<SubtitleItem> subtitles;
   final double? durationSeconds;
+  final List<PlaybackSection> sections;
 
   /// Only the exact signed URL or an origin announced by this same source.
   bool hasPlaylist(String url) =>
@@ -424,6 +441,7 @@ class HlsStreamSource {
           : [previous, ...altOrigins.where((item) => item != origin)],
       headers: headers,
       subtitles: captions ?? subtitles,
+      sections: sections,
       durationSeconds: durationSeconds,
     );
   }
@@ -500,6 +518,7 @@ class WatchProgress {
     this.viewingMode,
     this.sourceName = '',
     this.watchedSeconds = 0,
+    this.genres = const [],
   });
 
   final String slug;
@@ -527,6 +546,7 @@ class WatchProgress {
 
   /// Cumulative real viewing time in seconds across sessions for this anime.
   final int watchedSeconds;
+  final List<String> genres;
 
   /// Resolves whether this history item belongs to Mainland China mode or
   /// English catalog mode, gracefully inferring legacy entries saved before
@@ -677,6 +697,7 @@ class WatchProgress {
     ViewingMode? viewingMode,
     String? sourceName,
     int? watchedSeconds,
+    List<String>? genres,
   }) => WatchProgress(
     slug: slug,
     infoUrl: infoUrl,
@@ -694,6 +715,7 @@ class WatchProgress {
     viewingMode: viewingMode ?? this.viewingMode,
     sourceName: sourceName ?? this.sourceName,
     watchedSeconds: watchedSeconds ?? this.watchedSeconds,
+    genres: genres ?? this.genres,
   );
 
   Map<String, dynamic> toJson() => {
@@ -713,6 +735,7 @@ class WatchProgress {
     if (viewingMode != null) 'viewingMode': viewingMode!.name,
     if (sourceName.isNotEmpty) 'sourceName': sourceName,
     if (watchedSeconds > 0) 'watchedSeconds': watchedSeconds,
+    if (genres.isNotEmpty) 'genres': genres,
   };
 
   factory WatchProgress.fromJson(Map<String, dynamic> json) {
@@ -755,6 +778,7 @@ class WatchProgress {
       viewingMode: mode,
       sourceName: (json['sourceName'] ?? '').toString().trim(),
       watchedSeconds: rawWatchedSec < 0 ? 0 : rawWatchedSec,
+      genres: _genres(json['genres']),
     );
   }
 

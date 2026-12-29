@@ -13,6 +13,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/models/player_inputs.dart';
+import 'package:shiori/models/playback_sections.dart';
 
 /// Persistent local store backed by [SharedPreferences] for bookmarks,
 /// watch progress, cached home feed, custom KazumiRules, and user settings.
@@ -29,6 +30,7 @@ class LocalShelfStore {
   static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kCaptionStyle = 'shiori_caption_style_v1';
+  static const _kSkipSettings = 'shiori_skip_settings_v1';
   static const _kPlayerInputs = 'shiori_player_inputs_v1';
   static const String _kPlaybackRate = 'shiori_playback_rate_v1';
   static const String _kAutoPip = 'shiori_auto_pip_v1';
@@ -230,7 +232,9 @@ class LocalShelfStore {
 
   Future<void> saveBookmarks(List<AnimeCardItem> items) async {
     final encoded = jsonEncode(items.map((e) => e.toJson()).toList());
-    await _store.setString(_kBookmarks, encoded);
+    if (!await _store.setString(_kBookmarks, encoded)) {
+      throw LocalizedStateError('无法保存书签', 'Could not save bookmarks.');
+    }
   }
 
   Map<String, WatchProgress> loadProgressMap() {
@@ -254,7 +258,9 @@ class LocalShelfStore {
   }
 
   Future<void> saveProgressMap(Map<String, WatchProgress> map) async {
-    await _store.setString(_kProgress, WatchProgress.encodeMap(map));
+    if (!await _store.setString(_kProgress, WatchProgress.encodeMap(map))) {
+      throw LocalizedStateError('无法保存观看记录', 'Could not save watch history.');
+    }
   }
 
   HomeFeed? loadCachedHome() {
@@ -273,6 +279,47 @@ class LocalShelfStore {
 
   Future<void> saveCachedHome(HomeFeed feed) async {
     await _store.setString(_kCachedHome, jsonEncode(feed.toJson()));
+  }
+
+  static const _personalize = 'shiori_personalize_home_v1';
+  static const _hidden = 'shiori_hidden_recommendations_v1';
+  bool loadPersonalizeHome() => _read<bool>(_personalize) ?? true;
+  Set<String> loadHiddenRecommendations() => Set.unmodifiable(
+    (_read<List>(_hidden) ?? const [])
+        .whereType<String>()
+        .where((id) => id.isNotEmpty && id.length <= 255)
+        .take(200),
+  );
+
+  Future<void> savePersonalizeHome(bool value) async {
+    if (!await _store.setBool(_personalize, value)) {
+      throw StateError(_personalize);
+    }
+  }
+
+  Future<void> saveHiddenRecommendations(Set<String> ids) async {
+    if (!await _store.setStringList(_hidden, ids.toList())) {
+      throw StateError(_hidden);
+    }
+  }
+
+  // Public seasonal cards only. No ranked results, account IDs or history.
+  Map<String, dynamic>? cachedSeason(ViewingMode mode) {
+    final raw = _prefs?.get('shiori_season_v1_${mode.name}');
+    if (raw is! String || raw.length > 96 * 1024) return null;
+    try {
+      final data = jsonDecode(raw);
+      return data is Map<String, dynamic> ? data : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> saveSeason(ViewingMode mode, Map<String, dynamic> data) async {
+    final raw = jsonEncode(data);
+    if (raw.length <= 96 * 1024) {
+      await _prefs?.setString('shiori_season_v1_${mode.name}', raw);
+    }
   }
 
   List<KazumiRule> loadCustomRules() {
@@ -379,12 +426,25 @@ class LocalShelfStore {
     return value;
   }
 
-  Future<void> savePlaybackRate(double rate) async {
+  Future<bool> savePlaybackRate(double rate) {
     final clamped = rate.isFinite
         ? rate.clamp(minPlaybackRate, maxPlaybackRate)
         : 1.0;
-    await _store.setDouble(_kPlaybackRate, clamped);
+    return _store.setDouble(_kPlaybackRate, clamped);
   }
+
+  SkipSettings loadSkipSettings() {
+    final value = _read<String>(_kSkipSettings);
+    if (value == null) return const SkipSettings();
+    try {
+      return SkipSettings.fromJson(jsonDecode(value));
+    } on FormatException {
+      return const SkipSettings();
+    }
+  }
+
+  Future<bool> saveSkipSettings(SkipSettings value) =>
+      _store.setString(_kSkipSettings, jsonEncode(value.toJson()));
 
   bool loadAutoPip() => _read<bool>(_kAutoPip) ?? true;
 
@@ -393,9 +453,8 @@ class LocalShelfStore {
   bool loadRememberPlaybackRate() =>
       _read<bool>(_kRememberPlaybackRate) ?? true;
 
-  Future<void> saveRememberPlaybackRate(bool value) async {
-    await _store.setBool(_kRememberPlaybackRate, value);
-  }
+  Future<bool> saveRememberPlaybackRate(bool value) =>
+      _store.setBool(_kRememberPlaybackRate, value);
 
   AudioTrack loadPreferredAudio() {
     final raw = _read<String>(_kPreferredAudio);

@@ -81,6 +81,7 @@ enum PlayerCommand {
     PlayerKey(LogicalKeyboardKey.keyJ),
   ], repeat: true),
   forward([PlayerKey(LogicalKeyboardKey.arrowRight)], repeat: true),
+  skipSection([PlayerKey(LogicalKeyboardKey.keyO)]),
   next([
     PlayerKey(LogicalKeyboardKey.keyN),
     PlayerKey(LogicalKeyboardKey.mediaTrackNext),
