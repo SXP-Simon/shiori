@@ -81,6 +81,26 @@ class BookFinderButton extends StatelessWidget {
                     style: Theme.of(sheet).textTheme.titleMedium,
                   ),
                 ),
+              if (title.edition case final work?)
+                destination(
+                  switch (work.name) {
+                    'カクヨム' => sheet.tr(work.name, 'Kakuyomu'),
+                    '小説家になろう' => sheet.tr(work.name, 'Shōsetsuka ni Narō'),
+                    _ => work.name,
+                  },
+                  title.format == ReadingFormat.manga
+                      ? sheet.tr(
+                          'Bangumi 所列中文漫画，原站可能有阅读限制',
+                          'Chinese edition listed by Bangumi. Access may be limited.',
+                        )
+                      : sheet.tr(
+                          'Bangumi 所列日文网络版，原站可能已下架',
+                          'Japanese web novel listed by Bangumi. It may no longer be available.',
+                        ),
+                  Icons.menu_book_rounded,
+                  () => ShioriShare.openWithFeedback(context, work.url),
+                  external: true,
+                ),
               PrismGroupedCard(
                 children: [
                   if (title.bangumiId == null)
