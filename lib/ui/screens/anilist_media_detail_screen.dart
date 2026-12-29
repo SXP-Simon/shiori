@@ -17,6 +17,7 @@ import 'package:shiori/ui/anilist/detail_widgets.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/rich_text.dart';
+import 'package:shiori/ui/hikarinagi/hikarinagi_screen.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
@@ -517,6 +518,30 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                           focus: false,
                         );
                       }
+                    },
+                  ),
+                if (!media.isAdult)
+                  NouveauTheaterRoutePill(
+                    icon: Icons.auto_stories_outlined,
+                    label: 'Hikarinagi',
+                    iconColor: scheme.primary,
+                    onTap: () async {
+                      final row = await controller.catalog.index.find(
+                        aniList: media.id,
+                        mal: media.idMal,
+                      );
+                      if (!context.mounted) return;
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => HikarinagiScreen(
+                            controller: controller,
+                            bangumiId: row?.id,
+                            initialQuery: media.nativeTitle.isEmpty
+                                ? title
+                                : media.nativeTitle,
+                          ),
+                        ),
+                      );
                     },
                   ),
                 // Keep the two sharing / preview controls together when
