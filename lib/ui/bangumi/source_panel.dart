@@ -79,7 +79,7 @@ class BangumiSourcePanel extends StatelessWidget {
             icon: Icons.auto_stories_rounded,
             trailing: original || detail == null || id == null
                 ? null
-                : IconButton(
+                : NouveauIconButton(
                     tooltip: context.tr('更改关联', 'Change match'),
                     onPressed: match,
                     icon: const Icon(Icons.edit_outlined),
@@ -174,7 +174,8 @@ class BangumiSourcePanel extends StatelessWidget {
                               currentEpisode,
                               watchUrl,
                             )),
-                            builder: (context) => OutlinedButton.icon(
+                            builder: (context) => NouveauButton(
+                              variant: NouveauButtonVariant.outlined,
                               icon: const Icon(Icons.forum_outlined, size: 17),
                               label: Text(
                                 context.tr(
@@ -577,12 +578,10 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
               ),
             ),
             if (comments.length >= 2)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: _toggleSort,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
+                size: NouveauControlSize.compact,
                 icon: const Icon(Icons.sort_rounded, size: 17),
                 label: Text(
                   _latest
@@ -590,9 +589,9 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
                       : context.tr('默认顺序', 'Default'),
                 ),
               ),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('刷新评论', 'Refresh comments'),
-              visualDensity: VisualDensity.compact,
+              size: NouveauControlSize.compact,
               onPressed: _loading ? null : () => _load(force: true),
               icon: const Icon(Icons.refresh_rounded, size: 19),
             ),
@@ -619,7 +618,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
         if (_loading && data != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: LinearProgressIndicator(minHeight: 2, color: scheme.primary),
+            child: NouveauProgressBar(height: 2, color: scheme.primary),
           ),
       ],
     );
@@ -743,7 +742,7 @@ class BgmRecommendations extends StatelessWidget {
               : Icons.local_offer_outlined,
           trailing: tags.isEmpty
               ? null
-              : IconButton(
+              : NouveauIconButton(
                   icon: const Icon(Icons.chevron_right_rounded),
                   tooltip: context.tr('浏览同类作品', 'Browse related titles'),
                   onPressed: () async {
@@ -943,7 +942,7 @@ class _FindMatchState extends State<_FindMatch> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (value.text.isNotEmpty)
-                    IconButton(
+                    NouveauIconButton(
                       tooltip: context.tr('清空', 'Clear'),
                       onPressed: () {
                         text.clear();
@@ -951,7 +950,7 @@ class _FindMatchState extends State<_FindMatch> {
                       },
                       icon: const Icon(Icons.close_rounded),
                     ),
-                  IconButton(
+                  NouveauIconButton(
                     tooltip: context.tr('搜索', 'Search'),
                     onPressed: () => search(text.text),
                     icon: const Icon(Icons.search_rounded),
@@ -971,7 +970,8 @@ class _FindMatchState extends State<_FindMatch> {
               ],
             ),
           if (app.bangumiSubjectFor(detail.slug) != null)
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: busy
                   ? null
                   : () => bgmAction(context, () async {
@@ -1179,12 +1179,12 @@ class _EnglishMatchesState extends State<EnglishMatches> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (value.text.isNotEmpty)
-                    IconButton(
+                    NouveauIconButton(
                       tooltip: context.tr('清空', 'Clear'),
                       onPressed: () => _replaceQuery(''),
                       icon: const Icon(Icons.close_rounded),
                     ),
-                  IconButton(
+                  NouveauIconButton(
                     onPressed: () => _search(text.text),
                     tooltip: context.tr('搜索', 'Search'),
                     icon: const Icon(Icons.search_rounded),

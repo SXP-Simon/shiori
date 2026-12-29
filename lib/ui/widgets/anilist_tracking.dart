@@ -103,7 +103,7 @@ class _EntryCounter extends StatelessWidget {
         const SizedBox(height: 4),
         Row(
           children: [
-            IconButton(
+            NouveauIconButton(
               tooltip: decrease,
               onPressed: value > 0 ? () => set(value - 1) : null,
               icon: const Icon(Icons.remove_circle_outline_rounded),
@@ -115,7 +115,7 @@ class _EntryCounter extends StatelessWidget {
                 onChanged: onChanged,
               ),
             ),
-            IconButton(
+            NouveauIconButton(
               tooltip: increase,
               onPressed: value < max ? () => set(value + 1) : null,
               icon: const Icon(Icons.add_circle_outline_rounded),
@@ -219,7 +219,8 @@ class _EntryDate extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () {
                     final today = DateTime.now();
                     fields.set(
@@ -231,9 +232,9 @@ class _EntryDate extends StatelessWidget {
                     );
                     onChanged();
                   },
-                  child: Text(context.tr('今天', 'Today')),
+                  label: Text(context.tr('今天', 'Today')),
                 ),
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.isChinese
                       ? '清除$label'
                       : 'Clear ${label.toLowerCase()}',
@@ -378,7 +379,8 @@ class _CustomListsAndScores extends StatelessWidget {
           children: [
             Text(context.tr('自定义列表', 'Custom lists'), style: theme.labelLarge),
             if (canEditGroups)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: onCreate,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text(context.tr('新建分组', 'New group')),
@@ -470,7 +472,8 @@ class _CustomListsAndScores extends StatelessWidget {
                 },
               ),
             if (mean > 0)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.calculate_outlined, size: 18),
                 label: Text(
                   '${context.tr('采用分项平均分', 'Use average')} · ${scale.label(context, mean)}',

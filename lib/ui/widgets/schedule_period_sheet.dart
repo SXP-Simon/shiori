@@ -221,17 +221,18 @@ class _SchedulePeriodSheetBodyState extends State<_SchedulePeriodSheetBody> {
           const SizedBox(height: 20),
           Row(
             children: [
-              TextButton(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => Navigator.of(
                   context,
                 ).pop(SchedulePeriod.current(widget.today)),
-                child: Text(context.tr('回到本季', 'Current season')),
+                label: Text(context.tr('回到本季', 'Current season')),
               ),
               const Spacer(),
-              FilledButton(
+              NouveauButton(
                 key: const ValueKey('schedule-period-confirm'),
                 onPressed: () => Navigator.of(context).pop(_buildResult()),
-                child: Text(context.tr('查看排期', 'Apply')),
+                label: Text(context.tr('查看排期', 'Apply')),
               ),
             ],
           ),

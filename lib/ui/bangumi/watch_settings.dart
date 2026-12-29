@@ -347,7 +347,8 @@ class _ViewingPickerState extends State<_ViewingPicker> {
             ] else if (widget.app.sources.enabledCount == 0)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   icon: const Icon(Icons.add_rounded),
                   label: Text(context.tr('添加追番动漫源', 'Add playback sources')),
                   onPressed: () async {
@@ -372,9 +373,9 @@ class _ViewingPickerState extends State<_ViewingPicker> {
                 style: TextStyle(color: scheme.error),
               ),
             const SizedBox(height: 18),
-            FilledButton(
+            NouveauButton(
               onPressed: saving ? null : _save,
-              child: Text(context.tr('使用此模式', 'Use this mode')),
+              label: Text(context.tr('使用此模式', 'Use this mode')),
             ),
           ],
         ),
@@ -542,10 +543,10 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
             ),
           ),
           actions: [
-            FilledButton(
+            NouveauButton(
               key: const ValueKey('first-launch-mode-confirm'),
               onPressed: _saving ? null : _confirm,
-              child: Text(context.tr('开始使用', 'Get started')),
+              label: Text(context.tr('开始使用', 'Get started')),
             ),
           ],
         );
@@ -769,7 +770,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
         : null,
     suffixIcon: controller.text.isEmpty
         ? null
-        : IconButton(
+        : NouveauIconButton(
             tooltip: context.tr('恢复官方地址', 'Reset to official'),
             onPressed: ready
                 ? () {
@@ -866,9 +867,10 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
         title: Text(context.tr('连接与诊断', 'Connections')),
         actions: [
           if (_changed)
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: ready && checkable ? _save : null,
-              child: Text(context.tr('保存', 'Save')),
+              label: Text(context.tr('保存', 'Save')),
             ),
         ],
       ),
@@ -996,7 +998,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 ),
                 if (_results[WatchProbe.kazumiRules] case final result?
                     when result.state != ProbeState.reachable)
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => openSources(context, widget.controller),
                     icon: const Icon(Icons.chevron_right_rounded),
                     iconAlignment: IconAlignment.end,
@@ -1017,7 +1020,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 ),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton.icon(
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: checkable && ready
                         ? () => _testAll(network)
                         : null,
@@ -1100,7 +1104,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                               const SizedBox(height: 8),
                               Align(
                                 alignment: Alignment.centerRight,
-                                child: TextButton(
+                                child: NouveauButton(
+                                  variant: NouveauButtonVariant.text,
                                   onPressed: ready
                                       ? () {
                                           _bgmApi.clear();
@@ -1109,7 +1114,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                                           _edit();
                                         }
                                       : null,
-                                  child: Text(
+                                  label: Text(
                                     context.tr('恢复官方默认', 'Reset to official'),
                                   ),
                                 ),
@@ -1147,7 +1152,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                           'Use host:port, without a password',
                         )
                       : null,
-                  suffixIcon: IconButton(
+                  suffixIcon: NouveauIconButton(
                     tooltip: context.tr('恢复默认', 'Reset'),
                     onPressed: ready
                         ? () {
@@ -1217,14 +1222,15 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   ),
                 const SizedBox(height: 18),
                 if (_changed && checkable)
-                  OutlinedButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.outlined,
                     onPressed: ready ? () => _testAll(network) : null,
                     icon: const Icon(Icons.network_check_rounded),
                     label: Text(context.tr('试用新设置，不保存', 'Test without saving')),
                   ),
-                FilledButton(
+                NouveauButton(
                   onPressed: ready && _changed && checkable ? _save : null,
-                  child: Text(context.tr('保存连接设置', 'Save connection settings')),
+                  label: Text(context.tr('保存连接设置', 'Save connection settings')),
                 ),
               ],
             ),

@@ -88,7 +88,7 @@ class _AniListReviewsState extends State<AniListReviews> {
                     ),
                   ),
                   if (widget.writableMedia != null)
-                    IconButton(
+                    NouveauIconButton(
                       tooltip: context.tr('写长评', 'Write a review'),
                       icon: const Icon(Icons.edit_note_rounded),
                       onPressed: _editing ? null : _write,

@@ -104,7 +104,7 @@ class BangumiAccountCard extends StatelessWidget {
                   ),
                 ),
                 if (user != null && onProfile != null)
-                  IconButton(
+                  NouveauIconButton(
                     tooltip: context.tr('个人主页', 'Profile'),
                     onPressed: onProfile,
                     icon: const Icon(Icons.person_outline_rounded),
@@ -226,7 +226,8 @@ class _AccountState extends State<_AccountSheet> {
         const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerLeft,
-          child: TextButton.icon(
+          child: NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: _busy
                 ? null
                 : () => ShioriShare.openWithFeedback(
@@ -550,7 +551,8 @@ class _AccountState extends State<_AccountSheet> {
               const SizedBox(height: 18),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy
                       ? null
                       : () => setState(() => _enterToken = true),
@@ -576,7 +578,8 @@ class _AccountState extends State<_AccountSheet> {
             if (user != null)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy ? null : _disconnect,
                   icon: const Icon(Icons.logout_rounded),
                   label: Text(context.tr('断开连接', 'Disconnect')),

@@ -36,9 +36,10 @@ Future<String?> createAniListGroup(
             controller.anilistUser?.id == viewerId &&
             controller.isAniListAuthenticated;
         if (!current()) {
-          return TextButton(
+          return NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () => finishAniListRoute(sheet),
-            child: Text(
+            label: Text(
               sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
             ),
           );
@@ -121,9 +122,10 @@ Future<String?> createAniListGroup(
                         : form.tr('创建', 'Create'),
                     onPressed: busy || input.trim().isEmpty ? null : save,
                   ),
-                  TextButton(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: busy ? null : () => Navigator.pop(form),
-                    child: Text(form.tr('取消', 'Cancel')),
+                    label: Text(form.tr('取消', 'Cancel')),
                   ),
                 ],
               ),

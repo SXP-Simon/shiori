@@ -567,7 +567,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     child: Row(
                       children: [
                         if (widget.showBackButton)
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: MaterialLocalizations.of(
                               context,
                             ).backButtonTooltip,
@@ -596,7 +596,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                   child: Row(
                     children: [
                       if (widget.showBackButton && (wide || !showTitle)) ...[
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: MaterialLocalizations.of(
                             context,
                           ).backButtonTooltip,

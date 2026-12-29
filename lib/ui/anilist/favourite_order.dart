@@ -260,7 +260,7 @@ class _OrderPageState extends State<_OrderPage> {
           title: title,
           actions: [
             if (_dirty && _editable)
-              IconButton(
+              NouveauIconButton(
                 tooltip: context.tr('撤销上次移动', 'Undo last move'),
                 icon: const Icon(Icons.undo_rounded),
                 onPressed: _undoLastMove,
@@ -277,10 +277,7 @@ class _OrderPageState extends State<_OrderPage> {
     if (_saving) {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: 16),
-        child: SizedBox.square(
-          dimension: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        child: NouveauSpinner(size: 18),
       );
     }
     final label = _conflict
@@ -291,7 +288,7 @@ class _OrderPageState extends State<_OrderPage> {
     final action = _dirty ? _save : null;
     if (MediaQuery.sizeOf(context).width < 340 ||
         MediaQuery.textScalerOf(context).scale(14) > 19) {
-      return IconButton(
+      return NouveauIconButton(
         tooltip: label,
         onPressed: action,
         icon: Icon(
@@ -299,7 +296,11 @@ class _OrderPageState extends State<_OrderPage> {
         ),
       );
     }
-    return TextButton(onPressed: action, child: Text(label));
+    return NouveauButton(
+      variant: NouveauButtonVariant.text,
+      onPressed: action,
+      label: Text(label),
+    );
   }
 
   Widget _body(BuildContext context) {
@@ -413,29 +414,24 @@ class _OrderRow extends StatelessWidget {
     final theme = Theme.of(context).textTheme;
     final scheme = context.nouveau.scheme;
     final enabled = onMove != null;
-    const buttonStyle = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(
-        Size.square(kMinInteractiveDimension),
-      ),
-    );
     final arrows = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
+        NouveauIconButton(
           tooltip: context.isChinese
               ? '上移 ${item.name}'
               : 'Move ${item.name} up',
-          style: buttonStyle,
+
           icon: const Icon(Icons.keyboard_arrow_up_rounded),
           onPressed: enabled && index > 0
               ? () => onMove!(index, index - 1)
               : null,
         ),
-        IconButton(
+        NouveauIconButton(
           tooltip: context.isChinese
               ? '下移 ${item.name}'
               : 'Move ${item.name} down',
-          style: buttonStyle,
+
           icon: const Icon(Icons.keyboard_arrow_down_rounded),
           onPressed: enabled && index + 1 < count
               ? () => onMove!(index, index + 1)

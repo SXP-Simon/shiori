@@ -35,7 +35,7 @@ class BgmUpNextPage extends StatelessWidget {
   Widget build(BuildContext context) => BgmScaffold(
     title: context.tr('追番更新', 'Up next'),
     actions: [
-      IconButton(
+      NouveauIconButton(
         tooltip: context.tr('更新说明', 'About updates'),
         onPressed: () => _explain(context),
         icon: const Icon(Icons.info_outline_rounded),
@@ -305,7 +305,8 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
                 style: theme.textTheme.titleMedium,
               ),
               if (_running)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   icon: const Icon(Icons.stop_circle_outlined),
                   label: Text(
                     _stop
@@ -318,7 +319,8 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
                   onPressed: _stop ? null : () => setState(() => _stop = true),
                 )
               else
-                FilledButton.tonalIcon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.tonal,
                   icon: const Icon(Icons.refresh_rounded),
                   label: Text(
                     context.tr(
@@ -358,7 +360,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
           if (_running)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: LinearProgressIndicator(value: _checked / _total),
+              child: NouveauProgressBar(value: _checked / _total),
             ),
           if (_pages > 1)
             Row(
@@ -366,7 +368,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
               children: [
                 for (final step in [-1, 1]) ...[
                   if (step == 1) Text('${_page + 1} / $_pages'),
-                  IconButton(
+                  NouveauIconButton(
                     tooltip: step < 0
                         ? context.tr('上一页', 'Previous page')
                         : context.tr('下一页', 'Next page'),
@@ -574,7 +576,8 @@ class _Show extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (airing.play case final int number)
-                      FilledButton.tonalIcon(
+                      NouveauButton(
+                        variant: NouveauButtonVariant.tonal,
                         icon: const Icon(Icons.play_arrow_rounded),
                         onPressed: () => _play(context, number),
                         label: Text(
@@ -583,7 +586,8 @@ class _Show extends StatelessWidget {
                               : context.tr('看第 $number 集', 'Play EP $number'),
                         ),
                       ),
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () => pushBgm<void>(
                         context,
                         BgmEpisodeList(
@@ -592,7 +596,7 @@ class _Show extends StatelessWidget {
                           episodes: episodes,
                         ),
                       ),
-                      child: Text(context.tr('分集', 'Episodes')),
+                      label: Text(context.tr('分集', 'Episodes')),
                     ),
                   ],
                 ),

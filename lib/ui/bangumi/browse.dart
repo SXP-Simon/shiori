@@ -581,7 +581,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
         _staff || _character => context.tr('名字或链接', 'Name or link'),
         _ => context.tr('名称、#编号、@用户或链接', 'Title, #ID, @user or URL'),
       },
-      trailingAction: IconButton(
+      trailingAction: NouveauIconButton(
         tooltip: context.tr('搜索', 'Search'),
         icon: const Icon(Icons.arrow_forward_rounded),
         onPressed: () => _submit(text.text),
@@ -634,8 +634,9 @@ class _BgmBrowseState extends State<BgmBrowse> {
             ),
             if (subjects || local) ...[
               const SizedBox(width: 6),
-              IconButton.filledTonal(
-                visualDensity: VisualDensity.compact,
+              NouveauIconButton(
+                tonal: true,
+                size: NouveauControlSize.compact,
                 onPressed: _filters,
                 tooltip: context.tr('筛选', 'Filters'),
                 icon: Badge(
@@ -722,7 +723,8 @@ class _BgmBrowseState extends State<BgmBrowse> {
                 children: [
                   BgmMessage(bgmError(context, e), retry: retry),
                   if (type == 2)
-                    OutlinedButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.outlined,
                       onPressed: () => _setType(_offline),
                       icon: const Icon(Icons.offline_bolt_outlined),
                       label: Text(context.tr('改用离线番库', 'Search offline')),
@@ -899,17 +901,19 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
                     ),
                   ),
                   if (widget.selected.isNotEmpty)
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () => setState(() {
                         widget.selected.clear();
                         _limitHint = false;
                       }),
-                      child: Text(context.tr('清空', 'Clear')),
+                      label: Text(context.tr('清空', 'Clear')),
                     ),
-                  FilledButton.tonal(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.tonal,
                     key: const ValueKey('bgm-tag-sheet-apply'),
                     onPressed: () => Navigator.pop(context),
-                    child: Text(context.tr('完成', 'Done')),
+                    label: Text(context.tr('完成', 'Done')),
                   ),
                 ],
               ),
@@ -1044,18 +1048,20 @@ class _YearSeasonSheetState extends State<_YearSeasonSheet> {
                 ),
               ),
               if (year > 0)
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () => Navigator.pop(context, (
                     year: null,
                     season: null,
                     month: null,
                   )),
-                  child: Text(all),
+                  label: Text(all),
                 ),
-              FilledButton.tonal(
+              NouveauButton(
+                variant: NouveauButtonVariant.tonal,
                 key: const ValueKey('bgm-year-sheet-apply'),
                 onPressed: _done,
-                child: Text(context.tr('完成', 'Done')),
+                label: Text(context.tr('完成', 'Done')),
               ),
             ],
           ),
@@ -1236,9 +1242,10 @@ class _FiltersState extends State<_Filters> {
                         style: theme.textTheme.titleLarge,
                       ),
                     ),
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () => Navigator.pop(context, _none),
-                      child: Text(context.tr('重置', 'Reset')),
+                      label: Text(context.tr('重置', 'Reset')),
                     ),
                   ],
                 ),
@@ -1405,10 +1412,10 @@ class _FiltersState extends State<_Filters> {
               const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                child: FilledButton(
+                child: NouveauButton(
                   key: const ValueKey('bgm-filters-apply'),
                   onPressed: _apply,
-                  child: Text(context.tr('查看结果', 'Show results')),
+                  label: Text(context.tr('查看结果', 'Show results')),
                 ),
               ),
             ],

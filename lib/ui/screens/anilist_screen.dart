@@ -115,7 +115,7 @@ class _AniListScreenState extends State<AniListScreen> {
       final scheme = context.nouveau.scheme;
       final actions = <Widget>[
         if (_tab == _Pane.library || _tab == _Pane.discover)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('追番日程', 'Airing calendar'),
             icon: const Icon(Icons.calendar_month_outlined, size: 21),
             onPressed: () => pushAniListPage(
@@ -124,7 +124,7 @@ class _AniListScreenState extends State<AniListScreen> {
             ),
           ),
         if (user != null && controller.isAniListAuthenticated)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('通知', 'Notifications'),
             icon: Badge.count(
               count: user.unreadNotifications,
@@ -152,11 +152,12 @@ class _AniListScreenState extends State<AniListScreen> {
             ),
           )
         else if (_tab != _Pane.sync)
-          TextButton(
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () => showAniListConnectSheet(context, controller),
-            child: Text(context.tr('连接', 'Connect')),
+            label: Text(context.tr('连接', 'Connect')),
           ),
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('刷新数据', 'Refresh'),
           onPressed: _refreshing ? null : _reload,
           icon: const Icon(Icons.refresh_rounded, size: 20),

@@ -484,7 +484,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           ),
                         ),
                         if (history.isNotEmpty)
-                          TextButton.icon(
+                          NouveauButton(
+                            variant: NouveauButtonVariant.text,
                             key: const ValueKey('history-clear-button'),
                             onPressed: () => _confirmClearHistory(mode),
                             icon: const Icon(
@@ -492,13 +493,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                               size: 17,
                             ),
                             label: Text(context.tr('清空', 'Clear')),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                            ),
+                            size: NouveauControlSize.compact,
                           ),
                       ],
                     ),

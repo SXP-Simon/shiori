@@ -67,9 +67,10 @@ class _AniListFavouritesState extends State<AniListFavourites> {
                     ),
                   ),
                   if (mine)
-                    IconButton.filledTonal(
+                    NouveauIconButton(
+                      tonal: true,
                       tooltip: context.tr('调整喜欢顺序', 'Reorder favorites'),
-                      visualDensity: VisualDensity.compact,
+                      size: NouveauControlSize.compact,
                       icon: const Icon(Icons.swap_vert_rounded),
                       onPressed: () => openAniListFavouriteOrder(
                         context,
@@ -595,10 +596,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 ),
                 if (total != null && total > 0) ...[
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(
+                  NouveauProgressBar(
                     value: (item.progress / total).clamp(0, 1),
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(8),
+                    height: 4,
                   ),
                 ],
               ],
@@ -609,22 +609,19 @@ class _AniListLibraryState extends State<AniListLibrary> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('编辑记录', 'Edit entry'),
-                  visualDensity: VisualDensity.compact,
+                  size: NouveauControlSize.compact,
                   onPressed: busy ? null : () => _edit(item),
-                  icon: opening
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.edit_note_rounded, size: 21),
+                  loading: opening,
+                  icon: const Icon(Icons.edit_note_rounded, size: 21),
                 ),
                 if (item.status != AniListMediaStatus.completed &&
                     (total == null || item.progress < total))
-                  IconButton.filledTonal(
+                  NouveauIconButton(
+                    tonal: true,
                     tooltip: context.tr('进度 +1', 'Progress +1'),
-                    visualDensity: VisualDensity.compact,
+                    size: NouveauControlSize.compact,
                     onPressed: busy ? null : () => _increment(item),
                     icon: const Icon(Icons.add_rounded, size: 19),
                   ),

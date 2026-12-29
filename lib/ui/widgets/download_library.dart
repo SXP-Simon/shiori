@@ -154,11 +154,10 @@ Widget _clearAll(BuildContext context, AppController controller) =>
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
         child: Align(
           alignment: Alignment.centerRight,
-          child: TextButton.icon(
+          child: NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () => confirmRemoveDownloads(context, controller),
-            style: TextButton.styleFrom(
-              foregroundColor: context.nouveau.scheme.error,
-            ),
+            destructive: true,
             icon: const Icon(Icons.delete_sweep_rounded, size: 18),
             label: Text(context.tr('清空全部离线缓存', 'Remove all downloads')),
           ),
@@ -456,14 +455,15 @@ class _EpisodesState extends State<_Episodes> {
     if (_selecting &&
         MediaQuery.sizeOf(context).width >= 660 &&
         MediaQuery.textScalerOf(context).scale(14) <= 18) {
-      return TextButton.icon(
+      return NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: onPressed,
         icon: Icon(action.icon, size: 20),
         label: Text(label),
-        style: TextButton.styleFrom(foregroundColor: color),
+        color: color,
       );
     }
-    return IconButton(
+    return NouveauIconButton(
       tooltip: label,
       onPressed: onPressed,
       icon: Icon(action.icon, size: 22),
@@ -491,7 +491,7 @@ class _EpisodesState extends State<_Episodes> {
         children: [
           Row(
             children: [
-              IconButton(
+              NouveauIconButton(
                 onPressed: _finish,
                 tooltip: context.tr('退出选择', 'Done'),
                 icon: const Icon(Icons.close_rounded),
@@ -507,7 +507,7 @@ class _EpisodesState extends State<_Episodes> {
               ),
               if (MediaQuery.sizeOf(context).width <
                   60 + MediaQuery.textScalerOf(context).scale(14) * 21)
-                IconButton(
+                NouveauIconButton(
                   tooltip: label,
                   onPressed: _busy ? null : toggleAll,
                   icon: Icon(
@@ -515,9 +515,10 @@ class _EpisodesState extends State<_Episodes> {
                   ),
                 )
               else
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy ? null : toggleAll,
-                  child: Text(label),
+                  label: Text(label),
                 ),
             ],
           ),
@@ -580,7 +581,8 @@ class _EpisodesState extends State<_Episodes> {
                     child: Wrap(
                       alignment: WrapAlignment.spaceBetween,
                       children: [
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => setState(() => _reverse = !_reverse),
                           icon: Icon(
                             _reverse
@@ -595,7 +597,8 @@ class _EpisodesState extends State<_Episodes> {
                           ),
                         ),
                         if (!_selecting && _selectable.isNotEmpty)
-                          TextButton.icon(
+                          NouveauButton(
+                            variant: NouveauButtonVariant.text,
                             onPressed: _busy
                                 ? null
                                 : () => setState(() => _selecting = true),
@@ -682,7 +685,7 @@ class _EpisodesState extends State<_Episodes> {
       actions: [
         if (!protected && !_selecting) ...[
           if (task.isCompleted)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('离线播放', 'Play offline'),
               onPressed: play,
               icon: const Icon(Icons.play_circle_filled_rounded),

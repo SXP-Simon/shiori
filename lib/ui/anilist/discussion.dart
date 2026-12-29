@@ -352,7 +352,8 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => setState(() {
                       if (collapsed) {
                         _collapsed.remove(item.id);
@@ -387,10 +388,11 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                       ),
                     ),
                   if (remaining > 0)
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () =>
                           setState(() => _limits[item.id] = limit + 10),
-                      child: Text(
+                      label: Text(
                         (context.isChinese
                             ? '还有 $remaining 条回复'
                             : '$remaining more ${remaining == 1 ? 'reply' : 'replies'}'),

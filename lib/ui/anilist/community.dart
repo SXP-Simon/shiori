@@ -161,7 +161,7 @@ class _AniListFeedState extends State<AniListFeed> {
                     filter != 'reviews' &&
                     filter != 'recommendations' &&
                     filter != 'threads')
-                  IconButton(
+                  NouveauIconButton(
                     tooltip: context.tr('发布公开动态', 'New public post'),
                     icon: const Icon(Icons.edit_note_rounded),
                     onPressed: _compose,
@@ -614,7 +614,8 @@ class _PostCard extends StatelessWidget {
             children: [
               _Reaction(controller: controller, post: post),
               if (!expanded || reply != null)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: expanded ? reply : open,
                   icon: Icon(
                     Icons.chat_bubble_outline_rounded,
@@ -632,14 +633,14 @@ class _PostCard extends StatelessWidget {
                   ),
                 ),
               if (quote != null && body.trim().isNotEmpty)
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('引用回复', 'Quote'),
                   onPressed: quote,
                   icon: const Icon(Icons.format_quote_rounded, size: 19),
                 ),
               if (post.kind == 'comment' &&
                   post.siteUrl.contains('/forum/thread/'))
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('分享此楼层', 'Share comment'),
                   icon: const Icon(Icons.link_rounded, size: 18),
                   onPressed: () => shareAniList(
@@ -666,7 +667,7 @@ class _PostCard extends StatelessWidget {
               else if (showPin && post.isPinned)
                 NouveauFactPill(label: context.tr('已置顶', 'Pinned')),
               if (root && !post.isPrivate)
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('分享', 'Share'),
                   icon: const Icon(Icons.share_outlined, size: 18),
                   onPressed: () => _share(context),
@@ -762,23 +763,19 @@ class _Reaction extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
+            NouveauIconButton(
               tooltip: selected
                   ? context.tr('取消点赞', 'Unlike')
                   : context.tr('点赞', 'Like'),
               onPressed: busy ? null : () => _toggle(context),
-              icon: busy
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(
-                      selected
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                      size: 19,
-                      color: selected ? scheme.error : scheme.primary,
-                    ),
+              loading: busy,
+              icon: Icon(
+                selected
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                size: 19,
+                color: selected ? scheme.error : scheme.primary,
+              ),
             ),
             if (reaction.likeCount > 0)
               Tooltip(

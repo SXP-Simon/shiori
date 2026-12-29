@@ -639,12 +639,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                               icon: Icons.link_rounded,
                             ),
                             trailing: _selecting
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
+                                ? const NouveauSpinner(size: 18)
                                 : const Icon(Icons.chevron_right_rounded),
                             onTap: () => _submit(_search.text),
                           ),

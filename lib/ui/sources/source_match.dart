@@ -190,7 +190,8 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
       subtitleMaxLines: null,
       title: road.name,
       subtitle: label,
-      trailing: TextButton.icon(
+      trailing: NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: pending
             ? () => setState(_cancel)
             : _request == null
@@ -304,7 +305,8 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                         '此番在该站点的指定条目',
                         'Saved match for this site',
                       ),
-                      trailing: TextButton(
+                      trailing: NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         onPressed: () => _save(
                           context,
                           widget.library.clearMatch(entry.id, subject!),
@@ -313,7 +315,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                             'Source match cleared',
                           ),
                         ),
-                        child: Text(context.tr('解除', 'Clear')),
+                        label: Text(context.tr('解除', 'Clear')),
                       ),
                     ),
                 ],
@@ -347,7 +349,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (value.text.isNotEmpty)
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: context.tr('清空', 'Clear'),
                           icon: const Icon(Icons.close_rounded),
                           onPressed: () {
@@ -355,7 +357,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                             setState(_reset);
                           },
                         ),
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: searching
                             ? context.tr('停止搜索', 'Stop searching')
                             : context.tr('搜索', 'Search'),

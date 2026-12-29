@@ -345,7 +345,7 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                 ),
               ),
               if (hasGroup && !manageOnly)
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('管理缓存', 'Manage downloads'),
                   onPressed: _busy ? null : _manage,
                   icon: const Icon(Icons.folder_open_rounded),

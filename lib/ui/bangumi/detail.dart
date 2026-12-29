@@ -436,7 +436,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                 if (loading) block(const NouveauParagraphSkeleton(), top: 22),
                 if (failed)
                   block(
-                    OutlinedButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.outlined,
                       onPressed: () =>
                           ShioriShare.openWithFeedback(context, url),
                       icon: const Icon(Icons.open_in_new_rounded),
@@ -550,7 +551,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     block(
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton.icon(
+                        child: NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => _openEpisodeList(s),
                           icon: const Icon(Icons.format_list_bulleted_rounded),
                           label: Text(
@@ -746,11 +748,13 @@ class _SourceControls extends StatelessWidget {
               ),
               onPressed: () => openSources(context, app),
             ),
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: match,
-              child: Text(context.tr('手动匹配', 'Match title')),
+              label: Text(context.tr('手动匹配', 'Match title')),
             ),
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: scan,
               icon: scanning
                   ? NouveauCinemaSpinner(
@@ -940,9 +944,10 @@ class _TagsState extends State<_Tags> {
                 ),
               ),
             if (tags.length > 10)
-              TextButton(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => setState(() => more = !more),
-                child: Text(
+                label: Text(
                   more ? context.tr('收起', 'Less') : context.tr('更多', 'More'),
                 ),
               ),
@@ -1095,7 +1100,7 @@ class _Credits extends StatelessWidget {
                   icon: characters
                       ? Icons.masks_outlined
                       : Icons.movie_creation_outlined,
-                  trailing: IconButton(
+                  trailing: NouveauIconButton(
                     tooltip: context.tr('查看全部', 'View all'),
                     icon: const Icon(Icons.chevron_right_rounded),
                     onPressed: () => pushBgm<void>(

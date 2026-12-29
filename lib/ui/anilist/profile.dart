@@ -289,7 +289,8 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
       loading: loading,
       aliasAction: profile.spoilerAliases.isEmpty
           ? null
-          : TextButton.icon(
+          : NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => setState(() => _aliases = !_aliases),
               icon: Icon(
                 _aliases
@@ -305,7 +306,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
             ),
       actions: [
         AniListFavouriteButton(controller: controller, ref: ref),
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('分享', 'Share'),
           onPressed: () => shareAniList(
             context,

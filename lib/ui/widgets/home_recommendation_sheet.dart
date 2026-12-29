@@ -126,7 +126,8 @@ Future<void> showHomeRecommendationSheet(
                 style: Theme.of(sheet).textTheme.bodySmall,
               ),
             if (hidden > 0)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: saving
                     ? null
                     : () => save(

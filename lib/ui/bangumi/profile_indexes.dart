@@ -122,7 +122,8 @@ class _IndexActions extends StatelessWidget {
         if (!session.authenticated) {
           return Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: NouveauButton(
+              variant: NouveauButtonVariant.text,
               icon: const Icon(Icons.account_circle_outlined),
               label: Text(ctx.tr('连接 Bangumi', 'Connect Bangumi')),
               onPressed: () => showBangumiAccount(ctx, session),
@@ -261,10 +262,11 @@ Future<BangumiIndex?> _editIndex(
               title: ctx.tr('正在核对条目', 'Checking title'),
               child: Column(
                 children: [
-                  const LinearProgressIndicator(),
-                  TextButton(
+                  const NouveauProgressBar(),
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => Navigator.pop(ctx),
-                    child: Text(ctx.tr('取消', 'Cancel')),
+                    label: Text(ctx.tr('取消', 'Cancel')),
                   ),
                 ],
               ),
@@ -274,15 +276,17 @@ Future<BangumiIndex?> _editIndex(
               child: Column(
                 children: [
                   BgmMessage(bgmError(ctx, error), retry: retry),
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () =>
                         ShioriShare.openWithFeedback(ctx, index!.siteUrl),
                     icon: const Icon(Icons.open_in_new_rounded),
                     label: Text(ctx.tr('在 Bangumi 核对', 'Check on Bangumi')),
                   ),
-                  TextButton(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => Navigator.pop(ctx),
-                    child: Text(ctx.tr('取消', 'Cancel')),
+                    label: Text(ctx.tr('取消', 'Cancel')),
                   ),
                 ],
               ),
@@ -647,7 +651,7 @@ class _IndexEditorState extends State<_IndexEditor> {
                         ),
                       ),
                       if (_add && widget.subject == null)
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: ctx.tr('更换条目', 'Change title'),
                           onPressed: _busy
                               ? null
@@ -735,7 +739,8 @@ class _IndexEditorState extends State<_IndexEditor> {
                   ),
                 ),
               if (checking || _error != null && index != null && !picking)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () => ShioriShare.openWithFeedback(
                     ctx,
                     index?.siteUrl ?? user.siteUrl,
@@ -762,7 +767,7 @@ class _IndexEditorState extends State<_IndexEditor> {
                   ),
                 ),
               const SizedBox(height: 14),
-              if (_busy) const LinearProgressIndicator(),
+              if (_busy) const NouveauProgressBar(),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,

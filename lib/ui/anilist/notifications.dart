@@ -61,7 +61,7 @@ class _AniListNotificationsScreenState
         title: context.tr('通知', 'Notifications'),
         actions: [
           if (signedIn)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('通知偏好', 'Notification settings'),
               icon: const Icon(Icons.tune_rounded),
               onPressed: () => openAniListEditor(
@@ -71,7 +71,7 @@ class _AniListNotificationsScreenState
               ),
             ),
           if (signedIn)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('全部标为已读', 'Mark all as read'),
               onPressed: _markingFor == _account ? null : _markRead,
               icon: const Icon(Icons.done_all_rounded),

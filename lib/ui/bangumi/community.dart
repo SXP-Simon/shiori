@@ -50,7 +50,7 @@ class BgmWebAction extends StatelessWidget {
   final String? label;
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => NouveauIconButton(
     tooltip: label ?? context.tr('在 Bangumi 打开', 'Open on Bangumi'),
     onPressed: () => ShioriShare.openWithFeedback(context, url),
     icon: const Icon(Icons.open_in_new_rounded),
@@ -86,13 +86,13 @@ class _CommunityState extends State<BgmCommunity> {
       title: bgmTitle(app, subject),
       actions: [
         if (section == _Section.comments)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('写短评', 'Write a comment'),
             icon: const Icon(Icons.edit_note_rounded),
             onPressed: () => showBangumiTracking(context, app.bangumi, subject),
           ),
         if (section == _Section.indexes)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('添加到我的目录', 'Add to my index'),
             icon: const Icon(Icons.playlist_add_rounded),
             onPressed: () async {
@@ -405,7 +405,8 @@ class _DiscussionState extends State<_Discussion> {
                         count: count,
                         trailing: comments.length < 2
                             ? null
-                            : TextButton.icon(
+                            : NouveauButton(
+                                variant: NouveauButtonVariant.text,
                                 onPressed: _toggleSort,
                                 icon: const Icon(Icons.sort_rounded, size: 18),
                                 label: Text(
@@ -453,7 +454,8 @@ class _DiscussionState extends State<_Discussion> {
                 child: Padding(
                   padding: bgmPadding(context, bottom: 48),
                   child: Center(
-                    child: TextButton.icon(
+                    child: NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () =>
                           ShioriShare.openWithFeedback(context, url),
                       icon: const Icon(Icons.open_in_new_rounded, size: 18),
@@ -692,7 +694,8 @@ class _BgmPostColumnState extends State<BgmPostColumn> {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Center(
-              child: OutlinedButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.outlined,
                 onPressed: () => setState(() => _limit += widget.pageSize),
                 icon: const Icon(Icons.expand_more_rounded, size: 18),
                 label: Text(

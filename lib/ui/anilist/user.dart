@@ -225,7 +225,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
   Widget build(BuildContext context) => AniListPageScaffold(
     title: _name,
     actions: [
-      IconButton(
+      NouveauIconButton(
         tooltip: context.tr('分享主页', 'Share profile'),
         onPressed: () => shareAniList(
           context,
@@ -458,7 +458,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
         return Row(
           children: [
             Expanded(child: card),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.isChinese
                   ? '移除关注者 ${ref.name}'
                   : 'Remove follower ${ref.name}',

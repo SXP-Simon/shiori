@@ -179,7 +179,7 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
     return AniListPageScaffold(
       title: context.tr('追番日程', 'Airing calendar'),
       actions: [
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('刷新日程', 'Refresh calendar'),
           icon: const Icon(Icons.refresh_rounded),
           onPressed: _busy ? null : _load,

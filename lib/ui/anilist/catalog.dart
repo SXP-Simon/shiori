@@ -119,7 +119,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
       title: media.name.isEmpty ? label : '$label · ${media.name}',
       actions: [
         if (media.name.isEmpty)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('作品详情', 'Details'),
             onPressed: () => openAniListRef(context, controller, media),
             icon: const Icon(Icons.auto_stories_outlined),
@@ -448,21 +448,24 @@ class _RecommendationRowState extends State<_RecommendationRow> {
   Widget build(BuildContext context) {
     final scheme = context.nouveau.scheme;
     final score = _item.rating ?? 0;
-    Widget button(String value, IconData icon, String label) => IconButton(
-      tooltip: _item.userRating == value
-          ? context.tr('取消投票', 'Remove vote')
-          : label,
-      onPressed: _busy ? null : () => _vote(value),
-      color: _item.userRating == value
-          ? scheme.primary
-          : scheme.onSurfaceVariant,
-      icon: Icon(icon, size: 20),
-      isSelected: _item.userRating == value,
-      selectedIcon: Icon(
-        value == 'RATE_UP' ? Icons.thumb_up_rounded : Icons.thumb_down_rounded,
-        size: 20,
-      ),
-    );
+    Widget button(String value, IconData icon, String label) =>
+        NouveauIconButton(
+          tooltip: _item.userRating == value
+              ? context.tr('取消投票', 'Remove vote')
+              : label,
+          onPressed: _busy ? null : () => _vote(value),
+          color: _item.userRating == value
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+          icon: Icon(icon, size: 20),
+          selected: _item.userRating == value,
+          selectedIcon: Icon(
+            value == 'RATE_UP'
+                ? Icons.thumb_up_rounded
+                : Icons.thumb_down_rounded,
+            size: 20,
+          ),
+        );
     final source = widget.source;
     return AniListPanel(
       child: Column(

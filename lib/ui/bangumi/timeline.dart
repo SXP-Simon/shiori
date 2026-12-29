@@ -175,7 +175,8 @@ class _Event extends StatelessWidget {
             BgmBody(post.content, controller: controller),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
+            child: NouveauButton(
+              variant: NouveauButtonVariant.text,
               icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
               label: Text(
                 context.tr('讨论 · ${post.replies}', 'Replies · ${post.replies}'),

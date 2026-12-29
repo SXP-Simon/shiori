@@ -146,7 +146,7 @@ class BgmScaffold extends StatelessWidget {
       actions: [
         ...actions,
         if (url != null)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('分享', 'Share'),
             onPressed: () => ShioriShare.showShareSheet(
               context,
@@ -382,15 +382,14 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
                         const NouveauPosterGridSkeleton(shrinkWrap: true)
                   : const Padding(
                       padding: EdgeInsets.all(20),
-                      child: Center(
-                        child: CircularProgressIndicator.adaptive(),
-                      ),
+                      child: Center(child: NouveauSpinner(size: 32)),
                     ),
             )
           else if (_offset != null)
             wrap(
               Center(
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _fetch,
                   icon: const Icon(Icons.expand_more_rounded),
                   label: Text(context.tr('加载更多', 'Load more')),

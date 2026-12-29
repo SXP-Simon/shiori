@@ -453,14 +453,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       ),
                       if (!isTodaySelected) ...[
                         const SizedBox(width: 6),
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: _jumpToToday,
                           icon: const Icon(Icons.today_rounded, size: 16),
                           label: Text(context.tr('回到今日', 'Today')),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
+                          size: NouveauControlSize.compact,
                         ),
                       ],
                     ],
@@ -507,14 +505,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                   child: Row(
                     children: [
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: context.tr('上一季', 'Previous season'),
                         onPressed: () => _setPeriod(_period.previous()),
                         icon: const Icon(Icons.chevron_left_rounded),
                       ),
                       Expanded(
                         child: Center(
-                          child: FilledButton.tonalIcon(
+                          child: NouveauButton(
+                            variant: NouveauButtonVariant.tonal,
                             key: const ValueKey('schedule-period-button'),
                             onPressed: _pickPeriod,
                             icon: const Icon(
@@ -525,7 +524,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           ),
                         ),
                       ),
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: context.tr('下一季', 'Next season'),
                         onPressed: () => _setPeriod(_period.next()),
                         icon: const Icon(Icons.chevron_right_rounded),

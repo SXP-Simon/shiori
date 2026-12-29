@@ -454,7 +454,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             onBack: () => Navigator.of(context).maybePop(),
             topTrailingWidget: cover.isEmpty
                 ? null
-                : IconButton(
+                : NouveauIconButton(
                     tooltip: context.tr('查看封面', 'View cover'),
                     icon: const Icon(Icons.fullscreen_rounded),
                     onPressed: () => showAniListImage(context, cover, title),

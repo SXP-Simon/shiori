@@ -173,7 +173,7 @@ class _PicksState extends State<_Picks> {
                   spacing: 10,
                   runSpacing: 6,
                   children: [
-                    FilledButton.icon(
+                    NouveauButton(
                       onPressed: selected.isEmpty
                           ? null
                           : pending == null

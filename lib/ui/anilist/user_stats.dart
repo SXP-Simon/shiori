@@ -233,7 +233,7 @@ class _StatsViewState extends State<_StatsView> {
                 onSelect: (next) => _select(next, _group, _metric),
               ),
             ),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('刷新统计', 'Refresh stats'),
               icon: const Icon(Icons.refresh_rounded, size: 20),
               onPressed: busy ? null : () => _load(_Load.refresh),

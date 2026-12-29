@@ -311,7 +311,7 @@ class BgmPersonPage extends StatelessWidget {
       title: initial.title.isEmpty ? label : initial.title,
       url: initial.siteUrl,
       actions: [
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('打开网页', 'Open website'),
           icon: const Icon(Icons.open_in_new_rounded),
           onPressed: () =>
@@ -430,7 +430,8 @@ class _ProfileState extends State<_Profile> {
   }
 
   Widget _favorites(BuildContext context) {
-    Widget saved() => OutlinedButton.icon(
+    Widget saved() => NouveauButton(
+      variant: NouveauButtonVariant.outlined,
       icon: const Icon(Icons.favorite_rounded),
       onPressed: () => ShioriShare.openWithFeedback(context, p.siteUrl),
       label: Text(context.tr('已收藏 · 网页管理', 'Saved · Manage on web')),
@@ -439,7 +440,8 @@ class _ProfileState extends State<_Profile> {
       listenable: session,
       builder: (context, _) {
         if (!session.authenticated) {
-          return OutlinedButton.icon(
+          return NouveauButton(
+            variant: NouveauButtonVariant.outlined,
             onPressed: () => showBangumiAccount(context, session),
             icon: const Icon(Icons.favorite_outline_rounded),
             label: Text(context.tr('登录后收藏', 'Sign in to save')),
@@ -449,18 +451,17 @@ class _ProfileState extends State<_Profile> {
         return BgmRead<bool>(
           identity: session.epoch,
           load: () => session.client.isFavorite(session.viewer!.username, p),
-          placeholder: const SizedBox(
-            width: 72,
-            child: LinearProgressIndicator(),
-          ),
-          onError: (_, retry) => TextButton.icon(
+          placeholder: const SizedBox(width: 72, child: NouveauProgressBar()),
+          onError: (_, retry) => NouveauButton(
+            variant: NouveauButtonVariant.text,
             icon: const Icon(Icons.refresh_rounded),
             onPressed: retry,
             label: Text(context.tr('重试收藏状态', 'Retry saved status')),
           ),
           builder: (yes) => yes
               ? saved()
-              : FilledButton.tonalIcon(
+              : NouveauButton(
+                  variant: NouveauButtonVariant.tonal,
                   icon: const Icon(Icons.favorite_outline_rounded),
                   onPressed: saving ? null : _favorite,
                   label: Text(context.tr('加入收藏', 'Save to favorites')),
@@ -495,7 +496,8 @@ class _ProfileState extends State<_Profile> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _favorites(context),
-                    OutlinedButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.outlined,
                       icon: const Icon(Icons.forum_outlined),
                       label: Text(context.tr('留言', 'Comments')),
                       onPressed: () => pushBgm<void>(

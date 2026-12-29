@@ -137,13 +137,11 @@ Widget _editorScaffold(
       if (saving)
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 18),
-          child: SizedBox.square(
-            dimension: 19,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
+          child: NouveauSpinner(size: 19),
         )
       else
-        TextButton.icon(
+        NouveauButton(
+          variant: NouveauButtonVariant.text,
           onPressed: onSave,
           icon: small ? null : const Icon(Icons.check_rounded, size: 18),
           label: Text(context.tr('保存', 'Save')),
@@ -379,9 +377,10 @@ class _ProfileFormState extends State<_ProfileForm> {
               label: context.tr('继续编辑', 'Keep editing'),
               onPressed: () => Navigator.pop(sheet, false),
             ),
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => Navigator.pop(sheet, true),
-              child: Text(context.tr('放弃修改', 'Discard changes')),
+              label: Text(context.tr('放弃修改', 'Discard changes')),
             ),
           ],
         ),
@@ -438,9 +437,10 @@ class _ProfileFormState extends State<_ProfileForm> {
                 label: sheet.tr('保留我的草稿', 'Keep my draft'),
                 onPressed: () => Navigator.pop(sheet, true),
               ),
-              TextButton(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => Navigator.pop(sheet, false),
-                child: Text(sheet.tr('采用线上值', 'Use online values')),
+                label: Text(sheet.tr('采用线上值', 'Use online values')),
               ),
             ],
           );

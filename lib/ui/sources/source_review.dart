@@ -147,9 +147,7 @@ class _SourceReviewState extends State<_SourceReview> {
       ),
       SizedBox(
         height: 4,
-        child: _total == 0
-            ? null
-            : LinearProgressIndicator(value: _loaded / _total),
+        child: _total == 0 ? null : NouveauProgressBar(value: _loaded / _total),
       ),
       const SizedBox(height: 14),
       const _LoadingRows(),
@@ -172,7 +170,8 @@ class _SourceReviewState extends State<_SourceReview> {
           onPressed: _load,
         ),
         for (final mirror in mirrors)
-          TextButton.icon(
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () {
               _input = mirror;
               _load();
@@ -296,7 +295,7 @@ class _SourceReviewState extends State<_SourceReview> {
                     prefixIcon: const Icon(Icons.search_rounded),
                     hint: context.tr('按名称或域名筛选', 'Filter by name or host'),
                     suffixIcon: _filter.isNotEmpty
-                        ? IconButton(
+                        ? NouveauIconButton(
                             tooltip: context.tr('清空', 'Clear'),
                             icon: const Icon(Icons.close_rounded),
                             onPressed: () {
@@ -314,7 +313,8 @@ class _SourceReviewState extends State<_SourceReview> {
                       badge: '${rows.length}',
                       trailing: eligible.isEmpty
                           ? null
-                          : TextButton(
+                          : NouveauButton(
+                              variant: NouveauButtonVariant.text,
                               onPressed: _saving
                                   ? null
                                   : () => setState(() {
@@ -326,7 +326,7 @@ class _SourceReviewState extends State<_SourceReview> {
                                         _selected.addAll(eligible);
                                       }
                                     }),
-                              child: Text(
+                              label: Text(
                                 all
                                     ? context.tr('取消全选', 'Deselect all')
                                     : context.tr('全选', 'Select all'),

@@ -78,12 +78,11 @@ Future<void> confirmRemoveDownloads(
             label: sheet.tr('保留缓存', 'Keep downloads'),
           ),
           const SizedBox(height: 6),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: sheet.nouveau.scheme.error,
-            ),
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            destructive: true,
             onPressed: () => Navigator.pop(sheet, true),
-            child: Text(
+            label: Text(
               single || subset
                   ? sheet.tr('确认删除', 'Remove')
                   : sheet.tr('确认清空', 'Remove all'),
@@ -207,12 +206,11 @@ Future<bool?> _confirmCancellation(
             label: sheet.tr('保留任务', single ? 'Keep task' : 'Keep tasks'),
             onPressed: () => Navigator.pop(sheet, false),
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: sheet.nouveau.scheme.error,
-            ),
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            destructive: true,
             onPressed: () => Navigator.pop(sheet, true),
-            child: Text(
+            label: Text(
               sheet.tr('确认取消', single ? 'Cancel download' : 'Cancel downloads'),
             ),
           ),

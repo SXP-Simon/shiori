@@ -217,7 +217,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                 _userPickedTab = true;
               }),
             ),
-            if (session.syncing) const LinearProgressIndicator(minHeight: 2),
+            if (session.syncing) const NouveauProgressBar(height: 2),
             Expanded(
               child: activeTab == _localTab
                   ? _buildLegacyGrid(context, legacy)
@@ -324,7 +324,8 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                 return Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Center(
-                    child: TextButton.icon(
+                    child: NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       icon: const Icon(Icons.cloud_download_outlined),
                       onPressed: session.syncing
                           ? null
@@ -526,21 +527,17 @@ class _BangumiTrackingCard extends StatelessWidget {
       runSpacing: 6,
       children: [
         if (action != null)
-          TextButton(
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            ),
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            size: NouveauControlSize.compact,
             onPressed: chooseEpisode,
-            child: Text(context.tr('选集', 'Episodes')),
+            label: Text(context.tr('选集', 'Episodes')),
           ),
-        FilledButton.tonal(
-          style: FilledButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          ),
+        NouveauButton(
+          variant: NouveauButtonVariant.tonal,
+          size: NouveauControlSize.compact,
           onPressed: action?.play ?? chooseEpisode,
-          child: Text(action?.label ?? context.tr('选集', 'Episodes')),
+          label: Text(action?.label ?? context.tr('选集', 'Episodes')),
         ),
       ],
     );

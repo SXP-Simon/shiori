@@ -39,9 +39,10 @@ Future<bool> _confirmActivityChange({
                 onPressed: () => close(true),
               ),
             ],
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => close(false),
-              child: Text(
+              label: Text(
                 current
                     ? sheet.tr('取消', 'Cancel')
                     : sheet.tr('账号已变更，关闭', 'Account changed. Close'),

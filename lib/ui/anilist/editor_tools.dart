@@ -153,11 +153,12 @@ class AniListEditorTools extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget tool(IconData icon, String label, VoidCallback onTap) => IconButton(
-      tooltip: label,
-      icon: Icon(icon, size: 20),
-      onPressed: enabled ? onTap : null,
-    );
+    Widget tool(IconData icon, String label, VoidCallback onTap) =>
+        NouveauIconButton(
+          tooltip: label,
+          icon: Icon(icon, size: 20),
+          onPressed: enabled ? onTap : null,
+        );
     return Row(
       children: [
         Expanded(

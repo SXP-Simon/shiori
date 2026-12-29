@@ -289,11 +289,12 @@ class _TrackingState extends State<_TrackingSheet> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(context.tr('我的评分', 'My rating'), style: text.titleSmall),
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy || _rate == 0
                       ? null
                       : () => setState(() => _rate = 0),
-                  child: Text(
+                  label: Text(
                     _rate == 0
                         ? context.tr('未评分', 'Unrated')
                         : context.tr('清除评分', 'Clear rating'),
@@ -405,7 +406,8 @@ class _TrackingState extends State<_TrackingSheet> {
           if (subject.type == 1)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.menu_book_outlined, size: 18),
                 label: Text(
                   context.tr(
@@ -420,7 +422,8 @@ class _TrackingState extends State<_TrackingSheet> {
           if (entry != null)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: Icon(
                   account == null
                       ? Icons.delete_outline_rounded

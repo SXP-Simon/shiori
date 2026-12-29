@@ -450,9 +450,10 @@ class SourceSettingsScreen extends StatelessWidget {
                   icon: Icons.play_circle_outline_rounded,
                   badge: '${library.enabledCount} / ${entries.length}',
                   trailing: entries.length > 1
-                      ? TextButton(
+                      ? NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => _save(context, library.sortByTier()),
-                          child: Text(context.tr('按等级排序', 'Sort by tier')),
+                          label: Text(context.tr('按等级排序', 'Sort by tier')),
                         )
                       : null,
                 ),
@@ -810,7 +811,8 @@ class _ExportSheetState extends State<_ExportSheet> {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.outlined,
                 onPressed: empty ? null : () => _copy(context, result),
                 icon: const Icon(Icons.copy_rounded, size: 18),
                 label: Text(context.tr('复制 JSON', 'Copy JSON')),
@@ -920,7 +922,7 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
                     'Search name, host or tier (e.g. T0)',
                   ),
                   suffixIcon: _query.isNotEmpty
-                      ? IconButton(
+                      ? NouveauIconButton(
                           tooltip: context.tr('清空', 'Clear'),
                           icon: const Icon(Icons.close_rounded, size: 18),
                           onPressed: () {
@@ -955,8 +957,9 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
                     ),
                     if (entries.length > 1) ...[
                       const SizedBox(width: 6),
-                      IconButton.filledTonal(
-                        visualDensity: VisualDensity.compact,
+                      NouveauIconButton(
+                        tonal: true,
+                        size: NouveauControlSize.compact,
                         tooltip: context.tr('按等级排序', 'Sort by tier'),
                         icon: const Icon(Icons.sort_rounded, size: 20),
                         onPressed: () => _save(context, library.sortByTier()),

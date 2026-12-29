@@ -234,9 +234,10 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
     final size = textTheme.labelLarge?.fontSize ?? 14;
     final stacked =
         bounds.maxWidth < MediaQuery.textScalerOf(context).scale(size) * 20;
-    final action = TextButton(
+    final action = NouveauButton(
+      variant: NouveauButtonVariant.text,
       onPressed: _busy ? null : _openOAuthPage,
-      child: Text(
+      label: Text(
         _clientIdCtrl.text.trim().isEmpty
             ? context.tr('创建应用', 'Create app')
             : context.tr('获取 Token', 'Get token'),
@@ -349,7 +350,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                     ),
                   ),
                 ),
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('复制回调地址', 'Copy redirect URL'),
                   onPressed: () => reportAction(
                     context,
@@ -606,9 +607,10 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       listenable: session,
       builder: (sheet, _) => mounted && _epoch == session.epoch
           ? child(sheet)
-          : TextButton(
+          : NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => finishAniListRoute(sheet, false),
-              child: Text(
+              label: Text(
                 sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
               ),
             ),
@@ -808,9 +810,10 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextButton.icon(
+        NouveauButton(
+          variant: NouveauButtonVariant.text,
           key: _optionsKey,
-          style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          alignment: AlignmentDirectional.centerStart,
           onPressed: _toggleDetails,
           icon: Icon(
             _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
@@ -887,7 +890,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                       aniListError(context, state.error!),
                       style: style.bodySmall,
                     ),
-                    TextButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       icon: const Icon(Icons.refresh_rounded),
                       label: Text(
                         context.tr('重试加载列表设置', 'Retry list settings'),
@@ -1005,7 +1009,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 ),
               ],
               if (local != null && local > _value && local <= _max)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () => setState(() => _setProgress(local)),
                   label: Text(
                     (context.isChinese
@@ -1032,7 +1037,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('减少次数', 'Decrease repeats'),
                             onPressed: _repeat > 0
                                 ? () => setState(() => _repeat--)
@@ -1040,7 +1045,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                             icon: const Icon(Icons.remove_rounded),
                           ),
                           Text('$_repeat'),
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('增加次数', 'Increase repeats'),
                             onPressed: _repeat < 1000
                                 ? () => setState(() => _repeat++)
@@ -1114,7 +1119,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     icon: const Icon(Icons.campaign_outlined),
                     label: Text(context.tr('发公开动态', 'Share publicly')),
                     onPressed: _saving
@@ -1137,17 +1143,17 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                             }
                           },
                   ),
-                  TextButton(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: _saving ? null : _leave,
-                    child: Text(context.tr('取消', 'Cancel')),
+                    label: Text(context.tr('取消', 'Cancel')),
                   ),
                   if (_entry != null)
-                    TextButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: _saving ? null : _delete,
-                      style: TextButton.styleFrom(
-                        foregroundColor: scheme.error,
-                      ),
+                      destructive: true,
                       label: Text(context.tr('移出列表', 'Remove from list')),
                     ),
                 ],
@@ -1340,9 +1346,10 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
             ),
             Align(
               alignment: Alignment.center,
-              child: TextButton(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: _posting ? null : () => Navigator.maybePop(context),
-                child: Text(context.tr('取消', 'Cancel')),
+                label: Text(context.tr('取消', 'Cancel')),
               ),
             ),
           ],

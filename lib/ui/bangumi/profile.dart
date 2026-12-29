@@ -593,7 +593,7 @@ class _IndexState extends State<BgmIndexPage> {
       title: context.tr('目录', 'Index'),
       url: url,
       actions: [
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('刷新目录', 'Refresh index'),
           onPressed: () => setState(() {
             _verified = null;
@@ -624,7 +624,8 @@ class _IndexState extends State<BgmIndexPage> {
                   if (index.creator.username.isNotEmpty)
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
+                      child: NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         icon: const Icon(Icons.person_outline_rounded),
                         onPressed: () =>
                             openBgmUser(context, app, index.creator.username),

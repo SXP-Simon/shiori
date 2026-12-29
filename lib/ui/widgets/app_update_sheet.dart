@@ -89,7 +89,8 @@ class _AppUpdateSheet extends StatelessWidget {
                 expandLabel: context.tr('查看完整更新日志', 'Show full release notes'),
                 collapseLabel: context.tr('查看精简亮点', 'Show highlights'),
                 actions: [
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () =>
                         ShioriShare.openExternalUrl(release.page.toString()),
                     icon: const Icon(Icons.open_in_new_rounded, size: 16),
@@ -135,7 +136,8 @@ class _AppUpdateSheet extends StatelessWidget {
                   spacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       key: const ValueKey('update-sheet-ignore'),
                       onPressed: () async {
                         await c.ignoreCurrentRelease();
@@ -147,15 +149,16 @@ class _AppUpdateSheet extends StatelessWidget {
                           Navigator.of(context).pop();
                         }
                       },
-                      child: Text(
+                      label: Text(
                         context.tr('忽略此版', 'Skip this version'),
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
                     ),
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       key: const ValueKey('update-sheet-later'),
                       onPressed: () => Navigator.of(context).pop(),
-                      child: Text(context.tr('稍后', 'Later')),
+                      label: Text(context.tr('稍后', 'Later')),
                     ),
                     if (c.phase == UpdatePhase.ready)
                       NouveauVineButton(

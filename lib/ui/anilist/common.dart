@@ -104,7 +104,7 @@ class AniListPageScaffold extends StatelessWidget {
       ),
       scrolledUnderElevation: 0,
       backgroundColor: context.nouveau.scheme.surface,
-      leading: IconButton(
+      leading: NouveauIconButton(
         tooltip: context.tr('返回', 'Back'),
         icon: const Icon(Icons.arrow_back_rounded),
         onPressed: () => Navigator.of(context).maybePop(),

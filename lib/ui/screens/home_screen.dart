@@ -336,7 +336,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           if (compact)
-            IconButton(
+            NouveauIconButton(
               tooltip: label,
               icon: const Icon(Icons.explore_outlined),
               onPressed: _explore,
@@ -344,26 +344,28 @@ class _HomeScreenState extends State<HomeScreen> {
           else
             Tooltip(
               message: label,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.explore_outlined, size: 20),
                 label: Text(context.tr('探索', 'Explore')),
                 onPressed: _explore,
               ),
             ),
           if (mainland)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('追番动漫源', 'Playback sources'),
               icon: const Icon(Icons.dynamic_feed_rounded),
               onPressed: () => openSources(context, app),
             ),
           if (widget.onNavigateTab != null)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('观看历史', 'Watch history'),
               onPressed: widget.onNavigateTab,
               icon: const Icon(Icons.history_rounded),
             ),
           if (widget.onSearch != null)
-            IconButton.filledTonal(
+            NouveauIconButton(
+              tonal: true,
               tooltip: context.tr('搜索番剧', 'Search anime'),
               onPressed: widget.onSearch,
               icon: const Icon(Icons.search_rounded),
@@ -563,7 +565,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 )
               else
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('查看全部', 'View all'),
                   icon: const Icon(Icons.chevron_right_rounded),
                   onPressed: () => _all(active),
@@ -621,7 +623,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Widget> _shortcuts() {
     Widget link(String label, IconData icon, VoidCallback action) =>
-        TextButton.icon(
+        NouveauButton(
+          variant: NouveauButtonVariant.text,
           icon: Icon(icon, size: 17),
           label: Text(label),
           onPressed: action,
@@ -679,12 +682,14 @@ class _HomeScreenState extends State<HomeScreen> {
         Wrap(
           alignment: WrapAlignment.center,
           children: [
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => showViewingPreferences(context, app),
               icon: const Icon(Icons.swap_horiz_rounded),
               label: Text(context.tr('切换追番模式', 'Switch viewing mode')),
             ),
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => openConnections(context, app),
               icon: const Icon(Icons.network_check_rounded),
               label: Text(context.tr('连接与诊断', 'Connections')),
@@ -779,7 +784,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       trailing: Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr(
                               '推荐偏好',
                               'Recommendation preferences',
@@ -788,7 +793,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 showHomeRecommendationSheet(context, app),
                             icon: const Icon(Icons.tune_rounded, size: 20),
                           ),
-                          TextButton.icon(
+                          NouveauButton(
+                            variant: NouveauButtonVariant.text,
                             key: const ValueKey('home-shuffle'),
                             onPressed: _shuffle,
                             icon: const Icon(Icons.shuffle_rounded, size: 18),
@@ -814,10 +820,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Center(
                       child: Padding(
                         padding: EdgeInsets.all(20),
-                        child: SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        child: NouveauSpinner(size: 20),
                       ),
                     ),
                   )
@@ -826,7 +829,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _selection.canAppend)
                   block(
                     Center(
-                      child: TextButton.icon(
+                      child: NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         onPressed: _append,
                         icon: Icon(
                           extra.failedMore

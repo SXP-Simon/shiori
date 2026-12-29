@@ -347,7 +347,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (_mode == _BgmCalendarMode.recent)
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: byTime
                               ? context.tr('查看封面', 'Show posters')
                               : context.tr('查看放送时刻', 'Show airtimes'),
@@ -358,7 +358,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                                 : Icons.schedule_rounded,
                           ),
                         ),
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: context.tr('刷新', 'Refresh'),
                         onPressed:
                             (_mode == _BgmCalendarMode.recent
@@ -417,17 +417,15 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                       ),
                       if (!isTodaySelected) ...[
                         const SizedBox(width: 6),
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => setState(() {
                             _window = _BgmDayWindow.next7;
                             selectedDate = null;
                           }),
                           icon: const Icon(Icons.today_rounded, size: 16),
                           label: Text(context.tr('回到今天', 'Today')),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
+                          size: NouveauControlSize.compact,
                         ),
                       ],
                     ],
@@ -551,14 +549,15 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     children: [
                       Row(
                         children: [
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('上一时间段', 'Previous period'),
                             onPressed: () => _setPeriod(_period.previous()),
                             icon: const Icon(Icons.chevron_left_rounded),
                           ),
                           Expanded(
                             child: Center(
-                              child: FilledButton.tonalIcon(
+                              child: NouveauButton(
+                                variant: NouveauButtonVariant.tonal,
                                 key: const ValueKey('bgm-period-button'),
                                 onPressed: () => _pickPeriod(now),
                                 icon: const Icon(
@@ -569,7 +568,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                               ),
                             ),
                           ),
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('下一时间段', 'Next period'),
                             onPressed: () => _setPeriod(_period.next()),
                             icon: const Icon(Icons.chevron_right_rounded),

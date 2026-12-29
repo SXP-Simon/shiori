@@ -15,7 +15,8 @@ Widget _webFallback(
             : bgmError(context, error),
         retry: retry,
       ),
-      TextButton.icon(
+      NouveauButton(
+        variant: NouveauButtonVariant.text,
         icon: const Icon(Icons.open_in_new_rounded, size: 18),
         label: Text(context.tr('前往 Bangumi 查看', 'View on Bangumi')),
         onPressed: () => ShioriShare.openWithFeedback(context, url),
@@ -89,7 +90,8 @@ class BgmGroupList extends StatelessWidget {
             padding: bgmPadding(context, top: 0, bottom: 4),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.explore_outlined, size: 18),
                 label: Text(context.tr('浏览公开小组', 'Explore public groups')),
                 onPressed: () => pushBgm<void>(

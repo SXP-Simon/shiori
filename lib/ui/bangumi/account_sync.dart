@@ -39,7 +39,8 @@ extension on _AccountState {
                 ),
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton(
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => update(() {
                       if (selected.length == available.length) {
                         selected.clear();
@@ -47,7 +48,7 @@ extension on _AccountState {
                         selected.addAll(available.map((v) => v.subjectId));
                       }
                     }),
-                    child: Text(
+                    label: Text(
                       selected.length == available.length
                           ? ctx.tr('取消全选', 'Clear selection')
                           : ctx.tr('全选', 'Select all'),

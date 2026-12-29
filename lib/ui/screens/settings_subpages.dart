@@ -157,10 +157,11 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                         ),
                         trailing: controller.downloads.totalCount == 0
                             ? null
-                            : TextButton(
+                            : NouveauButton(
+                                variant: NouveauButtonVariant.text,
                                 onPressed: () =>
                                     confirmRemoveDownloads(context, controller),
-                                child: Text(
+                                label: Text(
                                   context.tr('清空', 'Clear all'),
                                   style: TextStyle(color: scheme.error),
                                 ),
@@ -311,7 +312,7 @@ class _RuleEntryRow extends StatelessWidget {
           ),
           if (onDelete != null) ...[
             const SizedBox(width: 4),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('删除规则', 'Delete rule'),
               onPressed: onDelete,
               icon: Icon(
@@ -359,7 +360,8 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
             children: [
               AppUpdateCard(controller: controller.updates),
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'Shiori',

@@ -236,7 +236,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
     return BgmScaffold(
       title: bgmTitle(app, subject),
       actions: [
-        IconButton(
+        NouveauIconButton(
           tooltip: reverse
               ? context.tr('升序', 'Ascending')
               : context.tr('降序', 'Descending'),
@@ -307,7 +307,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                               prefixIcon: const Icon(Icons.search_rounded),
                               hint: context.tr('查找集数或标题', 'Find an episode'),
                               suffixIcon: query.isNotEmpty
-                                  ? IconButton(
+                                  ? NouveauIconButton(
                                       tooltip: context.tr('清空', 'Clear'),
                                       icon: const Icon(Icons.close_rounded),
                                       onPressed: () {
@@ -516,7 +516,7 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                                 openBgmSubject(context, controller, subject),
                           ),
                           if (ep != null)
-                            FilledButton.icon(
+                            NouveauButton(
                               icon: const Icon(Icons.play_arrow_rounded),
                               label: Text(context.tr('播放这一集', 'Play episode')),
                               onPressed: () => playBgmEpisode(
@@ -558,7 +558,8 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                   ),
                 ],
                 const SizedBox(height: 20),
-                OutlinedButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.outlined,
                   onPressed: () => pushBgm<void>(
                     context,
                     FutureBuilder<BangumiRecord?>(
@@ -702,7 +703,8 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (player >= 0)
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     icon: const Icon(Icons.play_circle_outline_rounded),
                     label: Text(
                       context.tr(

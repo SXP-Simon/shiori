@@ -24,7 +24,7 @@ class SceneSearchButton extends StatelessWidget {
   final bool bangumi;
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => NouveauIconButton(
     tooltip: context.tr('以图搜番', 'Search by image'),
     icon: const Icon(Icons.image_search_rounded),
     color: context.nouveau.accentInk,
@@ -242,13 +242,17 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
         ),
         actions: [
           if (compact)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('访问 trace.moe', 'Visit trace.moe'),
               onPressed: trace,
               icon: const Icon(Icons.info_outline_rounded),
             )
           else
-            TextButton(onPressed: trace, child: const Text('trace.moe')),
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
+              onPressed: trace,
+              label: const Text('trace.moe'),
+            ),
           const SizedBox(width: 8),
         ],
       ),
@@ -313,9 +317,10 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                 if (_busy)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(
+                    child: NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: _cancel,
-                      child: Text(context.tr('取消', 'Cancel')),
+                      label: Text(context.tr('取消', 'Cancel')),
                     ),
                   )
                 else if (matches == null) ...[
@@ -326,7 +331,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (image != null)
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           icon: const Icon(
                             Icons.photo_library_outlined,
                             size: 18,
@@ -334,7 +340,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                           label: Text(context.tr('更换截图', 'Change screenshot')),
                           onPressed: _choose,
                         ),
-                      TextButton.icon(
+                      NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         icon: const Icon(Icons.link_rounded, size: 20),
                         label: Text(context.tr('使用图片链接', 'Use an image link')),
                         onPressed: _pasteLink,
@@ -396,7 +403,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                     Wrap(
                       spacing: 8,
                       children: [
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           icon: const Icon(Icons.edit_outlined, size: 16),
                           label: Text(context.tr('返回预览', 'Back to preview')),
                           onPressed: () => setState(() {
@@ -404,7 +412,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                             _error = null;
                           }),
                         ),
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           icon: const Icon(Icons.link_rounded, size: 18),
                           label: Text(
                             context.tr('使用图片链接', 'Use an image link'),
@@ -478,13 +487,15 @@ class _ImageLinkDialogState extends State<_ImageLinkDialog> {
       ],
     ),
     actions: [
-      TextButton(
+      NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: () => Navigator.pop(context),
-        child: Text(context.tr('取消', 'Cancel')),
+        label: Text(context.tr('取消', 'Cancel')),
       ),
-      TextButton(
+      NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: _preview,
-        child: Text(context.tr('载入预览', 'Load preview')),
+        label: Text(context.tr('载入预览', 'Load preview')),
       ),
     ],
   );

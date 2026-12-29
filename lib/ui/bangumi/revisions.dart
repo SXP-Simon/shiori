@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
@@ -21,7 +22,8 @@ class BgmRevisionsButton extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
+  Widget build(BuildContext context) => NouveauButton(
+    variant: NouveauButtonVariant.text,
     icon: const Icon(Icons.history_rounded, size: 18),
     label: Text(context.tr('修订记录', 'Edit history')),
     onPressed: () => pushBgm<void>(
@@ -120,7 +122,8 @@ class _SnapshotPage extends StatelessWidget {
           if (RegExp(r'^[A-Za-z0-9_]{1,64}$').hasMatch(username))
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => openBgmUser(context, app, username),
                 icon: const Icon(Icons.person_outline_rounded),
                 label: Text(editor.displayName),

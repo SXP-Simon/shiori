@@ -152,17 +152,17 @@ class _BangumiHubState extends State<BangumiHub> {
     builder: (context, _) {
       final x = bgmInset(context);
       final actions = <Widget>[
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('为我推荐', 'For you'),
           icon: const Icon(Icons.auto_awesome_rounded),
           onPressed: () => pushBgm<void>(context, BgmPicksPage(app: app)),
         ),
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('搜索 Bangumi', 'Search Bangumi'),
           icon: const Icon(Icons.search_rounded),
           onPressed: () => openBangumiSearch(context, app),
         ),
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('账号与同步', 'Account and sync'),
           icon: Badge.count(
             count: session.pendingCount,
@@ -463,8 +463,8 @@ class _LibraryState extends State<_Library> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (filter.isNotEmpty)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
+                              NouveauIconButton(
+                                size: NouveauControlSize.compact,
                                 tooltip: context.tr('清空', 'Clear'),
                                 icon: const Icon(Icons.close_rounded, size: 18),
                                 onPressed: () {
@@ -472,8 +472,8 @@ class _LibraryState extends State<_Library> {
                                   setState(() => filter = '');
                                 },
                               ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
+                            NouveauIconButton(
+                              size: NouveauControlSize.compact,
                               tooltip: highScore
                                   ? context.tr('按最近更新排序', 'Sort by update time')
                                   : context.tr('按我的评分排序', 'Sort by my rating'),
@@ -493,8 +493,9 @@ class _LibraryState extends State<_Library> {
                     if (hasUpNext) ...[
                       const SizedBox(width: 6),
                       narrow
-                          ? IconButton.filledTonal(
-                              visualDensity: VisualDensity.compact,
+                          ? NouveauIconButton(
+                              tonal: true,
+                              size: NouveauControlSize.compact,
                               tooltip: context.tr('追番更新', 'Up next'),
                               onPressed: () => pushBgm<void>(
                                 context,
@@ -527,7 +528,7 @@ class _LibraryState extends State<_Library> {
                     action: context.tr('连接', 'Connect'),
                     icon: Icons.offline_pin_outlined,
                   ),
-                if (session.syncing) const LinearProgressIndicator(),
+                if (session.syncing) const NouveauProgressBar(),
                 if (session.lastError != null && !session.syncing)
                   BgmMessage(
                     bgmError(context, session.lastError),
@@ -552,7 +553,8 @@ class _LibraryState extends State<_Library> {
                         : context.tr('这里还没有匹配的收藏', 'No matching titles.'),
                   ),
                 if (more)
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     icon: const Icon(Icons.cloud_download_outlined),
                     onPressed: session.syncing
                         ? null
@@ -564,7 +566,8 @@ class _LibraryState extends State<_Library> {
                     ),
                   ),
                 if (items.isEmpty && !more)
-                  OutlinedButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.outlined,
                     icon: const Icon(Icons.search_rounded),
                     onPressed: () =>
                         openBangumiSearch(context, app, type: type),

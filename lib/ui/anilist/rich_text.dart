@@ -114,9 +114,10 @@ class _AniListRichTextState extends State<AniListRichText> {
                   label: sheet.tr('打开链接', 'Open link'),
                   onPressed: () => close(sheet, true),
                 ),
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () => close(sheet, false),
-                  child: Text(sheet.tr('取消', 'Cancel')),
+                  label: Text(sheet.tr('取消', 'Cancel')),
                 ),
               ],
             ),
@@ -139,12 +140,19 @@ class _AniListRichTextState extends State<AniListRichText> {
     onPressed: () => setState(() => (_approvedImages ??= {}).add(url)),
   );
 
-  List<_Block> _blocks(BuildContext context) {
-    final scheme = context.nouveau.scheme;
-    final theme = Theme.of(context).textTheme;
-    final base = (widget.preview ? theme.bodySmall : theme.bodyMedium)!
-        .copyWith(color: scheme.onSurfaceVariant, height: 1.55);
-    final blocks = <_Block>[];
+  ({List<NouveauArticleBlock> blocks, bool moreMedia}) _blocks(
+    BuildContext context,
+  ) {
+    final type = NouveauPostTypography.article(
+      context,
+      preview: widget.preview,
+    );
+    final base = type.body;
+    final blocks = <NouveauArticleBlock>[];
+    final gallery = <String>[];
+    final maxImages = widget.preview ? 2 : 1;
+    var pictures = 0;
+    var moreMedia = false;
     final runs = <InlineSpan>[];
     var centered = false;
     var quote = 0;
@@ -155,10 +163,10 @@ class _AniListRichTextState extends State<AniListRichText> {
       breaks = 0;
       if (runs.isEmpty) return;
       blocks.add(
-        _Block(
-          text: TextSpan(style: base, children: List.of(runs)),
+        NouveauArticleBlock.text(
+          TextSpan(style: base, children: List.of(runs)),
           centered: centered,
-          quote: quote,
+          quoteDepth: quote,
         ),
       );
       runs.clear();
@@ -197,19 +205,40 @@ class _AniListRichTextState extends State<AniListRichText> {
 
     void picture(String url, String width, String alt) {
       flush();
-      blocks.add(
-        _Block(
-          picture: (url: url, width: width.trim(), alt: alt.trim()),
+      pictures++;
+      if ((widget.preview || widget.expandable) && pictures > maxImages) {
+        moreMedia = true;
+        if (!_expanded) return;
+      }
+      final Widget image;
+      if (widget.privateMessage && _approvedImages?.contains(url) != true) {
+        image = _imagePrompt(url);
+      } else {
+        // A gallery can preload neighbours. Never add hidden or individually
+        // unapproved images to the list in the first place.
+        final number = gallery.length;
+        gallery.add(url);
+        image = AniListInlineImage(
+          key: ValueKey((blocks.length, url)),
+          url: url,
+          alt: alt.trim(),
+          width: width.trim(),
+          gallery: gallery,
+          index: number,
+          preview: widget.preview && !_expanded,
           centered: centered,
-          quote: quote,
-        ),
-      );
+          privateSession: widget.privateMessage
+              ? widget.controller.aniListSession
+              : null,
+        );
+      }
+      blocks.add(NouveauArticleBlock.embed(image, quoteDepth: quote));
     }
 
     void link(dom.Node node, String url, String caption, TextStyle style) {
       write(
         caption,
-        style.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+        type.mark(style, NouveauTextMark.link),
         target: node,
         tap: () => _openLink(url),
       );
@@ -248,8 +277,8 @@ class _AniListRichTextState extends State<AniListRichText> {
       }
       if (tag == 'hr') {
         flush();
-        if (blocks.isEmpty || !blocks.last.divider) {
-          blocks.add(_Block(divider: true, quote: quote));
+        if (blocks.isEmpty || !blocks.last.isDivider) {
+          blocks.add(NouveauArticleBlock.divider(quoteDepth: quote));
         }
         return;
       }
@@ -310,11 +339,7 @@ class _AniListRichTextState extends State<AniListRichText> {
           shown
               ? (context.isChinese ? ' 收起剧透$custom ' : ' Hide spoiler$custom ')
               : (context.isChinese ? ' 查看剧透$custom ' : ' Show spoiler$custom '),
-          style.copyWith(
-            color: scheme.primary,
-            fontWeight: FontWeight.w600,
-            backgroundColor: scheme.primaryContainer.withValues(alpha: .55),
-          ),
+          type.mark(style, NouveauTextMark.spoiler),
           target: node,
           tap: () => setState(() {
             if (shown) {
@@ -351,17 +376,10 @@ class _AniListRichTextState extends State<AniListRichText> {
       if (tag == 'pre') {
         flush();
         blocks.add(
-          _Block(
-            text: TextSpan(
-              style: base.copyWith(
-                fontFamily: 'monospace',
-                fontSize: base.fontSize! * .94,
-                height: 1.5,
-              ),
-              text: node.text.trimRight(),
-            ),
+          NouveauArticleBlock.text(
+            TextSpan(style: type.code, text: node.text.trimRight()),
             code: true,
-            quote: quote,
+            quoteDepth: quote,
           ),
         );
         return;
@@ -401,41 +419,23 @@ class _AniListRichTextState extends State<AniListRichText> {
         final n = listNumbers.lastOrNull;
         write(
           n == null ? '•  ' : '$n.  ',
-          style.copyWith(color: scheme.primary),
+          type.mark(style, NouveauTextMark.listMarker),
         );
         if (n != null) listNumbers.last = n + 1;
       }
-      final next = switch (tag) {
-        'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6' => style.copyWith(
-          fontSize:
-              base.fontSize! *
-              (tag == 'h1'
-                  ? 1.42
-                  : tag == 'h2'
-                  ? 1.28
-                  : 1.14),
-          height: 1.35,
-          fontWeight: FontWeight.w700,
-          color: scheme.onSurface,
-        ),
-        'strong' || 'b' || 'th' => style.copyWith(
-          color: scheme.onSurface,
-          fontWeight: FontWeight.w700,
-        ),
-        'i' || 'em' => style.copyWith(fontStyle: FontStyle.italic),
-        'del' ||
-        's' ||
-        'strike' => style.copyWith(decoration: TextDecoration.lineThrough),
-        'u' => style.copyWith(decoration: TextDecoration.underline),
-        'code' => style.copyWith(
-          fontFamily: 'monospace',
-          backgroundColor: scheme.surfaceContainerHighest,
-        ),
-        'small' ||
-        'sup' ||
-        'sub' => style.copyWith(fontSize: base.fontSize! * .82),
-        _ => style,
+      final mark = switch (tag) {
+        'h1' => NouveauTextMark.title,
+        'h2' => NouveauTextMark.subtitle,
+        'h3' || 'h4' || 'h5' || 'h6' => NouveauTextMark.heading,
+        'strong' || 'b' || 'th' => NouveauTextMark.bold,
+        'i' || 'em' => NouveauTextMark.italic,
+        'del' || 's' || 'strike' => NouveauTextMark.strike,
+        'u' => NouveauTextMark.underline,
+        'code' => NouveauTextMark.inlineCode,
+        'small' || 'sup' || 'sub' => NouveauTextMark.small,
+        _ => null,
       };
+      final next = mark == null ? style : type.mark(style, mark);
       for (final child in node.nodes) {
         visit(child, next, depth + 1, href: href);
       }
@@ -450,176 +450,23 @@ class _AniListRichTextState extends State<AniListRichText> {
       visit(node, base, 0);
     }
     flush();
-    return blocks;
+    return (blocks: blocks, moreMedia: moreMedia);
   }
 
   @override
   Widget build(BuildContext context) {
-    final blocks = _blocks(context);
-    final scheme = context.nouveau.scheme;
-    final collapsible = widget.preview || widget.expandable;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final gallery = <String>[];
-        final children = <Widget>[];
-        var remaining = widget.preview ? 8 : 5;
-        final maxImages = widget.preview ? 2 : 1;
-        var exceeds = false;
-        var pictures = 0;
-        for (final (index, block) in blocks.indexed) {
-          final indent = NouveauQuoteBlock.horizontalInset(block.quote);
-          final pic = block.picture;
-          final text = block.text;
-          Widget child;
-          if (pic != null) {
-            pictures++;
-            if (collapsible && pictures > maxImages) {
-              exceeds = true;
-              if (!_expanded) continue;
-            }
-            if (widget.privateMessage &&
-                _approvedImages?.contains(pic.url) != true) {
-              child = _imagePrompt(pic.url);
-            } else {
-              // Only approved images enter the gallery. PageView can preload
-              // neighbours, so guarding the inline widget alone is not enough.
-              final number = gallery.length;
-              gallery.add(pic.url);
-              child = AniListInlineImage(
-                key: ValueKey((index, pic.url)),
-                url: pic.url,
-                alt: pic.alt,
-                width: pic.width,
-                gallery: gallery,
-                index: number,
-                preview: widget.preview && !_expanded,
-                centered: block.centered,
-                privateSession: widget.privateMessage
-                    ? widget.controller.aniListSession
-                    : null,
-              );
-            }
-          } else if (block.divider) {
-            if (collapsible && !_expanded && remaining <= 0) continue;
-            child = Divider(height: 10, color: context.nouveau.hairline);
-          } else if (text != null) {
-            int? limit;
-            if (collapsible) {
-              if (remaining <= 0) {
-                exceeds = true;
-                if (!_expanded) continue;
-              } else {
-                final painter =
-                    TextPainter(
-                      text: text,
-                      textDirection: Directionality.of(context),
-                      textScaler: MediaQuery.textScalerOf(context),
-                      maxLines: remaining,
-                    )..layout(
-                      maxWidth:
-                          (box.maxWidth -
-                                  indent -
-                                  (block.code
-                                      ? NouveauCodeBlock.horizontalPadding
-                                      : 0))
-                              .clamp(1.0, double.infinity),
-                    );
-                if (painter.didExceedMaxLines) {
-                  exceeds = true;
-                  if (!_expanded) limit = remaining;
-                  remaining = 0;
-                } else {
-                  remaining -= painter.computeLineMetrics().length;
-                }
-                painter.dispose();
-              }
-            }
-            child = Text.rich(
-              text,
-              textAlign: block.centered ? TextAlign.center : TextAlign.start,
-              maxLines: limit,
-              overflow: limit == null
-                  ? TextOverflow.clip
-                  : TextOverflow.ellipsis,
-            );
-            if (block.code) child = NouveauCodeBlock(child: child);
-          } else {
-            continue;
-          }
-          if (block.quote > 0) {
-            child = NouveauQuoteBlock(depth: block.quote, child: child);
-          }
-          children.add(
-            Padding(
-              padding: EdgeInsets.only(
-                top: children.isEmpty
-                    ? 0
-                    : block.quote > 0
-                    ? 4
-                    : widget.preview
-                    ? 7
-                    : 10,
-              ),
-              child: child,
-            ),
-          );
-        }
-        if (exceeds) {
-          children.add(
-            Align(
-              alignment: Alignment.centerLeft,
-              child: PrismPress(
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _expanded
-                            ? context.tr('收起', 'Show less')
-                            : context.tr('展开全文', 'Read more'),
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: scheme.primary),
-                      ),
-                      Icon(
-                        _expanded
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        color: scheme.primary,
-                        size: 18,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-        final body = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: children,
-        );
-        return widget.preview ? body : SelectionArea(child: body);
-      },
+    final content = _blocks(context);
+    return NouveauArticle(
+      blocks: content.blocks,
+      preview: widget.preview,
+      collapsedMaxLines: widget.preview
+          ? 8
+          : widget.expandable
+          ? 5
+          : null,
+      hasMoreContent: content.moreMedia,
+      expanded: _expanded,
+      onExpansionChanged: (next) => setState(() => _expanded = next),
     );
   }
-}
-
-class _Block {
-  const _Block({
-    this.text,
-    this.picture,
-    this.centered = false,
-    this.quote = 0,
-    this.code = false,
-    this.divider = false,
-  });
-  final TextSpan? text;
-  final ({String url, String width, String alt})? picture;
-  final bool centered;
-  final int quote;
-  final bool code;
-  final bool divider;
 }
