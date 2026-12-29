@@ -562,8 +562,16 @@ class _LibraryState extends State<_Library> {
             );
           }
           final entry = items[i - 1], subject = entry.subject;
-          final progress = entry.progress;
-          final count = subject.type == 1 ? subject.eps : subject.episodeCount;
+          var progress = entry.progress;
+          var count = subject.type == 1 ? subject.eps : subject.episodeCount;
+          // Prefer chapters when their ratio is meaningful. A volume-only
+          // reader should never see an empty chapter bar or a mixed ratio.
+          if (subject.type == 1 &&
+              (progress == 0 || count <= 0) &&
+              (entry.volumeProgress ?? 0) > 0) {
+            progress = entry.volumeProgress!;
+            count = subject.volumes;
+          }
           final pending = session.pending(subject.id);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),

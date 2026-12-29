@@ -173,6 +173,51 @@ void main() {
   setUp(mockCredentials);
   const entry = ValueKey('bgm-bookshelf');
 
+  testWidgets('a book progress bar always uses a matching unit and total', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.mount(t);
+    await _tap(t, find.byKey(entry));
+    final bars = find.byType(LinearProgressIndicator);
+    // The other book has no chapter total or recorded volume progress.
+    expect(t.widget<LinearProgressIndicator>(bars).value, 24 / 48);
+    for (final (chapters, eps, volumes, total, fraction) in [
+      (0, 48, 2, 6, 2 / 6),
+      (0, 0, 3, 4, 3 / 4),
+      (8, 48, 0, 6, 8 / 48),
+      (8, 48, 3, 4, 8 / 48),
+      (8, 0, 3, 4, 3 / 4),
+      (0, 48, 7, 6, 1.0),
+      (0, 48, 3, 0, null),
+      (8, 0, 0, 6, null),
+      (8, 0, 3, 0, null),
+    ]) {
+      await f.session.save(
+        _book.copyWith(
+          subject: BangumiSubject(
+            id: _book.subjectId,
+            type: 1,
+            name: _book.subject.name,
+            eps: eps,
+            volumes: total,
+            totalEpisodes: 120,
+          ),
+        ),
+        chaptersRead: chapters,
+        volumesRead: volumes,
+      );
+      await t.pumpAndSettle();
+      if (fraction == null) {
+        expect(bars, findsNothing);
+      } else {
+        expect(t.widget<LinearProgressIndicator>(bars).value, fraction);
+      }
+      expect(find.textContaining('Vol. $volumes'), findsOneWidget);
+    }
+    expect(f.api.loads, isEmpty);
+  });
+
   testWidgets(
     'a book saved locally is reachable without changing the watching tab',
     (t) async {
