@@ -253,9 +253,13 @@ class HomeSelection {
       final entries = app.bangumi.entriesFor(2);
       watching = entries.any((entry) => entry.status == BangumiStatus.watching);
       if (!app.personalizeHome) return;
-      for (final (i, entry) in entries.indexed) {
+      var entriesUsed = 0;
+      for (final entry in entries) {
         if (entry.isPrivate && app.bangumi.viewer != null) continue;
-        if (i < 128) {
+        // The catalog can lag the collection. A restricted entry still
+        // excludes its ID without contributing a title or genre.
+        if (entriesUsed < 128 && HomeCatalog.visible(entry.subject)) {
+          entriesUsed++;
           _taste.collection(entry);
         } else {
           _taste.seen.add(entry.subject.slug);
@@ -300,10 +304,12 @@ class HomeSelection {
         _taste.seen.add(item.slug);
       }
     }
-    for (final (i, card) in app.bookmarks.indexed) {
+    var bookmarksUsed = 0;
+    for (final card in app.bookmarks) {
       if (card.bangumiType != null && card.bangumiType != 2) continue;
       if (_mainland != (bangumiIdFromSlug(card.slug) != null)) continue;
-      if (i < 80) {
+      if (bookmarksUsed < 80) {
+        bookmarksUsed++;
         _taste.record(
           id: card.slug,
           titles: [card.enTitle, card.jpTitle],
