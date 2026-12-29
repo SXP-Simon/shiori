@@ -289,12 +289,17 @@ void main() {
         );
         await expectLater(service.catalog(), throwsA(LNovelFailure.limited));
         now = now.add(Duration(seconds: seconds - 1));
+        expect(service.retryWindow, (
+          until: start.add(Duration(seconds: seconds)),
+          delay: const Duration(seconds: 1),
+        ));
         await expectLater(
           service.details(LNovelCatalog.decode(bytes).search('列车').first),
           throwsA(LNovelFailure.limited),
         );
         expect(hits, 1);
         now = now.add(const Duration(seconds: 1));
+        expect(service.retryWindow, isNull);
         await service.catalog();
         expect(hits, 2);
       }
