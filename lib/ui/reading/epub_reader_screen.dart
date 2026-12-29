@@ -24,6 +24,7 @@ class EpubReaderScreen extends StatefulWidget {
 }
 
 class _EpubReaderScreenState extends State<EpubReaderScreen> {
+  final _body = ScrollController(keepScrollOffset: false);
   int _section = 0;
   int _offset = 0;
   int _revision = 0;
@@ -52,6 +53,12 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     if (saved.offset >= 0 && saved.offset < _current.paragraphs.length) {
       _offset = saved.offset;
     }
+  }
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
   }
 
   String _name(int index) {
@@ -257,8 +264,12 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     );
   }
 
+  // Page keys still belong to this book when a toolbar button has focus.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PrimaryScrollController(controller: _body, child: _screen(context));
+
+  Widget _screen(BuildContext context) {
     final title = widget.book.title.isEmpty
         ? context.tr('本地 EPUB', 'Local EPUB')
         : widget.book.title;
@@ -291,6 +302,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             child: LayoutBuilder(
               builder: (context, bounds) => _AnchoredList(
                 key: ValueKey((_revision, _fontSize, bounds.maxWidth, scaler)),
+                controller: _body,
                 start: _offset,
                 count: _current.paragraphs.length,
                 row: _paragraph,
@@ -509,6 +521,7 @@ class _AnchoredList extends StatefulWidget {
     required this.row,
     this.onStopped,
     this.anchor = 0,
+    this.controller,
   });
 
   final int start;
@@ -516,6 +529,7 @@ class _AnchoredList extends StatefulWidget {
   final Widget Function(int) row;
   final ValueChanged<int>? onStopped;
   final double anchor;
+  final ScrollController? controller;
 
   @override
   State<_AnchoredList> createState() => _AnchoredListState();
@@ -526,7 +540,8 @@ class _AnchoredListState extends State<_AnchoredList>
   final _viewport = GlobalKey();
   final _before = GlobalKey();
   final _after = GlobalKey();
-  final _scroll = ScrollController(keepScrollOffset: false);
+  late final _scroll =
+      widget.controller ?? ScrollController(keepScrollOffset: false);
   late final _start = widget.start;
   bool _exiting = false;
 
@@ -539,7 +554,7 @@ class _AnchoredListState extends State<_AnchoredList>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _scroll.dispose();
+    if (widget.controller == null) _scroll.dispose();
     super.dispose();
   }
 
@@ -624,11 +639,18 @@ class _AnchoredListState extends State<_AnchoredList>
               itemCount: _start,
               itemBuilder: (_, index) => widget.row(index),
             ),
-          SliverList.builder(
+          // Give Flutter's ScrollAction a focus inside this viewport, even
+          // when the contents list sits in a scrollable bottom sheet.
+          Focus(
             key: _after,
-            itemCount: widget.count - _start,
-            semanticIndexOffset: _start,
-            itemBuilder: (_, index) => widget.row(_start + index),
+            autofocus: true,
+            skipTraversal: true,
+            includeSemantics: false,
+            child: SliverList.builder(
+              itemCount: widget.count - _start,
+              semanticIndexOffset: _start,
+              itemBuilder: (_, index) => widget.row(_start + index),
+            ),
           ),
         ],
       ),
