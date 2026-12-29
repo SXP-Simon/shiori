@@ -16,6 +16,11 @@ String aniListError(BuildContext context, Object error) =>
     localizedErrorMessage(error, chinese: context.isChinese) ??
     context.tr('请求未完成，请稍后重试', 'Request failed. Try again later.');
 
+void showAniListToggleError(BuildContext context, Object error) {
+  final hint = context.tr('再点一次会先核对，避免重复操作。', 'Tap again to check first.');
+  showErrorToast(context, '${aniListError(context, error)}\n$hint');
+}
+
 /// Complete only the initiating route, even when a deep link opened another
 /// page during the request. Returns true when feedback can be shown on top.
 bool finishAniListRoute<T>(BuildContext context, [T? result]) {
@@ -315,11 +320,7 @@ class AniListFavouriteButton extends StatelessWidget {
             );
           } catch (e) {
             if (!context.mounted || epoch != session.epoch) return;
-            final hint = context.tr(
-              '再点一次会先核对，避免重复操作。',
-              'Tap again to check first.',
-            );
-            showErrorToast(context, '${aniListError(context, e)}\n$hint');
+            showAniListToggleError(context, e);
           }
         }
 
