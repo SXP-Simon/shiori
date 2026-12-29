@@ -350,7 +350,8 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/36.0.0:$PATH"
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-pil xvfb mesa-utils libgl1-mesa-dri
-          sdkmanager 'emulator' 'platform-tools' 'build-tools;36.0.0' "$IMAGE"
+          sdkmanager 'emulator' 'platform-tools' 'platforms;android-35' 'build-tools;36.0.0' "$IMAGE"
+          /usr/bin/python3 -B -m unittest discover -s tool/android
           # Pin release APKs to the official certificate. For packaging
           # controls, accept only this run's two debug-signed Release builds.
           apks=(after/*-"$ABI.apk")

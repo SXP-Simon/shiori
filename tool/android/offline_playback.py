@@ -16,6 +16,11 @@ from typing import NamedTuple
 
 from PIL import Image, ImageChops, ImageOps
 
+if __package__:
+    from .focus_probe import temporary_probe
+else:
+    from focus_probe import temporary_probe
+
 SUBTITLE = "Shiori · 字幕 · テスト"
 PACKAGE = "io.shiori.nouveau.shiori"
 DATA = f"/data/user/0/{PACKAGE}"
@@ -49,7 +54,9 @@ CLIPS = (
         audio="dub",
     ),
     Clip("VP9", "libvpx-vp9 -deadline realtime -cpu-used 6", 16),
-    Clip("AV1", "libaom-av1 -usage realtime -cpu-used 8", 45, cmy=True),
+    # Leave time for screenshots, the Home transition and the focus probe.
+    # A clip reaching EOF must not stand in for an interruption pause.
+    Clip("AV1", "libaom-av1 -usage realtime -cpu-used 8", 90, cmy=True),
 )
 
 
@@ -72,8 +79,9 @@ def _record(folder, slug, remote, clip):
         f"-c:v {clip.encoder} -threads 1 -g 40 -pix_fmt yuv420p {options} {filename}"
     )
     subprocess.run(command.split(), cwd=folder, check=True, timeout=60)
+    minutes, seconds = divmod(clip.seconds, 60)
     (folder / "en.vtt").write_text(
-        f"WEBVTT\n\n00:00:00.500 --> 00:00:{clip.seconds:02d}.000\n{SUBTITLE}\n",
+        f"WEBVTT\n\n00:00:00.500 --> 00:{minutes:02d}:{seconds:02d}.000\n{SUBTITLE}\n",
         encoding="utf-8",
     )
     count = (folder / filename).read_text().count("#EXTINF:") if clip.hls else 1
@@ -329,6 +337,23 @@ def _shiori_pinned(tasks):
     )
 
 
+def _pip_changes(first, current):
+    """Count changed color columns, excluding overlays and incomparable windows."""
+    if first is None or current is None:
+        return None
+    first_left, first_columns = first
+    left, columns = current
+    if abs(first_left - left) > 1 or abs(len(first_columns) - len(columns)) > 2:
+        return None
+    start = max(first_left, left)
+    end = min(first_left + len(first_columns), left + len(columns))
+    return sum(
+        first_columns[x - first_left] != columns[x - left]
+        and min(first_columns[x - first_left], columns[x - left]) >= 0
+        for x in range(start, end)
+    )
+
+
 def _check_pip_motion(adb, shell, output):
     deadline = time.monotonic() + 12
     first = None
@@ -349,35 +374,51 @@ def _check_pip_motion(adb, shell, output):
         if current is None:
             first = None
         else:
-            left, columns = current
-            if first is None or abs(first[0] - left) > 1 or abs(len(first[1]) - len(columns)) > 2:
+            changes = _pip_changes(first, current)
+            if changes is None:
                 first = current
                 (output / "pip-first.png").write_bytes(png)
-            else:
-                first_left, first_columns = first
-                start = max(first_left, left)
-                end = min(first_left + len(first_columns), left + len(columns))
-                changes = sum(
-                    first_columns[x - first_left] != columns[x - left]
-                    and min(first_columns[x - first_left], columns[x - left]) >= 0
-                    for x in range(start, end)
-                )
-                if changes >= max(5, len(columns) // 10):
-                    tasks = shell("dumpsys activity activities")
-                    if _shiori_pinned(tasks):
-                        (output / "pip.txt").write_text(tasks + "\n")
-                        (output / "pip.png").write_bytes(png)
-                        print(
-                            f"System picture-in-picture playing ({changes} changed columns)",
-                            flush=True,
-                        )
-                        return
-                    first = None
+            elif changes >= max(5, len(current[1]) // 10):
+                tasks = shell("dumpsys activity activities")
+                if _shiori_pinned(tasks):
+                    (output / "pip.txt").write_text(tasks + "\n")
+                    (output / "pip.png").write_bytes(png)
+                    print(f"System PiP playing ({changes} changed columns)", flush=True)
+                    return
+                first = None
         time.sleep(0.5)
     if pinned:
         (output / "pip-last.png").write_bytes(png)
         raise RuntimeError("Pinned Shiori window never showed two moving, unobscured AV1 frames")
     raise RuntimeError("Failed to enter system picture-in-picture")
+
+
+def _check_pip_interruption(adb, shell, output, probe):
+    """An interruption must leave a visible, paused video and respect the new owner."""
+    def sample(stage):
+        png = adb("exec-out", "screencap", "-p")
+        (output / f"pip-{stage}.png").write_bytes(png)
+        bars = _pip_stripes(png)
+        if bars is None or not _shiori_pinned(shell("dumpsys activity activities")):
+            raise RuntimeError(f"Missing visible Shiori PiP during {stage}")
+        return bars
+
+    def expect_paused(first, stage):
+        # A moving 10 fps fixture crosses multiple columns between samples.
+        # Allow one column of edge rounding after the foreground app changes.
+        time.sleep(1.5)
+        changed = _pip_changes(first, sample(stage))
+        if changed is None or changed > 2:
+            raise RuntimeError(f"PiP moved or resumed during {stage} ({changed} columns)")
+
+    probe.start()
+    time.sleep(1)
+    paused = sample("interrupted")
+    expect_paused(paused, "held")
+    probe.assert_held()
+    probe.finish()
+    expect_paused(paused, "released")
+    print("PiP retained the paused frame during and after audio interruption", flush=True)
 
 
 def _check_brightness_and_back(adb, shell, output):
@@ -456,7 +497,7 @@ def _check_chip(output, stage, label):
         raise RuntimeError(f"Low contrast for {label} in {stage}.png")
 
 
-def _check_player_theme(adb, shell, tap, output, density):
+def _check_player_theme(adb, shell, tap, output, density, *, compact):
     """Force opposite system and app modes only on this disposable AVD."""
     previous = shell("cmd uimode night").removeprefix("Night mode: ")
     if previous not in ("yes", "no", "auto", "custom", "custom_schedule", "custom_bedtime"):
@@ -482,9 +523,16 @@ def _check_player_theme(adb, shell, tap, output, density):
             if sum(levels[190:]) < sum(levels) // 2:
                 raise RuntimeError("Player page did not stay light in dark system mode")
         _press_action(shell, png, density, 30)
-        # Check the ratio before expanding the timer, which can push it offscreen.
-        tap("more-aspect", "Sleep timer", required=("Crop",), snapshot=True)
-        tap("more-sleep", "Close", required=("15 min",), snapshot=True)
+        if compact:
+            # Newer panels contain additional controls above the aspect ratio.
+            # Inspect the unselected chip without changing the video fit.
+            tap("more", "Sleep timer", snapshot=True)
+            tap("more-sleep", "Sleep timer", required=("15 min",), snapshot=True)
+            tap("more-aspect", "Crop", snapshot=True, scroll="panel", press=False)
+            shell("input keyevent KEYCODE_BACK")
+        else:
+            tap("more-aspect", "Sleep timer", required=("Crop",), snapshot=True)
+            tap("more-sleep", "Close", required=("15 min",), snapshot=True)
         _check_chip(output, "more-aspect", "Crop")
         _check_chip(output, "more-sleep", "15 min")
     finally:
@@ -494,7 +542,7 @@ def _check_player_theme(adb, shell, tap, output, density):
         raise RuntimeError(f"Failed to restore night mode: {restored}")
 
 
-def _check_player_actions(adb, shell, tap, output, stack, *, density, more_button):
+def _check_player_actions(adb, shell, tap, output, stack, *, density, more_button, compact, probe):
     av1 = (output / "AV1/progress.png").read_bytes()
 
     def press_action(offset):
@@ -505,7 +553,12 @@ def _check_player_actions(adb, shell, tap, output, stack, *, density, more_butto
     folder = "/sdcard/Pictures/Shiori"
     if shell(f"test ! -e {folder} && echo empty") != "empty":
         raise RuntimeError("Expected no previous screenshot directory on a clean AVD")
-    press_action(30)
+    if compact:
+        # Inline capture moved to More. The former screen position opens PiP.
+        _press_action(shell, av1, density, 30)
+        tap("more-capture", "Take screenshot", required=("Sleep timer",), snapshot=True)
+    else:
+        press_action(30)
     tap("capture", "Save image", required=("With subtitles",), snapshot=True)
     tap("capture-saved", "Original", required=("Screenshot saved",))
     tap("capture-clean", "Save image", snapshot=True)
@@ -541,11 +594,16 @@ def _check_player_actions(adb, shell, tap, output, stack, *, density, more_butto
     if "feature:android.software.picture_in_picture" not in shell("pm list features").splitlines():
         print("PiP unavailable on this AVD", flush=True)
         return
-    press_action(74)
+    if compact:
+        shell("input keyevent KEYCODE_HOME")
+    else:
+        press_action(74)
     _check_pip_motion(adb, shell, output)
+    if probe is not None:
+        _check_pip_interruption(adb, shell, output, probe)
 
 
-def _check_bangumi(adb, shell, tap, output, launch):
+def _check_bangumi(adb, shell, tap, output, launch, *, discovery):
     """Exercise both intents and an offline resume, with no source or account."""
     tap("back-to-home", "首页", required=("偏好设置",))
     tap("switch-mode", "切换追番模式 · 英配动漫", required=("首页",), snapshot=True)
@@ -564,7 +622,9 @@ def _check_bangumi(adb, shell, tap, output, launch):
 
     # Verify the mode and the resume point across two clean process restarts.
     shell(launch)
-    tap("mainland-after-restart", "Bangumi", required=("继续观看",), dark=True)
+    # The discovery home no longer repeats the library's progress shelf.
+    marker = "切换追番模式 · 大陆追番" if discovery else "继续观看"
+    tap("mainland-after-restart", "Bangumi", required=(marker,), dark=True)
     shell(f"{launch} -a android.intent.action.VIEW -d shiori://bangumi/subject/400602")
     start = tap("bangumi-resume", "续看 1", required=("葬送的芙莉莲",), dark=True)
     _watch(adb, shell, output / "bangumi-resumed", clip, "bgm:400602", start, saved)
@@ -594,7 +654,7 @@ def check_playback(serial: str, output: Path):
     dump = f"/data/local/tmp/{token}.xml"
     density = int(re.findall(r"density: (\d+)", shell("wm density"))[-1]) / 160
 
-    def tap(stage, *labels, required=(), dark=None, snapshot=False, scroll=None):
+    def tap(stage, *labels, required=(), dark=None, snapshot=False, scroll=None, press=True):
         deadline = time.monotonic() + 45
         swipes = 0
         while time.monotonic() < deadline:
@@ -616,7 +676,18 @@ def check_playback(serial: str, output: Path):
                 else:
                     bounds = _bounds(xml, labels)
                 ready = bounds and (not required or _bounds(xml, required))
-                if scroll and (dock := _bounds(xml, ("Settings", "设置"))):
+                if scroll == "panel":
+                    # A modal player sheet has no dock. A partially revealed
+                    # row at the bottom cannot be used for the contrast check.
+                    if bounds and bounds[3] - bounds[1] < 24 * density:
+                        ready = False
+                    if not ready and swipes < 3:
+                        with Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))) as frame:
+                            x, height = frame.width // 2, frame.height
+                        shell(f"input swipe {x} {height * 3 // 4} {x} {height * 2 // 5} 500")
+                        swipes += 1
+                        continue
+                elif scroll and (dock := _bounds(xml, ("Settings", "设置"))):
                     # The floating dock can cover the appearance controls
                     # even while Flutter exposes them to accessibility.
                     safe_bottom = (dock[1] + dock[3]) // 2 - 44 * density
@@ -644,6 +715,8 @@ def check_playback(serial: str, output: Path):
                         (output / f"{stage}.png").write_bytes(adb("exec-out", "screencap", "-p"))
                     if stage == "theater":
                         _check_subtitle(xml, output / "H264/progress.png")
+                    if not press:
+                        return
                     left, top, right, bottom = bounds
                     start = time.monotonic()
                     shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
@@ -679,6 +752,7 @@ def check_playback(serial: str, output: Path):
             raise RuntimeError("Unknown installed version code")
         code = int(version.group(1))
         new_controls = code >= 100000
+        compact = code >= 190000
         _fixture(folder, token, remote, bangumi=code >= 90000, force_light=new_controls)
         if shell("id -u") != "0":
             adb("root")
@@ -707,6 +781,11 @@ def check_playback(serial: str, output: Path):
         """)
         stack.callback(cleanup)
         try:
+            probe = None
+            if compact and "feature:android.software.picture_in_picture" in shell(
+                "pm list features"
+            ).splitlines():
+                probe = stack.enter_context(temporary_probe(adb, shell, output))
             adb("push", *map(str, sorted(folder.iterdir())), remote + "/")
             shell(f"""
                 set -e
@@ -740,12 +819,13 @@ def check_playback(serial: str, output: Path):
                     position,
                 )
                 if new_controls and clip.name == "HEVC":
-                    _check_player_theme(adb, shell, tap, output, density)
+                    _check_player_theme(adb, shell, tap, output, density, compact=compact)
 
             # The workflow also accepts archived APKs without these actions.
             if code >= 60000:
                 _check_player_actions(
-                    adb, shell, tap, output, stack, density=density, more_button=new_controls
+                    adb, shell, tap, output, stack, density=density, more_button=new_controls,
+                    compact=compact, probe=probe,
                 )
 
             # Use the same release UI, including persistence across process death.
@@ -763,7 +843,7 @@ def check_playback(serial: str, output: Path):
             tap("dark-home", "设置", required=("首页",), dark=True)
             print("Verified Chinese and dark mode after a cold restart", flush=True)
             if code >= 90000:
-                _check_bangumi(adb, shell, tap, output, launch)
+                _check_bangumi(adb, shell, tap, output, launch, discovery=compact)
         except Exception:
             with suppress(subprocess.SubprocessError):
                 (output / "failure.png").write_bytes(adb("exec-out", "screencap", "-p"))

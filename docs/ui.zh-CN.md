@@ -89,3 +89,5 @@ flutter test --no-pub --dart-define=SHIORI_HLS_FFMPEG=true
 自动检查无法判断全部视觉、组合和权限语义。评审时附上变更页面的截图、尺寸、数据来源和验证命令。模拟后端、真实接口和真机结果分开说明。涉及 AniList 数据契约时按[接口检查说明](../tool/anilist/README.md)验证。
 
 涉及播放生命周期或原生控制时，补跑 [Flutter 播放页回归](../test/theater_aggregation_test.dart) 和对应平台测试。Android 使用 `(cd android && ./gradlew :app:testDebugUnitTest)`。在支持画中画的设备或模拟器上播放带字幕的测试视频，回到桌面确认时间码继续前进，再让另一个应用请求音频焦点。确认 Shiori 暂停、另一应用保有焦点，切回后仍停在原位置。检查系统窗口和实际帧，不能只依据控件树推断解码结果。
+
+移动、合并或隐藏控件时，同时核对[设备验收脚本](../tool/android/README.md#播放控制检查)的入口、读屏名称和小屏滚动路径。菜单项优先按实际语义定位。临时浮层需要坐标时按视频区域和设备密度计算，并核实操作后的可见结果。不能用旧坐标点到其他按钮后只凭应用未崩溃判定通过。
