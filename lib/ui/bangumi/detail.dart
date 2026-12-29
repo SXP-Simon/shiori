@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/reading/adaptation_cutoff.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -24,6 +25,7 @@ import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
+import 'package:shiori/ui/reading/anime_source_handoff_card.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -34,10 +36,12 @@ class BangumiDetailScreen extends StatefulWidget {
     required this.controller,
     required this.id,
     this.initial,
+    this.cutoffClient,
   });
   final AppController controller;
   final int id;
   final BangumiSubject? initial;
+  final AdaptationCutoffClient? cutoffClient;
   @override
   State<BangumiDetailScreen> createState() => _BangumiDetailScreenState();
 }
@@ -635,6 +639,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                             key: ValueKey(('relations', revision)),
                             app: app,
                             subject: s,
+                            cutoffClient: widget.cutoffClient,
                           ),
                           BgmRecommendations(
                             key: ValueKey(('similar', revision)),
@@ -1212,9 +1217,15 @@ Future<void> _openRelatedChoices(
 }
 
 class _Relations extends StatelessWidget {
-  const _Relations({super.key, required this.app, required this.subject});
+  const _Relations({
+    super.key,
+    required this.app,
+    required this.subject,
+    this.cutoffClient,
+  });
   final AppController app;
   final BangumiSubject subject;
+  final AdaptationCutoffClient? cutoffClient;
   @override
   Widget build(BuildContext context) {
     void open(BangumiSubject other) => openBgmSubject(context, app, other);
@@ -1260,7 +1271,107 @@ class _Relations extends StatelessWidget {
           for (final entry in groups.entries)
             if (!_relationOrder.contains(entry.key)) entry.key: entry.value,
         };
-        return _RelationShelf(app: app, groups: ordered, allItems: visible);
+        final sourceBooks = subject.type == 2
+            ? (visible
+                  .where(
+                    (other) =>
+                        other.type == 1 &&
+                        (other.relation == '原作' ||
+                            other.relation == '书籍' ||
+                            other.relation.isEmpty),
+                  )
+                  .toList()
+                ..sort((a, b) {
+                  int rank(BangumiSubject s) => s.relation == '原作'
+                      ? 0
+                      : s.relation == '书籍'
+                      ? 1
+                      : 2;
+                  final r = rank(a).compareTo(rank(b));
+                  if (r != 0) return r;
+                  return a.year.compareTo(b.year);
+                }))
+            : const <BangumiSubject>[];
+        final shelf = _RelationShelf(
+          app: app,
+          groups: ordered,
+          allItems: visible,
+        );
+        if (sourceBooks.isEmpty) return shelf;
+        final sessionEpoch = app.bangumi.epoch;
+        final handoffCard = AnimeSourceHandoffCard(
+          key: ValueKey('bgm-handoff-${subject.id}'),
+          cutoffClient: cutoffClient,
+          isRelevant: () => app.bangumi.epoch == sessionEpoch,
+          queryAliases: [
+            if (subject.name.isNotEmpty) subject.name,
+            if (subject.nameCn.isNotEmpty) subject.nameCn,
+            ...app.catalog.index.aliasesFor(subject.id).take(2),
+          ],
+          candidates: [
+            for (final book in sourceBooks)
+              SourceWorkCandidate(
+                key: 'bgm-${book.id}',
+                title: bgmTitle(app, book),
+                mediaBadge: book.platform.isNotEmpty
+                    ? book.platform
+                    : bgmType(context, book.type),
+                subtitle: [
+                  if (book.relation.isNotEmpty)
+                    _bgmRelationLabel(context, book.relation),
+                  if (book.year > 0) '${book.year}',
+                  if (book.volumes > 0)
+                    context.tr(
+                      '${book.volumes} 卷',
+                      book.volumes == 1 ? '1 vol' : '${book.volumes} vols',
+                    ),
+                  if (book.episodeCount > 0)
+                    context.tr(
+                      '${book.episodeCount} 话',
+                      '${book.episodeCount} ch',
+                    ),
+                  '#${book.id}',
+                ].join(' · '),
+                isNovel:
+                    book.platform.contains('小说') ||
+                    book.platform.toLowerCase().contains('novel'),
+                isManga:
+                    book.platform.contains('漫') ||
+                    book.platform.toLowerCase().contains('manga'),
+                year: book.year > 0 ? book.year : null,
+                volumes: book.volumes > 0 ? book.volumes : null,
+                chapters: book.episodeCount > 0 ? book.episodeCount : null,
+                queryAliases: [
+                  if (book.name.isNotEmpty) book.name,
+                  if (book.nameCn.isNotEmpty) book.nameCn,
+                ],
+                onOpen: () => openBgmSubject(context, app, book),
+                onTrack: (cutoff) {
+                  if (!context.mounted || app.bangumi.epoch != sessionEpoch) {
+                    return;
+                  }
+                  showBangumiTracking(
+                    context,
+                    app.bangumi,
+                    book,
+                    initialStatus: BangumiStatus.watching,
+                    initialChapters: cutoff?.endChapter,
+                    initialVolumes: cutoff?.endVolume,
+                  );
+                },
+              ),
+          ],
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 12),
+              child: handoffCard,
+            ),
+            shelf,
+          ],
+        );
       },
     );
   }

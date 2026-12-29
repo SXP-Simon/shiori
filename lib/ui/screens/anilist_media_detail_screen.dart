@@ -4,6 +4,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/reading/adaptation_cutoff.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -17,6 +18,7 @@ import 'package:shiori/ui/anilist/detail_widgets.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/rich_text.dart';
+import 'package:shiori/ui/reading/anime_source_handoff_card.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
@@ -30,6 +32,7 @@ class AniListMediaDetailScreen extends StatefulWidget {
     this.initialTitle = '',
     this.initialCoverUrl = '',
     this.initialKind = AniListKind.anime,
+    this.cutoffClient,
   });
 
   final AppController controller;
@@ -37,6 +40,7 @@ class AniListMediaDetailScreen extends StatefulWidget {
   final String initialTitle;
   final String initialCoverUrl;
   final AniListKind initialKind;
+  final AdaptationCutoffClient? cutoffClient;
 
   @override
   State<AniListMediaDetailScreen> createState() =>
@@ -251,6 +255,107 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
   Future<void> _tracking(AniListMediaInfo media) async {
     if (!await requireAniListAccount(context, controller) || !mounted) return;
     await showAniListEntrySheet(context, controller, media);
+  }
+
+  Future<void> _trackRelatedSource(
+    AniListRelatedItem item,
+    AdaptationCutoffCandidate? cutoff,
+  ) async {
+    if (!await requireAniListAccount(context, controller) || !mounted) return;
+    final epoch = controller.aniListSession.epoch;
+    AniListMediaInfo? target;
+    try {
+      target = await controller.anilist.fetchMedia(
+        id: item.id,
+        token: controller.anilistToken,
+        includeRichDetails: true,
+      );
+    } catch (_) {
+      if (!mounted || controller.aniListSession.epoch != epoch) return;
+      showErrorToast(
+        context,
+        context.tr(
+          '无法读取原作条目，请稍后重试',
+          'Could not load the source entry. Try again later.',
+        ),
+      );
+      return;
+    }
+    if (!mounted || controller.aniListSession.epoch != epoch) return;
+    if (target == null || target.isAdult) {
+      showErrorToast(
+        context,
+        context.tr('未找到可用的原作条目', 'Source entry is unavailable.'),
+      );
+      return;
+    }
+    await showAniListEntrySheet(
+      context,
+      controller,
+      target,
+      localEpisodeProgress: cutoff?.endChapter,
+      initialVolumes: cutoff?.endVolume,
+      initialStatus: AniListMediaStatus.current,
+    );
+  }
+
+  Widget? _sourceHandoffCard(BuildContext context, AniListMediaInfo media) {
+    if (media.isManga || media.isAdult) return null;
+    final sources =
+        media.relations
+            .where(
+              (item) =>
+                  item.kind == AniListKind.manga &&
+                  (item.relationType == 'SOURCE' ||
+                      item.relationType == 'ADAPTATION'),
+            )
+            .toList()
+          ..sort((a, b) {
+            final ar = a.relationType == 'SOURCE' ? 0 : 1;
+            final br = b.relationType == 'SOURCE' ? 0 : 1;
+            if (ar != br) return ar.compareTo(br);
+            return (a.year ?? 9999).compareTo(b.year ?? 9999);
+          });
+    if (sources.isEmpty) return null;
+    final epoch = controller.aniListSession.epoch;
+    return AnimeSourceHandoffCard(
+      key: ValueKey('al-handoff-${media.id}'),
+      cutoffClient: widget.cutoffClient,
+      isRelevant: () => controller.aniListSession.epoch == epoch,
+      queryAliases: [
+        if (media.englishTitle.isNotEmpty) media.englishTitle,
+        if (media.romajiTitle.isNotEmpty) media.romajiTitle,
+        if (media.nativeTitle.isNotEmpty) media.nativeTitle,
+        ...media.details.synonyms.take(2),
+      ],
+      candidates: [
+        for (final item in sources)
+          SourceWorkCandidate(
+            key: 'al-${item.id}',
+            title: item.title,
+            mediaBadge: item.format.isNotEmpty
+                ? aniListLabel(item.format, chinese: context.isChinese)
+                : context.tr('漫画/书籍', 'Manga/Book'),
+            subtitle: [
+              aniListLabel(item.relationType, chinese: context.isChinese),
+              if (item.year != null) '${item.year}',
+              '#${item.id}',
+            ].where((s) => s.isNotEmpty).join(' · '),
+            isNovel: item.format == 'NOVEL',
+            isManga: item.format == 'MANGA' || item.format == 'ONE_SHOT',
+            year: item.year,
+            queryAliases: [item.title],
+            onOpen: () => openAniListRef(context, controller, item.ref),
+            onTrack: (cutoff) {
+              if (!context.mounted ||
+                  controller.aniListSession.epoch != epoch) {
+                return;
+              }
+              _trackRelatedSource(item, cutoff);
+            },
+          ),
+      ],
+    );
   }
 
   void _openSection(AniListMediaInfo media, AniListMediaTab tab) {
@@ -611,6 +716,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               inset: inset,
               staff: true,
             ),
+          if (_sourceHandoffCard(context, media) case final handoff?)
+            padded(handoff, top: 18),
           if (others.isNotEmpty) ...[
             heading(context.tr('关联系列', 'Relations'), Icons.timeline_rounded),
             _related(context, inset, others),

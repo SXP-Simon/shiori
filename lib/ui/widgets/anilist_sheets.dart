@@ -33,6 +33,8 @@ Future<AniListMediaInfo?> showAniListEntrySheet(
   AppController controller,
   AniListMediaInfo media, {
   int? localEpisodeProgress,
+  int? initialVolumes,
+  AniListMediaStatus? initialStatus,
 }) {
   final epoch = controller.aniListSession.epoch;
   return showNouveauModalSheet<AniListMediaInfo?>(
@@ -45,6 +47,8 @@ Future<AniListMediaInfo?> showAniListEntrySheet(
         controller: controller,
         media: media,
         localEpisodeProgress: localEpisodeProgress,
+        initialVolumes: initialVolumes,
+        initialStatus: initialStatus,
       ),
     ),
   );
@@ -417,10 +421,14 @@ class _AniListEntrySheet extends StatefulWidget {
     required this.controller,
     required this.media,
     this.localEpisodeProgress,
+    this.initialVolumes,
+    this.initialStatus,
   });
   final AppController controller;
   final AniListMediaInfo media;
   final int? localEpisodeProgress;
+  final int? initialVolumes;
+  final AniListMediaStatus? initialStatus;
   @override
   State<_AniListEntrySheet> createState() => _AniListEntrySheetState();
 }
@@ -447,13 +455,16 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   late final AniListMediaListEntry? _entry = widget.controller.aniListSession
       .entry(widget.media);
   late AniListMediaStatus _status =
-      _entry?.status ?? AniListMediaStatus.current;
+      _entry?.status ?? widget.initialStatus ?? AniListMediaStatus.current;
   late final _initialProgress =
       _entry?.progress ?? (widget.localEpisodeProgress ?? 0).clamp(0, _max);
   late final _progress = TextEditingController(text: '$_initialProgress');
-  late final _volumes = TextEditingController(
-    text: '${_entry?.progressVolumes ?? 0}',
-  );
+  late final _initialVolumes =
+      _entry?.progressVolumes ??
+      (_manga
+          ? (widget.initialVolumes ?? 0).clamp(0, _totalVolumes ?? 999999)
+          : 0);
+  late final _volumes = TextEditingController(text: '$_initialVolumes');
   late final _notes = TextEditingController(text: _entry?.notes ?? '');
   late final _initialPrivacy =
       _entry?.isPrivate ?? !widget.controller.anilistPublicUpdates;
@@ -487,9 +498,12 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   int? get _volumeValue =>
       _manga ? _volumes.wholeNumber : _entry?.progressVolumes ?? 0;
   bool get _dirty =>
-      _status != (_entry?.status ?? AniListMediaStatus.current) ||
+      _status !=
+          (_entry?.status ??
+              widget.initialStatus ??
+              AniListMediaStatus.current) ||
       _progress.wholeNumber != _initialProgress ||
-      _volumeValue != (_entry?.progressVolumes ?? 0) ||
+      _volumeValue != _initialVolumes ||
       _notes.text != (_entry?.notes ?? '') ||
       _private != _initialPrivacy ||
       _repeat != (_entry?.repeat ?? 0) ||
