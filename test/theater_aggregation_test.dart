@@ -75,7 +75,8 @@ class _Backend extends Fake implements NativePlayer {
   final seeks = <Duration>[];
   final starts = <Duration?>[];
   bool ignoreStart = false;
-  bool omitTerminalTick = false;
+  bool omitSeekTick = false;
+  Completer<void>? seekResult;
   Duration length = const Duration(seconds: 100);
   final subtitles = <SubtitleTrack>[];
   final audio = <native.AudioTrack>[];
@@ -168,7 +169,8 @@ class _Backend extends Fake implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     seeks.add(duration);
-    if (!omitTerminalTick || duration < length) tick(duration);
+    if (seekResult case final command?) await command.future;
+    if (!omitSeekTick) tick(duration);
   }
 
   @override
@@ -199,6 +201,14 @@ class _Backend extends Fake implements NativePlayer {
   void finish() {
     tick(state.duration);
     state = state.copyWith(completed: true);
+    _events.complete();
+  }
+
+  // mpv's eof-reached flag is independent of time-pos. The player can
+  // stop and signal completion without ever delivering the target clock.
+  void finishWithoutPosition() {
+    state = state.copyWith(playing: false, completed: true);
+    _events.playing(false);
     _events.complete();
   }
 }
@@ -669,6 +679,10 @@ class _Theater {
     await openMore();
     await tap('Sleep timer');
     await tap(setting);
+    await closeMore();
+  }
+
+  Future<void> closeMore() async {
     final close = find.byTooltip('Close').last;
     await tester.ensureVisible(close);
     await tester.pump();
@@ -933,6 +947,51 @@ void main() {
       );
     }
 
+    testWidgets(
+      'a playing timeline seek to EOF waits for completion without a final position',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.omitSeekTick = true;
+        await app.show();
+        await app.confirm();
+        await app.showControls();
+        final bar = tester.getRect(find.byType(NouveauCinemaSeekBar));
+        await tester.dragFrom(bar.center, Offset(bar.width, 0));
+        await app.drain();
+        expect(app.backend.seeks, [app.backend.length]);
+        expect(app.library.attempts, ['A1']);
+        expect(
+          app.backend.state.position,
+          lessThan(app.backend.length - const Duration(seconds: 2)),
+        );
+        app.backend.finishWithoutPosition();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+      },
+    );
+
+    testWidgets('quick forward to EOF honors sleep without a final position', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      app.backend.omitSeekTick = true;
+      await app.show();
+      await app.confirm();
+      await app.sleep('After ep');
+      app.backend.tick(const Duration(seconds: 25));
+      await app.drain();
+      await app.showControls();
+      await tester.tap(find.text('85').hitTestable());
+      await app.drain();
+      expect(app.backend.seeks, [app.backend.length]);
+      expect(app.backend.state.playing, isTrue);
+      final stops = app.backend.stops;
+      app.backend.finishWithoutPosition();
+      await app.drain();
+      expect(app.backend.stops, stops + 1);
+      expect(app.library.attempts, ['A1']);
+    });
+
     testWidgets('a timeline drag cannot seek a replacement episode', (
       tester,
     ) async {
@@ -952,6 +1011,160 @@ void main() {
       expect(app.backend.seeks, isEmpty);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'a paused timeline never advances on a rounded EOF until resumed',
+      (tester) async {
+        final app = _Theater(tester);
+        await app.show();
+        await app.confirm();
+        await app.backend.pause();
+        await app.drain();
+        tester
+            .widget<CinemaControls>(find.byType(CinemaControls))
+            .seekTo(app.backend.length);
+        await app.drain();
+        expect(
+          app.backend.seeks.single,
+          app.backend.length - const Duration(milliseconds: 100),
+        );
+        app.backend.finishWithoutPosition();
+        await app.drain();
+        expect(app.library.attempts, ['A1']);
+        await app.backend.play();
+        await app.drain();
+        app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+      },
+    );
+
+    testWidgets('holding a timeline preview across the OP does not auto-skip', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      chapters(app.backend);
+      await app.show(skipSettings: automatic);
+      await app.showControls();
+      final bar = tester.getRect(find.byType(NouveauCinemaSeekBar));
+      final finger = await tester.startGesture(bar.center);
+      await finger.moveBy(const Offset(50, 0));
+      await play(app, 0, 10);
+      expect(app.backend.seeks, isEmpty);
+      await finger.cancel();
+      await app.drain();
+      await play(app, 11, 18);
+      expect(app.backend.seeks, isEmpty);
+      await play(app, 1374, 1381);
+      expect(app.backend.seeks, [app.backend.length]);
+    });
+
+    for (final userPause in [false, true]) {
+      testWidgets(
+        'terminal seek distinguishes a pause property from a pause command (user: $userPause)',
+        (tester) async {
+          final app = _Theater(tester);
+          app.backend.omitSeekTick = true;
+          await app.show();
+          await app.confirm();
+          await app.showControls();
+          tester
+              .widget<CinemaControls>(find.byType(CinemaControls))
+              .seekTo(app.backend.length);
+          await tester.pump();
+          if (userPause) {
+            await tester.tap(find.byType(NouveauCinemaPlayPauseButton));
+          } else {
+            // The pause property can change before eof-reached in mpv.
+            app.backend.state = app.backend.state.copyWith(playing: false);
+            app.backend._events.playing(false);
+          }
+          await tester.pump();
+          expect(app.backend.state.playing, isFalse);
+          app.backend.finishWithoutPosition();
+          await app.drain();
+          expect(app.library.attempts, ['A1', if (!userPause) 'A2']);
+        },
+      );
+    }
+
+    for (final result in ['accepted', 'rejected']) {
+      testWidgets('early EOF waits for the terminal seek result ($result)', (
+        tester,
+      ) async {
+        final app = _Theater(tester);
+        app.backend.omitSeekTick = true;
+        await app.show();
+        await app.confirm();
+        final command = app.backend.seekResult = Completer<void>();
+        tester
+            .widget<CinemaControls>(find.byType(CinemaControls))
+            .seekTo(app.backend.length);
+        await tester.pump();
+        app.backend.finishWithoutPosition();
+        await app.drain();
+        expect(app.library.attempts, ['A1']);
+        if (result == 'rejected') {
+          command.completeError(StateError('seek failed'));
+        } else {
+          command.complete();
+        }
+        await app.drain();
+        expect(app.library.attempts, ['A1', if (result == 'accepted') 'A2']);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final interruption in [
+      'rewind',
+      'near-end seek',
+      'replacement',
+      'truncated clock',
+      'late completion',
+      'changed duration',
+    ]) {
+      testWidgets(
+        'an exact end seek cannot promote a stale EOF after $interruption',
+        (tester) async {
+          final app = _Theater(tester);
+          app.backend.omitSeekTick = true;
+          await app.show();
+          await app.confirm();
+          final controls = tester.widget<CinemaControls>(
+            find.byType(CinemaControls),
+          );
+          controls.seekTo(app.backend.length);
+          await tester.pump();
+          expect(app.backend.seeks, [app.backend.length]);
+          switch (interruption) {
+            case 'rewind':
+              controls.seekTo(const Duration(seconds: 3));
+            case 'near-end seek':
+              controls.seekTo(
+                app.backend.length - const Duration(milliseconds: 1),
+              );
+            case 'replacement':
+              (await app.sources()).items[1].onPlay!();
+              await app.drain();
+              await app.confirm();
+            case 'truncated clock':
+              app.backend.tick(const Duration(seconds: 18));
+            case 'late completion':
+              await tester.pump(const Duration(seconds: 3));
+            case 'changed duration':
+              app.backend._events.duration(const Duration(seconds: 108));
+          }
+          await tester.pump();
+          app.backend.finishWithoutPosition();
+          await app.drain();
+          expect(app.library.attempts, [
+            'A1',
+            if (interruption == 'replacement') 'B1',
+          ]);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
     testWidgets(
       'a paused forward action never rewinds a clip shorter than 100ms',
@@ -974,7 +1187,7 @@ void main() {
       (tester) async {
         final app = _Theater(tester);
         chapters(app.backend);
-        app.backend.omitTerminalTick = true;
+        app.backend.omitSeekTick = true;
         await app.show(skipSettings: automatic);
         await app.sleep('After ep');
         await play(app, 1372, 1380);
@@ -1297,8 +1510,7 @@ void main() {
         find.text('Automatic picture-in-picture disabled'),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Close').last);
-      await app.drain();
+      await app.closeMore();
       final reopened = LocalShelfStore();
       await reopened.init();
       expect(reopened.loadAutoPip(), isFalse);

@@ -44,6 +44,7 @@ class CinemaControls extends StatefulWidget {
     required this.subtitles,
     required this.next,
     this.onNext,
+    this.onPauseRequested,
     this.onSpeedStep,
     required this.seek,
     required this.seekTo,
@@ -80,6 +81,10 @@ class CinemaControls extends StatefulWidget {
   final Widget subtitles;
   final Widget next;
   final VoidCallback? onNext;
+
+  /// Notifies the host before a user pause, independently of the player's
+  /// playing stream, which also stops at the end of a file.
+  final VoidCallback? onPauseRequested;
   final ValueChanged<int>? onSpeedStep;
   final ValueChanged<int> seek;
   final ValueChanged<Duration> seekTo;
@@ -152,11 +157,16 @@ class _CinemaControlsState extends State<CinemaControls> {
 
   bool get _canPlay => widget.swipeSeek?.available() ?? true;
 
+  void _playOrPause() {
+    if (widget.player.state.playing) widget.onPauseRequested?.call();
+    unawaited(widget.player.playOrPause());
+  }
+
   void _togglePlayback() {
     if (!_canPlay) return;
     _cancelTap();
     final playing = widget.player.state.playing;
-    unawaited(widget.player.playOrPause());
+    _playOrPause();
     if (_visibleBars.value) return;
     _feedback.value = playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
     _hideFeedback?.cancel();
@@ -269,7 +279,9 @@ class _CinemaControlsState extends State<CinemaControls> {
         if (_canPlay) unawaited(player.play());
       },
       PlayerCommand.pause => () {
-        if (_canPlay) unawaited(player.pause());
+        if (!_canPlay) return;
+        widget.onPauseRequested?.call();
+        unawaited(player.pause());
       },
       PlayerCommand.backward => () => widget.seek(-widget.inputs.seekSeconds),
       PlayerCommand.forward => () => widget.seek(widget.inputs.seekSeconds),
@@ -448,7 +460,8 @@ class _CinemaControlsState extends State<CinemaControls> {
     NouveauCinemaControlsStyle style,
   ) {
     final player = widget.player;
-    return _clock(
+    final seek = widget.swipeSeek;
+    final timeline = _clock(
       (position, duration) => StreamBuilder<Duration>(
         stream: player.stream.buffer,
         initialData: player.state.buffer,
@@ -479,6 +492,15 @@ class _CinemaControlsState extends State<CinemaControls> {
           },
         ),
       ),
+    );
+    if (seek == null) return timeline;
+    // A cancelled preview has no onSeek callback. Track raw contact only
+    // for the host's section policy, leaving gesture handling to the bar.
+    return Listener(
+      onPointerDown: (event) => seek.beginTimeline(event.pointer),
+      onPointerUp: (event) => seek.endTimeline(event.pointer),
+      onPointerCancel: (event) => seek.endTimeline(event.pointer),
+      child: timeline,
     );
   }
 
@@ -641,7 +663,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             initialData: widget.player.state.playing,
             builder: (_, playing) => NouveauCinemaPlayPauseButton(
               playing: playing.data ?? false,
-              onPressed: widget.player.playOrPause,
+              onPressed: _playOrPause,
               style: style,
             ),
           ),

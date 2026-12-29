@@ -65,6 +65,18 @@ enum _PauseReason { navigation, sleepTimer }
 
 enum _TheaterPanelTab { episodes, comments }
 
+// The native seek result and mpv's EOF notification are independent. Neither
+// one is sufficient to infer an unreported final position on its own.
+class _TerminalSeek {
+  _TerminalSeek(this.generation, this.duration, this.issuedAt);
+
+  final int generation;
+  final Duration duration;
+  final Duration issuedAt;
+  bool accepted = false;
+  bool receivedEof = false;
+}
+
 // Only same-episode handoffs have a known, previously playing timeline.
 // Restored history still waits for the new media to report its duration.
 typedef _ResumeTarget = ({Duration position, bool direct});
@@ -471,6 +483,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Duration _position = Duration.zero;
   bool _episodeHasPlayed = false;
   Duration _duration = Duration.zero;
+  _TerminalSeek? _terminalSeek;
+  bool _pausedAtEnd = false;
   double _playbackRate = 1.0;
   bool _rememberSpeed = true;
   bool _subtitlesEnabled = true;
@@ -618,12 +632,20 @@ class _TheaterScreenState extends State<TheaterScreen> {
     unawaited(_pauseForNavigation());
   }
 
+  void _onPauseRequested() {
+    // mpv can emit its pause property before eof-reached. Only an actual
+    // pause command can withdraw the user's request to play to the end.
+    _pausedAtEnd = _pausedAtEnd || _terminalSeek != null || _atEnd;
+    _terminalSeek = null;
+  }
+
   void _onWindowControl(String button) {
     if (!_liveNative) return;
     switch (button) {
       case 'play':
         unawaited(_player.play());
       case 'pause':
+        _onPauseRequested();
         unawaited(_player.pause());
       case 'back':
         _seekBy(-10);
@@ -709,6 +731,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _pausePlayback(_PauseReason reason) async {
+    _terminalSeek = null;
     _swipeSeek.cancel();
     _persistProgressNow();
     final pending =
@@ -950,6 +973,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   int _beginMediaChange() {
     _swipeSeek.cancel();
+    _terminalSeek = null;
+    _pausedAtEnd = false;
     final generation = ++_mediaGeneration;
     _timings.close();
     _skips.reset();
@@ -1072,11 +1097,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
         lifecycle == AppLifecycleState.paused;
   }
 
+  static const _endTolerance = Duration(seconds: 2);
+
   bool get _atEnd =>
       _pendingResume == null &&
       _selection.active?.motion.started == true &&
       _duration > Duration.zero &&
-      _position + const Duration(seconds: 2) >= _duration;
+      _position + _endTolerance >= _duration;
 
   void _watchNative(int generation, Duration timeout) {
     if (!_isCurrentMedia(generation) || !_liveNative) return;
@@ -1101,6 +1128,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       // report completed at zero, before any frame has been presented.
       final playing = _nativePlaying && state.playing;
       if (_suspendProbe ||
+          (_pausedAtEnd && !playing) ||
           (state.completed ? _atEnd : _nativeHasPlayed && !playing)) {
         probe.suspend();
         return;
@@ -1126,6 +1154,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _subs.add(
       _player.stream.position.listen((pos) {
         if (!_liveNative || !_hasFrame) return;
+        // An actual new clock takes precedence over any inferred endpoint.
+        if (pos != _position) _terminalSeek = null;
         if (pos > _position) _gatewayIssue = null;
         _observeResume(pos);
         final started = _position == Duration.zero && pos > Duration.zero;
@@ -1154,6 +1184,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _errorTimer?.cancel();
           _errorTimer = null;
         } else if (_player.state.playing) {
+          _pausedAtEnd = false;
           _allowPlayback();
           _checkGatewayStartup(_mediaGeneration);
         }
@@ -1208,6 +1239,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _onDuration(Duration duration) {
     if (!_liveNative) return;
+    if (_duration != duration) _terminalSeek = null;
     _duration = duration;
     _updateTimings();
     final target = _pendingResume;
@@ -1399,9 +1431,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onCompleted() {
     // Some backends report end-of-media more than once. Only act on the
     // current episode, including when the previous stream has just closed.
-    // After an exact terminal seek mpv can emit EOF without a final time-pos.
-    if (_liveNative && _skips.targetsEnd(_duration)) _position = _duration;
-    if (_autoplayPaused || !_atEnd) {
+    if (_autoplayPaused || _pausedAtEnd) return;
+    final seek = _terminalSeek;
+    if (seek != null &&
+        _liveNative &&
+        seek.generation == _mediaGeneration &&
+        seek.duration == _duration &&
+        _selection.elapsed - seek.issuedAt <= _endTolerance) {
+      if (!seek.accepted) {
+        seek.receivedEof = true;
+        return;
+      }
+      _position = _duration;
+    }
+    _terminalSeek = null;
+    if (!_atEnd) {
       return;
     }
     if (_sleepTimer.value.mode == SleepTimerMode.afterEpisode) {
@@ -3362,7 +3406,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       !_suspendProbe &&
       !_screenLocked.value &&
       !_showPlayerInfo.value &&
-      !_swipeSeek.visible.value &&
+      !_swipeSeek.previewing &&
       _videoRoute?.isCurrent == true &&
       _startCheck == null &&
       _pendingResume == null;
@@ -3469,18 +3513,47 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _probe?.suspend();
     _errorTimer?.cancel();
     _errorTimer = null;
+    unawaited(_requestSeek(target, skipFeedback: section || quick));
+  }
+
+  Future<void> _requestSeek(
+    Duration target, {
+    required bool skipFeedback,
+  }) async {
     final generation = _mediaGeneration;
-    unawaited(
-      _player.seek(target).catchError((_) {
-        if (mounted && _isCurrentMedia(generation) && _liveNative) {
-          if (section || quick) _skips.seekFailed();
-          showErrorToast(
-            context,
-            context.tr('暂时无法跳转到此处', 'Could not seek to this position.'),
-          );
-        }
-      }),
-    );
+    final playing = _player.state.playing;
+    // A paused decoder can round the bounded last frame up to EOF. Keep
+    // this episode selected until the user starts playback again.
+    _pausedAtEnd =
+        !playing &&
+        _nativeHasPlayed &&
+        _duration > Duration.zero &&
+        target + _endTolerance >= _duration;
+    final terminal =
+        playing &&
+        !_autoplayPaused &&
+        target == _duration &&
+        target > _position &&
+        _selection.active?.motion.started == true;
+    final seek = terminal
+        ? _TerminalSeek(generation, _duration, _selection.elapsed)
+        : null;
+    _terminalSeek = seek;
+    try {
+      await _player.seek(target);
+    } catch (_) {
+      if (!mounted || !_isCurrentMedia(generation) || !_liveNative) return;
+      if (seek == _terminalSeek) _terminalSeek = null;
+      if (skipFeedback) _skips.seekFailed();
+      showErrorToast(
+        context,
+        context.tr('暂时无法跳转到此处', 'Could not seek to this position.'),
+      );
+      return;
+    }
+    if (!mounted || seek == null || seek != _terminalSeek) return;
+    seek.accepted = true;
+    if (seek.receivedEof) _onCompleted();
   }
 
   ({IconData icon, String title, String? detail}) _loadingStatus(
@@ -3837,6 +3910,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final generation = _mediaGeneration;
     final resume = _player.state.playing;
     bool current() => _isCurrentMedia(generation) && !_webViewActive;
+    _terminalSeek = null;
     _capturing = true;
     try {
       if (resume) await _player.pause();
@@ -4068,6 +4142,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           subtitles: _buildSubtitlePopupButton(host),
           next: _buildNextEpisodeHudButton(),
           onNext: () => _switchEpisode(_nextUrlNotifier.value),
+          onPauseRequested: _onPauseRequested,
           onSpeedStep: _stepPlaybackRate,
           seek: _seekBy,
           seekTo: _seekTo,
