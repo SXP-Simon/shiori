@@ -666,11 +666,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: e5b405be501eb8e32b33f762f5c63c63479d8d2f
-      resolved-ref: e5b405be501eb8e32b33f762f5c63c63479d8d2f
+      ref: ba4f933e3fcd955e0b6b70b28085a8bcb69a5f32
+      resolved-ref: ba4f933e3fcd955e0b6b70b28085a8bcb69a5f32
       url: "https://github.com/SXP-Simon/shiori-ui.git"
     source: git
-    version: "0.3.0-pre.13"
+    version: "0.3.0-pre.15"
   sky_engine:
     dependency: transitive
     description: flutter

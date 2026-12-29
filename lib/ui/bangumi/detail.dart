@@ -1100,36 +1100,28 @@ class _Credits extends StatelessWidget {
       load: () => characters
           ? app.bangumi.client.characters(id)
           : app.bangumi.client.persons(id),
-      placeholder: Padding(
-        padding: const EdgeInsets.only(top: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const NouveauSkeletonLine(fraction: .42, height: 15),
-            const SizedBox(height: 12),
-            NouveauScrollStrip(
-              children: List.generate(
-                7,
-                (_) => const SizedBox(
-                  width: 100,
-                  child: Column(
-                    children: [
-                      NouveauStreamingShimmer(
-                        width: 88,
-                        height: 88,
-                        radius: 44,
-                      ),
-                      SizedBox(height: 10),
-                      NouveauSkeletonLine(fraction: .8),
-                      SizedBox(height: 6),
-                      NouveauSkeletonLine(fraction: .6),
-                    ],
-                  ),
+      placeholder: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BgmLabel(
+            label,
+            icon: characters
+                ? Icons.masks_outlined
+                : Icons.movie_creation_outlined,
+            trailing: const SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: NouveauStreamingShimmer(
+                  width: 24,
+                  height: 24,
+                  radius: 12,
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+          const NouveauCastRail.loading(itemCount: 6),
+        ],
       ),
       onError: (_, retry) => BgmMessage(
         context.tr('$label 暂不可用', '$label unavailable.'),
@@ -1176,11 +1168,34 @@ class _Relations extends StatelessWidget {
     void open(BangumiSubject other) => openBgmSubject(context, app, other);
     return BgmRead<List<BangumiSubject>>(
       load: () => app.bangumi.client.relations(subject.id),
-      placeholder: BgmShelf(
-        controller: app,
-        items: const [],
-        loading: true,
-        onOpen: open,
+      placeholder: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BgmLabel(
+            context.tr('关联作品', 'Related titles'),
+            icon: Icons.hub_outlined,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: NouveauStreamingShimmer(
+              width: 216,
+              height:
+                  math.max(
+                    36.0,
+                    MediaQuery.textScalerOf(context).scale(12.5) * 1.2 + 12,
+                  ) +
+                  8,
+              radius: 999,
+            ),
+          ),
+          const SizedBox(height: 14),
+          BgmShelf(
+            controller: app,
+            items: const [],
+            loading: true,
+            onOpen: open,
+          ),
+        ],
       ),
       onError: (_, retry) => BgmMessage(
         context.tr('关联作品暂不可用', 'Related titles unavailable.'),

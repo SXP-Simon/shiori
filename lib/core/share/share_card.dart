@@ -37,8 +37,15 @@ class _CardDialog extends StatefulWidget {
 class _CardDialogState extends State<_CardDialog> {
   final _art = GlobalKey();
   bool _busy = false;
+  Brightness? _brightness;
   // share_plus supports text only on Linux. Use its system file chooser.
   bool get _save => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _brightness ??= Theme.of(context).brightness;
+  }
 
   Future<Uint8List> _png() async {
     final boundary =
@@ -64,7 +71,9 @@ class _CardDialogState extends State<_CardDialog> {
     try {
       final bytes = await _png();
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      const name = 'Shiori-card.png';
+      final mode = (_brightness ?? Theme.of(context).brightness).name;
+      final name =
+          'Shiori-card-$mode-${DateTime.now().millisecondsSinceEpoch}.png';
       final file = XFile.fromData(bytes, mimeType: 'image/png', name: name);
       if (_save) {
         final dest = await selector.FileSelectorPlatform.instance
@@ -72,7 +81,7 @@ class _CardDialogState extends State<_CardDialog> {
               acceptedTypeGroups: const [
                 selector.XTypeGroup(label: 'PNG', extensions: ['png']),
               ],
-              options: const selector.SaveDialogOptions(suggestedName: name),
+              options: selector.SaveDialogOptions(suggestedName: name),
             );
         if (dest == null) return;
         await file.saveTo(dest.path);
@@ -83,7 +92,7 @@ class _CardDialogState extends State<_CardDialog> {
         final result = await SharePlus.instance.share(
           ShareParams(
             files: [file],
-            fileNameOverrides: const [name],
+            fileNameOverrides: [name],
             title: widget.content.title,
             sharePositionOrigin: ShioriShare.origin(context),
           ),
@@ -125,17 +134,32 @@ class _CardDialogState extends State<_CardDialog> {
     actionIcon: _save ? Icons.download_rounded : Icons.ios_share_rounded,
     onAction: _send,
     busy: _busy,
+    brightness: _brightness ?? Theme.of(context).brightness,
+    onBrightnessChanged: (value) => setState(() => _brightness = value),
+    lightLabel: context.tr('浅色', 'Light'),
+    darkLabel: context.tr('深色', 'Dark'),
     child: _artwork(context),
   );
 
   Widget _artwork(BuildContext context) {
     final code = widget.code;
+    final url = widget.content.linkLabel.toLowerCase();
+    final codeCaption = url.contains('anilist.co')
+        ? 'AniList'
+        : (url.contains('bgm.tv') ||
+              url.contains('bangumi.tv') ||
+              url.contains('chii.in'))
+        ? 'Bangumi'
+        : null;
     Widget card(Widget? frame) => NouveauShareCard(
       key: const ValueKey('shiori-share-artwork'),
       captureKey: _art,
       content: widget.content,
       cover: frame,
       backdrop: frame,
+      repoLabel: 'github.com/SXP-Simon/shiori',
+      codeSize: 60,
+      codeCaption: codeCaption,
       code: code == null
           ? null
           : NouveauMatrixCode(

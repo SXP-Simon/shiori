@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.9
+
+- **Share & export**: Add a compact **Light / Dark** preview toggle inside share dialogs (`NouveauShareDialog`) so exported cards and posters always match the selected appearance. Exported files now use unique mode-and-timestamp names to prevent stale OS share-sheet thumbnails.
+- **Themed QR & project attribution**: Upgrade `NouveauMatrixCode` to an alpha-transparent, theme-synced QR code with a hairline rounded border and clear `Bangumi` / `AniList` source caption. Add monochrome GitHub icon attribution (`github.com/SXP-Simon/shiori`) beneath the brand mark on anime cards and beneath the prompt note on taste posters.
+- **Lively Shiori Spirit mascot**: Add a playful squash-stretch-hop-wobble bounce animation on tap and mood changes (with subtle haptics and reduced-motion support), auto-clear the `> <` squeeze wink after bouncing, and ensure the selected recommendation flavor always drives the mascot expression.
+- **Home & detail polish**: Remove the redundant top-bar Explore compass icon and legacy Bangumi header sparkles button, promote the Home recommendation preferences trigger to a clear icon-and-label button, and align Bangumi detail loading skeletons (`_Credits` and `_Relations`) 1:1 with loaded heights and shapes to eliminate layout jumps.
+- Includes all `v0.0.9-pre.1`–`v0.0.9-pre.5` features: standalone on-device `shiori_recommend` engine (`0.2.2`), open-canvas Taste Profile subpage with weighted Voronoi pebble mosaic, 85-tag catalog modal, interactive score histograms, OP/ED skip prompt improvements, and clipboard quick-jump.
+
 ## v0.0.9-pre.5
 
 - Integrate the standalone on-device `shiori_recommend` engine (`0.2.2`) with 85 canonical topical anime tags, AniList/Bangumi aliases, exposure → click → conversion funnel tracking, lifecycle stages, and protective cold-start/diversity guardrails.

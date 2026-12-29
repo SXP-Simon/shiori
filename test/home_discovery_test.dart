@@ -11,7 +11,6 @@ import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/schedule_period.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/spotlight.dart';
 import 'package:shiori/ui/bangumi/up_next.dart';
@@ -199,21 +198,11 @@ void main() {
         expect(find.text('猜你喜欢'), findsOneWidget);
         expect(find.text('继续观看'), findsNothing);
         expect(find.text(mainland ? '热门番剧' : '本周热门'), findsOneWidget);
-        expect(find.text('探索'), findsOneWidget);
+        expect(find.text('探索'), findsNothing);
+        expect(find.text('推荐偏好'), findsOneWidget);
         await t.tap(find.byTooltip('观看历史'));
         await t.tap(find.byTooltip('搜索番剧'));
         expect((f.history, f.searches), (1, 1));
-        await t.tap(find.byTooltip('探索 $mode'));
-        await t.pumpAndSettle();
-        if (mainland) {
-          final route = t.widget<BgmBrowse>(find.byType(BgmBrowse));
-          expect(route.sort, 'trend');
-          expect(route.focus, isFalse);
-          expect(f.bgm.trends, 2);
-        } else {
-          final route = t.widget<AniListDiscover>(find.byType(AniListDiscover));
-          expect(route.initialSection, 'this-season');
-        }
         expect(t.takeException(), isNull);
       },
     );
@@ -290,17 +279,14 @@ void main() {
       ) async {
         final f = _Fixture(mainland);
         await f.launch(t, size: size, scale: scale, zh: false);
-        final discover = find.byTooltip(
-          mainland ? 'Explore Bangumi' : 'Discover on AniList',
-        );
-        expect(discover.hitTestable(), findsOneWidget);
-        await t.scrollUntilVisible(
-          _shuffle,
-          160,
-          scrollable: find
-              .descendant(of: _home, matching: find.byType(Scrollable))
-              .first,
-        );
+        final prefs = find.byTooltip('Recommendation preferences');
+        final homeScroll = find
+            .descendant(of: _home, matching: find.byType(Scrollable))
+            .first;
+        await t.scrollUntilVisible(prefs, 160, scrollable: homeScroll);
+        await t.pumpAndSettle();
+        expect(prefs.hitTestable(), findsOneWidget);
+        await t.scrollUntilVisible(_shuffle, 160, scrollable: homeScroll);
         await t.pumpAndSettle();
         expect(_shuffle.hitTestable(), findsOneWidget);
         expect(t.takeException(), isNull);
@@ -370,9 +356,10 @@ void main() {
       await f.launch(t);
       expect(f.api.calls, isEmpty);
       expect(find.byType(NouveauHeroSpotlightCarousel), findsOneWidget);
-      await t.tap(find.byTooltip('探索 Bangumi'));
+      expect(find.byTooltip('探索 Bangumi'), findsNothing);
+      await t.tap(find.byTooltip('查看全部'));
       await t.pumpAndSettle();
-      expect(find.byType(BgmBrowse), findsOneWidget);
+      expect(find.byType(DiscoverScreen), findsOneWidget);
       expect(f.api.calls, isEmpty);
     },
   );

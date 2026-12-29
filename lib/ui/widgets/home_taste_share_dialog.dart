@@ -36,7 +36,14 @@ class _TasteShareDialog extends StatefulWidget {
 class _TasteShareDialogState extends State<_TasteShareDialog> {
   final _art = GlobalKey();
   bool _busy = false;
+  Brightness? _brightness;
   bool get _save => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _brightness ??= Theme.of(context).brightness;
+  }
 
   Rect? _origin(BuildContext context) {
     final box = context.findRenderObject();
@@ -72,7 +79,9 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
     try {
       final bytes = await _png();
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      const name = 'Shiori-taste-portrait.png';
+      final mode = (_brightness ?? Theme.of(context).brightness).name;
+      final name =
+          'Shiori-taste-portrait-$mode-${DateTime.now().millisecondsSinceEpoch}.png';
       final file = XFile.fromData(bytes, mimeType: 'image/png', name: name);
       if (_save) {
         final dest = await selector.FileSelectorPlatform.instance
@@ -80,7 +89,7 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
               acceptedTypeGroups: const [
                 selector.XTypeGroup(label: 'PNG', extensions: ['png']),
               ],
-              options: const selector.SaveDialogOptions(suggestedName: name),
+              options: selector.SaveDialogOptions(suggestedName: name),
             );
         if (dest == null) return;
         await file.saveTo(dest.path);
@@ -91,7 +100,7 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
         final result = await SharePlus.instance.share(
           ShareParams(
             files: [file],
-            fileNameOverrides: const [name],
+            fileNameOverrides: [name],
             title: tasteSummaryTitle(context, widget.portrait),
             sharePositionOrigin: _origin(context),
           ),
@@ -147,6 +156,10 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
       actionIcon: _save ? Icons.download_rounded : Icons.ios_share_rounded,
       onAction: _export,
       busy: _busy,
+      brightness: _brightness ?? Theme.of(context).brightness,
+      onBrightnessChanged: (value) => setState(() => _brightness = value),
+      lightLabel: context.tr('浅色', 'Light'),
+      darkLabel: context.tr('深色', 'Dark'),
       child: NouveauTasteShareCard(
         key: const ValueKey('shiori-taste-share-artwork'),
         captureKey: _art,
@@ -154,6 +167,7 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
         slices: tasteCompositionSlices(context, portrait.componentShares),
         facets: activeFacets,
         footerNote: context.tr('来查查最近你的成分', 'Check your anime mix'),
+        footerLink: 'github.com/SXP-Simon/shiori',
       ),
     );
   }

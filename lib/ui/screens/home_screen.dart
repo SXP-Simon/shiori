@@ -403,11 +403,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _header(double width) {
     final showBrand =
         MediaQuery.sizeOf(context).width < NouveauAdaptiveShell.railBreakpoint;
-    final label = mainland || app.useBangumi
-        ? context.tr('探索 Bangumi', 'Explore Bangumi')
-        : context.tr('探索 AniList', 'Discover on AniList');
-    final compact =
-        width < 335 || MediaQuery.textScalerOf(context).scale(14) > 19;
     return Padding(
       padding: const EdgeInsets.only(top: 6, bottom: 9),
       child: Row(
@@ -423,22 +418,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
             ),
           ),
-          if (compact)
-            NouveauIconButton(
-              tooltip: label,
-              icon: const Icon(Icons.explore_outlined),
-              onPressed: _explore,
-            )
-          else
-            NouveauTooltip(
-              message: label,
-              child: NouveauButton(
-                variant: NouveauButtonVariant.text,
-                icon: const Icon(Icons.explore_outlined, size: 20),
-                label: Text(context.tr('探索', 'Explore')),
-                onPressed: _explore,
-              ),
-            ),
           if (mainland)
             NouveauIconButton(
               tooltip: context.tr('追番动漫源', 'Playback sources'),
@@ -856,17 +835,22 @@ class _HomeScreenState extends State<HomeScreen> {
                       trailing: Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          NouveauIconButton(
-                            tooltip: context.tr(
+                          NouveauTooltip(
+                            message: context.tr(
                               '推荐偏好',
                               'Recommendation preferences',
                             ),
-                            onPressed: () => showHomeRecommendationSheet(
-                              context,
-                              app,
-                              portraitBuilder: () => _selection.buildPortrait(),
+                            child: NouveauButton(
+                              variant: NouveauButtonVariant.text,
+                              onPressed: () => showHomeRecommendationSheet(
+                                context,
+                                app,
+                                portraitBuilder: () =>
+                                    _selection.buildPortrait(),
+                              ),
+                              icon: const Icon(Icons.tune_rounded, size: 17),
+                              label: Text(context.tr('推荐偏好', 'Preferences')),
                             ),
-                            icon: const Icon(Icons.tune_rounded, size: 20),
                           ),
                           NouveauButton(
                             variant: NouveauButtonVariant.text,

@@ -64,24 +64,16 @@ NouveauVitalityTone tasteStageTone(FacetLifecycleStage stage) =>
 NouveauMascotMood tasteMascotMood(
   TastePortrait portrait,
   RecommendationFlavor flavor,
-) {
-  if (portrait.persona.archetype == TasteArchetypeKind.coldStart &&
-      portrait.topicalFacets.isEmpty) {
-    return NouveauMascotMood.curious;
-  }
-  if (flavor == RecommendationFlavor.revival ||
-      portrait.persona.archetype == TasteArchetypeKind.revivalist) {
-    return NouveauMascotMood.nostalgic;
-  }
-  if (flavor == RecommendationFlavor.discovery ||
-      portrait.persona.archetype == TasteArchetypeKind.explorer) {
-    return NouveauMascotMood.explorer;
-  }
-  if (flavor == RecommendationFlavor.comfort) {
-    return NouveauMascotMood.cozy;
-  }
-  return NouveauMascotMood.balanced;
-}
+) => switch (flavor) {
+  RecommendationFlavor.revival => NouveauMascotMood.nostalgic,
+  RecommendationFlavor.discovery => NouveauMascotMood.explorer,
+  RecommendationFlavor.comfort => NouveauMascotMood.cozy,
+  RecommendationFlavor.balanced =>
+    portrait.persona.archetype == TasteArchetypeKind.coldStart &&
+            portrait.topicalFacets.isEmpty
+        ? NouveauMascotMood.curious
+        : NouveauMascotMood.balanced,
+};
 
 String tasteBucketLabel(BuildContext context, TasteFacetBucket bucket) =>
     switch (bucket) {

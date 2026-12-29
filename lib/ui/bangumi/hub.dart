@@ -11,7 +11,6 @@ import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
-import 'package:shiori/ui/bangumi/picks.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/up_next.dart';
@@ -165,11 +164,6 @@ class _BangumiHubState extends State<BangumiHub> {
       }
       final x = bgmInset(context);
       final actions = <Widget>[
-        NouveauIconButton(
-          tooltip: context.tr('为我推荐', 'For you'),
-          icon: const Icon(Icons.auto_awesome_rounded),
-          onPressed: () => pushBgm<void>(context, BgmPicksPage(app: app)),
-        ),
         NouveauIconButton(
           tooltip: context.tr('搜索 Bangumi', 'Search Bangumi'),
           icon: const Icon(Icons.search_rounded),
