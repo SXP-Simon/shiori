@@ -1047,53 +1047,76 @@ class _CrossTrackerAlignSheetState extends State<_CrossTrackerAlignSheet> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      NouveauSelectablePill(
-                        key: const ValueKey('align-dir-bgm-to-al'),
-                        enabled: !_saving,
-                        selected:
-                            _direction ==
-                            CrossTrackerDirection.bangumiToAniList,
+                      Semantics(
                         label: context.tr(
                           '以 Bangumi 更新 AniList',
                           'Update AniList from Bangumi',
                         ),
-                        onTap: () {
-                          if (_saving ||
+                        child: NouveauSelectablePill(
+                          key: const ValueKey('align-dir-bgm-to-al'),
+                          enabled: !_saving,
+                          selected:
                               _direction ==
-                                  CrossTrackerDirection.bangumiToAniList) {
-                            return;
-                          }
-                          setState(() {
-                            _direction = CrossTrackerDirection.bangumiToAniList;
-                            _error = null;
-                            _syncDefaultsFromDirection(force: true);
-                          });
-                        },
+                              CrossTrackerDirection.bangumiToAniList,
+                          label: context.tr('更新 AniList', 'Update AniList'),
+                          onTap: () {
+                            if (_saving ||
+                                _direction ==
+                                    CrossTrackerDirection.bangumiToAniList) {
+                              return;
+                            }
+                            setState(() {
+                              _direction =
+                                  CrossTrackerDirection.bangumiToAniList;
+                              _error = null;
+                              _syncDefaultsFromDirection(force: true);
+                            });
+                          },
+                        ),
                       ),
-                      NouveauSelectablePill(
-                        key: const ValueKey('align-dir-al-to-bgm'),
-                        enabled: !_saving,
-                        selected:
-                            _direction ==
-                            CrossTrackerDirection.aniListToBangumi,
+                      Semantics(
                         label: context.tr(
                           '以 AniList 更新 Bangumi',
                           'Update Bangumi from AniList',
                         ),
-                        onTap: () {
-                          if (_saving ||
+                        child: NouveauSelectablePill(
+                          key: const ValueKey('align-dir-al-to-bgm'),
+                          enabled: !_saving,
+                          selected:
                               _direction ==
-                                  CrossTrackerDirection.aniListToBangumi) {
-                            return;
-                          }
-                          setState(() {
-                            _direction = CrossTrackerDirection.aniListToBangumi;
-                            _error = null;
-                            _syncDefaultsFromDirection(force: true);
-                          });
-                        },
+                              CrossTrackerDirection.aniListToBangumi,
+                          label: context.tr('更新 Bangumi', 'Update Bangumi'),
+                          onTap: () {
+                            if (_saving ||
+                                _direction ==
+                                    CrossTrackerDirection.aniListToBangumi) {
+                              return;
+                            }
+                            setState(() {
+                              _direction =
+                                  CrossTrackerDirection.aniListToBangumi;
+                              _error = null;
+                              _syncDefaultsFromDirection(force: true);
+                            });
+                          },
+                        ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _direction == CrossTrackerDirection.bangumiToAniList
+                        ? context.tr(
+                            '当前：以 Bangumi 更新 AniList',
+                            'Current: Update AniList from Bangumi',
+                          )
+                        : context.tr(
+                            '当前：以 AniList 更新 Bangumi',
+                            'Current: Update Bangumi from AniList',
+                          ),
+                    style: text.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   _numberField(
