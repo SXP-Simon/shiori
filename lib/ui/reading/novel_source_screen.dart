@@ -66,6 +66,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
   LNovelCatalog? _catalog;
   Future<LNovelCatalog>? _request;
   Object? _error;
+  String? _shorter;
   bool _edited = false;
   bool _opening = false;
 
@@ -96,8 +97,13 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
       final catalog = await request;
       if (!mounted) return;
       // A slow initial download must not replace a query already being edited.
+      _shorter = null;
       if (!_edited && !_focus.hasFocus && _catalog == null) {
-        _query.text = catalog.suggestedQuery(_names);
+        final names = _names;
+        _query.text = catalog.suggestedQuery(names);
+        if (widget.title.format == ReadingFormat.novel) {
+          _shorter = catalog.shorterQuery(names);
+        }
       }
       _catalog = catalog;
     } catch (error) {
@@ -115,7 +121,11 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
       names: _names,
       selected: _query.text,
     );
-    if (!mounted || choice == null) return;
+    if (mounted && choice != null) _chooseTitle(choice);
+  }
+
+  void _chooseTitle(String choice) {
+    _focus.unfocus();
     setState(() {
       _edited = true;
       _query.text = choice;
@@ -162,6 +172,20 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
 
   Widget _missing(BuildContext context) {
     final blank = _query.text.trim().isEmpty;
+    final shorter = _shorter;
+    if (!blank && !_edited && shorter != null) {
+      return NouveauNoticeBanner(
+        showLeading: false,
+        message: context.tr(
+          '未找到匹配书目。改搜「$shorter」？',
+          'No matching books. Search for “$shorter” instead?',
+        ),
+        trailingIcon: Icons.search_rounded,
+        onTap: () {
+          if (!_edited) _chooseTitle(shorter);
+        },
+      );
+    }
     return NouveauCrestEmptyState(
       crestSize: 56,
       horizontalPadding: 8,

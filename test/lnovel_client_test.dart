@@ -59,6 +59,44 @@ void main() {
     },
   );
 
+  test(
+    'only an explicit, unambiguous series name suggests a shorter query',
+    () {
+      final books = [
+        _book(1, '星海物语'),
+        _book(2, '星海物语 外传'),
+        _book(3, '北风列车'),
+        _book(4, '夜航'),
+      ];
+      final catalog = LNovelCatalog.decode(_payload(books));
+      for (final title in [
+        '星海物語系列',
+        '“星海物语”与旅人',
+        '「星海物语」第一卷',
+        '『星海物語』下',
+        '《星海物语》序',
+      ]) {
+        expect(catalog.shorterQuery(['Night', title, '另一译名系列']), '星海物语');
+      }
+      for (final title in [
+        '星海物语 第三卷',
+        '星海物语之旅',
+        '星海物语系列外传',
+        '《星海物语」序',
+        '夜航系列',
+      ]) {
+        expect(catalog.shorterQuery([title]), isNull);
+      }
+      expect(catalog.shorterQuery(['星海物语系列', '《北风列车》上']), isNull);
+      final editions = LNovelCatalog.decode(
+        _payload([...books, _book(5, '星海物語')]),
+      );
+      expect(editions.shorterQuery(['星海物语系列']), isNull);
+      final partial = LNovelCatalog.decode(_payload(books.skip(1).toList()));
+      expect(partial.shorterQuery(['星海物语系列']), isNull);
+    },
+  );
+
   test('Han variants match titles, aliases and only the credited authors', () {
     final catalog = LNovelCatalog.decode(
       _payload([
