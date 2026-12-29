@@ -19,6 +19,7 @@ import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/anime_facts.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
@@ -149,7 +150,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   Future<void> _openAniListAction(WatchProgress? progress) async {
     final detail = _detail;
     if (detail == null) {
-      aniListToast(
+      showToast(
         context,
         _loading
             ? context.tr('正在加载片源详情', 'Loading source details')
@@ -162,7 +163,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       origin: widget.aniListOrigin,
     );
     if (query.conflict) {
-      aniListToast(
+      showErrorToast(
         context,
         context.tr(
           '片源与所选 AniList 作品不一致，已停用进度同步',
@@ -212,13 +213,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         );
         return;
       }
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr('暂未在 AniList 匹配到该作品', 'No match on AniList'),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
+      showToast(
+        context,
+        context.tr('暂未在 AniList 匹配到该作品', 'No match on AniList'),
       );
       return;
     }
@@ -288,16 +285,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                 defaultText: text,
               );
               if (posted == true && mounted) {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      context.tr(
-                        '已发布到 AniList 公开动态',
-                        'Posted publicly on AniList',
-                      ),
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                  ),
+                showSuccessToast(
+                  context,
+                  context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
                 );
               }
             }
@@ -442,10 +432,35 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                         onBack: () => Navigator.of(context).maybePop(),
                         isBookmarked: isBookmarked,
-                        onToggleBookmark: () {
+                        onToggleBookmark: () async {
                           final payload = _bookmarkPayload();
-                          if (payload != null) {
-                            widget.controller.toggleBookmark(payload);
+                          if (payload == null) return;
+                          try {
+                            await widget.controller.toggleBookmark(payload);
+                            if (!context.mounted ||
+                                widget.controller.isBookmarked(payload.slug) ==
+                                    isBookmarked) {
+                              return;
+                            }
+                            showSuccessToast(
+                              context,
+                              isBookmarked
+                                  ? context.tr('已移除书签', 'Bookmark removed')
+                                  : context.tr('已加入书签匣', 'Bookmark added'),
+                              icon: isBookmarked
+                                  ? Icons.bookmark_remove_rounded
+                                  : Icons.bookmark_added_rounded,
+                            );
+                          } catch (_) {
+                            if (context.mounted) {
+                              showErrorToast(
+                                context,
+                                context.tr(
+                                  '未能保存书签更改，请重试',
+                                  'Could not update bookmarks. Try again.',
+                                ),
+                              );
+                            }
                           }
                         },
                       ),

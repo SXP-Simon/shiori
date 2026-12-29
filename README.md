@@ -4,11 +4,11 @@
 
 Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
-![Shiori on desktop in the default Coral Rose theme with featured anime, recent episodes and the navigation rail](docs/preview/desktop-rose-en.png)
+![Shiori on desktop in the default Coral Rose theme with seasonal anime, recommendations and the navigation rail](docs/preview/desktop-rose-en.png)
 
 | Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
-| ![Featured anime and the latest episodes in Coral Rose](docs/preview/home-rose-en.png) | ![Browse trending anime, manga, characters, staff and studios in Coral Rose](docs/preview/anilist-discovery-rose-en.png) | ![Coral Rose default theme, language and appearance controls](docs/preview/settings-rose-en.png) |
+| ![This season and For you in Coral Rose](docs/preview/home-rose-en.png) | ![Browse trending anime, manga, characters, staff and studios in Coral Rose](docs/preview/anilist-discovery-rose-en.png) | ![Coral Rose default theme, language and appearance controls](docs/preview/settings-rose-en.png) |
 
 <details>
 <summary>Loading placeholder, profile editor and personal statistics</summary>
@@ -44,11 +44,11 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 <details>
 <summary>Desktop and mobile views in the optional Azure theme</summary>
 
-![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop-azure-en.png)
+![Shiori on Windows with seasonal anime, recommendations and the navigation rail](docs/preview/desktop-azure-en.png)
 
 | Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
-| ![Featured anime and the latest episodes](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
+| ![This season and For you](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
 
 </details>
 
@@ -94,6 +94,14 @@ These sample lineups illustrate the layout. Today's schedule and recommendations
 - **Skip intros and endings.** Long-press the 85-second button to change its step, choose Off, Ask or Auto-skip, and manage optional community timings and HLS ad filtering for subscription streams.
 - **Capture or float the video.** Use the camera button to preview, save or share a PNG with optional captions. In the inline mobile player, look under **More & playback**. On Android 8 or later with picture-in-picture allowed, going Home while playing opens a floating window. Turn off **Automatic picture-in-picture** in the player to pause instead.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
+
+## Share a title and undo history changes
+
+Choose **Share** on a title page or in the player to preview the message. Depending on the available metadata, it includes the original title, premiere, format, episode count, public rating, genres, credits and a short synopsis. Personal scores, playback progress and stream addresses stay out of the message.
+
+- **Share** sends text and the public catalog link when available. **Copy link** and **Copy details** let you paste either into a conversation.
+- **Share card** creates a PNG preview on your device. The QR code opens the catalog page printed on the card. Cards without a public link omit the code. On Linux, choose a location to save the image.
+- Brief messages in your current theme confirm actions like adding a bookmark, updating progress or copying a link. When you remove a history entry, tap **Undo** to restore it. Resuming playback takes priority over restoring an older position.
 
 ## AniList in Shiori
 

@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +28,34 @@ const _show = BangumiSubject(
 );
 
 final _intro = AnimeShare(title: '乒乓', chinese: true, bangumi: _show);
+
+class _CardSavePicker extends FileSelectorPlatform {
+  String? destination;
+  String? name;
+  @override
+  Future<FileSaveLocation?> getSaveLocation({
+    List<XTypeGroup>? acceptedTypeGroups,
+    SaveDialogOptions options = const SaveDialogOptions(),
+  }) async {
+    name = options.suggestedName;
+    return destination == null ? null : FileSaveLocation(destination!);
+  }
+}
+
+Future<void> _export(WidgetTester t, String label) async {
+  final action = t.widget<FilledButton>(
+    find.ancestor(
+      of: find.text(label),
+      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+    ),
+  );
+  // Rasterization, PNG encoding and the share plugin's real temporary file
+  // write need an IO event loop. The OS dialogs are intercepted in the tests.
+  await t.runAsync(() async {
+    await (action.onPressed as Future<void> Function())();
+  });
+  await t.pumpAndSettle();
+}
 
 void main() {
   test('AniList volumes are independent of chapters and anime episodes', () {
@@ -72,6 +103,21 @@ void main() {
         isEmpty,
       );
     }
+  });
+
+  test('a summary cannot redirect clipboard jump to an unrelated title', () {
+    final info = AnimeShare(
+      title: '乒乓',
+      chinese: true,
+      bangumi: const BangumiSubject(
+        id: 93739,
+        summary: '少年们走到球台边。bgm.tv/subject/1 next.anilist.co/anime/99',
+      ),
+    );
+    final text = info.text(_show.siteUrl);
+    expect(info.summary, '少年们走到球台边。');
+    expect(ClipboardLinkDetector.extractLinks(text), hasLength(1));
+    expect(text, endsWith(_show.siteUrl));
   });
 
   test(
@@ -267,6 +313,130 @@ https://9anime.ms/info/s''');
     expect(find.text(_intro.summary), findsOneWidget);
     expect(t.takeException(), isNull);
   }
+
+  testWidgets(
+    'image export sends a standalone PNG, stays open on cancellation and lets the viewer retry',
+    (t) async {
+      await open(t, url: 'https://bgm.tv/subject/93739?token=secret');
+      final messenger = t.binding.defaultBinaryMessenger;
+      final dir = Directory.systemTemp.createTempSync('shiori-card-test-');
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(paths, null);
+        dir.deleteSync(recursive: true);
+      });
+      final sends = <Map<Object?, Object?>>[];
+      messenger.setMockMethodCallHandler(shareChannel, (call) async {
+        sends.add(call.arguments as Map<Object?, Object?>);
+        if (sends.length == 1) return '';
+        if (sends.length == 2) throw PlatformException(code: 'no-handler');
+        return 'selected';
+      });
+      await t.tap(find.text('分享图卡'));
+      await t.pumpAndSettle();
+      final art = find.byKey(const ValueKey('shiori-share-artwork'));
+      expect(art, findsOneWidget);
+      expect(
+        find.descendant(of: art, matching: find.byType(ShioriWordmark)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: art, matching: find.text('栞')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: art,
+          matching: find.byIcon(Icons.expand_more_rounded),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: art, matching: find.text(_show.siteUrl)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: art, matching: find.text(_intro.summary)),
+        findsOneWidget,
+      );
+      expect(find.textContaining('secret'), findsNothing);
+      expect(sends, isEmpty);
+      Future<void> send() => _export(t, '发送图片');
+      await send();
+      expect(sends, hasLength(1));
+      final args = sends.single;
+      expect(args['text'], isNull);
+      expect(args['mimeTypes'], ['image/png']);
+      expect(args['title'], _intro.title);
+      expect(args['originWidth'], greaterThan(0));
+      final file = File((args['paths'] as List).single as String);
+      expect(file.uri.pathSegments.last, 'Shiori-card.png');
+      final bytes = file.readAsBytesSync();
+      expect(bytes.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      final header = ByteData.sublistView(bytes);
+      expect(header.getUint32(16), 1080);
+      expect(header.getUint32(20), inInclusiveRange(420, 2700));
+      expect(art, findsOneWidget);
+      await send();
+      expect(art, findsOneWidget);
+      expect(find.text('无法分享图卡，可改用文字分享'), findsOneWidget);
+      await send();
+      expect(sends, hasLength(3));
+      expect(find.text('无法分享图卡，可改用文字分享'), findsNothing);
+      expect(art, findsNothing);
+      expect(find.text('分享图卡'), findsNothing);
+    },
+  );
+
+  testWidgets('a compact, large-type preview excludes invalid source links', (
+    t,
+  ) async {
+    await open(
+      t,
+      small: true,
+      url: 'https://9anime.ms/watch/hidden?token=user',
+    );
+    final action = find.text('分享图卡');
+    await t.ensureVisible(action);
+    await t.tap(action);
+    await t.pumpAndSettle();
+    expect(find.text('发送图片'), findsOneWidget);
+    expect(find.textContaining('hidden'), findsNothing);
+    expect(find.byKey(const ValueKey('shiori-share-artwork')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.tap(find.text('返回').last);
+    await t.pumpAndSettle();
+    expect(find.text('分享图卡'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Linux offers a local file chooser and cancellation leaves no exported file',
+    (t) async {
+      final before = FileSelectorPlatform.instance;
+      final picker = _CardSavePicker();
+      FileSelectorPlatform.instance = picker;
+      final dir = Directory.systemTemp.createTempSync('shiori-save-card-');
+      addTearDown(() {
+        FileSelectorPlatform.instance = before;
+        dir.deleteSync(recursive: true);
+      });
+      await open(t);
+      await t.tap(find.text('分享图卡'));
+      await t.pumpAndSettle();
+      await _export(t, '保存图片');
+      expect(picker.name, 'Shiori-card.png');
+      expect(dir.listSync(), isEmpty);
+      expect(find.text('保存图片'), findsOneWidget);
+      final file = File('${dir.path}/preview.png');
+      picker.destination = file.path;
+      await _export(t, '保存图片');
+      expect(find.text('图卡已保存'), findsOneWidget);
+      expect(file.readAsBytesSync().take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      expect(find.text('保存图片'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets(
     'OS share, copy details and the optional draft all receive the same preview',

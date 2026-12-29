@@ -7,6 +7,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'common.dart';
 
 export 'images.dart' show showAniListImage;
@@ -77,7 +78,7 @@ class _AniListResourceState<T> extends State<AniListResource<T>> {
     } catch (e) {
       if (!mounted || request != _request) return;
       if (_value != null) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       } else {
         setState(() => _error = e);
       }
@@ -124,7 +125,7 @@ Future<void> shareAniList(
             defaultText: media == null ? '[$title]($url)' : text,
           );
           if (posted == true && context.mounted) {
-            aniListToast(
+            showSuccessToast(
               context,
               context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
             );

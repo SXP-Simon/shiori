@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/core/rules/kazumi_rule.dart';
@@ -234,6 +235,36 @@ void main() {
   }
 
   testWidgets(
+    'all four English shortcuts are reachable without swiping on a phone',
+    (t) async {
+      // The test environment's square fallback glyphs cannot represent the
+      // width of short Latin labels. Measure the bundled display face.
+      await t.runAsync(
+        () =>
+            (FontLoader(kNouveauDisplayFont)..addFont(
+                  rootBundle.load(
+                    'packages/shiori_ui/assets/fonts/PlayfairDisplay-Variable.ttf',
+                  ),
+                ))
+                .load(),
+      );
+      final f = _Fixture(false);
+      await f.launch(t, size: const Size(320, 640), zh: false);
+      for (final label in ['Season', 'Weekly', 'Latest', 'All time']) {
+        final tab = find.text(label);
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(
+          t.getRect(tab).right,
+          lessThan(t.getRect(find.byTooltip('View all').first).left),
+        );
+      }
+      await t.tap(find.text('All time'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'the seasonal listing still works with a custom keyword search source',
     (t) async {
       final f = _Fixture(false);
@@ -350,6 +381,7 @@ void main() {
       await t.tap(find.text('不感兴趣'));
       await t.pumpAndSettle();
       expect(f.app.hiddenRecommendations, hasLength(1));
+      expect(find.text('已从推荐中隐藏'), findsOneWidget);
       final after = visibleKeys();
       expect(after.first, isNot(before.first));
       expect(after.skip(1), before.skip(1));
@@ -361,9 +393,11 @@ void main() {
       await t.tap(find.text('恢复 1 部已隐藏的作品'));
       await t.pumpAndSettle();
       expect(f.app.hiddenRecommendations, isEmpty);
+      expect(find.text('已恢复 1 部作品的推荐资格'), findsOneWidget);
       await t.tap(find.text('个性化推荐'));
       await t.pumpAndSettle();
       expect(f.app.personalizeHome, isFalse);
+      expect(find.text('推荐将不再参考个人记录'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(find.text('随便看看'), findsOneWidget);

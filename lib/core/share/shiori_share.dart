@@ -1,6 +1,12 @@
+import 'dart:ui' as ui;
+
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart'
+    as selector;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
+import 'package:qr/qr.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,15 +16,15 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/clipboard_link_service.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 
 export 'package:shiori/core/share/anime_share.dart';
 
-/// PiliPlus-inspired lightweight native sharing & external link helper.
-///
-/// Delegates actual social distribution to the OS share ecosystem via
-/// `share_plus` (no bulky image-card generator), paired with a clean
-/// Shiori-styled bottom sheet for quick copy / open / AniList post actions.
+part 'share_card.dart';
+
+/// Share only the public information shown in the preview. The operating
+/// system handles distribution, and image export runs only on request.
 class ShioriShare {
   const ShioriShare._();
 
@@ -111,7 +117,10 @@ class ShioriShare {
   static Future<void> openWithFeedback(BuildContext context, String url) async {
     final opened = await openExternalUrl(url);
     if (!opened && context.mounted) {
-      _toast(context, context.tr('无法打开这个链接', 'Could not open this link'));
+      showErrorToast(
+        context,
+        context.tr('无法打开这个链接', 'Could not open this link'),
+      );
     }
   }
 
@@ -157,10 +166,15 @@ class ShioriShare {
         await Clipboard.setData(ClipboardData(text: value));
         if (!sheet.mounted) return;
         Navigator.of(sheet).pop();
-        if (context.mounted) _toast(context, message);
+        if (context.mounted) {
+          showSuccessToast(context, message, icon: Icons.check_rounded);
+        }
       } on Exception {
         if (sheet.mounted) {
-          _toast(sheet, sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'));
+          showErrorToast(
+            sheet,
+            sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'),
+          );
         }
       }
     }
@@ -172,68 +186,76 @@ class ShioriShare {
       isScrollControlled: true,
       builder: (sheetCtx) {
         final scheme = Theme.of(sheetCtx).colorScheme;
+        Future<void> share() async {
+          final anchor = origin(sheetCtx);
+          Navigator.of(sheetCtx).pop();
+          final success = await shareText(
+            origin: anchor,
+            text: formattedText,
+            title: title,
+          );
+          if (!success && context.mounted) {
+            showErrorToast(
+              context,
+              context.tr(
+                '无法打开系统分享，请尝试复制信息',
+                'Sharing is unavailable. Try copying the details instead.',
+              ),
+            );
+          }
+        }
+
+        final copyTitle = context.isChinese ? '复制$subject信息' : 'Copy details';
+        Future<void> copyDetails() => copy(
+          sheetCtx,
+          formattedText,
+          context.isChinese ? '已复制$subject信息' : 'Details copied',
+        );
+        Future<void> copyLink() =>
+            copy(sheetCtx, shareUrl, context.tr('已复制链接', 'Link copied'));
         return NouveauGlassBottomSheet(
           title: context.tr('分享与链接', 'Share & links'),
           titleIcon: Icons.share_rounded,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (anime != null) _SharePreview(anime: anime, url: shareUrl),
-              PrismListRow(
-                leading: const PrismGlyphBadge(icon: Icons.ios_share_rounded),
-                title: context.tr('系统分享', 'Share'),
-                subtitle: anime != null
-                    ? null
-                    : context.tr(
-                        '调用系统分享面板发送到社交应用',
-                        'Choose an app to share with',
-                      ),
-                onTap: () async {
-                  final anchor = origin(sheetCtx);
-                  Navigator.of(sheetCtx).pop();
-                  final success = await shareText(
-                    origin: anchor,
-                    text: formattedText,
-                    title: title,
-                  );
-                  if (!success && context.mounted) {
-                    _toast(
-                      context,
-                      context.tr(
-                        '无法打开系统分享，请尝试复制链接',
-                        'Sharing is unavailable. Try copying the link instead.',
-                      ),
-                    );
-                  }
-                },
-              ),
-              if (shareUrl.isNotEmpty)
+              if (anime != null) ...[
+                _SharePreview(anime: anime, url: shareUrl),
+                _TitleActions(
+                  share: share,
+                  card: () => _showCard(sheetCtx, anime, shareUrl),
+                  copyLink: shareUrl.isNotEmpty ? copyLink : null,
+                  copyDetails: copyDetails,
+                  copyTitle: copyTitle,
+                ),
+              ] else ...[
                 PrismListRow(
-                  leading: const PrismGlyphBadge(icon: Icons.link_rounded),
-                  title: context.tr('复制链接', 'Copy link'),
-                  subtitle: anime == null ? shareUrl : null,
-                  onTap: () => copy(
-                    sheetCtx,
-                    shareUrl,
-                    context.tr('已复制链接', 'Link copied'),
+                  leading: const PrismGlyphBadge(icon: Icons.ios_share_rounded),
+                  title: context.tr('系统分享', 'Share'),
+                  subtitle: context.tr(
+                    '调用系统分享面板发送到社交应用',
+                    'Choose an app to share with',
                   ),
+                  onTap: share,
                 ),
-              PrismListRow(
-                leading: const PrismGlyphBadge(
-                  icon: Icons.content_copy_rounded,
+                if (shareUrl.isNotEmpty)
+                  PrismListRow(
+                    leading: const PrismGlyphBadge(icon: Icons.link_rounded),
+                    title: context.tr('复制链接', 'Copy link'),
+                    subtitle: shareUrl,
+                    onTap: copyLink,
+                  ),
+                PrismListRow(
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.content_copy_rounded,
+                  ),
+                  title: copyTitle,
+                  subtitle: score?.isNotEmpty == true
+                      ? context.tr('标题、评分与链接', 'Title, score and link')
+                      : context.tr('标题与链接', 'Title and link'),
+                  onTap: copyDetails,
                 ),
-                title: (context.isChinese ? '复制$subject信息' : 'Copy details'),
-                subtitle: anime != null
-                    ? null
-                    : score?.isNotEmpty == true
-                    ? context.tr('标题、评分与链接', 'Title, score and link')
-                    : context.tr('标题与链接', 'Title and link'),
-                onTap: () => copy(
-                  sheetCtx,
-                  formattedText,
-                  (context.isChinese ? '已复制$subject信息' : 'Details copied'),
-                ),
-              ),
+              ],
               if (onPostToAniList != null)
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
@@ -266,7 +288,7 @@ class ShioriShare {
                 PrismListRow(
                   leading: const AniListGlyphBadge(),
                   title: context.tr('在浏览器查看 AniList', 'View on AniList'),
-                  subtitle: anilistUrl,
+                  subtitle: anime == null ? anilistUrl : null,
                   onTap: () async {
                     Navigator.of(sheetCtx).pop();
                     await openWithFeedback(context, anilistUrl);
@@ -278,7 +300,7 @@ class ShioriShare {
                     icon: Icons.open_in_new_rounded,
                   ),
                   title: context.tr('在 MyAnimeList 打开', 'Open MyAnimeList'),
-                  subtitle: malUrl,
+                  subtitle: anime == null ? malUrl : null,
                   onTap: () async {
                     Navigator.of(sheetCtx).pop();
                     await openWithFeedback(context, malUrl);
@@ -301,10 +323,15 @@ class ShioriShare {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          sheetCtx.tr(
-                            '复制 Bangumi / AniList 链接后打开 Shiori 可直达对应页面',
-                            'Copy a Bangumi or AniList link and open Shiori to jump right in',
-                          ),
+                          anime != null
+                              ? sheetCtx.tr(
+                                  '复制链接后，可在 Shiori 直达详情',
+                                  'Copy the link to open this title in Shiori',
+                                )
+                              : sheetCtx.tr(
+                                  '复制 Bangumi / AniList 链接后打开 Shiori 可直达对应页面',
+                                  'Copy a Bangumi or AniList link and open Shiori to jump right in',
+                                ),
                           style: Theme.of(sheetCtx).textTheme.labelSmall
                               ?.copyWith(
                                 color: scheme.onSurfaceVariant.withValues(
@@ -335,11 +362,14 @@ class ShioriShare {
         uri.hasPort) {
       return '';
     }
-    final bgm = BangumiLink.parse(raw);
+    // A title's identity is in its path. Drop tracking or session parameters
+    // before parsing, and leave the original path for traversal checks.
+    final catalogPath = raw.trim().split(RegExp(r'[?#]')).first;
+    final bgm = BangumiLink.parse(catalogPath);
     if (bgm?.page == 'subject' && bgm!.id > 0) {
       return 'https://bgm.tv/subject/${bgm.id}';
     }
-    final al = AniListLink.parse(raw);
+    final al = AniListLink.parse(catalogPath);
     if (al != null &&
         {'anime', 'manga'}.contains(al.page) &&
         (al.id ?? 0) > 0) {
@@ -350,18 +380,6 @@ class ShioriShare {
       return 'https://9anime.ms${uri.path}';
     }
     return '';
-  }
-
-  static void _toast(BuildContext context, String message) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
   }
 }
 
@@ -405,7 +423,7 @@ class _SharePreview extends StatelessWidget {
                       height: 80,
                       child: NouveauNetworkImage(
                         url: anime.cover,
-                        decodeToDisplaySize: true,
+                        // Reuse the same artwork in the optional image export.
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
@@ -429,6 +447,8 @@ class _SharePreview extends StatelessWidget {
                             anime.facts,
                             style: theme.labelMedium?.copyWith(
                               color: colors.accentInk,
+                              fontSize: constraints.maxWidth < 284 ? 11 : null,
+                              letterSpacing: 0,
                             ),
                           ),
                         ],

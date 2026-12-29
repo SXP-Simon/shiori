@@ -232,7 +232,9 @@ class LocalShelfStore {
 
   Future<void> saveBookmarks(List<AnimeCardItem> items) async {
     final encoded = jsonEncode(items.map((e) => e.toJson()).toList());
-    await _store.setString(_kBookmarks, encoded);
+    if (!await _store.setString(_kBookmarks, encoded)) {
+      throw LocalizedStateError('无法保存书签', 'Could not save bookmarks.');
+    }
   }
 
   Map<String, WatchProgress> loadProgressMap() {
@@ -256,7 +258,9 @@ class LocalShelfStore {
   }
 
   Future<void> saveProgressMap(Map<String, WatchProgress> map) async {
-    await _store.setString(_kProgress, WatchProgress.encodeMap(map));
+    if (!await _store.setString(_kProgress, WatchProgress.encodeMap(map))) {
+      throw LocalizedStateError('无法保存观看记录', 'Could not save watch history.');
+    }
   }
 
   HomeFeed? loadCachedHome() {
@@ -422,11 +426,11 @@ class LocalShelfStore {
     return value;
   }
 
-  Future<void> savePlaybackRate(double rate) async {
+  Future<bool> savePlaybackRate(double rate) {
     final clamped = rate.isFinite
         ? rate.clamp(minPlaybackRate, maxPlaybackRate)
         : 1.0;
-    await _store.setDouble(_kPlaybackRate, clamped);
+    return _store.setDouble(_kPlaybackRate, clamped);
   }
 
   SkipSettings loadSkipSettings() {
@@ -449,9 +453,8 @@ class LocalShelfStore {
   bool loadRememberPlaybackRate() =>
       _read<bool>(_kRememberPlaybackRate) ?? true;
 
-  Future<void> saveRememberPlaybackRate(bool value) async {
-    await _store.setBool(_kRememberPlaybackRate, value);
-  }
+  Future<bool> saveRememberPlaybackRate(bool value) =>
+      _store.setBool(_kRememberPlaybackRate, value);
 
   AudioTrack loadPreferredAudio() {
     final raw = _read<String>(_kPreferredAudio);
@@ -555,22 +558,28 @@ class LocalShelfStore {
 
   bool loadAniListAutoSync() => _read<bool>(_kAniListAutoSync) ?? true;
 
-  Future<void> saveAniListAutoSync(bool value) async {
-    await _store.setBool(_kAniListAutoSync, value);
+  Future<void> _saveSwitch(String key, bool value) async {
+    if (!await _store.setBool(key, value)) {
+      throw LocalizedStateError(
+        '设置仅本次有效',
+        'Setting applies to this session only.',
+      );
+    }
   }
+
+  Future<void> saveAniListAutoSync(bool value) =>
+      _saveSwitch(_kAniListAutoSync, value);
 
   bool loadAniListPublicUpdates() =>
       _read<bool>(_kAniListPublicUpdates) ?? true;
 
-  Future<void> saveAniListPublicUpdates(bool value) async {
-    await _store.setBool(_kAniListPublicUpdates, value);
-  }
+  Future<void> saveAniListPublicUpdates(bool value) =>
+      _saveSwitch(_kAniListPublicUpdates, value);
 
   bool loadClipboardLinkDetect() => _read<bool>(_kClipboardLinkDetect) ?? true;
 
-  Future<void> saveClipboardLinkDetect(bool value) async {
-    await _store.setBool(_kClipboardLinkDetect, value);
-  }
+  Future<void> saveClipboardLinkDetect(bool value) =>
+      _saveSwitch(_kClipboardLinkDetect, value);
 
   /// Persisted SHA-256 digest of the last processed clipboard payload so the
   /// same link never re-triggers auto-jump on subsequent cold launches.

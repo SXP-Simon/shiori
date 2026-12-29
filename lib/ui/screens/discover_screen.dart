@@ -15,6 +15,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/discover.dart' show AniListSearchNotice;
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/screens/scene_search_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
@@ -495,14 +496,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       );
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.tr(
-                '暂时无法随机选片，请稍后再试',
-                'Could not pick a random show. Try again later.',
-              ),
-            ),
+        showErrorToast(
+          context,
+          context.tr(
+            '暂时无法随机选片，请稍后再试',
+            'Could not pick a random show. Try again later.',
           ),
         );
       }

@@ -31,6 +31,7 @@ dependencies:
   # macOS 13 in Flutter 3.44.8. Keep the Swift plugin for 10.15+ support.
   path_provider_foundation: 2.5.1
   pub_semver: ^2.2.0
+  qr: ^3.0.3
   share_plus: ^13.3.1
   shared_preferences: ^2.5.0
   url_launcher: ^6.3.1

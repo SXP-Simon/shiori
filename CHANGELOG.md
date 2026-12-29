@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## Unreleased
+
+- Both home feeds showcase seasonal and popular titles. Go straight to discovery, shuffle picks, hide individual titles or turn off personalization.
+- Double-tap to pause or resume and tap near the edges to reveal controls. Customize gestures and keyboard shortcuts. Supported Android devices can enter picture-in-picture on Home and pause for audio interruptions.
+- Mobile playback has a more compact toolbar and adjusted subtitles. Intros and endings share a skip preference with countdown and undo controls. Subscription streams can filter confirmed HLS ad breaks.
+- Preview Bangumi and AniList titles with a short synopsis, rating, genres and credits. Copy the text or share a card with cover art and a QR code for the public catalog page.
+- Action feedback follows your theme and identifies failed or session-only changes. Removing a history entry now offers Undo.
+
 ## v0.0.9-pre.2
 
 - Bridge Android `Activity.onWindowFocusChanged(true)` into the clipboard detector so switching back from chat/browser apps via Recents, gesture navigation, or floating windows reliably triggers auto-jump once window focus settles.
