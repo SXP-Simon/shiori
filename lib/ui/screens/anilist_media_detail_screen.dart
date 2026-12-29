@@ -407,6 +407,18 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     final cover = media.coverUrl.isNotEmpty
         ? media.coverUrl
         : widget.initialCoverUrl;
+    final totalCount = aniListPositiveTotal(media.total);
+    final totalVolumes = aniListPositiveTotal(details.volumes);
+    final readingProgress = media.isManga && entry != null
+        ? aniListReadingProgress(
+            progress: entry.progress,
+            progressVolumes: entry.progressVolumes,
+            totalChapters: totalCount,
+            totalVolumes: totalVolumes,
+            isNovel: media.format == 'NOVEL',
+            chinese: context.isChinese,
+          )
+        : null;
     final facts = [
       if (media.format.isNotEmpty)
         aniListLabel(media.format, chinese: context.isChinese),
@@ -417,12 +429,10 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             : '${aniListLabel(media.season, chinese: context.isChinese)} ${media.seasonYear}'
                   .trim(),
       if (media.averageScore != null) '★ ${media.averageScore}%',
-      if (media.total != null)
-        '${media.total} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}',
-      if (details.volumes != null)
-        (context.isChinese
-            ? '${details.volumes} 卷'
-            : '${details.volumes} volumes'),
+      if (totalCount != null)
+        '$totalCount ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}',
+      if (totalVolumes != null)
+        (context.isChinese ? '$totalVolumes 卷' : '$totalVolumes volumes'),
       if (media.status.isNotEmpty)
         aniListLabel(media.status, chinese: context.isChinese),
     ];
@@ -430,7 +440,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         ? context.tr('连接 AniList', 'Connect AniList')
         : entry == null
         ? context.tr('加入列表', 'Add to list')
-        : '${entry.status.labelFor(media.kind, chinese: context.isChinese)} · ${entry.progress} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}';
+        : '${entry.status.labelFor(media.kind, chinese: context.isChinese)} · ${readingProgress?.text ?? '${entry.progress} ${context.tr('集', 'ep')}'}';
     Widget padded(Widget child, {double top = 0, double bottom = 0}) => Padding(
       padding: EdgeInsets.fromLTRB(inset, top, inset, bottom),
       child: child,
@@ -477,6 +487,34 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     onPressed: () => showAniListImage(context, cover, title),
                   ),
           ),
+          if (readingProgress?.ratio != null)
+            padded(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          context.tr('阅读进度', 'Reading progress'),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        readingProgress!.text,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: scheme.primary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  NouveauProgressBar(value: readingProgress.ratio, height: 5),
+                ],
+              ),
+              top: 12,
+            ),
           padded(
             Wrap(
               spacing: 8,

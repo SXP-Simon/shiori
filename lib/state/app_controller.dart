@@ -863,6 +863,7 @@ class AppController extends ChangeNotifier {
     required int mediaId,
     required int episodeNumber,
     int? totalEpisodes,
+    int? volumeNumber,
     AniListMediaStatus? status,
     double? score,
     String? notes,
@@ -872,11 +873,19 @@ class AppController extends ChangeNotifier {
     AniListListItem? incrementFrom,
   }) async {
     if (!isAniListAuthenticated || mediaId <= 0) return null;
+    if (volumeNumber != null &&
+        (automatic ||
+            incrementFrom == null ||
+            incrementFrom.kind != AniListKind.manga ||
+            volumeNumber < 0)) {
+      throw LocalizedArgumentError('请检查阅读卷数', 'Check the volume count');
+    }
     return aniListSession.editEntry(mediaId, () async {
       final epoch = aniListSession.epoch;
       final token = _anilistToken;
       AniListMediaListEntry? original;
       AniListListItem? verifiedRow;
+      int? remoteVolumes;
       if (incrementFrom != null) {
         // A tap can wait behind a playback update or an edit. Never apply
         // +1 to a title a second time or rewind the new progress.
@@ -885,6 +894,7 @@ class AppController extends ChangeNotifier {
             latest.mediaId != mediaId ||
             latest.entryId != incrementFrom.entryId ||
             latest.progress != incrementFrom.progress ||
+            latest.progressVolumes != incrementFrom.progressVolumes ||
             latest.status != incrementFrom.status) {
           return null;
         }
@@ -899,7 +909,10 @@ class AppController extends ChangeNotifier {
             remote.id != latest.entryId ||
             remote.status != latest.status ||
             remote.progress != latest.progress ||
-            episodeNumber != remote.progress + 1) {
+            remote.progressVolumes != latest.progressVolumes ||
+            (volumeNumber != null
+                ? !media.isManga || volumeNumber != remote.progressVolumes + 1
+                : episodeNumber != remote.progress + 1)) {
           throw LocalizedStateError(
             '记录已变更，请刷新列表',
             'This entry changed. Refresh the list.',
@@ -907,20 +920,39 @@ class AppController extends ChangeNotifier {
         }
         original = remote;
         totalEpisodes = media.total;
-        if (!media.isManga &&
-            (totalEpisodes ?? 0) == (latest.totalEpisodes ?? 0)) {
+        remoteVolumes = media.isManga && (media.details.volumes ?? 0) > 0
+            ? media.details.volumes
+            : null;
+        final remoteTotal = (totalEpisodes ?? 0) > 0 ? totalEpisodes : null;
+        if ((remoteTotal ?? 0) == (latest.totalEpisodes ?? 0) &&
+            (!media.isManga ||
+                (remoteVolumes ?? 0) == (latest.totalVolumes ?? 0))) {
           verifiedRow = latest;
         }
-        if ((totalEpisodes ?? 0) > 0 && episodeNumber > totalEpisodes!) {
-          throw LocalizedStateError(
-            '集数已变更，请刷新列表',
-            'The total changed. Refresh the list.',
-          );
-        }
-        if (remote.status == AniListMediaStatus.repeating) {
-          status = episodeNumber == totalEpisodes
-              ? AniListMediaStatus.completed
-              : AniListMediaStatus.repeating;
+        if (volumeNumber != null) {
+          if (remoteVolumes != null && volumeNumber > remoteVolumes) {
+            throw LocalizedStateError(
+              '卷数已变更，请刷新列表',
+              'The volume count changed. Refresh the list.',
+            );
+          }
+          if (remote.status == AniListMediaStatus.repeating) {
+            status = volumeNumber == remoteVolumes
+                ? AniListMediaStatus.completed
+                : AniListMediaStatus.repeating;
+          }
+        } else {
+          if (remoteTotal != null && episodeNumber > remoteTotal) {
+            throw LocalizedStateError(
+              media.isManga ? '话数已变更，请刷新列表' : '集数已变更，请刷新列表',
+              'The total changed. Refresh the list.',
+            );
+          }
+          if (remote.status == AniListMediaStatus.repeating) {
+            status = episodeNumber == remoteTotal
+                ? AniListMediaStatus.completed
+                : AniListMediaStatus.repeating;
+          }
         }
         isPrivate =
             remote.isPrivate || latest.isPrivate || !_anilistPublicUpdates;
@@ -969,17 +1001,23 @@ class AppController extends ChangeNotifier {
       }
       final total = totalEpisodes ?? 0;
       final progress = episodeNumber.clamp(0, total > 0 ? total : 0x7fffffff);
+      final targetVolumes = volumeNumber?.clamp(0, remoteVolumes ?? 0x7fffffff);
       final resolvedStatus =
           status ??
-          (total > 0 && progress >= total
-              ? AniListMediaStatus.completed
-              : AniListMediaStatus.current);
+          (targetVolumes != null
+              ? (remoteVolumes != null && targetVolumes >= remoteVolumes
+                    ? AniListMediaStatus.completed
+                    : AniListMediaStatus.current)
+              : (total > 0 && progress >= total
+                    ? AniListMediaStatus.completed
+                    : AniListMediaStatus.current));
       final saved = await anilist.saveMediaListEntry(
         token: token,
         mediaId: mediaId,
         original: original,
         status: resolvedStatus,
-        progress: progress,
+        progress: targetVolumes != null ? null : progress,
+        progressVolumes: targetVolumes,
         score: score,
         // An automatic update must never publish a private entry, even
         // when privacy changed between the read and the mutation.
@@ -990,8 +1028,9 @@ class AppController extends ChangeNotifier {
         repeat: repeat,
       );
       if (epoch != aniListSession.epoch) return null;
-      // A confirmed +1 updates the existing anime row via listItem. Re-read
-      // the collection for other writes, changed totals or stale receipts.
+      // A confirmed +1 updates the existing row via listItem when totals
+      // match and the receipt confirms a non-older timestamp. Re-read the
+      // collection for other writes, changed totals or stale receipts.
       aniListSession.recordEntry(
         mediaId,
         saved,
@@ -1023,9 +1062,13 @@ class AppController extends ChangeNotifier {
         draft.id != (original?.id ?? 0) ||
         original?.id != latest?.id ||
         latest != null &&
-            draft.progress != original?.progress &&
-            latest.progress != original?.progress &&
-            draft.progress < latest.progress) {
+            (draft.progress != original?.progress &&
+                    latest.progress != original?.progress &&
+                    draft.progress < latest.progress ||
+                media.isManga &&
+                    draft.progressVolumes != original?.progressVolumes &&
+                    latest.progressVolumes != original?.progressVolumes &&
+                    draft.progressVolumes < latest.progressVolumes)) {
       throw LocalizedStateError(
         '记录已变更，请重新打开',
         'This entry changed. Reopen the editor.',

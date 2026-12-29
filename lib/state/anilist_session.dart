@@ -198,6 +198,7 @@ class AniListSession extends ChangeNotifier {
       siteUrl: row.siteUrl,
       totalEpisodes: row.totalEpisodes,
       totalVolumes: row.totalVolumes,
+      format: row.format,
       progress: saved.progress,
       progressVolumes: saved.progressVolumes,
       hiddenFromStatusLists: saved.hiddenFromStatusLists,
