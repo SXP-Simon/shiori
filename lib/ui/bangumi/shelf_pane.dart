@@ -389,14 +389,12 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
               onTap: () {
                 final id = bangumiIdFromSlug(item.slug);
                 if (id != null) {
-                  openBgmSubject(
+                  pushBgm<void>(
                     context,
-                    app,
-                    BangumiSubject(
+                    BangumiDetailScreen(
+                      controller: app,
                       id: id,
-                      name: item.jpTitle,
-                      nameCn: item.enTitle,
-                      coverUrl: item.posterUrl,
+                      initial: bangumiBookmark(id, item),
                     ),
                   );
                 } else {
