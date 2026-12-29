@@ -337,6 +337,7 @@ class _Resolver extends StreamResolver {
     String animeSlug = '',
   }) async {
     requests.add(lang);
+    final episode = int.tryParse(watchUrl.split('/').last) ?? 1;
     if (primary case final pending?) {
       primary = null;
       return WatchSession(
@@ -345,7 +346,7 @@ class _Resolver extends StreamResolver {
         lang: lang,
         enTitle: 'Test series',
         jpTitle: 'テスト',
-        episodeNumber: 1,
+        episodeNumber: episode,
         episodeTitle: 'Test',
         embedUrls: const {'backup': 'https://megaplay.buzz/video'},
         pendingUpdate: pending.future,
@@ -356,7 +357,7 @@ class _Resolver extends StreamResolver {
       watchUrl: watchUrl,
       enTitle: 'Test series',
       jpTitle: 'テスト',
-      episodeNumber: 1,
+      episodeNumber: episode,
       episodeTitle: 'Test',
       lang: lang,
       nativeSources: [
@@ -427,6 +428,48 @@ class _Downloads extends HlsDownloadManager {
   }
 }
 
+class _AniListTracking {
+  final api = AniListFixture();
+  final writes = <Map<String, dynamic>>[];
+  int checks = 0;
+
+  _AniListTracking({
+    int episodes = 1,
+    Future<Map<String, dynamic>>? firstCheck,
+  }) {
+    const entry = {
+      'id': 101,
+      'mediaId': 42,
+      'userId': 11,
+      'status': 'CURRENT',
+      'progress': 0,
+      'private': true,
+    };
+    api.respond = (query, variables) {
+      if (query.contains('ProgressTarget')) {
+        checks++;
+        if (checks == 1 && firstCheck != null) return firstCheck;
+      }
+      if (query.contains('SaveMediaListEntry')) {
+        writes.add(variables);
+        return {
+          'SaveMediaListEntry': {...entry, ...variables},
+        };
+      }
+      return {
+        'Viewer': {'id': 11, 'name': 'Test'},
+        'Media': {
+          'id': 42,
+          'type': 'ANIME',
+          'episodes': episodes,
+          'title': {'english': 'Test series'},
+          'mediaListEntry': entry,
+        },
+      };
+    };
+  }
+}
+
 class _Controller extends AppController {
   _Controller({
     required super.sources,
@@ -437,6 +480,7 @@ class _Controller extends AppController {
   });
 
   final synced = <(String, int, String)>[];
+  bool bangumiMatched = true;
   @override
   Future<bool> markBangumiPlayed(
     String slug,
@@ -444,7 +488,7 @@ class _Controller extends AppController {
     String watchUrl,
   ) async {
     synced.add((slug, episodeNumber, watchUrl));
-    return true;
+    return bangumiMatched;
   }
 }
 
@@ -2776,37 +2820,8 @@ void main() {
       'AniList waits for real playback after a high position while $state',
       (tester) async {
         mockCredentials();
-        final api = AniListFixture();
-        const entry = {
-          'id': 101,
-          'mediaId': 42,
-          'userId': 11,
-          'status': 'CURRENT',
-          'progress': 0,
-          'private': true,
-        };
-        var checks = 0;
-        final writes = <Map<String, dynamic>>[];
-        api.respond = (query, variables) {
-          if (query.contains('ProgressTarget')) checks++;
-          if (query.contains('SaveMediaListEntry')) {
-            writes.add(variables);
-            return {
-              'SaveMediaListEntry': {...entry, ...variables},
-            };
-          }
-          return {
-            'Viewer': {'id': 11, 'name': 'Test'},
-            'Media': {
-              'id': 42,
-              'type': 'ANIME',
-              'episodes': 1,
-              'title': {'english': 'Test series'},
-              'mediaListEntry': entry,
-            },
-          };
-        };
-        final app = _Theater(tester, aniList: api);
+        final tracking = _AniListTracking();
+        final app = _Theater(tester, aniList: tracking.api);
         await app.show(english: true);
         if (state != 'starting') await app.confirm();
         if (state == 'paused') await app.backend.pause();
@@ -2815,21 +2830,80 @@ void main() {
         app.backend._events.duration(app.backend.length);
         await app.backend.seek(const Duration(seconds: 85));
         await app.drain();
-        final beforePlayback = (checks, writes.length);
+        final beforePlayback = (tracking.checks, tracking.writes.length);
 
         if (state == 'paused') await app.backend.play();
         if (state == 'buffering') app.backend.buffer(false);
         await app.confirm();
         await app.drain();
         expect(beforePlayback, (0, 0));
-        expect(checks, 1);
-        expect(writes.single, {
+        expect(tracking.checks, 1);
+        expect(tracking.writes.single, {
           'entryId': 101,
           'status': 'COMPLETED',
           'progress': 1,
           'private': true,
         });
         expect(app.controller.synced, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final advance in [true, false]) {
+    testWidgets(
+      'A failed AniList check delays only its own episode and tracker (advance: $advance)',
+      (tester) async {
+        mockCredentials();
+        final pending = Completer<Map<String, dynamic>>();
+        final tracking = _AniListTracking(
+          episodes: 3,
+          firstCheck: pending.future,
+        );
+        final app = _Theater(tester, aniList: tracking.api);
+        await app.show(english: true);
+        await app.confirm();
+        app.backend.tick(const Duration(seconds: 85));
+        await app.drain();
+        expect(tracking.checks, 1);
+
+        if (advance) {
+          tester.widget<CinemaControls>(find.byType(CinemaControls)).onNext!();
+          await app.drain();
+          await app.confirm();
+        }
+        pending.complete({'Media': null});
+        await app.drain();
+        expect(
+          find.textContaining('AniList sync failed'),
+          advance ? findsNothing : findsOneWidget,
+        );
+        app.backend.tick(const Duration(seconds: 86));
+        await app.drain();
+        if (advance) {
+          expect(tracking.checks, 2);
+          expect(tracking.writes.single['progress'], 2);
+        } else {
+          expect(tracking.checks, 1);
+          expect(tracking.writes, isEmpty);
+          await app.controller.setViewingMode(
+            ViewingMode.english,
+            tracker: TrackingService.bangumi,
+          );
+          app.controller.bangumiMatched = false;
+          await app.controller.linkBangumi('test-en', 42);
+          app.backend.tick(const Duration(seconds: 87));
+          await app.drain();
+          expect(app.controller.synced, hasLength(1));
+          expect(app.controller.synced.single.$2, 1);
+          await app.controller.setViewingMode(
+            ViewingMode.english,
+            tracker: TrackingService.aniList,
+          );
+          app.backend.tick(const Duration(seconds: 88));
+          await app.drain();
+          expect(tracking.checks, 1);
+        }
         expect(tester.takeException(), isNull);
       },
     );
