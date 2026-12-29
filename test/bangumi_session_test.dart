@@ -130,6 +130,7 @@ class _Server extends BangumiClient {
     int subjectId,
     BangumiJson changes, {
     required bool create,
+    int subjectType = 2,
   }) async {
     _check();
     final id = owner!.id;

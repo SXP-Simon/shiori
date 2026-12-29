@@ -86,6 +86,31 @@ class BangumiPage<T> {
       (maximumOffset == null || nextOffset <= maximumOffset!);
 }
 
+int _positiveInt(Object? value) =>
+    value is int && value > 0 && value <= 0x7fffffff
+    ? value
+    : value is num &&
+          value.isFinite &&
+          value > 0 &&
+          value <= 0x7fffffff &&
+          value == value.truncateToDouble()
+    ? value.toInt()
+    : 0;
+
+int _parseVolumes(Object? raw, String? infoboxValue, {required int type}) {
+  final direct = _positiveInt(raw);
+  if (direct > 0) return direct;
+  if (raw != null && raw != 0) return 0;
+  if (type != 1 || infoboxValue == null || infoboxValue.isEmpty) return 0;
+  final match = RegExp(
+    r'^(?:全|共)?\s*([0-9]+)\s*(?:卷|册)?$',
+  ).firstMatch(infoboxValue.trim());
+  if (match == null) return 0;
+  final parsed = int.tryParse(match.group(1)!);
+  if (parsed == null || parsed <= 0 || parsed > 0x7fffffff) return 0;
+  return parsed;
+}
+
 class BangumiSubject {
   const BangumiSubject({
     required this.id,
@@ -98,6 +123,7 @@ class BangumiSubject {
     this.platform = '',
     this.eps = 0,
     this.totalEpisodes = 0,
+    this.volumes = 0,
     this.rank = 0,
     this.score = 0,
     this.votes = 0,
@@ -112,7 +138,7 @@ class BangumiSubject {
     this.nsfw = false,
     this.locked = false,
   });
-  final int id, type, eps, totalEpisodes, rank, votes, popularity;
+  final int id, type, eps, totalEpisodes, volumes, rank, votes, popularity;
   final String name, nameCn, date, coverUrl, summary, platform, relation;
   final double score;
   final List<String> tags, metaTags, aliases;
@@ -150,9 +176,10 @@ class BangumiSubject {
           ..._values(item['value'] ?? item['values']),
     }..remove('');
     final platform = json['platform'];
+    final type = _i(json['type'] ?? 2);
     return BangumiSubject(
       id: _i(json['id']),
-      type: _i(json['type'] ?? 2),
+      type: type,
       name: _s(json['name']),
       nameCn: _s(json['name_cn'] ?? json['nameCN'] ?? info['中文名']),
       summary: _s(json['summary'] ?? json['short_summary'] ?? json['info']),
@@ -165,6 +192,7 @@ class BangumiSubject {
       ),
       eps: _i(json['eps']),
       totalEpisodes: _i(json['total_episodes']),
+      volumes: _parseVolumes(json['volumes'], info['卷数'], type: type),
       relation: _s(json['relation'] ?? json['staff']),
       rank: _i(rating['rank'] ?? json['rank']),
       score: _d(rating['score'] ?? json['score']),
@@ -205,6 +233,7 @@ class BangumiSubject {
     'platform': platform,
     'eps': eps,
     'total_episodes': totalEpisodes,
+    if (volumes > 0) 'volumes': volumes,
     'relation': relation,
     'rating': {
       'rank': rank,
@@ -400,6 +429,9 @@ class BangumiEntry {
     this.status = BangumiStatus.watching,
     this.rate = 0,
     this.progress = 0,
+    this.volStatus = 0,
+    this.hasEpStatus = true,
+    this.hasVolStatus = true,
     this.comment = '',
     this.isPrivate = false,
     this.tags = const [],
@@ -407,7 +439,8 @@ class BangumiEntry {
   });
   final BangumiSubject subject;
   final BangumiStatus status;
-  final int rate, progress, updatedAt;
+  final int rate, progress, volStatus, updatedAt;
+  final bool hasEpStatus, hasVolStatus;
   final String comment;
   final bool isPrivate;
   final List<String> tags;
@@ -422,11 +455,16 @@ class BangumiEntry {
         status == null) {
       throw const FormatException('Invalid Bangumi collection record');
     }
+    final rawVol = _i(json['vol_status']);
     return BangumiEntry(
       subject: subject,
       status: status,
       rate: _i(json['rate']),
       progress: _i(json['ep_status']),
+      volStatus: rawVol > 0 ? rawVol : 0,
+      hasEpStatus: json.containsKey('ep_status') && json['ep_status'] != null,
+      hasVolStatus:
+          json.containsKey('vol_status') && json['vol_status'] != null,
       comment: _s(json['comment']),
       isPrivate: json['private'] == true,
       tags: _strings(json['tags']),
@@ -439,6 +477,9 @@ class BangumiEntry {
     BangumiStatus? status,
     int? rate,
     int? progress,
+    int? volStatus,
+    bool? hasEpStatus,
+    bool? hasVolStatus,
     int? updatedAt,
     String? comment,
     bool? isPrivate,
@@ -448,6 +489,10 @@ class BangumiEntry {
     status: status ?? this.status,
     rate: rate ?? this.rate,
     progress: progress ?? this.progress,
+    volStatus: volStatus ?? this.volStatus,
+    hasEpStatus: hasEpStatus ?? (progress != null ? true : this.hasEpStatus),
+    hasVolStatus:
+        hasVolStatus ?? (volStatus != null ? true : this.hasVolStatus),
     comment: comment ?? this.comment,
     isPrivate: isPrivate ?? this.isPrivate,
     tags: tags ?? this.tags,
@@ -460,6 +505,7 @@ class BangumiEntry {
     'type': status.code,
     'rate': rate,
     'ep_status': progress,
+    if (volStatus > 0 || subject.type == 1) 'vol_status': volStatus,
     'comment': comment,
     'private': isPrivate,
     'tags': tags,

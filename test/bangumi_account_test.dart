@@ -172,13 +172,13 @@ void main() {
     await _tap(t, _key('subject-16'));
     expect(find.text('Reading'), findsOneWidget);
     expect(find.text('Update reading progress on Bangumi'), findsOneWidget);
-    await t.enterText(find.byType(TextField).first, 'a');
-    await t.enterText(find.byType(TextField).last, 'Keep me');
+    await t.enterText(_key('bangumi-tags'), 'a');
+    await t.enterText(_key('bangumi-comment'), 'Keep me');
     await _tap(t, _key('bangumi-save'));
     expect(find.textContaining('Use up to 10 tags'), findsOneWidget);
     expect(find.text('Keep me'), findsOneWidget);
     expect(session.entry(16), isNull);
-    await t.enterText(find.byType(TextField).first, 'SciFi');
+    await t.enterText(_key('bangumi-tags'), 'SciFi');
     await _tap(t, _key('bangumi-save'));
     expect(session.entry(16)?.comment, 'Keep me');
     expect(session.entry(16)?.subject.type, 1);
