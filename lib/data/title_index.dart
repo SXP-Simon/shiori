@@ -40,22 +40,32 @@ class TitleIndex {
 
   /// Filter an existing anime list by ID. Normalize once per query and
   /// reuse the packed index without scanning the catalog or unpacking rows.
-  bool Function(int aniListId)? aniListTitleMatcher(String query) {
+  bool Function(int aniListId)? aniListTitleMatcher(String query) =>
+      _animeTitleMatcher(query, bangumi: false);
+
+  bool Function(int bangumiId)? bangumiTitleMatcher(String query) =>
+      _animeTitleMatcher(query, bangumi: true);
+
+  bool Function(int)? _animeTitleMatcher(
+    String query, {
+    required bool bangumi,
+  }) {
     final rows = _ready;
     if (rows == null) return null;
+    final ids = bangumi ? rows.byBangumi : rows.byAniList;
     final text = _normalize(query);
     if (text.isEmpty) return null;
     // Only expand two-character searches to whole aliases: 龙族 should
     // not add 龍族教義. Direct substring matches are always preserved.
     final key = text.length == 2 ? '\t$text\t' : text;
-    final folded = _hanPair.hasMatch(text)
-        ? foldTitleText(key, foldHan: true)
-        : null;
+    final folded = hasHanPair(text) ? foldTitleText(key, foldHan: true) : null;
+    // Bangumi's compact records have already been checked directly.
+    final direct = bangumi ? key : text;
     return (id) {
-      final i = rows.byAniList[id];
+      final i = ids[id];
       if (i == null) return false;
       final names = rows.normalized[i];
-      if (names.contains(text)) return true;
+      if (names.contains(direct)) return true;
       if (folded == null) return false;
       if (folded != key && names.contains(folded)) return true;
       // In the tab-delimited row, zh-Hant is the last alias when present.
@@ -68,6 +78,7 @@ class TitleIndex {
   }
 
   static final _hanPair = RegExp(r'[\u3400-\u9fff].*[\u3400-\u9fff]');
+  static bool hasHanPair(String query) => _hanPair.hasMatch(query);
 
   static _Rows _unpack(Uint8List bytes) =>
       _Rows(const LineSplitter().convert(utf8.decode(gzip.decode(bytes))));

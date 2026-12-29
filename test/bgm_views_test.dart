@@ -338,7 +338,8 @@ class _SlowProbe implements HttpClient {
 }
 
 class _Fixture {
-  _Fixture({this.englishLabel = ''});
+  _Fixture({this.englishLabel = '', this.loadTitles});
+  final Future<String> Function()? loadTitles;
   final String englishLabel;
   final _Api api = _Api();
   final _English english = _English();
@@ -350,8 +351,10 @@ class _Fixture {
     sources: sources,
     catalogCache: cache,
     titleIndex: TitleIndex(
-      load: () async =>
-          '15\t17\t11\t20250701\ttv\t\t\t\t${_sample.title}\t\t$englishLabel\t\n',
+      load:
+          loadTitles ??
+          () async =>
+              '15\t17\t11\t20250701\ttv\t\t\t\t${_sample.title}\t\t$englishLabel\t\n',
     ),
   );
 
@@ -634,6 +637,69 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('Bangumi filters loaded anime by ID, even after switching kind', (
+    t,
+  ) async {
+    final ready = Completer<String>();
+    var loads = 0;
+    final f = _Fixture(
+      loadTitles: () {
+        loads++;
+        return ready.future;
+      },
+    );
+    await f.setup(t, mainland: false);
+    final session = f.app.bangumi;
+    await session.save(const BangumiEntry(subject: _sample, tags: ['蓝色列车']));
+    await session.save(
+      const BangumiEntry(
+        subject: BangumiSubject(id: 88, type: 1, name: 'Book'),
+      ),
+    );
+    await t.pumpWidget(f.host(BangumiHub(controller: f.app, embedded: true)));
+    await _frames(t);
+    f.api.calls.clear();
+    Future<void> search(String query) async {
+      await t.enterText(find.byType(TextField), query);
+      await _frames(t);
+    }
+
+    Future<void> kind(String label) async {
+      await _tap(t, find.byKey(const ValueKey('bgm-library-type-picker')));
+      await _tap(t, find.text(label));
+    }
+
+    await search('Summer train');
+    expect(find.text(_sample.title), findsOneWidget);
+    await search('蓝色列车');
+    expect(find.text(_sample.title), findsOneWidget);
+    await search('蓝');
+    await kind('Books');
+    await search('蓝色信封');
+    expect(loads, 0);
+    await kind('Anime');
+    expect(find.text('Searching local titles…'), findsOneWidget);
+    expect(find.text('No matching titles.'), findsNothing);
+    await search('蓝色列车');
+    expect(find.text(_sample.title), findsOneWidget);
+    await search('蓝色信封');
+    await kind('Books');
+    ready.complete(
+      '15\t17\t\t20250401\ttv\t\t\t\t列车\t\t\t藍色信封\n'
+      '88\t15\t\t20250401\ttv\t\t\t\t蓝色信封\t\t\t白色信封',
+    );
+    await _frames(t);
+    expect(find.text('Book'), findsNothing);
+    await kind('Anime');
+    expect(find.text(_sample.title), findsOneWidget);
+    await search('白色信封');
+    expect(find.text(_sample.title), findsNothing);
+    await search('藍色列車');
+    expect(find.text(_sample.title), findsNothing); // Tags remain literal.
+    expect(loads, 1);
+    expect(f.api.calls, isEmpty);
+  });
 
   testWidgets('Public group links keep their own directory and topic routes', (
     t,
