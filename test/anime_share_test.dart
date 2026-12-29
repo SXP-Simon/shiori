@@ -272,6 +272,72 @@ https://9anime.ms/info/s''');
     },
   );
 
+  testWidgets(
+    'Link feedback reports platform acceptance without a second error path',
+    (t) async {
+      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = t.binding.defaultBinaryMessenger;
+      final delayed = Completer<bool>();
+      var accepted = true;
+      var attempts = 0;
+      messenger.setMockMethodCallHandler(launcher, (call) async {
+        if (call.method != 'launch') return false;
+        attempts++;
+        if (attempts == 3) return delayed.future;
+        return accepted;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
+      await t.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(
+            BotanicalPalette.coralRose,
+            Brightness.light,
+          ),
+          locale: AppLanguage.en.locale,
+          supportedLocales: AppLanguage.supportedLocales,
+          localizationsDelegates: AppLanguage.localizationsDelegates,
+          home: const Text('Home'),
+        ),
+      );
+      final context = t.element(find.text('Home'));
+      const url = 'https://example.org/book';
+      final error = find.text('Could not open this link');
+      expect(await ShioriShare.openWithFeedback(context, url), isTrue);
+      await t.pumpAndSettle();
+      expect(error, findsNothing);
+      accepted = false;
+      expect(
+        await ShioriShare.openWithFeedback(t.element(find.text('Home')), url),
+        isFalse,
+      );
+      await t.pumpAndSettle();
+      expect(error, findsOneWidget);
+      expect(attempts, 2);
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      expect(error, findsNothing);
+
+      // A handoff may finish after a different details page is in front.
+      final result = ShioriShare.openWithFeedback(
+        t.element(find.text('Home')),
+        url,
+      );
+      final navigator = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(builder: (_) => const Text('Another title')),
+        ),
+      );
+      await t.pumpAndSettle();
+      delayed.complete(false);
+      expect(await result, isFalse);
+      await t.pumpAndSettle();
+      expect(find.text('Another title'), findsOneWidget);
+      expect(attempts, 3);
+      expect(error, findsNothing);
+    },
+  );
+
   const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
   String? copied, shared, draft;
   Future<void> open(
