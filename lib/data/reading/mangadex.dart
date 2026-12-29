@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'manhua.dart';
 import 'reading_title.dart';
 
 part 'mangadex_models.dart';

@@ -330,6 +330,58 @@ void main() {
     },
   );
 
+  test(
+    'only Chinese originals with exact series links offer Simplified Chinese',
+    () async {
+      const qq = 'https://ac.qq.com/Comic/comicInfo/id/646279';
+      const topic = 'https://www.kuaikanmanhua.com/web/topic/1329';
+      const comic = 'https://manga.bilibili.com/m/detail/mc25940';
+      final links = [
+        qq,
+        'http://ac.qq.com/Comic/ComicInfo/id/646279',
+        topic,
+        '$topic/',
+        comic,
+        'https://manga.bilibili.com/detail/mc25940',
+        '$qq/1',
+        '$qq?from=x',
+        '$topic/#info',
+        '$topic%2f../1',
+        '$comic/1',
+        '$comic\n',
+        'https://ac.qq.com.evil.example/Comic/comicInfo/id/646279',
+        'https://ac.qq.com/Comic/ComicInfo/id/01',
+        'https://www.kuaikanmanhua.com@other.example/web/topic/1329',
+        'https://manga.bilibili.com/detail/mc1234567890',
+        'https://manga.bilibili.com/mc25940/1',
+        'https://manga.bilibili.com/m/detail/mc0',
+      ];
+      final client = _client(
+        (request) async => _page([
+          for (final (language, link) in [
+            for (final url in links) ('zh', url),
+            ('ja', qq),
+            ('zh-hk', comic),
+          ])
+            _title(
+              'Edition',
+              attrs: {
+                'originalLanguage': language,
+                'links': {'raw': link},
+              },
+            ),
+        ]),
+      );
+      final result = await client.search('Edition');
+      expect(result.items.map((t) => t.simplifiedPublisher), [
+        for (var i = 0; i < 2; i++) (name: '腾讯动漫', url: qq),
+        for (var i = 0; i < 2; i++) (name: '快看漫画', url: '$topic/'),
+        for (var i = 0; i < 2; i++) (name: '哔哩哔哩漫画', url: comic),
+        ...List.filled(links.length - 4, null),
+      ]);
+    },
+  );
+
   test('only Japanese originals link to known Japanese series pages', () async {
     const comic = 'https://comic-walker.com/detail/KC_000393_S';
     const up = 'https://www.manga-up.com/titles/1026';

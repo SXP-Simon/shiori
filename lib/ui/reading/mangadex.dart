@@ -796,6 +796,8 @@ class _ResultsState<T> extends State<_Results<T>> {
     final notice = NouveauNoticeBanner(message: widget.empty);
     final url = widget.edition?.japaneseVolumesUrl;
     final publisher = switch (widget.language) {
+      MangaDexLanguage.chinese ||
+      MangaDexLanguage.simplified => widget.edition?.simplifiedPublisher,
       MangaDexLanguage.japanese => widget.edition?.japanesePublisher,
       MangaDexLanguage.english => widget.edition?.englishPublisher,
       _ => null,
@@ -807,15 +809,21 @@ class _ResultsState<T> extends State<_Results<T>> {
         if (publisher != null)
           _ResultRow(
             title: publisher.name,
-            subtitle: widget.language == MangaDexLanguage.japanese
-                ? context.tr(
-                    '查看日文版作品页，可读章节与地区限制以原站为准',
-                    'View the Japanese edition. Available chapters vary by region.',
-                  )
-                : context.tr(
-                    '查看英文版作品页，分卷、章节与地区限制以原站为准',
-                    'View the English edition. Volumes and chapters vary by region.',
-                  ),
+            subtitle: switch (widget.language) {
+              MangaDexLanguage.chinese ||
+              MangaDexLanguage.simplified => context.tr(
+                '查看简中作品页，可读章节与地区限制以原站为准',
+                'View the Simplified Chinese edition. Available chapters vary by region.',
+              ),
+              MangaDexLanguage.japanese => context.tr(
+                '查看日文版作品页，可读章节与地区限制以原站为准',
+                'View the Japanese edition. Available chapters vary by region.',
+              ),
+              _ => context.tr(
+                '查看英文版作品页，分卷、章节与地区限制以原站为准',
+                'View the English edition. Volumes and chapters vary by region.',
+              ),
+            },
             trailing: Icons.open_in_new_rounded,
             onTap: () => ShioriShare.openWithFeedback(context, publisher.url),
           ),

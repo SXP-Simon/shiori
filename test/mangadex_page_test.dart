@@ -24,6 +24,7 @@ Map<String, Object?> _edition(
   String? series,
   String? english,
   String? raw,
+  String original = 'ja',
 }) => {
   'id': id,
   'type': 'manga',
@@ -31,7 +32,7 @@ Map<String, Object?> _edition(
     'title': {'ja-ro': name},
     'contentRating': 'safe',
     'state': 'published',
-    if (raw != null) 'originalLanguage': 'ja',
+    if (raw != null) 'originalLanguage': original,
     'links': {'al': '9', 'bw': ?series, 'engtl': ?english, 'raw': ?raw},
     'availableTranslatedLanguages': languages,
   },
@@ -521,6 +522,51 @@ void main() {
     await _tap(tester, find.text('Other'));
     expect(publisher, findsNothing);
     expect(volumes, findsNothing);
+  });
+
+  testWidgets('Chinese originals keep the advertised language and edition', (
+    tester,
+  ) async {
+    const qq = 'https://ac.qq.com/Comic/comicInfo/id/651589';
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') {
+        return _page(uri, [
+          _edition(
+            'Manhua',
+            original: 'zh',
+            raw: 'https://ac.qq.com/Comic/ComicInfo/id/651589',
+            english: 'https://tapas.io/series/another-edition/info',
+          ),
+          _edition('Other', id: _variant),
+        ]);
+      }
+      return _page(uri, []);
+    };
+    await app.show(tester);
+    final publisher = find.text('腾讯动漫');
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('Manhua'));
+    expect(find.text('Tapas'), findsOneWidget);
+    expect(publisher, findsNothing);
+    await _tap(tester, find.text('Chinese (both)'));
+    expect(find.text('Tapas'), findsNothing);
+    expect(publisher, findsOneWidget);
+    await _tap(tester, find.text('Traditional Chinese'));
+    expect(publisher, findsNothing);
+    await _tap(tester, find.text('Japanese'));
+    expect(publisher, findsNothing);
+    await _tap(tester, find.text('Simplified Chinese'));
+    expect(app.opened, isEmpty);
+    final requests = app.calls.length;
+    await _tap(tester, publisher);
+    expect(app.opened, [qq]);
+    expect(app.calls, hasLength(requests));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Other'));
+    await _tap(tester, find.text('Simplified Chinese'));
+    expect(publisher, findsNothing);
   });
 
   testWidgets('empty results offer the publisher of the selected language', (

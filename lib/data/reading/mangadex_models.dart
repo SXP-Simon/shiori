@@ -61,6 +61,7 @@ class MangaDexTitle {
     required this.japaneseVolumesUrl,
     required this.englishPublisher,
     required this.japanesePublisher,
+    required this.simplifiedPublisher,
   });
 
   final String id, name, chineseName, englishName, authors;
@@ -68,7 +69,9 @@ class MangaDexTitle {
   final MangaDexMatch match;
   final Set<MangaDexLanguage> languages;
   final String? japaneseVolumesUrl;
-  final MangaDexPublisher? englishPublisher, japanesePublisher;
+  final MangaDexPublisher? englishPublisher,
+      japanesePublisher,
+      simplifiedPublisher;
 
   String get url => 'https://mangadex.org/title/$id';
 
@@ -190,6 +193,9 @@ class MangaDexTitle {
           : MangaDexMatch.unverified,
       japaneseVolumesUrl: _volumes(links is Map ? links['bw'] : null),
       englishPublisher: _publisher(links is Map ? links['engtl'] : null),
+      simplifiedPublisher: data['originalLanguage'] == 'zh' && links is Map
+          ? manhuaPage(links['raw'])
+          : null,
       japanesePublisher: data['originalLanguage'] == 'ja' && links is Map
           ? _japanesePublisher(links['raw'])
           : null,
