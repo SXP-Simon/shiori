@@ -500,8 +500,9 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       return NouveauFactPill(label: context.tr('已屏蔽', 'Blocked'));
     }
     final target = _target;
-    final following = _followState?.following ?? profile.isFollowing;
-    final requested = _followState?.requested ?? profile.requested;
+    final shown = _followState;
+    final following = shown?.following ?? profile.isFollowing;
+    final requested = shown?.requested ?? profile.requested;
     Widget button(String label, IconData icon, [AniListFollowAction? action]) =>
         NouveauTheaterRoutePill(
           label: label,
@@ -510,7 +511,10 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
           onTap: _followingFor == target
               ? null
               : () {
-                  if (target == _target) _follow(user, action);
+                  // A second tap before repaint must not bypass confirmation.
+                  if (target == _target && shown == _followState) {
+                    _follow(user, action);
+                  }
                 },
         );
     return Wrap(

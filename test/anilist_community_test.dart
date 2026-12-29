@@ -442,6 +442,37 @@ void main() {
     },
   );
 
+  testWidgets('A stale Follow tap cannot bypass unfollow confirmation', (
+    t,
+  ) async {
+    final c = _Community();
+    await c.open(
+      t,
+      AniListUserScreen(
+        controller: c.controller,
+        initial: const AniListRef(
+          kind: AniListKind.user,
+          id: 42,
+          name: 'Reader',
+        ),
+      ),
+    );
+    final follow = find.byIcon(Icons.person_add_alt_rounded);
+    await t.tap(follow);
+    await t.idle();
+    expect(c.followed, isTrue);
+    await t.tap(follow);
+    await t.pumpAndSettle();
+    expect(c.writes, hasLength(1));
+    expect(c.followed, isTrue);
+
+    await _tap(t, find.byIcon(Icons.person_remove_outlined));
+    expect(c.writes, hasLength(1));
+    await _tap(t, find.text('确认取消关注'));
+    expect(c.followed, isFalse);
+    expect(c.writes, hasLength(2));
+  });
+
   testWidgets(
     'A new recommendation needs a distinct work and explicit confirmation',
     (tester) async {
