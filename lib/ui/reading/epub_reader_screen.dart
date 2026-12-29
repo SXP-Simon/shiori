@@ -5,6 +5,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/preceding_sliver_list.dart';
 
 /// A text-only reader for the currently selected local book. No account or
 /// tracker identifiers are needed to remember a place in this edition.
@@ -614,16 +615,19 @@ class _AnchoredListState extends State<_AnchoredList>
         controller: _scroll,
         center: _after,
         anchor: widget.anchor,
+        semanticChildCount: widget.count,
+        paintOrder: SliverPaintOrder.lastIsTop,
         slivers: [
           if (_start > 0)
-            SliverList.builder(
+            PrecedingSliverList(
               key: _before,
               itemCount: _start,
-              itemBuilder: (_, index) => widget.row(_start - index - 1),
+              itemBuilder: (_, index) => widget.row(index),
             ),
           SliverList.builder(
             key: _after,
             itemCount: widget.count - _start,
+            semanticIndexOffset: _start,
             itemBuilder: (_, index) => widget.row(_start + index),
           ),
         ],
