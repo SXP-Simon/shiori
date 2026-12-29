@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 /// Open from the feed header, or from a poster to dismiss that title.
@@ -21,6 +22,7 @@ Future<void> showHomeRecommendationSheet(
         Future<void> save(
           Future<void> Function() action, {
           bool close = false,
+          required String confirmation,
         }) async {
           if (saving) return;
           refresh(() {
@@ -32,8 +34,10 @@ Future<void> showHomeRecommendationSheet(
             if (!sheet.mounted) return;
             if (close) {
               Navigator.of(sheet).pop();
+              if (context.mounted) showSuccessToast(context, confirmation);
               return;
             }
+            showSuccessToast(sheet, confirmation);
           } catch (_) {
             failed = true;
           }
@@ -64,7 +68,14 @@ Future<void> showHomeRecommendationSheet(
                 ),
                 onTap: saving
                     ? null
-                    : () => save(() => app.hideRecommendation(id), close: true),
+                    : () => save(
+                        () => app.hideRecommendation(id),
+                        close: true,
+                        confirmation: sheet.tr(
+                          '已从推荐中隐藏',
+                          'Hidden from recommendations',
+                        ),
+                      ),
               ),
               const Divider(),
             ],
@@ -76,7 +87,15 @@ Future<void> showHomeRecommendationSheet(
                 value: app.personalizeHome,
                 onChanged: saving
                     ? null
-                    : (value) => save(() => app.setPersonalizeHome(value)),
+                    : (value) => save(
+                        () => app.setPersonalizeHome(value),
+                        confirmation: value
+                            ? sheet.tr('已开启个性化推荐', 'Personalized picks enabled')
+                            : sheet.tr(
+                                '推荐将不再参考个人记录',
+                                'Picks will no longer use your activity',
+                              ),
+                      ),
               ),
             ),
             Text(
@@ -103,7 +122,13 @@ Future<void> showHomeRecommendationSheet(
               TextButton.icon(
                 onPressed: saving
                     ? null
-                    : () => save(app.restoreRecommendations),
+                    : () => save(
+                        app.restoreRecommendations,
+                        confirmation: sheet.tr(
+                          '已恢复 $hidden 部作品的推荐资格',
+                          '$hidden hidden titles can appear again',
+                        ),
+                      ),
                 icon: const Icon(Icons.restore_rounded),
                 label: Text(
                   sheet.tr(

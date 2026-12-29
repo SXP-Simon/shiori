@@ -58,7 +58,9 @@ class _AniListMessageButtonState extends State<AniListMessageButton> {
         AniListDiscussionScreen(controller: controller, id: id),
       );
     } catch (e) {
-      if (active() && mounted) aniListToast(context, aniListError(context, e));
+      if (active() && mounted) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

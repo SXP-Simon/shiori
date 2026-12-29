@@ -1135,6 +1135,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> toggleBookmark(AnimeCardItem item) async {
     final idx = _bookmarks.indexWhere((e) => e.slug == item.slug);
+    final removed = idx >= 0 ? _bookmarks[idx] : null;
     if (idx >= 0) {
       _bookmarks.removeAt(idx);
     } else {
@@ -1142,7 +1143,18 @@ class AppController extends ChangeNotifier {
     }
     _libraryRevision++;
     notifyListeners();
-    await store.saveBookmarks(_bookmarks);
+    try {
+      await store.saveBookmarks(_bookmarks);
+    } catch (_) {
+      if (removed != null && !isBookmarked(item.slug)) {
+        _bookmarks.insert(idx.clamp(0, _bookmarks.length), removed);
+      } else if (removed == null) {
+        _bookmarks.remove(item);
+      }
+      _libraryRevision++;
+      if (!_disposed) notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> saveProgress(
@@ -1203,26 +1215,66 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> removeProgress(String slug) async {
-    if (_progressMap.remove(slug) == null) return;
+    final removed = _progressMap.remove(slug);
+    if (removed == null) return;
+    if (_lastStoredProgress?.slug == slug) _lastStoredProgress = null;
     _libraryRevision++;
     notifyListeners();
-    await store.saveProgressMap(_progressMap);
+    try {
+      await store.saveProgressMap(_progressMap);
+    } catch (_) {
+      _progressMap.putIfAbsent(slug, () => removed);
+      _libraryRevision++;
+      if (!_disposed) notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Undo preserves the original timestamp and episode state. A more recent
+  /// playback checkpoint always takes precedence over a stale Undo button.
+  Future<bool> restoreProgress(WatchProgress removed) async {
+    if (_disposed || _progressMap.containsKey(removed.slug)) return false;
+    _progressMap[removed.slug] = removed;
+    _libraryRevision++;
+    notifyListeners();
+    try {
+      await store.saveProgressMap(_progressMap);
+      return true;
+    } catch (_) {
+      if (identical(_progressMap[removed.slug], removed)) {
+        _progressMap.remove(removed.slug);
+        _libraryRevision++;
+        if (!_disposed) notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   Future<void> clearProgress({ViewingMode? mode}) async {
-    final before = _progressMap.length;
+    final before = Map.of(_progressMap);
     if (mode == null) {
       _progressMap.clear();
     } else {
       _progressMap.removeWhere((_, p) => p.effectiveMode == mode);
     }
-    if (_progressMap.length == before) return;
+    if (_progressMap.length == before.length) return;
     _libraryRevision++;
     if (mode == null || _lastStoredProgress?.effectiveMode == mode) {
       _lastStoredProgress = null;
     }
     notifyListeners();
-    await store.saveProgressMap(_progressMap);
+    try {
+      await store.saveProgressMap(_progressMap);
+    } catch (_) {
+      for (final item in before.values) {
+        if (mode == null || item.effectiveMode == mode) {
+          _progressMap.putIfAbsent(item.slug, () => item);
+        }
+      }
+      _libraryRevision++;
+      if (!_disposed) notifyListeners();
+      rethrow;
+    }
   }
 
   void selectRule(int index) {

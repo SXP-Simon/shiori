@@ -10,6 +10,7 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/clipboard_link_service.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 
 export 'package:shiori/core/share/anime_share.dart';
@@ -111,7 +112,10 @@ class ShioriShare {
   static Future<void> openWithFeedback(BuildContext context, String url) async {
     final opened = await openExternalUrl(url);
     if (!opened && context.mounted) {
-      _toast(context, context.tr('无法打开这个链接', 'Could not open this link'));
+      showErrorToast(
+        context,
+        context.tr('无法打开这个链接', 'Could not open this link'),
+      );
     }
   }
 
@@ -157,10 +161,15 @@ class ShioriShare {
         await Clipboard.setData(ClipboardData(text: value));
         if (!sheet.mounted) return;
         Navigator.of(sheet).pop();
-        if (context.mounted) _toast(context, message);
+        if (context.mounted) {
+          showSuccessToast(context, message, icon: Icons.check_rounded);
+        }
       } on Exception {
         if (sheet.mounted) {
-          _toast(sheet, sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'));
+          showErrorToast(
+            sheet,
+            sheet.tr('无法写入剪贴板', 'Could not copy to the clipboard'),
+          );
         }
       }
     }
@@ -197,7 +206,7 @@ class ShioriShare {
                     title: title,
                   );
                   if (!success && context.mounted) {
-                    _toast(
+                    showErrorToast(
                       context,
                       context.tr(
                         '无法打开系统分享，请尝试复制链接',
@@ -350,18 +359,6 @@ class ShioriShare {
       return 'https://9anime.ms${uri.path}';
     }
     return '';
-  }
-
-  static void _toast(BuildContext context, String message) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
   }
 }
 

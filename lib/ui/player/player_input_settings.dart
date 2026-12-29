@@ -5,6 +5,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/player_inputs.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/player/player_key_label.dart';
 
 String _name(BuildContext context, PlayerCommand command) => switch (command) {
@@ -63,17 +64,15 @@ class _InputSettings extends StatefulWidget {
 class _InputSettingsState extends State<_InputSettings> {
   bool _gestures = false;
 
-  Future<void> _save(PlayerInputs inputs) async {
+  Future<void> _save(PlayerInputs inputs, String message) async {
     try {
       await widget.store.savePlayerInputs(inputs);
+      if (mounted) showSuccessToast(context, message);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr('保存失败，请重试', 'Could not save changes. Try again.'),
-          ),
-        ),
+      showErrorToast(
+        context,
+        context.tr('保存失败，请重试', 'Could not save changes. Try again.'),
       );
     }
   }
@@ -106,7 +105,12 @@ class _InputSettingsState extends State<_InputSettings> {
         ),
       ),
     );
-    if (confirmed == true && mounted) await _save(PlayerInputs.defaults);
+    if (confirmed == true && mounted) {
+      await _save(
+        PlayerInputs.defaults,
+        context.tr('已恢复默认快捷键和手势', 'Default controls restored'),
+      );
+    }
   }
 
   Future<void> _edit(PlayerInputs inputs, PlayerCommand command) async {
@@ -116,7 +120,15 @@ class _InputSettingsState extends State<_InputSettings> {
       titleIcon: Icons.keyboard_rounded,
       child: _KeyEditor(inputs: inputs, command: command),
     );
-    if (keys != null && mounted) await _save(inputs.rebind(command, keys));
+    if (keys != null && mounted) {
+      final action = _name(context, command);
+      await _save(
+        inputs.rebind(command, keys),
+        keys.isEmpty
+            ? context.tr('已停用「$action」的快捷键', 'Shortcuts disabled for $action')
+            : context.tr('已更新「$action」的快捷键', 'Shortcuts updated for $action'),
+      );
+    }
   }
 
   Widget _shortcuts(PlayerInputs inputs) {
@@ -229,7 +241,9 @@ class _InputSettingsState extends State<_InputSettings> {
           ),
         ),
       );
-      if (picked != null && mounted) await _save(change(picked));
+      if (picked != null && mounted && picked != selected) {
+        await _save(change(picked), '$title · ${label(picked)}');
+      }
     },
   );
 

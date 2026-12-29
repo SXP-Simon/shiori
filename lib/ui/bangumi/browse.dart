@@ -14,6 +14,7 @@ import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/ui/screens/scene_search_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class BgmGroupsTile extends StatelessWidget {
@@ -199,7 +200,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
 
   void _invalid() {
     _restoreQuery();
-    bgmNotice(
+    showToast(
       context,
       context.tr('请粘贴公开条目链接，或输入名称', 'Paste a public link or enter a name.'),
     );

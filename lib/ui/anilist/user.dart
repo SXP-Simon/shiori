@@ -16,6 +16,7 @@ import 'library.dart';
 import 'profile_editor.dart';
 import 'profile_identity.dart';
 import 'rich_text.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'user_stats.dart';
 
 enum _Connections { following, followers, mutual, received, sent }
@@ -176,6 +177,19 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     try {
       if (action == null) {
         await submit('');
+        if (mounted &&
+            target == _target &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          final result = _followState;
+          if (result != null && (result.following || result.requested)) {
+            showSuccessToast(
+              context,
+              result.requested
+                  ? context.tr('已发送关注申请', 'Follow request sent')
+                  : context.tr('已关注', 'Following'),
+            );
+          }
+        }
       } else {
         await showAniListFollowAction(
           context: context,
@@ -187,7 +201,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       }
     } catch (e) {
       if (mounted && target == _target) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted && _followingFor == target) {
