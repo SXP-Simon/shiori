@@ -40,6 +40,7 @@ class _BangumiHubState extends State<BangumiHub> {
       : _Pane.account;
   late final visited = <_Pane>{tab};
   bool characters = true;
+  _Statistics? _stats;
 
   void _switch(_Pane next) {
     FocusScope.of(context).unfocus();
@@ -61,7 +62,7 @@ class _BangumiHubState extends State<BangumiHub> {
     return switch (pane) {
       _Pane.library => _Library(app: app, active: tab == _Pane.library),
       _Pane.discover => BgmBrowse(controller: app),
-      _Pane.stats => _Statistics(app: app),
+      _Pane.stats => _stats ?? const SizedBox.shrink(),
       _Pane.account => ListView(
         padding: bgmPadding(context),
         children: [
@@ -151,6 +152,16 @@ class _BangumiHubState extends State<BangumiHub> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) {
+      // Keep the mounted scrollable while hidden and defer shelf changes
+      // until it is visible in both the hub and the outer navigation.
+      if (_stats?.session != session || _stats?.epoch != session.epoch) {
+        _stats = null;
+      }
+      if (tab == _Pane.stats &&
+          _stats?.revision != session.collectionRevision &&
+          Visibility.of(context)) {
+        _stats = _Statistics(session);
+      }
       final x = bgmInset(context);
       final actions = <Widget>[
         NouveauIconButton(
@@ -632,26 +643,32 @@ class _LibraryState extends State<_Library> {
 }
 
 class _Statistics extends StatelessWidget {
-  const _Statistics({required this.app});
-  final AppController app;
+  _Statistics(this.session)
+    : epoch = session.epoch,
+      revision = session.collectionRevision;
+
+  final BangumiSession session;
+  final int epoch, revision;
+
   @override
   Widget build(BuildContext context) {
-    final entries = app.bangumi.entries;
-    final rated = entries.where((e) => e.rate > 0).toList();
-    final mean = rated.isEmpty
-        ? '—'
-        : (rated.fold<int>(0, (n, e) => n + e.rate) / rated.length)
-              .toStringAsFixed(2);
-    final episodes = entries
-        .where((v) => v.subject.type == 2)
-        .fold<int>(0, (n, e) => n + e.progress);
+    final entries = session.entries;
+    var rated = 0, sum = 0, episodes = 0;
+    final statuses = List<int>.filled(BangumiStatus.values.length, 0);
     final scores = <int, int>{}, tags = <String, int>{};
     for (final e in entries) {
-      if (e.rate > 0) scores.update(e.rate, (n) => n + 1, ifAbsent: () => 1);
-      for (final tag in e.tags.toSet()) {
-        tags.update(tag, (n) => n + 1, ifAbsent: () => 1);
+      statuses[e.status.index]++;
+      if (e.subject.type == 2) episodes += e.progress;
+      if (e.rate > 0) {
+        rated++;
+        sum += e.rate;
+        scores[e.rate] = (scores[e.rate] ?? 0) + 1;
+      }
+      for (final tag in e.tags.length < 2 ? e.tags : e.tags.toSet()) {
+        tags[tag] = (tags[tag] ?? 0) + 1;
       }
     }
+    final mean = rated == 0 ? '—' : (sum / rated).toStringAsFixed(2);
     final labels = tags.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return ListView(
@@ -672,11 +689,11 @@ class _Statistics extends StatelessWidget {
         for (final s in BangumiStatus.values)
           _countBar(
             label: bangumiStatusLabel(context, s),
-            value: entries.where((e) => e.status == s).length,
+            value: statuses[s.index],
             total: entries.length,
           ),
-        if (rated.isNotEmpty) ...[
-          BgmLabel(context.tr('我的评分', 'My ratings'), count: rated.length),
+        if (rated > 0) ...[
+          BgmLabel(context.tr('我的评分', 'My ratings'), count: rated),
           BgmScoreBars(ratings: scores),
         ],
         if (labels.isNotEmpty) ...[
