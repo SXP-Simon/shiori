@@ -10,6 +10,7 @@ import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/mangaupdates_screen.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -166,6 +167,20 @@ class BookFinderButton extends StatelessWidget {
                       ),
                     ),
                   if (!title.animeHint) mangaUpdatesRow,
+                  if (!title.animeHint)
+                    destination(
+                      sheet.tr('本机 CBZ 阅读', 'Local CBZ reader'),
+                      sheet.tr(
+                        '打开本机压缩包，支持翻页、条漫与续读',
+                        'Open a local comic archive with flip, strip & resume',
+                      ),
+                      Icons.folder_zip_outlined,
+                      () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => CbzReaderScreen(title: query),
+                        ),
+                      ),
+                    ),
                   destination(
                     // Permit a line break at the star on narrow screens.
                     'BOOK☆\u200bWALKER',
