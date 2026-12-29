@@ -341,10 +341,8 @@ class _ChaptersState extends State<_Chapters> {
           _last,
           showLanguage: language == MangaDexLanguage.chinese,
         ),
-        volumesUrl: title.japaneseVolumesUrl,
-        publisher: language == MangaDexLanguage.english
-            ? title.englishPublisher
-            : null,
+        edition: title,
+        language: language,
         empty: context.tr(
           '该语言暂无可用章节。试试其他语言或查看原站。',
           'No available chapters in this language. Try another language or check MangaDex.',
@@ -476,10 +474,8 @@ class _ChapterLookupState extends State<_ChapterLookup> {
               id: (item) => item.id,
               row: (item) =>
                   _chapter(context, item, widget.last, showLanguage: true),
-              volumesUrl: widget.title.japaneseVolumesUrl,
-              publisher: language == MangaDexLanguage.english
-                  ? widget.title.englishPublisher
-                  : null,
+              edition: widget.title,
+              language: language,
               empty: context.tr(
                 '没有找到这一话。试试其他语言或返回查看目录。',
                 'Chapter not found. Try another language or go back to the directory.',
@@ -677,8 +673,8 @@ class _Results<T> extends StatefulWidget {
     required this.id,
     required this.row,
     required this.empty,
-    this.volumesUrl,
-    this.publisher,
+    this.edition,
+    this.language,
   });
 
   final MangaDexClient Function() createClient;
@@ -686,8 +682,8 @@ class _Results<T> extends StatefulWidget {
   final String Function(T) id;
   final Widget Function(T) row;
   final String empty;
-  final String? volumesUrl;
-  final MangaDexPublisher? publisher;
+  final MangaDexTitle? edition;
+  final MangaDexLanguage? language;
 
   @override
   State<_Results<T>> createState() => _ResultsState<T>();
@@ -798,8 +794,12 @@ class _ResultsState<T> extends State<_Results<T>> {
     }
     if (_items.isNotEmpty) return const SizedBox.shrink();
     final notice = NouveauNoticeBanner(message: widget.empty);
-    final url = widget.volumesUrl;
-    final publisher = widget.publisher;
+    final url = widget.edition?.japaneseVolumesUrl;
+    final publisher = switch (widget.language) {
+      MangaDexLanguage.japanese => widget.edition?.japanesePublisher,
+      MangaDexLanguage.english => widget.edition?.englishPublisher,
+      _ => null,
+    };
     if (url == null && publisher == null) return notice;
     return Column(
       children: [
@@ -807,10 +807,15 @@ class _ResultsState<T> extends State<_Results<T>> {
         if (publisher != null)
           _ResultRow(
             title: publisher.name,
-            subtitle: context.tr(
-              '查看英文版作品页，分卷、章节与地区限制以原站为准',
-              'View the English edition. Volumes and chapters vary by region.',
-            ),
+            subtitle: widget.language == MangaDexLanguage.japanese
+                ? context.tr(
+                    '查看日文版作品页，可读章节与地区限制以原站为准',
+                    'View the Japanese edition. Available chapters vary by region.',
+                  )
+                : context.tr(
+                    '查看英文版作品页，分卷、章节与地区限制以原站为准',
+                    'View the English edition. Volumes and chapters vary by region.',
+                  ),
             trailing: Icons.open_in_new_rounded,
             onTap: () => ShioriShare.openWithFeedback(context, publisher.url),
           ),

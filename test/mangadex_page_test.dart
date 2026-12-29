@@ -23,6 +23,7 @@ Map<String, Object?> _edition(
   List<String> languages = const ['en', 'zh-hk'],
   String? series,
   String? english,
+  String? raw,
 }) => {
   'id': id,
   'type': 'manga',
@@ -30,7 +31,8 @@ Map<String, Object?> _edition(
     'title': {'ja-ro': name},
     'contentRating': 'safe',
     'state': 'published',
-    'links': {'al': '9', 'bw': ?series, 'engtl': ?english},
+    if (raw != null) 'originalLanguage': 'ja',
+    'links': {'al': '9', 'bw': ?series, 'engtl': ?english, 'raw': ?raw},
     'availableTranslatedLanguages': languages,
   },
 };
@@ -520,6 +522,72 @@ void main() {
     expect(publisher, findsNothing);
     expect(volumes, findsNothing);
   });
+
+  testWidgets('empty results offer the publisher of the selected language', (
+    tester,
+  ) async {
+    const link = 'https://comic-walker.com/detail/KC_000393_S';
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') {
+        return _page(uri, [
+          _edition(
+            'Dungeon',
+            raw: '$link?episodeType=first',
+            english: 'https://yenpress.com/series/delicious-in-dungeon',
+          ),
+        ]);
+      }
+      return _page(uri, []);
+    };
+    await app.show(tester);
+    final japanese = find.text('ComicWalker');
+    final english = find.text('Yen Press');
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('Dungeon'));
+    expect(english, findsOneWidget);
+    expect(japanese, findsNothing);
+    await _tap(tester, find.text('Japanese'));
+    expect(english, findsNothing);
+    expect(app.opened, isEmpty);
+    expect(japanese, findsOneWidget);
+    await _tap(tester, japanese);
+    expect(app.opened, [link]);
+    expect(app.calls, hasLength(3));
+    await _tap(tester, find.text('Simplified Chinese'));
+    expect(japanese, findsNothing);
+    expect(english, findsNothing);
+  });
+
+  testWidgets(
+    'a missing Japanese chapter offers the series after the last page',
+    (tester) async {
+      const link = 'https://www.manga-up.com/titles/1026';
+      final app = _Harness();
+      app.reply = (uri) async => switch (uri.path) {
+        '/manga' => _page(uri, [
+          _edition('Series', languages: ['ja'], raw: '$link/'),
+        ]),
+        '/chapter' => _page(uri, [], total: 51),
+        _ => _page(uri, [_chapter('ja')]),
+      };
+      await app.show(tester);
+      final publisher = find.text('Manga UP!');
+      await _tap(tester, find.byTooltip('Search'));
+      await _tap(tester, find.text('Series'));
+      expect(publisher, findsNothing);
+      await _tap(tester, find.text('Find chapter'));
+      await tester.enterText(find.byType(TextField), '5');
+      await _tap(tester, find.byTooltip('Search'));
+      expect(publisher, findsNothing);
+      await _tap(tester, find.text('Load more'));
+      expect(app.opened, isEmpty);
+      expect(publisher, findsOneWidget);
+      await _tap(tester, publisher);
+      expect(app.opened, [link]);
+      expect(app.calls, hasLength(4));
+    },
+  );
 
   testWidgets('an exact English chapter can be missing from a nonempty feed', (
     tester,
