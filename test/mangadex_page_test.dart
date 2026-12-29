@@ -21,6 +21,7 @@ Map<String, Object?> _edition(
   String name, {
   String id = _work,
   List<String> languages = const ['en', 'zh-hk'],
+  String? series,
 }) => {
   'id': id,
   'type': 'manga',
@@ -28,7 +29,7 @@ Map<String, Object?> _edition(
     'title': {'ja-ro': name},
     'contentRating': 'safe',
     'state': 'published',
-    'links': {'al': '9'},
+    'links': {'al': '9', 'bw': ?series},
     'availableTranslatedLanguages': languages,
   },
 };
@@ -373,6 +374,71 @@ void main() {
       expect(app.calls, hasLength(5));
     },
   );
+
+  testWidgets('only an empty chapter list offers the chosen Japanese series', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') {
+        return _page(uri, [
+          _edition('Spies', series: 'series/206645'),
+          _edition('Color edition', id: _variant),
+        ]);
+      }
+      return _page(uri, [
+        if (uri.queryParameters['translatedLanguage[]'] == 'en') _chapter('en'),
+      ]);
+    };
+    await app.show(tester, scale: 1.55);
+    final store = find.text('BOOK☆WALKER');
+    await _tap(tester, find.byTooltip('Search'));
+    expect(store, findsNothing);
+    await _tap(tester, find.text('Spies'));
+    expect(store, findsNothing);
+    await _tap(tester, find.text('Japanese'));
+    expect(find.textContaining('No available chapters'), findsOneWidget);
+    expect(store, findsOneWidget);
+    expect(app.opened, isEmpty);
+    await _tap(tester, store);
+    expect(app.opened, ['https://bookwalker.jp/series/206645/list/']);
+    expect(app.calls, hasLength(3));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Color edition'));
+    await _tap(tester, find.text('Japanese'));
+    expect(find.textContaining('No available chapters'), findsOneWidget);
+    expect(store, findsNothing);
+  });
+
+  testWidgets('a missing chapter offers volumes only after a complete search', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') {
+        return _page(uri, [_edition('芙莉莲', series: 'series/260459/list')]);
+      }
+      if (uri.path != '/chapter') return _page(uri, [_chapter('zh-hk')]);
+      return _page(uri, [], total: 51);
+    };
+    await app.show(tester, language: AppLanguage.zh);
+    await _tap(tester, find.byTooltip('搜索'));
+    await _tap(tester, find.text('芙莉莲'));
+    await _tap(tester, find.text('按话查找'));
+    final store = find.text('BOOK☆WALKER');
+    expect(store, findsNothing);
+    await tester.enterText(find.byType(TextField), '33');
+    await _tap(tester, find.byTooltip('搜索'));
+    expect(store, findsNothing);
+    await _tap(tester, find.text('加载更多'));
+    expect(find.textContaining('没有找到这一话'), findsOneWidget);
+    expect(app.opened, isEmpty);
+    await _tap(tester, store);
+    expect(app.opened, ['https://bookwalker.jp/series/260459/list/']);
+    await _tap(tester, find.byTooltip('清除'));
+    expect(store, findsNothing);
+  });
 
   testWidgets('a failed next page retains rows and retries the same offset', (
     tester,
