@@ -1684,6 +1684,50 @@ void main() {
     },
   );
 
+  for (final (playing, waitInMenu) in [
+    (true, false),
+    (true, true),
+    (false, false),
+  ]) {
+    testWidgets(
+      'inline capture preview restores playing=$playing after the toolbar '
+      'hides in the ${waitInMenu ? 'menu' : 'dialog'}',
+      (tester) async {
+        final bridge = _CinemaBridge(tester);
+        final app = _Theater(tester);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await app.show();
+        await app.confirm();
+        if (!playing) await app.backend.pause();
+        await app.showControls();
+        // Tap the toolbar itself. Calling onMore with the theater's context
+        // would miss disposal of the button while the overlay stays open.
+        await tester.tap(find.byType(NouveauCinemaMoreButton).hitTestable());
+        await app.drain();
+        if (waitInMenu) {
+          await tester.pump(const Duration(seconds: 6));
+          await app.drain();
+        }
+        await tester.tap(find.byTooltip('Take screenshot').hitTestable());
+        await app.drain();
+        expect(find.byType(NouveauCinemaFrameDialog), findsOneWidget);
+        expect(app.backend.state.playing, isFalse);
+        expect(bridge.armed, isFalse);
+        if (!waitInMenu) {
+          await tester.pump(const Duration(seconds: 6));
+          await app.drain();
+        }
+        await tester.tap(find.byTooltip('Close').hitTestable());
+        await app.drain();
+        expect(find.byType(NouveauCinemaFrameDialog), findsNothing);
+        expect(app.backend.state.playing, playing);
+        expect(bridge.playing, playing);
+      },
+    );
+  }
+
   testWidgets(
     'inline tools and opt-out remain reachable, manual PiP denial falls back to pause',
     (tester) async {

@@ -610,15 +610,18 @@ class _CinemaControlsState extends State<CinemaControls> {
               : EdgeInsets.zero,
         );
         final showEpisodes = !inline && widget.onEpisodes != null;
+        // The toolbar unmounts after three seconds. A menu can outlive it
+        // and open the capture dialog, which checks the player's route on
+        // dismissal before resuming playback. Keep the surface context.
         final moreButton = widget.onMore == null
             ? null
             : widget.moreActive == null
             ? NouveauCinemaMoreButton(onTap: () => widget.onMore!(context))
             : ValueListenableBuilder<bool>(
                 valueListenable: widget.moreActive!,
-                builder: (host, active, _) => NouveauCinemaMoreButton(
+                builder: (_, active, _) => NouveauCinemaMoreButton(
                   active: active,
-                  onTap: () => widget.onMore!(host),
+                  onTap: () => widget.onMore!(context),
                 ),
               );
         Widget forward(int seconds) => NouveauCinemaSkipButton(
@@ -957,7 +960,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                     lockTooltip: locked
                         ? host.tr('解锁屏幕', 'Unlock screen')
                         : host.tr('锁定屏幕', 'Lock screen'),
-                    onCapture: () => widget.capture(host),
+                    onCapture: () => widget.capture(context),
                     onToggleLock: _toggleLock,
                   ),
                 ),
