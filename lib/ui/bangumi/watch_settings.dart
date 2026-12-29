@@ -55,7 +55,7 @@ Future<void> showFirstLaunchModeDialog(
   BuildContext context,
   AppController app,
 ) async {
-  final saved = await showDialog<bool>(
+  final saved = await showNouveauDialog<bool>(
     context: context,
     barrierDismissible: true,
     builder: (_) => _FirstLaunchModeDialog(app: app),
@@ -77,33 +77,9 @@ class ViewingBrand extends StatelessWidget {
   Widget build(BuildContext context) {
     final label =
         '${context.tr('切换追番模式', 'Switch viewing mode')} · ${modeName(context, controller)}';
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        label: label,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: () => showViewingPreferences(context, controller),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: ShioriWordmark(),
-                ),
-              ),
-              Icon(
-                Icons.expand_more_rounded,
-                size: 20,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ShioriWordmarkButton(
+      label: label,
+      onPressed: () => showViewingPreferences(context, controller),
     );
   }
 }
@@ -149,17 +125,7 @@ class ServicesCard extends StatelessWidget {
             if (app.useBangumi)
               PrismListRow(
                 leading: viewer != null && viewer.avatarUrl.isNotEmpty
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: NouveauNetworkImage(
-                            url: viewer.avatarUrl,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      )
+                    ? NouveauAvatar(url: viewer.avatarUrl, size: 38, radius: 12)
                     : const BangumiGlyphBadge(),
                 title: context.tr('Bangumi 生态', 'Bangumi'),
                 subtitle: app.bangumi.authorizationExpired
@@ -186,17 +152,7 @@ class ServicesCard extends StatelessWidget {
             else
               PrismListRow(
                 leading: user != null && user.avatarUrl.isNotEmpty
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: NouveauNetworkImage(
-                            url: user.avatarUrl,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      )
+                    ? NouveauAvatar(url: user.avatarUrl, size: 38, radius: 12)
                     : const AniListGlyphBadge(),
                 title: context.tr('AniList 生态', 'AniList account'),
                 subtitle: user != null

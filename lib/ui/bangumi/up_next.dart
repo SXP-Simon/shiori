@@ -453,7 +453,6 @@ class _Show extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final palette = context.nouveau;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -468,30 +467,10 @@ class _Show extends StatelessWidget {
     String date(DateTime day) => day.year == today.year
         ? dates.formatShortMonthDay(day)
         : dates.formatShortDate(day);
-    Widget line(IconData icon, String text, {bool primary = false}) {
-      final color = primary
-          ? palette.accentInk
-          : theme.colorScheme.onSurfaceVariant;
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: color,
-                  fontWeight: primary ? FontWeight.w700 : null,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    Widget line(IconData icon, String text, {bool primary = false}) => Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: NouveauMetadataLine(icon: icon, label: text, highlighted: primary),
+    );
 
     final count = airing.past.length;
     final time = airing.scheduled.isEmpty
@@ -510,26 +489,15 @@ class _Show extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
+            PrismListRow(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              leading: entry.isPrivate && app.bangumi.viewer != null
+                  ? const Icon(Icons.lock_outline_rounded, size: 16)
+                  : null,
+              title: bgmTitle(app, subject),
+              titleMaxLines: null,
+              trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => openBgmSubject(context, app, subject),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Row(
-                  children: [
-                    if (entry.isPrivate && app.bangumi.viewer != null) ...[
-                      const Icon(Icons.lock_outline_rounded, size: 16),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
-                      child: Text(
-                        bgmTitle(app, subject),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded),
-                  ],
-                ),
-              ),
             ),
             if (failed)
               Text(

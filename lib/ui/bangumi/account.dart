@@ -77,20 +77,9 @@ class BangumiAccountCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                SizedBox.square(
-                  dimension: 48,
-                  child: NouveauNetworkImage(
-                    url: user?.avatarUrl ?? '',
-                    borderRadius: BorderRadius.circular(24),
-                    decodeToDisplaySize: true,
-                    placeholder: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: context.nouveau.accentFill,
-                      ),
-                      child: const Center(child: BangumiIcon(size: 26)),
-                    ),
-                  ),
+                NouveauAvatar(
+                  url: user?.avatarUrl ?? '',
+                  placeholder: const BangumiIcon(size: 26),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

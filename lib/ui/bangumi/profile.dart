@@ -142,7 +142,7 @@ class _UserPageState extends State<BgmUserPage> {
                 _status = null;
               }),
             ),
-            Container(width: 1, height: 16, color: context.nouveau.hairline),
+            const NouveauFilterDivider(),
             NouveauSelectablePill(
               label: context.tr('全部', 'All'),
               selected: (_status?.code ?? 0) == 0,
@@ -303,84 +303,28 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = profile.user;
-    final text = Theme.of(context).textTheme;
     final joined = bgmDate(profile.joinedAt);
     final details = [
       if (profile.location.isNotEmpty) profile.location,
       if (joined.isNotEmpty) context.tr('$joined 加入', 'Joined $joined'),
     ];
+    final hasBio = profile.bio.isNotEmpty && profile.bio != user.sign;
     return Padding(
       padding: bgmPadding(context, top: 10, bottom: 12),
-      child: NouveauVineCard(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                BgmFace(url: user.avatarUrl, size: 64),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user.displayName,
-                        style: text.titleLarge,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        '@${user.username}',
-                        style: text.labelLarge?.copyWith(
-                          color: context.nouveau.accentInk,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (user.sign.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                user.sign,
-                style: text.bodyMedium,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            if (details.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                details.join(' · '),
-                style: text.labelMedium?.copyWith(
-                  color: context.nouveau.scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            if (profile.bio.isNotEmpty && profile.bio != user.sign)
-              Material(
-                type: MaterialType.transparency,
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: EdgeInsets.zero,
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  title: Text(
-                    context.tr('个人介绍', 'About'),
-                    style: text.titleSmall,
-                  ),
-                  expandedAlignment: Alignment.centerLeft,
-                  children: [
-                    BgmBody(profile.bio, full: true, selectable: true),
-                  ],
-                ),
-              ),
-          ],
-        ),
+      child: NouveauIdentityCard(
+        name: user.displayName,
+        avatarUrl: user.avatarUrl,
+        subtitle: '@${user.username}',
+        details: user.sign.isNotEmpty || details.isNotEmpty || hasBio
+            ? NouveauIdentityDetails(
+                signature: user.sign,
+                metadata: details.join(' · '),
+                aboutLabel: context.tr('个人介绍', 'About'),
+                about: hasBio
+                    ? BgmBody(profile.bio, full: true, selectable: true)
+                    : null,
+              )
+            : null,
       ),
     );
   }
@@ -481,7 +425,6 @@ class _SubjectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = entry;
-    final text = Theme.of(context).textTheme;
     final description = [
       if (item == null)
         bgmType(context, subject.type)
@@ -506,43 +449,15 @@ class _SubjectCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => openBgmSubject(context, controller, subject),
-            child: Row(
-              children: [
-                BgmFace(url: subject.coverUrl, poster: true, size: 70),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        bgmTitle(controller, subject),
-                        style: text.titleMedium,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        description.join(' · '),
-                        style: text.labelLarge?.copyWith(
-                          color: context.nouveau.accentInk,
-                        ),
-                      ),
-                      if (details.isNotEmpty)
-                        Text(
-                          details.join(' · '),
-                          style: text.bodySmall,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
+          NouveauCatalogTile(
+            surface: false,
+            leading: BgmFace(url: subject.coverUrl, poster: true, size: 70),
+            title: bgmTitle(controller, subject),
+            accent: description.join(' · '),
+            details: details.join(' · '),
+            trailing:
                 trailing ?? const Icon(Icons.chevron_right_rounded, size: 18),
-              ],
-            ),
+            onTap: () => openBgmSubject(context, controller, subject),
           ),
           if (comment.isNotEmpty) ...[
             const SizedBox(height: 10),

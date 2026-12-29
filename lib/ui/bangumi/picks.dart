@@ -324,56 +324,25 @@ class _Suggestion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = item.subject;
-    final scheme = Theme.of(context).colorScheme;
     final why = [
       for (final r in item.reasons)
         r.tag.isEmpty
             ? bgmTitle(app, r.from)
             : '${bgmTitle(app, r.from)} · #${r.tag}',
     ].join(context.tr('、', ', '));
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: NouveauCatalogTile(
+        title: bgmTitle(app, s),
+        leading: BgmFace(url: s.coverUrl, poster: true, size: 72),
         onTap: () => openBgmSubject(context, app, s),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              BgmFace(url: s.coverUrl, poster: true, size: 72),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      bgmTitle(app, s),
-                      style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (s.score > 0 || s.year > 0 || s.platform.isNotEmpty)
-                      Text(
-                        [
-                          if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
-                          if (s.year > 0) '${s.year}',
-                          if (s.platform.isNotEmpty) s.platform,
-                        ].join('   ·   '),
-                      ),
-                    const SizedBox(height: 8),
-                    Text(
-                      context.tr('来自 $why', 'Based on $why'),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: scheme.primary),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        subtitle: [
+          if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
+          if (s.year > 0) '${s.year}',
+          if (s.platform.isNotEmpty) s.platform,
+        ].join('   ·   '),
+        accent: context.tr('来自 $why', 'Based on $why'),
+        trailing: null,
       ),
     );
   }

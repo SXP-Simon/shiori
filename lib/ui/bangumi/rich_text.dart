@@ -144,71 +144,16 @@ class _BgmBodyState extends State<BgmBody> {
     }
   }
 
-  Color _readableColor(Color color, ColorScheme scheme, Brightness brightness) {
-    final lum = color.computeLuminance();
-    if (brightness == Brightness.dark && lum < 0.14) {
-      return Color.lerp(color, scheme.onSurface, 0.65) ?? scheme.onSurface;
-    }
-    if (brightness == Brightness.light && lum > 0.84) {
-      return Color.lerp(color, scheme.onSurface, 0.55) ?? scheme.onSurface;
-    }
-    return color;
-  }
-
-  TextStyle _resolveTextStyle(
-    BgmTextStyle s,
-    TextStyle base,
-    ColorScheme scheme,
-    Brightness brightness, {
-    bool isLink = false,
-    bool isMention = false,
-    bool inQuote = false,
-    bool revealedSpoiler = false,
-  }) {
-    final underline = s.underline || isLink;
-    final strike = s.strike;
-    final color = isLink || isMention
-        ? scheme.primary
-        : s.color != null
-        ? _readableColor(s.color!, scheme, brightness)
-        : inQuote
-        ? scheme.onSurfaceVariant
-        : null;
-    return base.copyWith(
-      fontWeight: s.bold || isLink || isMention ? FontWeight.w700 : null,
-      fontStyle: s.italic ? FontStyle.italic : null,
-      fontSize: s.fontSize,
-      color: color,
-      backgroundColor: revealedSpoiler
-          ? scheme.surfaceContainerHighest.withValues(alpha: 0.78)
-          : null,
-      decoration: underline || strike
-          ? TextDecoration.combine([
-              if (underline) TextDecoration.underline,
-              if (strike) TextDecoration.lineThrough,
-            ])
-          : null,
-      decorationColor: color,
-    );
-  }
-
   List<InlineSpan> _buildInlineSpans(
     BuildContext context,
     List<BgmInline> inlines,
-    TextStyle base,
-    ColorScheme scheme,
-    Brightness brightness, {
+    NouveauPostTypography type, {
     required bool inQuote,
     required bool interactive,
   }) {
     final spans = <InlineSpan>[];
     final emittedHiddenGroups = <int>{};
-    final spoilerPillStyle = base.copyWith(
-      color: scheme.onSurfaceVariant,
-      fontWeight: FontWeight.w600,
-      fontSize: (base.fontSize ?? 14) * 0.88,
-      backgroundColor: scheme.surfaceContainerHighest,
-    );
+    final spoilerPillStyle = type.hidden;
 
     for (final item in inlines) {
       final group = item.spoilerGroup;
@@ -249,15 +194,17 @@ class _BgmBodyState extends State<BgmBody> {
         if (item.text.isEmpty) continue;
         final hasLink = interactive && item.url != null;
         final hasMention = interactive && item.mention != null;
-        final style = _resolveTextStyle(
-          item.style,
-          base,
-          scheme,
-          brightness,
-          isLink: item.url != null,
-          isMention: item.mention != null,
-          inQuote: inQuote,
-          revealedSpoiler: group != 0,
+        final style = type.span(
+          bold: item.style.bold,
+          italic: item.style.italic,
+          underline: item.style.underline,
+          strike: item.style.strike,
+          color: item.style.color,
+          fontSize: item.style.fontSize,
+          link: item.url != null,
+          mention: item.mention != null,
+          quote: inQuote,
+          highlighted: group != 0,
         );
         spans.add(
           TextSpan(
@@ -279,23 +226,15 @@ class _BgmBodyState extends State<BgmBody> {
   }
 
   Widget _buildPreview(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = context.nouveau.scheme;
-    final brightness = theme.brightness;
-    final base = (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14))
-        .copyWith(height: 1.48, color: scheme.onSurfaceVariant);
+    final type = NouveauPostTypography.of(context, preview: true);
+    final base = type.body;
     final spans = <InlineSpan>[];
     var imageCount = 0;
 
     for (final block in _doc.blocks) {
       if (!_isRevealed(block.spoilerGroup)) {
         if (spans.isNotEmpty) spans.add(const TextSpan(text: ' '));
-        spans.add(
-          TextSpan(
-            text: ' ••• ',
-            style: base.copyWith(backgroundColor: scheme.surfaceContainerHigh),
-          ),
-        );
+        spans.add(TextSpan(text: ' ••• ', style: type.hidden));
         continue;
       }
       switch (block) {
@@ -306,39 +245,24 @@ class _BgmBodyState extends State<BgmBody> {
         case BgmCodeBlock(:final code):
           if (spans.isNotEmpty) spans.add(const TextSpan(text: ' '));
           spans.add(
-            TextSpan(
-              text: code.replaceAll('\n', ' '),
-              style: base.copyWith(fontFamily: 'monospace'),
-            ),
+            TextSpan(text: code.replaceAll('\n', ' '), style: type.inlineCode),
           );
         case BgmParagraphBlock(:final inlines, :final quoteDepth):
           if (spans.isNotEmpty) spans.add(const TextSpan(text: ' '));
           if (quoteDepth > 0) {
-            spans.add(
-              TextSpan(
-                text: '“',
-                style: base.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            );
+            spans.add(TextSpan(text: '“', style: base));
           }
           spans.addAll(
             _buildInlineSpans(
               context,
               inlines,
-              base,
-              scheme,
-              brightness,
+              type,
               inQuote: quoteDepth > 0,
               interactive: false,
             ),
           );
           if (quoteDepth > 0) {
-            spans.add(
-              TextSpan(
-                text: '”',
-                style: base.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            );
+            spans.add(TextSpan(text: '”', style: base));
           }
       }
     }
@@ -349,10 +273,7 @@ class _BgmBodyState extends State<BgmBody> {
           text: imageCount == 1
               ? context.tr('[图片]', '[Image]')
               : context.tr('[图片 ×$imageCount]', '[Images ×$imageCount]'),
-          style: base.copyWith(
-            color: scheme.primary,
-            fontWeight: FontWeight.w600,
-          ),
+          style: type.imageLabel,
         ),
       );
     }
@@ -370,12 +291,7 @@ class _BgmBodyState extends State<BgmBody> {
     if (_doc.isEmpty) return const SizedBox.shrink();
     if (widget.preview) return _buildPreview(context);
 
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final brightness = theme.brightness;
-    final base = (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 15))
-        .copyWith(height: 1.55, color: scheme.onSurface);
+    final type = NouveauPostTypography.of(context);
 
     final collapsible = !widget.full;
     const collapsedMaxImages = 2;
@@ -395,50 +311,6 @@ class _BgmBodyState extends State<BgmBody> {
     var approxLines = 0;
     var truncated = false;
     var galleryIndex = 0;
-
-    Widget wrapQuote(
-      Widget child, {
-      required int depth,
-      required String? author,
-    }) {
-      if (depth <= 0) return child;
-      final indent = (depth.clamp(1, 3) - 1) * 8.0;
-      return Container(
-        margin: EdgeInsets.only(left: indent),
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-        decoration: BoxDecoration(
-          color: scheme.primary.withValues(alpha: 0.055),
-          borderRadius: const BorderRadius.horizontal(
-            right: Radius.circular(10),
-          ),
-          border: Border(
-            left: BorderSide(
-              color: scheme.primary.withValues(alpha: 0.52),
-              width: 2.5,
-            ),
-          ),
-        ),
-        child: author != null && author.isNotEmpty
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    author,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  child,
-                ],
-              )
-            : child,
-      );
-    }
 
     for (final (blockIndex, block) in _doc.blocks.indexed) {
       if (block.spoilerGroup != 0 && !_isRevealed(block.spoilerGroup)) {
@@ -468,7 +340,7 @@ class _BgmBodyState extends State<BgmBody> {
             truncated = true;
             continue;
           }
-          built = Divider(height: 12, color: palette.hairline);
+          built = Divider(height: 12, color: context.nouveau.hairline);
 
         case BgmCodeBlock(:final code):
           final codeLines = '\n'.allMatches(code).length + 1;
@@ -483,25 +355,9 @@ class _BgmBodyState extends State<BgmBody> {
           if (collapsible && !_expanded && codeLines > 6) {
             truncated = true;
           }
-          built = Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: palette.hairline, width: 0.8),
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Text(
-                displayCode,
-                style: base.copyWith(
-                  fontFamily: 'monospace',
-                  fontSize: (base.fontSize ?? 14) * 0.88,
-                  height: 1.45,
-                ),
-              ),
-            ),
+          built = NouveauCodeBlock(
+            scrollable: true,
+            child: Text(displayCode, style: type.code),
           );
 
         case BgmImageBlock(:final url, :final width, :final height):
@@ -526,9 +382,7 @@ class _BgmBodyState extends State<BgmBody> {
           final spans = _buildInlineSpans(
             context,
             inlines,
-            base,
-            scheme,
-            brightness,
+            type,
             inQuote: quoteDepth > 0,
             interactive: true,
           );
@@ -558,7 +412,7 @@ class _BgmBodyState extends State<BgmBody> {
           }
           approxLines += math.min(estLines, remaining);
           built = Text.rich(
-            TextSpan(style: base, children: spans),
+            TextSpan(style: type.body, children: spans),
             textAlign: switch (align) {
               BgmAlign.center => TextAlign.center,
               BgmAlign.end => TextAlign.end,
@@ -571,10 +425,10 @@ class _BgmBodyState extends State<BgmBody> {
           );
       }
 
-      final wrapped = wrapQuote(
-        built,
+      final wrapped = NouveauQuoteBlock.attributed(
         depth: block.quoteDepth,
         author: block.quoteAuthor,
+        child: built,
       );
       children.add(
         Padding(
@@ -621,51 +475,25 @@ class _BgmBodyState extends State<BgmBody> {
         content,
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 2,
-            children: [
+          child: NouveauPostActions(
+            actions: [
               if (_doc.hasSpoilers)
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    minimumSize: const Size(0, 32),
-                  ),
+                NouveauPostAction(
                   onPressed: _toggleAllSpoilers,
-                  icon: Icon(
-                    _showAllSpoilers
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _showAllSpoilers
-                        ? context.tr('隐藏剧透', 'Hide spoilers')
-                        : context.tr('显示剧透', 'Show spoilers'),
-                  ),
+                  icon: _showAllSpoilers
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  label: _showAllSpoilers
+                      ? context.tr('隐藏剧透', 'Hide spoilers')
+                      : context.tr('显示剧透', 'Show spoilers'),
                 ),
               if (isLong)
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    minimumSize: const Size(0, 32),
-                  ),
+                NouveauPostAction(
                   onPressed: () => setState(() => _expanded = !_expanded),
-                  icon: Icon(
-                    _expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 17,
-                  ),
-                  label: Text(expandLabel),
+                  icon: _expanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  label: expandLabel,
                 ),
             ],
           ),

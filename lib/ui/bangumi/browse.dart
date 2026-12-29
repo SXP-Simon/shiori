@@ -467,7 +467,8 @@ class _BgmBrowseState extends State<BgmBrowse> {
         selected: topActive,
         onTap: _toggleTopRated,
       ),
-      _FacetPill(
+      NouveauSelectablePill(
+        icon: Icons.arrow_drop_down_rounded,
         key: const ValueKey('bgm-facet-year'),
         label: _periodBadgeLabel(context, filter),
         selected: filter.year != null,
@@ -482,7 +483,8 @@ class _BgmBrowseState extends State<BgmBrowse> {
             2 => '${active[0]}, ${active[1]}',
             _ => '${active.first} +${active.length - 1}',
           };
-          return _FacetPill(
+          return NouveauSelectablePill(
+            icon: Icons.arrow_drop_down_rounded,
             key: ValueKey('bgm-facet-${kind.name}'),
             label: label,
             selected: active.isNotEmpty,
@@ -499,7 +501,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
       padding: gap,
       children: [
         if (filter.year != null)
-          _ActiveFilterChip(
+          NouveauActiveFilter(
             label: _periodBadgeLabel(context, filter),
             onTap: _openYearSeasonPicker,
             onRemove: () => _applyFilter((
@@ -512,14 +514,14 @@ class _BgmBrowseState extends State<BgmBrowse> {
             )),
           ),
         for (final tag in selectedTags)
-          _ActiveFilterChip(
+          NouveauActiveFilter(
             label: tag,
             onTap: () =>
                 _openTagPicker(BgmTagKind.matchOrNull(tag) ?? BgmTagKind.genre),
             onRemove: () => _removeTag(tag),
           ),
         if (filter.rating > 0)
-          _ActiveFilterChip(
+          NouveauActiveFilter(
             label: '★ ≥ ${filter.rating}',
             onTap: _filters,
             onRemove: () => _applyFilter((
@@ -532,7 +534,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
             )),
           ),
         if (filter.votes > 0)
-          _ActiveFilterChip(
+          NouveauActiveFilter(
             label: context.tr('≥ ${filter.votes} 人', '≥ ${filter.votes}'),
             onTap: _filters,
             onRemove: () => _applyFilter((
@@ -545,7 +547,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
             )),
           ),
         if (criteria >= 2)
-          _ClearFiltersChip(
+          NouveauSectionLinkPill(
             label: context.tr('全部清除', 'Clear all'),
             onTap: () => _applyFilter(_none),
           ),
@@ -557,7 +559,6 @@ class _BgmBrowseState extends State<BgmBrowse> {
   Widget build(BuildContext context) {
     final x = bgmInset(context);
     final gap = EdgeInsets.symmetric(horizontal: x);
-    final palette = context.nouveau;
     final typeOptions = <int, String>{
       2: bgmType(context, 2),
       _offline: context.tr('离线番库', 'Offline'),
@@ -617,11 +618,12 @@ class _BgmBrowseState extends State<BgmBrowse> {
                       onSelect: (key) => setState(() => sort = key),
                     ),
                   if (type == 2) ...[
-                    Container(width: 1, height: 16, color: palette.hairline),
+                    const NouveauFilterDivider(),
                     ..._animeFacetWidgets(context),
                   ],
                   if (local)
-                    _FacetPill(
+                    NouveauSelectablePill(
+                      icon: Icons.arrow_drop_down_rounded,
                       key: const ValueKey('bgm-facet-year'),
                       label: _periodBadgeLabel(context, filter),
                       selected: filter.year != null,
@@ -790,8 +792,6 @@ class _LocalTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final title = bgmTitle(app, subject);
     final variants = <String>{subject.nameCn, subject.name, ...subject.aliases}
       ..removeAll(['', title]);
@@ -802,232 +802,18 @@ class _LocalTitle extends StatelessWidget {
             ? null
             : TitleIndex.regionalAlias(query, variants)) ??
         variants.firstOrNull;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openBgmSubject(context, app, subject),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 60,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                  horizontal: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer.withValues(alpha: .62),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(32),
-                    bottom: Radius.circular(11),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.local_florist_outlined,
-                      size: 17,
-                      color: scheme.primary,
-                    ),
-                    const SizedBox(height: 5),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        subject.year > 0 ? '${subject.year}' : '—',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: scheme.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.titleMedium,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (alt != null)
-                      Text(
-                        alt,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if (subject.platform.isNotEmpty) subject.platform,
-                        if (subject.date.isNotEmpty) subject.date,
-                        '#${subject.id}',
-                      ].join(' · '),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right_rounded, size: 19),
-            ],
-          ),
-        ),
+    return NouveauCatalogTile(
+      title: title,
+      subtitle: alt ?? '',
+      leading: NouveauYearBadge(
+        label: subject.year > 0 ? '${subject.year}' : '—',
       ),
-    );
-  }
-}
-
-class _FacetPill extends StatelessWidget {
-  const _FacetPill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final disableMotion = MediaQuery.disableAnimationsOf(context);
-    final fg = selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant;
-
-    return PrismPress(
-      onTap: onTap,
-      selected: selected,
-      scaleDown: 0.95,
-      borderRadius: BorderRadius.circular(999),
-      child: AnimatedContainer(
-        duration: disableMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        curve: NouveauMotion.curve,
-        padding: const EdgeInsets.fromLTRB(11, 5, 7, 5),
-        decoration: BoxDecoration(
-          color: selected ? palette.accentFill : scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected ? palette.accentStroke : palette.hairline,
-            width: 0.9,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: fg,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 2),
-            Icon(Icons.arrow_drop_down_rounded, size: 17, color: fg),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveFilterChip extends StatelessWidget {
-  const _ActiveFilterChip({
-    required this.label,
-    required this.onTap,
-    required this.onRemove,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    return Material(
-      color: palette.accentFill,
-      shape: StadiumBorder(
-        side: BorderSide(color: palette.accentStroke, width: 0.8),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onPrimaryContainer,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: onRemove,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(2, 4, 7, 4),
-              child: Icon(
-                Icons.close_rounded,
-                size: 14,
-                color: scheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ClearFiltersChip extends StatelessWidget {
-  const _ClearFiltersChip({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: scheme.primary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
+      accent: [
+        if (subject.platform.isNotEmpty) subject.platform,
+        if (subject.date.isNotEmpty) subject.date,
+        '#${subject.id}',
+      ].join(' · '),
+      onTap: () => openBgmSubject(context, app, subject),
     );
   }
 }
@@ -1106,22 +892,8 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${widget.selected.length}/$bgmMaxSearchTags',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                        NouveauTokenPill(
+                          label: '${widget.selected.length}/$bgmMaxSearchTags',
                         ),
                       ],
                     ),
@@ -1160,7 +932,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
                   for (final tag in widget.selected)
-                    _ActiveFilterChip(
+                    NouveauActiveFilter(
                       label: tag,
                       onTap: () {
                         final kind = BgmTagKind.matchOrNull(tag);

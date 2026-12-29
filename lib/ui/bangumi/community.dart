@@ -483,7 +483,6 @@ class _DiscussionState extends State<_Discussion> {
     );
     if (index <= 2) return const [];
     final match = rows[index];
-    final scheme = Theme.of(context).colorScheme;
     return [
       SliverToBoxAdapter(
         child: Padding(
@@ -491,25 +490,14 @@ class _DiscussionState extends State<_Discussion> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.push_pin_rounded, size: 14, color: scheme.primary),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      context.tr(
-                        '链接指向回复 · #${match.floor}',
-                        'Linked reply · #${match.floor}',
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+              NouveauMetadataLine(
+                icon: Icons.push_pin_rounded,
+                compact: true,
+                highlighted: true,
+                label: context.tr(
+                  '链接指向回复 · #${match.floor}',
+                  'Linked reply · #${match.floor}',
+                ),
               ),
               const SizedBox(height: 6),
               _PostRow(
@@ -740,129 +728,20 @@ class _Author extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = post.user;
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final at = bgmRelativeTime(context, post.createdAt);
-    final exactDate = bgmDate(post.createdAt);
-    final avatarSize = compact ? 26.0 : 36.0;
-    final floorTag = subFloor ?? (floor != null ? '#$floor' : null);
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: user.username.isEmpty
-                ? null
-                : () => openBgmUser(context, controller, user.username),
-            child: Row(
-              children: [
-                BgmFace(
-                  url: user.avatarUrl,
-                  size: avatarSize,
-                  name: user.displayName,
-                ),
-                SizedBox(width: compact ? 8 : 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              user.displayName.isEmpty
-                                  ? context.tr('匿名用户', 'Anonymous')
-                                  : user.displayName,
-                              style:
-                                  (compact
-                                          ? theme.textTheme.labelLarge
-                                          : theme.textTheme.titleSmall)
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (isOp) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: palette.accentFill,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: palette.accentStroke,
-                                  width: 0.7,
-                                ),
-                              ),
-                              child: Text(
-                                context.tr('楼主', 'OP'),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.accentInk,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (at.isNotEmpty)
-                        Tooltip(
-                          message: exactDate,
-                          child: Text(
-                            at,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (post.rate > 0 && post.rate <= 10) ...[
-          const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            decoration: BoxDecoration(
-              color: palette.accentFill,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              '★ ${post.rate}',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: palette.accentInk,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
-        if (floorTag != null) ...[
-          const SizedBox(width: 6),
-          Text(
-            floorTag,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ],
+    return NouveauPostAuthor(
+      name: user.displayName.isEmpty
+          ? context.tr('匿名用户', 'Anonymous')
+          : user.displayName,
+      avatarUrl: user.avatarUrl,
+      compact: compact,
+      role: isOp ? context.tr('楼主', 'OP') : '',
+      timestamp: bgmRelativeTime(context, post.createdAt),
+      exactTime: bgmDate(post.createdAt),
+      rating: post.rate > 0 && post.rate <= 10 ? '★ ${post.rate}' : '',
+      position: subFloor ?? (floor == null ? '' : '#$floor'),
+      onTap: user.username.isEmpty
+          ? null
+          : () => openBgmUser(context, controller, user.username),
     );
   }
 }
@@ -916,9 +795,6 @@ class _PostRowState extends State<_PostRow> {
     final post = widget.post;
     final controller = widget.controller;
     final kind = widget.isReview;
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
     final children = post.children;
     final isHighlighted =
         widget.highlightPostId != null && post.id == widget.highlightPostId;
@@ -955,234 +831,71 @@ class _PostRowState extends State<_PostRow> {
         : children.length;
     final hiddenChildren = children.length - shownChildren;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isHighlighted
-            ? palette.accentFill.withValues(alpha: 0.34)
-            : scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isHighlighted ? scheme.primary : palette.hairline,
-          width: isHighlighted ? 1.3 : 0.9,
-        ),
+    return NouveauPostCard(
+      highlighted: isHighlighted,
+      author: _Author(
+        controller: controller,
+        post: post,
+        floor: widget.floor,
+        isOp: isOp,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Author(
-            controller: controller,
-            post: post,
-            floor: widget.floor,
-            isOp: isOp,
-          ),
-          const SizedBox(height: 10),
-          if (open != null)
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: open,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_protectedTitle(post.title))
-                    BgmBody(post.title, controller: controller, preview: true)
-                  else
-                    Text(
-                      post.title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  if (post.content.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    BgmBody(
-                      post.content,
-                      controller: controller,
-                      preview: true,
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 15,
-                        color: palette.accentInk,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '${post.replies}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const Spacer(),
-                      Flexible(
-                        child: Text(
-                          kind == true
-                              ? context.tr('阅读全文', 'Read more')
-                              : context.tr('查看话题', 'Open topic'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: palette.accentInk,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: palette.accentInk,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            )
-          else if (post.content.isNotEmpty)
-            BgmBody(post.content, controller: controller),
-          if (children.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainer.withValues(alpha: 0.62),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border(
-                    left: BorderSide(
-                      color: scheme.primary.withValues(alpha: 0.34),
-                      width: 2.5,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < shownChildren; i++) ...[
-                      if (i > 0)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          child: Divider(height: 1, color: palette.hairline),
-                        ),
-                      _SubReplyRow(
-                        controller: controller,
-                        reply: children[i],
-                        subFloor: widget.floor != null
-                            ? '#${widget.floor}-${i + 1}'
-                            : '#${i + 1}',
-                        isOp:
-                            widget.opUserId != null &&
-                            widget.opUserId! > 0 &&
-                            children[i].user.id == widget.opUserId,
-                        highlighted:
-                            widget.highlightPostId != null &&
-                            children[i].id == widget.highlightPostId,
-                      ),
-                    ],
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (hiddenChildren > 0)
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              minimumSize: const Size(0, 30),
-                            ),
-                            onPressed: () => setState(() => _inlineLimit += 10),
-                            icon: const Icon(
-                              Icons.expand_more_rounded,
-                              size: 16,
-                            ),
-                            label: Text(
-                              context.tr(
-                                '展开其余 $hiddenChildren 条回复',
-                                'Show $hiddenChildren more',
-                              ),
-                            ),
-                          ),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            minimumSize: const Size(0, 30),
-                          ),
-                          onPressed: openThread,
-                          child: Text(
-                            context.tr(
-                              '查看 ${children.length} 条回复',
-                              'View replies (${children.length})',
-                            ),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: palette.accentInk,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+      onOpen: open,
+      title: open == null
+          ? null
+          : _protectedTitle(post.title)
+          ? BgmBody(post.title, controller: controller, preview: true)
+          : Text(post.title),
+      body: post.content.isEmpty
+          ? null
+          : BgmBody(
+              post.content,
+              controller: controller,
+              preview: open != null,
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SubReplyRow extends StatelessWidget {
-  const _SubReplyRow({
-    required this.controller,
-    required this.reply,
-    required this.subFloor,
-    required this.isOp,
-    this.highlighted = false,
-  });
-
-  final AppController controller;
-  final BangumiPost reply;
-  final String subFloor;
-  final bool isOp;
-  final bool highlighted;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Author(
-          controller: controller,
-          post: reply,
-          subFloor: subFloor,
-          isOp: isOp,
-          compact: true,
-        ),
-        if (reply.content.isNotEmpty) ...[
-          const SizedBox(height: 5),
-          BgmBody(reply.content, controller: controller),
-        ],
+      replyCount: '${post.replies}',
+      openLabel: kind == true
+          ? context.tr('阅读全文', 'Read more')
+          : context.tr('查看话题', 'Open topic'),
+      replies: [
+        for (var i = 0; i < shownChildren; i++)
+          NouveauPostReply(
+            highlighted: widget.highlightPostId == children[i].id,
+            author: _Author(
+              controller: controller,
+              post: children[i],
+              subFloor: widget.floor == null
+                  ? '#${i + 1}'
+                  : '#${widget.floor}-${i + 1}',
+              isOp:
+                  widget.opUserId != null &&
+                  widget.opUserId! > 0 &&
+                  children[i].user.id == widget.opUserId,
+              compact: true,
+            ),
+            body: children[i].content.isEmpty
+                ? null
+                : BgmBody(children[i].content, controller: controller),
+          ),
       ],
-    );
-    if (!highlighted) return content;
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: palette.accentFill.withValues(alpha: 0.34),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.scheme.primary, width: 1.1),
-      ),
-      child: content,
+      replyActions: [
+        if (hiddenChildren > 0)
+          NouveauPostAction(
+            icon: Icons.expand_more_rounded,
+            label: context.tr(
+              '展开其余 $hiddenChildren 条回复',
+              'Show $hiddenChildren more',
+            ),
+            onPressed: () => setState(() => _inlineLimit += 10),
+          ),
+        if (children.isNotEmpty)
+          NouveauPostAction(
+            label: context.tr(
+              '查看 ${children.length} 条回复',
+              'View replies (${children.length})',
+            ),
+            onPressed: openThread,
+          ),
+      ],
     );
   }
 }

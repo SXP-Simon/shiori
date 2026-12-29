@@ -240,46 +240,24 @@ class BgmPersonRow extends StatelessWidget {
       person.subjectTitle,
       if (person.career.isNotEmpty) person.career.join(' · '),
     }.where((s) => s.isNotEmpty).join(' · ');
-    return Column(
-      children: [
-        ListTile(
-          leading: BgmFace(
-            url: person.imageUrl,
-            character: person.isCharacter,
-            name: person.title,
-            size: 46,
-          ),
-          title: Text(
-            person.title.isEmpty ? '#${person.id}' : person.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          contentPadding: EdgeInsets.zero,
-          subtitle: meta.isEmpty
-              ? null
-              : Text(meta, maxLines: 3, overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right_rounded),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: NouveauCreditCard(
+        primary: NouveauCredit(
+          name: person.title.isEmpty ? '#${person.id}' : person.title,
+          caption: meta,
+          imageUrl: person.imageUrl,
           onTap: () => openBgmPerson(context, controller, person),
         ),
-        if (person.actors.isNotEmpty)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 55, bottom: 10),
-            child: NouveauScrollStrip(
-              children: [
-                for (final actor in person.actors)
-                  ActionChip(
-                    avatar: BgmFace(
-                      url: actor.imageUrl,
-                      name: actor.title,
-                      size: 26,
-                    ),
-                    label: Text('CV  ${actor.title}'),
-                    onPressed: () => openBgmPerson(context, controller, actor),
-                  ),
-              ],
+        secondary: [
+          for (final actor in person.actors)
+            NouveauCredit(
+              name: 'CV  ${actor.title}',
+              imageUrl: actor.imageUrl,
+              onTap: () => openBgmPerson(context, controller, actor),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -293,71 +271,27 @@ class BgmPeopleRail extends StatelessWidget {
   final AppController controller;
   final List<BangumiPerson> items;
   @override
-  Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context);
-    final theme = Theme.of(context);
-    return SizedBox(
-      height: 112 + scale.scale(14) * 3.2 + scale.scale(12) * 1.7,
-      child: NouveauDragScroll(
-        child: ListView.separated(
-          primary: false,
-          scrollDirection: Axis.horizontal,
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (context, i) {
-            final person = items[i];
-            final actor = person.actors.firstOrNull;
-            final line = actor == null ? person.relation : 'CV  ${actor.title}';
-            return SizedBox(
-              width: 104,
-              child: Column(
-                children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => openBgmPerson(context, controller, person),
-                    child: Column(
-                      children: [
-                        BgmFace(
-                          url: person.imageUrl,
-                          character: person.isCharacter,
-                          name: person.title,
-                          size: 88,
-                        ),
-                        const SizedBox(height: 9),
-                        Text(
-                          person.title,
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (line.isNotEmpty)
-                    InkWell(
-                      onTap: () =>
-                          openBgmPerson(context, controller, actor ?? person),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          line,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
+  Widget build(BuildContext context) => NouveauCastRail(
+    itemCount: items.length,
+    itemBuilder: (context, i) {
+      final person = items[i];
+      final actor = person.actors.firstOrNull;
+      return NouveauCastTile(
+        primary: NouveauCredit(
+          name: person.title,
+          caption: actor == null ? person.relation : '',
+          imageUrl: person.imageUrl,
+          onTap: () => openBgmPerson(context, controller, person),
         ),
-      ),
-    );
-  }
+        secondary: actor == null
+            ? null
+            : NouveauCredit(
+                name: 'CV  ${actor.title}',
+                onTap: () => openBgmPerson(context, controller, actor),
+              ),
+      );
+    },
+  );
 }
 
 class BgmPersonPage extends StatelessWidget {
@@ -415,25 +349,11 @@ class BgmPersonRowFallback extends StatelessWidget {
   const BgmPersonRowFallback({super.key, required this.person});
   final BangumiPerson person;
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      BgmFace(
-        url: person.imageUrl,
-        character: person.isCharacter,
-        name: person.title,
-        size: 112,
-      ),
-      const SizedBox(height: 12),
-      SelectableText(
-        person.title,
-        style: Theme.of(context).textTheme.headlineSmall,
-        textAlign: TextAlign.center,
-      ),
-      if (person.name != person.title && person.name.isNotEmpty)
-        SelectableText(person.name),
-      if (person.career.isNotEmpty) Text(person.career.join(' · ')),
-      const SizedBox(height: 8),
-    ],
+  Widget build(BuildContext context) => NouveauProfileHeader(
+    name: person.title,
+    nativeName: person.name,
+    imageUrl: person.imageUrl,
+    aliases: person.career.join(' · '),
   );
 }
 

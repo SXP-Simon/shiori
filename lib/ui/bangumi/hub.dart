@@ -362,20 +362,6 @@ class _LibraryState extends State<_Library> {
     return hints;
   }
 
-  Widget _metadata(String text, {required String? hint}) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.bodySmall;
-    final line = Text(text, style: style);
-    if (hint == null) return line;
-    return Wrap(
-      spacing: 6,
-      children: [
-        line,
-        Text(hint, style: style?.copyWith(color: theme.colorScheme.primary)),
-      ],
-    );
-  }
-
   void _type(int value) {
     setState(() {
       type = value;
@@ -439,11 +425,7 @@ class _LibraryState extends State<_Library> {
                       highlighted: type != 2,
                       onSelect: _type,
                     ),
-                    Container(
-                      width: 1,
-                      height: 16,
-                      color: context.nouveau.hairline,
-                    ),
+                    const NouveauFilterDivider(),
                     NouveauSelectablePill(
                       label: context.tr('全部', 'All'),
                       selected: status == 0,
@@ -630,96 +612,38 @@ class _LibraryState extends State<_Library> {
           final hint = local && items.length > 1 && title != subject.nameCn
               ? hints[subject.id]
               : null;
+          final metadata = [
+            bangumiStatusLabel(context, entry.status, type: type),
+            if (completedOnly && count > 0)
+              context.tr('全 $count 话', count == 1 ? '1 ep' : '$count eps')
+            else if (!completedOnly && (progress > 0 || count > 0))
+              '$progress / ${count == 0 ? '—' : count}',
+            if (entry.rate > 0) '★ ${entry.rate}',
+            if (session.viewer != null && entry.isPrivate)
+              context.tr('私密', 'Private'),
+          ].join(' · ');
+          final showMatch =
+              entry.comment.isNotEmpty &&
+              filter.isNotEmpty &&
+              entry.comment.toLowerCase().contains(filter);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Material(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(18),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => openBgmSubject(context, app, subject),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
-                  child: Row(
-                    children: [
-                      BgmFace(url: subject.coverUrl, size: 57, poster: true),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: 4),
-                            _metadata(
-                              [
-                                bangumiStatusLabel(
-                                  context,
-                                  entry.status,
-                                  type: type,
-                                ),
-                                if (completedOnly && count > 0)
-                                  context.tr(
-                                    '全 $count 话',
-                                    count == 1 ? '1 ep' : '$count eps',
-                                  )
-                                else if (!completedOnly &&
-                                    (progress > 0 || count > 0))
-                                  '$progress / ${count == 0 ? '—' : count}',
-                                if (entry.rate > 0) '★ ${entry.rate}',
-                                if (session.viewer != null && entry.isPrivate)
-                                  context.tr('私密', 'Private'),
-                              ].join(' · '),
-                              hint: hint,
-                            ),
-                            if (!completedOnly && count > 0) ...[
-                              const SizedBox(height: 8),
-                              LinearProgressIndicator(
-                                value: (progress / count).clamp(0.0, 1.0),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ],
-                            if (entry.comment.isNotEmpty &&
-                                filter.isNotEmpty &&
-                                entry.comment.toLowerCase().contains(filter))
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  entry.comment,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ),
-                            if (entry.tags.isNotEmpty)
-                              Text(
-                                entry.tags.join(' · '),
-                                style: Theme.of(context).textTheme.labelSmall,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: context.tr('编辑收藏', 'Edit collection'),
-                        icon: Icon(
-                          pending
-                              ? Icons.cloud_upload_outlined
-                              : Icons.edit_outlined,
-                          size: 20,
-                        ),
-                        onPressed: () =>
-                            showBangumiTracking(context, session, subject),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            child: NouveauCollectionCard(
+              artwork: BgmFace(url: subject.coverUrl, size: 57, poster: true),
+              title: title,
+              metadata: metadata,
+              hint: hint,
+              progress: !completedOnly && count > 0
+                  ? (progress / count).clamp(0.0, 1.0)
+                  : null,
+              excerpt: showMatch ? entry.comment : null,
+              tags: entry.tags.join(' · '),
+              onOpen: () => openBgmSubject(context, app, subject),
+              editLabel: context.tr('编辑收藏', 'Edit collection'),
+              editIcon: pending
+                  ? Icons.cloud_upload_outlined
+                  : Icons.edit_outlined,
+              onEdit: () => showBangumiTracking(context, session, subject),
             ),
           );
         },
@@ -758,31 +682,16 @@ class _Statistics extends StatelessWidget {
           context.tr('仅统计已载入本机的收藏', 'Based on entries loaded on this device.'),
           icon: Icons.insights_outlined,
         ),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            for (final row in [
-              (context.tr('收藏数', 'Titles'), '${entries.length}'),
-              (context.tr('标记集数', 'Episodes marked'), '$episodes'),
-              (context.tr('平均分', 'Mean score'), mean),
-            ])
-              NouveauVineCard(
-                showVine: false,
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(row.$2, style: Theme.of(context).textTheme.titleLarge),
-                    Text(row.$1),
-                  ],
-                ),
-              ),
+        NouveauFactHighlights(
+          facts: [
+            (label: context.tr('收藏数', 'Titles'), value: '${entries.length}'),
+            (label: context.tr('标记集数', 'Episodes marked'), value: '$episodes'),
+            (label: context.tr('平均分', 'Mean score'), value: mean),
           ],
         ),
         BgmLabel(context.tr('收藏状态', 'Collection status')),
         for (final s in BangumiStatus.values)
-          _CountBar(
+          _countBar(
             label: bangumiStatusLabel(context, s),
             value: entries.where((e) => e.status == s).length,
             total: entries.length,
@@ -797,7 +706,7 @@ class _Statistics extends StatelessWidget {
             spacing: 6,
             children: [
               for (final e in labels.take(20))
-                Chip(label: Text('${e.key} · ${e.value}')),
+                NouveauTokenPill(label: '${e.key} · ${e.value}'),
             ],
           ),
         ],
@@ -818,51 +727,19 @@ class BgmScoreBars extends StatelessWidget {
     return Column(
       children: [
         for (int i = 10; i >= 1; i--)
-          _CountBar(label: '$i', value: ratings[i] ?? 0, total: peak),
+          _countBar(label: '$i', value: ratings[i] ?? 0, total: peak),
       ],
     );
   }
 }
 
-class _CountBar extends StatelessWidget {
-  const _CountBar({
-    required this.label,
-    required this.value,
-    required this.total,
-  });
-  final String label;
-  final int value, total;
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-          ),
-          Expanded(
-            flex: 5,
-            child: ExcludeSemantics(
-              child: LinearProgressIndicator(
-                minHeight: 7,
-                value: total > 0 ? (value / total).clamp(0.0, 1.0) : 0,
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 2,
-            child: Text(
-              '$value',
-              style: Theme.of(context).textTheme.bodySmall,
-              textAlign: TextAlign.end,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+Widget _countBar({
+  required String label,
+  required int value,
+  required int total,
+}) => NouveauDistributionRow(
+  label: label,
+  value: '$value',
+  fraction: total > 0 ? value / total : 0,
+  dense: true,
+);

@@ -566,33 +566,14 @@ class BgmFace extends StatelessWidget {
   final bool character;
   final String name;
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: size,
-    height: poster ? size * 1.42 : size,
-    child: NouveauNetworkImage(
-      url: url,
-      // Character portraits are often tall, full-length illustrations.
-      alignment: character ? Alignment.topCenter : Alignment.center,
-      placeholder: name.trim().isEmpty
-          ? null
-          : ExcludeSemantics(
-              child: ColoredBox(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                child: Center(
-                  child: Text(
-                    name.trim().characters.first,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      fontSize: size * .4,
-                    ),
-                    textScaler: TextScaler.noScaling,
-                  ),
-                ),
-              ),
-            ),
-      decodeToDisplaySize: true,
-      borderRadius: BorderRadius.circular(poster ? 11 : size / 2),
-    ),
+  Widget build(BuildContext context) => NouveauAvatar(
+    url: url,
+    name: name,
+    size: size,
+    height: poster ? size * 1.42 : null,
+    radius: poster ? 11 : null,
+    alignment: character ? Alignment.topCenter : Alignment.center,
+    fallbackIcon: poster ? Icons.image_outlined : Icons.person_outline_rounded,
   );
 }
 

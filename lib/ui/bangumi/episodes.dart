@@ -343,143 +343,72 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                         : e.title;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
-                      child: Card(
-                        margin: EdgeInsets.zero,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => pushBgm<void>(
-                            context,
-                            BgmEpisodePage(
-                              controller: app,
-                              id: e.id,
-                              initial: e,
-                              record: record,
+                      child: NouveauEpisodeRow<int>(
+                        label: _label(e),
+                        title: name,
+                        metadata: [
+                          e.airdate,
+                          e.duration,
+                          if (e.comments > 0)
+                            context.tr(
+                              '${e.comments} 条讨论',
+                              '${e.comments} comments',
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 4, 10),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _label(e),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelMedium
-                                            ?.copyWith(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.primary,
-                                            ),
-                                      ),
-                                      if (name.isNotEmpty)
-                                        Text(
-                                          name,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleMedium,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      Text(
-                                        [
-                                              e.airdate,
-                                              e.duration,
-                                              if (e.comments > 0)
-                                                context.tr(
-                                                  '${e.comments} 条讨论',
-                                                  '${e.comments} comments',
-                                                ),
-                                            ]
-                                            .where((s) => s.isNotEmpty)
-                                            .join(' · '),
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (item != null)
-                                  IconButton(
-                                    onPressed: () => playBgmEpisode(
-                                      context,
-                                      app,
-                                      detail,
-                                      item,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.play_circle_outline_rounded,
-                                    ),
-                                    tooltip: context.tr('播放', 'Play'),
-                                  ),
-                                PopupMenuButton<int>(
-                                  tooltip: _stateName(context, status),
-                                  icon: Icon(
-                                    _stateIcon(status),
-                                    color: status == BangumiEpisodeState.watched
-                                        ? Theme.of(context).colorScheme.primary
-                                        : null,
-                                  ),
-                                  onSelected: (choice) {
-                                    if (choice < 0) {
-                                      final through = main.entries
-                                          .where(
-                                            (v) =>
-                                                v.key <= e.number &&
-                                                session.episodeState(
-                                                      v.value.id,
-                                                    ) !=
-                                                    BangumiEpisodeState.watched,
-                                          )
-                                          .map((v) => v.value)
-                                          .toList();
-                                      if (through.isNotEmpty) {
-                                        _mark(
-                                          context,
-                                          app,
-                                          subject,
-                                          through,
-                                          BangumiEpisodeState.watched,
-                                        );
-                                      }
-                                    } else {
-                                      _mark(
-                                        context,
-                                        app,
-                                        subject,
-                                        [e],
-                                        BangumiEpisodeState.values[choice],
-                                      );
-                                    }
-                                  },
-                                  itemBuilder: (context) => [
-                                    for (final v in BangumiEpisodeState.values)
-                                      CheckedPopupMenuItem<int>(
-                                        value: v.index,
-                                        checked: status == v,
-                                        child: Text(_stateName(context, v)),
-                                      ),
-                                    if (item != null)
-                                      PopupMenuItem<int>(
-                                        value: -1,
-                                        child: Text(
-                                          context.tr(
-                                            '看到这里',
-                                            'Watched through here',
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                        onOpen: () => pushBgm<void>(
+                          context,
+                          BgmEpisodePage(
+                            controller: app,
+                            id: e.id,
+                            initial: e,
+                            record: record,
                           ),
                         ),
+                        onPlay: item == null
+                            ? null
+                            : () => playBgmEpisode(context, app, detail, item),
+                        playLabel: context.tr('播放', 'Play'),
+                        statusIcon: _stateIcon(status),
+                        highlighted: status == BangumiEpisodeState.watched,
+                        selected: status.index,
+                        states: {
+                          for (final v in BangumiEpisodeState.values)
+                            v.index: _stateName(context, v),
+                        },
+                        commands: {
+                          if (item != null)
+                            -1: context.tr('看到这里', 'Watched through here'),
+                        },
+                        onSelected: (choice) {
+                          if (choice < 0) {
+                            final through = main.entries
+                                .where(
+                                  (v) =>
+                                      v.key <= e.number &&
+                                      session.episodeState(v.value.id) !=
+                                          BangumiEpisodeState.watched,
+                                )
+                                .map((v) => v.value)
+                                .toList();
+                            if (through.isNotEmpty) {
+                              _mark(
+                                context,
+                                app,
+                                subject,
+                                through,
+                                BangumiEpisodeState.watched,
+                              );
+                            }
+                          } else {
+                            _mark(
+                              context,
+                              app,
+                              subject,
+                              [e],
+                              BangumiEpisodeState.values[choice],
+                            );
+                          }
+                        },
                       ),
                     );
                   },
@@ -837,7 +766,7 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
     );
     final canSwitch = _order.length > 1;
 
-    Widget move(int delta) {
+    ({String label, VoidCallback? action}) move(int delta) {
       final index = _index + delta;
       final target = index < 0 || index >= _order.length ? null : _order[index];
       // Cross a gap or switch between main episodes and specials only via an
@@ -849,15 +778,13 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
       final label = delta > 0
           ? context.tr('下一集讨论', 'Next discussion')
           : context.tr('上一集讨论', 'Previous discussion');
-      return IconButton(
-        tooltip: available ? '$label · ${_label(target)}' : label,
-        icon: Icon(
-          delta > 0 ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
-        ),
-        onPressed: available ? () => setState(() => _index = index) : null,
+      return (
+        label: available ? '$label · ${_label(target)}' : label,
+        action: available ? () => setState(() => _index = index) : null,
       );
     }
 
+    final previous = move(-1), next = move(1);
     return Column(
       children: [
         Expanded(
@@ -868,42 +795,15 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
           ),
         ),
         if (canSwitch)
-          Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: SafeArea(
-              top: false,
-              minimum: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Center(
-                heightFactor: 1,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Row(
-                    children: [
-                      move(-1),
-                      Expanded(
-                        child: Tooltip(
-                          message: _pickLabel,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _pick,
-                            icon: const Icon(Icons.view_module_rounded),
-                            label: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _label(current),
-                                semanticsLabel: _spoken(context, current),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      move(1),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          NouveauEpisodeSwitcher(
+            label: _label(current),
+            spokenLabel: _spoken(context, current),
+            pickLabel: _pickLabel,
+            onPick: _pick,
+            previousLabel: previous.label,
+            onPrevious: previous.action,
+            nextLabel: next.label,
+            onNext: next.action,
           ),
       ],
     );

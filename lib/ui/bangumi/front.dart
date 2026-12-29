@@ -499,61 +499,21 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final s = items[i], time = times[s.id];
-                      return Card(
-                        margin: EdgeInsets.zero,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => openBgmSubject(context, app, s),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Row(
-                              children: [
-                                BgmFace(
-                                  url: s.coverUrl,
-                                  poster: true,
-                                  size: 53,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        bgmTitle(app, s),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleMedium,
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        time == null
-                                            ? context.tr(
-                                                '时刻待定',
-                                                'Time unavailable',
-                                              )
-                                            : bgmBroadcastTime(context, time),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: time == null
-                                                  ? null
-                                                  : Theme.of(
-                                                      context,
-                                                    ).colorScheme.primary,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.chevron_right_rounded),
-                              ],
-                            ),
-                          ),
+                      return NouveauCatalogTile(
+                        onTap: () => openBgmSubject(context, app, s),
+                        leading: BgmFace(
+                          url: s.coverUrl,
+                          poster: true,
+                          size: 53,
                         ),
+                        title: bgmTitle(app, s),
+                        titleLines: 2,
+                        subtitle: time == null
+                            ? context.tr('时刻待定', 'Time unavailable')
+                            : '',
+                        accent: time == null
+                            ? ''
+                            : bgmBroadcastTime(context, time),
                       );
                     },
                   ),

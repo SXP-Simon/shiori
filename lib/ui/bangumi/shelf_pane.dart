@@ -548,9 +548,6 @@ class _BangumiTrackingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
     final subject = entry.subject;
     final total = entry.status == BangumiStatus.completed && entry.progress == 0
         ? subject.eps
@@ -572,112 +569,27 @@ class _BangumiTrackingCard extends StatelessWidget {
       if (entry.rate > 0) '★ ${entry.rate}',
     ];
 
-    return Material(
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: palette.hairline, width: 0.8),
+    final title = bgmTitle(app, subject);
+    return NouveauCollectionCard(
+      artwork: BgmFace(
+        url: subject.coverUrl,
+        size: 76,
+        poster: true,
+        name: title,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openBgmSubject(context, app, subject),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: BgmFace(
-                  url: subject.coverUrl,
-                  size: 76,
-                  poster: true,
-                  name: bgmTitle(app, subject),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 108),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  bgmTitle(app, subject),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 30,
-                                  minHeight: 30,
-                                ),
-                                tooltip: context.tr(
-                                  '编辑追番状态',
-                                  'Edit tracking status',
-                                ),
-                                onPressed: () => showBangumiTracking(
-                                  context,
-                                  app.bangumi,
-                                  subject,
-                                ),
-                                icon: Icon(
-                                  pending
-                                      ? Icons.cloud_upload_outlined
-                                      : Icons.more_vert_rounded,
-                                  size: 19,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            subtitleParts.join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (total > 0 &&
-                              progress > 0 &&
-                              entry.status != BangumiStatus.completed) ...[
-                            const SizedBox(height: 6),
-                            LinearProgressIndicator(
-                              value: (progress / total).clamp(0.0, 1.0),
-                              minHeight: 3,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      ListenableBuilder(
-                        listenable: app.catalog.recordChanges,
-                        builder: (context, _) => _actions(context),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      title: title,
+      metadata: subtitleParts.join(' · '),
+      progress:
+          total > 0 && progress > 0 && entry.status != BangumiStatus.completed
+          ? (progress / total).clamp(0.0, 1.0)
+          : null,
+      onOpen: () => openBgmSubject(context, app, subject),
+      onEdit: () => showBangumiTracking(context, app.bangumi, subject),
+      editLabel: context.tr('编辑追番状态', 'Edit tracking status'),
+      editIcon: pending ? Icons.cloud_upload_outlined : Icons.more_vert_rounded,
+      footer: ListenableBuilder(
+        listenable: app.catalog.recordChanges,
+        builder: (context, _) => _actions(context),
       ),
     );
   }
