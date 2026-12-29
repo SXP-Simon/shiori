@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
@@ -620,6 +623,8 @@ class _ResultsState<T> extends State<_Results<T>> {
   int? _next = 0;
   bool _loading = false;
   MangaDexIssue? _error;
+  Timer? _wake;
+  DateTime? _retryAt;
 
   @override
   void initState() {
@@ -629,8 +634,19 @@ class _ResultsState<T> extends State<_Results<T>> {
 
   @override
   void dispose() {
+    _wake?.cancel();
     _client.close();
     super.dispose();
+  }
+
+  // Wake the button once, without a per-second list rebuild or an automatic
+  // request. Another screen may have extended the shared limit in the meantime.
+  void _checkLimit() {
+    final window = _client.retryWindow;
+    _retryAt = window?.until;
+    if (window != null) {
+      _wake = Timer(window.delay, () => setState(_checkLimit));
+    }
   }
 
   Future<void> _load() async {
@@ -647,6 +663,7 @@ class _ResultsState<T> extends State<_Results<T>> {
       _next = page.nextOffset;
     } on MangaDexFailure catch (error) {
       _error = error.issue;
+      if (mounted && error.issue == MangaDexIssue.limited) _checkLimit();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -659,13 +676,23 @@ class _ResultsState<T> extends State<_Results<T>> {
         child: LinearProgressIndicator(),
       );
     }
+    if (_retryAt case final until?) {
+      // Include the day across midnight. Round up so a fractional second
+      // never tells the reader to try before the limit has actually expired.
+      final time = DateFormat.Md(Localizations.localeOf(context).languageCode)
+          .add_Hms()
+          .format(until.toLocal().add(const Duration(microseconds: 999999)));
+      return NouveauNoticeBanner(
+        message: context.tr(
+          'MangaDex 请求过多，请在 $time 后重试。',
+          'MangaDex rate limit reached. Try again after $time.',
+        ),
+      );
+    }
     if (_error != null) {
       return NouveauNoticeBanner(
         message: _error == MangaDexIssue.limited
-            ? context.tr(
-                'MangaDex 请求过多，请稍后重试。',
-                'MangaDex rate limit reached. Try again later.',
-              )
+            ? context.tr('现在可以重试 MangaDex 了。', 'You can try MangaDex again.')
             : context.tr(
                 '无法加载 MangaDex，请检查网络后重试。',
                 'Could not load MangaDex. Check your connection.',
