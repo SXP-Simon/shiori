@@ -59,12 +59,15 @@ class BangumiSession extends ChangeNotifier {
   Map<int, BangumiEpisodeState>? _episodeLookup;
   Timer? _retry;
   int _attempt = 0, _epoch = 0, _login = 0;
+  int _manualSyncRevision = 0, _lastSyncedType = 2;
   bool _verified = false, _shelfLocked = false;
   bool _expired = false, _unavailable = false, _automatic = true;
   bool _disposed = false, _importing = false, _again = false;
   LocalizedStateError? _error;
 
   int get epoch => _epoch;
+  int get manualSyncRevision => _manualSyncRevision;
+  int get lastSyncedType => _lastSyncedType;
   BangumiUser? get viewer => _account?.user;
   bool get authenticated => _account != null && !_expired;
   bool get authorizationExpired => _expired;
@@ -457,6 +460,10 @@ class BangumiSession extends ChangeNotifier {
         );
       }
       if (_current(ticket) && !readOnly && only == null) _attempt = 0;
+      if (_current(ticket) && manual && !readOnly && load && _error == null) {
+        _lastSyncedType = type;
+        _manualSyncRevision++;
+      }
     } catch (e) {
       if (!_current(ticket)) return;
       _error = _message(e);
