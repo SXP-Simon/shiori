@@ -57,6 +57,12 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
     private var registered = false
     private var chinese = false
     private var playing = false
+    private var autoEnter = false
+    private var hint: Rect? = null
+    private val focus = CinemaAudioFocus(
+        activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
+        ::interrupt,
+    )
     private var originalBrightness: Float? = null
     private var ratio = Rational(16, 9)
     private val controls =
@@ -85,34 +91,35 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
                 "directory" -> result.success(directory.absolutePath)
                 "save" -> save(File(requireNotNull(call.argument<String>("path"))), result)
                 "supported" -> result.success(supported())
-                "enter" -> {
+                "playback", "enter" -> {
+                    val manual = call.method == "enter"
+                    playing = call.argument<Boolean>("playing") == true
+                    if (playing) {
+                        if (!runCatching { focus.acquire() }.getOrDefault(false)) {
+                            interrupt()
+                            result.success(false)
+                            return
+                        }
+                    } else {
+                        focus.abandon()
+                    }
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !supported()) {
                         result.success(false)
                         return
                     }
-                    val aspect = call.argument<Double>("aspect") ?: (16.0 / 9.0)
-                    ratio = Rational((aspect.coerceIn(0.42, 2.38) * 1000).toInt(), 1000)
+                    autoEnter = playing && call.argument<Boolean>("autoEnter") == true
+                    val aspect = call.argument<Double>("aspect")
+                    if (aspect != null) {
+                        ratio = Rational((aspect.coerceIn(0.42, 2.38) * 1000).toInt(), 1000)
+                    }
                     chinese = call.argument<Boolean>("chinese") == true
-                    playing = call.argument<Boolean>("playing") == true
-                    if (!registered) {
-                        ContextCompat.registerReceiver(
-                            activity,
-                            controls,
-                            IntentFilter(CONTROL),
-                            ContextCompat.RECEIVER_NOT_EXPORTED,
-                        )
-                        registered = true
+                    hint = sourceRect(call)
+                    if (manual) {
+                        result.success(enter())
+                    } else {
+                        refreshParams()
+                        result.success(true)
                     }
-                    val entered = activity.enterPictureInPictureMode(params(sourceRect(call)))
-                    if (!entered) unregisterControls()
-                    result.success(entered)
-                }
-                "playing" -> {
-                    playing = call.arguments == true
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && inPip()) {
-                        activity.setPictureInPictureParams(params())
-                    }
-                    result.success(null)
                 }
                 "getBrightness" -> {
                     val current = activity.window.attributes.screenBrightness
@@ -166,6 +173,43 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
             if (call.method == "enter") unregisterControls()
             result.error("cinema_unavailable", "Player action unavailable", null)
         }
+    }
+
+    // Android 12+ owns the Home gesture animation. Older versions need an
+    // explicit request before the activity leaves the foreground.
+    fun userLeaving() {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+                autoEnter && playing && !inPip()
+        ) {
+            runCatching { enter() }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun enter(): Boolean {
+        if (activity.isFinishing || activity.isDestroyed || inPip()) return false
+        return activity.enterPictureInPictureMode(params(hint))
+    }
+
+    private fun refreshParams() {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || inPip()) && supported()
+        ) {
+            // PiP can be disabled by the user independently of audio focus.
+            runCatching { activity.setPictureInPictureParams(params(hint)) }
+        }
+    }
+
+    fun interrupt() {
+        if (!playing) return
+        autoEnter = false
+        playing = false
+        focus.abandon()
+        refreshParams()
+        channel.invokeMethod("interrupt", null)
     }
 
     private fun sourceRect(call: MethodCall): Rect? {
@@ -224,6 +268,11 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
                 action(1, "play", if (chinese) "播放" else "Play", android.R.drawable.ic_media_play)
             }
         return PictureInPictureParams.Builder()
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setAutoEnterEnabled(autoEnter)
+                }
+            }
             .setAspectRatio(ratio)
             .setSourceRectHint(sourceRect)
             .setActions(
@@ -255,7 +304,18 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     fun modeChanged(active: Boolean) {
-        if (active) restoreBrightness()
+        if (active) {
+            restoreBrightness()
+            if (!registered) {
+                ContextCompat.registerReceiver(
+                    activity,
+                    controls,
+                    IntentFilter(CONTROL),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                registered = true
+            }
+        }
         channel.invokeMethod("mode", active)
         if (!active) unregisterControls()
     }
@@ -345,6 +405,10 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     fun detach() {
+        autoEnter = false
+        playing = false
+        focus.abandon()
+        refreshParams()
         restoreBrightness()
         unregisterControls()
         channel.setMethodCallHandler(null)

@@ -8,6 +8,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/anilist_session.dart';
 
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'private_content.dart';
 
 /// A post can specify a pixel width or a percentage. Cap the decoded size as
@@ -285,12 +286,12 @@ class _GalleryState extends State<_Gallery> {
       await Clipboard.setData(ClipboardData(text: widget.images[page]));
       if (!mounted || page != _index) return;
       setState(() => _copied = page);
+      showSuccessToast(context, context.tr('已复制图片链接', 'Image link copied'));
     } on PlatformException {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(context.tr('无法复制图片链接', 'Couldn’t copy image link')),
-        ),
+      showErrorToast(
+        context,
+        context.tr('无法复制图片链接', 'Couldn’t copy image link'),
       );
     }
   }

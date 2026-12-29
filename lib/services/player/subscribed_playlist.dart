@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_models.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/services/player/episode_sections.dart';
 
 /// A playlist can refer only to resources explicitly accepted by this parser.
 /// There is no way to put a remote URL in a request to the loopback server.
@@ -100,6 +102,20 @@ Map<String, String> _attributes(String value) {
   return fields;
 }
 
+/// Read back a sanitized date range, including quotes around commas.
+Map<String, String> dateRangeFields(String text) {
+  try {
+    return _attributes(text).map(
+      (key, value) => MapEntry(
+        key,
+        value.startsWith('"') ? value.substring(1, value.length - 1) : value,
+      ),
+    );
+  } on SourceFailure {
+    return const {};
+  }
+}
+
 /// Convert an HLS master or media playlist into a closed set of local URLs.
 /// No raw directives, filenames or stream addresses are sent on to libmpv.
 PlaylistData rewriteSubscribedPlaylist(
@@ -173,8 +189,36 @@ PlaylistData rewriteSubscribedPlaylist(
       if (!_duration.hasMatch(duration)) throw _bad;
       media = true;
       next = MediaPart.segment;
-      // The human-readable title is optional and cannot alter playback.
-      output.writeln('#EXTINF:$duration,');
+      // Keep only a recognized, canonical label. Titles may contain URLs.
+      final title = comma < 0 ? '' : value.substring(comma + 1);
+      final label = switch (sectionLabel(title)) {
+        SectionKind.opening => 'OP',
+        SectionKind.ending => 'ED',
+        _ => '',
+      };
+      output.writeln('#EXTINF:$duration,$label');
+      continue;
+    }
+    // Never forward arbitrary SCTE payloads or attributes to the player.
+    // Retain only a paired marker's numeric duration for VOD inspection.
+    if (tag == '#EXT-X-CUE-OUT' ||
+        tag == '#EXT-X-CUE-IN' ||
+        tag == '#EXT-X-CUE-OUT-CONT' ||
+        tag == '#EXT-OATCLS-SCTE35' ||
+        tag == '#EXT-X-SCTE35') {
+      if (value.contains('://') ||
+          value.contains('URI=') ||
+          value.contains('URL=')) {
+        throw _unsafe;
+      }
+      if (tag == '#EXT-X-CUE-OUT') {
+        final length = value.startsWith('DURATION=')
+            ? value.substring(9)
+            : value;
+        output.writeln(_duration.hasMatch(length) ? '$tag:$length' : tag);
+      } else if (tag == '#EXT-X-CUE-IN') {
+        output.writeln(tag);
+      }
       continue;
     }
     if (_flags.contains(tag)) {

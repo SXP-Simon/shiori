@@ -5,6 +5,7 @@ import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 import 'cast.dart';
 import 'common.dart';
@@ -88,6 +89,33 @@ Future<void> showAniListFollowAction({
                 if (body.mounted &&
                     epoch == session.epoch &&
                     ModalRoute.of(body)?.isCurrent == true) {
+                  final message = switch (action) {
+                    AniListFollowAction.send => body.tr(
+                      '已提交关注申请',
+                      'Follow request submitted',
+                    ),
+                    AniListFollowAction.approve => body.tr(
+                      '已接受关注申请',
+                      'Follow request accepted',
+                    ),
+                    AniListFollowAction.decline => body.tr(
+                      '已拒绝关注申请',
+                      'Follow request declined',
+                    ),
+                    AniListFollowAction.cancel => body.tr(
+                      '已撤回关注申请',
+                      'Follow request withdrawn',
+                    ),
+                    AniListFollowAction.remove => body.tr(
+                      '已移除关注者',
+                      'Follower removed',
+                    ),
+                    AniListFollowAction.unfollow => body.tr(
+                      '已取消关注',
+                      'Unfollowed',
+                    ),
+                  };
+                  showSuccessToast(body, message);
                   Navigator.pop(body);
                 }
               } catch (e) {
