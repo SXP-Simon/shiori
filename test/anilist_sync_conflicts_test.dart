@@ -216,6 +216,42 @@ void main() {
     },
   );
 
+  test('A partial check cannot authorize an episode edit or reset', () async {
+    final c = _Reader();
+    await c.boot();
+    for (final broken in [
+      {..._row}..remove('progress'),
+      for (final value in ['0', 0.0, -1, false]) {..._row, 'progress': value},
+    ]) {
+      c.online = broken;
+      await expectLater(
+        c.edit({'progress': 1}, initial: {..._row, 'progress': 0}),
+        throwsStateError,
+      );
+      await expectLater(c.edit({'progress': 0}), throwsStateError);
+    }
+    c.online = {..._row, 'progress': null};
+    await expectLater(c.edit({'progress': 0}), throwsStateError);
+    expect(c.written, isEmpty);
+  });
+
+  test(
+    'Empty episode counts can start at null or zero and notes stay independent',
+    () async {
+      final empty = {..._row, 'progress': 0};
+      for (final value in [null, 0]) {
+        final c = _Reader()..online = {..._row, 'progress': value};
+        await c.boot();
+        await c.edit({'progress': 1}, initial: empty);
+        expect(c.written.single, {'entryId': 90, 'progress': 1});
+      }
+      final c = _Reader()..online = ({..._row}..remove('progress'));
+      await c.boot();
+      await c.edit({'notes': 'new'}, initial: empty);
+      expect(c.written.single, {'entryId': 90, 'notes': 'new'});
+    },
+  );
+
   test(
     'A competing edit protects the changed field but leaves independent edits possible',
     () async {
