@@ -1079,6 +1079,37 @@ void main() {
     },
   );
 
+  testWidgets('A rejected save restores the progress draft and step buttons', (
+    t,
+  ) async {
+    final c = _Library()..response = Completer();
+    await c.open(t);
+    final progress = find.byType(TextField).first;
+    final save = find.text('Save & sync');
+    await t.enterText(progress, '0015');
+    await _tap(t, save, settle: false);
+    expect(c.saved.single['progress'], 15);
+    for (final field in t.widgetList<EditableText>(find.byType(EditableText))) {
+      expect(field.focusNode.canRequestFocus, isFalse);
+    }
+    final step = find.byWidgetPredicate(
+      (w) => w is NouveauIconButton && w.tooltip == 'Increase progress',
+    );
+    expect(t.widget<NouveauIconButton>(step).onPressed, isNull);
+    final response = c.response!;
+    c.response = null;
+    response.complete({
+      'SaveMediaListEntry': {..._record, 'mediaId': 999},
+    });
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(progress).controller!.text, '0015');
+    expect(c.saved, hasLength(1));
+    await _tap(t, step);
+    await _tap(t, save);
+    expect(c.saved.last['progress'], 16);
+    expect(c.app.aniListSession.entry(c.media)!.progress, 16);
+  });
+
   testWidgets(
     'An old save or settings response never changes another account',
     (t) async {
