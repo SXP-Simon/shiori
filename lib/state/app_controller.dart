@@ -27,6 +27,7 @@ import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/state/anilist_session.dart';
+import 'package:shiori/state/hikarinagi_session.dart';
 import 'package:shiori/state/home_catalog.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -41,6 +42,7 @@ class AppController extends ChangeNotifier {
     LocalShelfStore? store,
     AniListClient? anilist,
     BangumiSession? bangumi,
+    HikarinagiSession? hikarinagi,
     TitleIndex? titleIndex,
     PublicCatalogCache? catalogCache,
     SourceLibrary? sources,
@@ -59,6 +61,7 @@ class AppController extends ChangeNotifier {
         BangumiSession(
           client: BangumiClient(transport: () => this.network.bangumi),
         );
+    this.hikarinagi = hikarinagi ?? HikarinagiSession();
     this.resolver =
         resolver ??
         StreamResolver.forPlayback(
@@ -88,6 +91,7 @@ class AppController extends ChangeNotifier {
   final LocalShelfStore store;
   final AniListClient anilist;
   late final BangumiSession bangumi;
+  late final HikarinagiSession hikarinagi;
   final SourceLibrary sources;
   final WatchNetwork network;
   late final BangumiCatalog catalog;
@@ -232,6 +236,7 @@ class AppController extends ChangeNotifier {
     homeCatalog.dispose();
     catalog.dispose();
     bangumi.dispose();
+    hikarinagi.dispose();
     network.dispose();
     updates.dispose();
     _accountRequest++;
@@ -299,6 +304,7 @@ class AppController extends ChangeNotifier {
       ..addAll(store.loadCustomRules());
     await Future.wait([
       bangumi.bootstrap(fetchRemote: false),
+      hikarinagi.bootstrap(),
       sources.restore(legacyRules: _rules),
       downloads.loadPersisted(),
     ]);
