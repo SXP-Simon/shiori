@@ -721,20 +721,36 @@ class BangumiClient {
     return u;
   }
 
+  // Private v0 reads require both counters. The tolerant cache parser can
+  // otherwise turn a missing chapter count into a confirmed reset.
+  BangumiEntry _syncedEntry(BangumiJson data) {
+    final entry = BangumiEntry.fromJson(data);
+    if (entry.subject.type == 1 &&
+        (data['ep_status'] is! int ||
+            entry.progress < 0 ||
+            entry.volumeProgress == null)) {
+      throw _invalid();
+    }
+    return entry;
+  }
+
   Future<BangumiPage<BangumiEntry>> collections(
     String username, {
     BangumiStatus? status,
     int type = 2,
     int offset = 0,
     int limit = 24,
-  }) => _page(
-    '/v0/users/${_name(username)}/collections',
-    BangumiEntry.fromJson,
-    offset: offset,
-    limit: limit,
-    mine: _username == username,
-    query: {'subject_type': type, if (status != null) 'type': status.code},
-  );
+  }) {
+    final mine = _username == username;
+    return _page(
+      '/v0/users/${_name(username)}/collections',
+      mine ? _syncedEntry : BangumiEntry.fromJson,
+      offset: offset,
+      limit: limit,
+      mine: mine,
+      query: {'subject_type': type, if (status != null) 'type': status.code},
+    );
+  }
 
   Future<BangumiPage<BangumiPerson>> favorites(
     String username, {
@@ -786,7 +802,7 @@ class BangumiClient {
           mine: true,
         ),
       );
-      final entry = BangumiEntry.fromJson(node);
+      final entry = _syncedEntry(node);
       if (entry.subjectId != subjectId) throw _invalid();
       return entry;
     } on FormatException {

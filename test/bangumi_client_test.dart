@@ -984,6 +984,47 @@ void main() {
   );
 
   test(
+    'Private book reads distinguish explicit zeros from invalid counters',
+    () async {
+      final f = _Probe();
+      f.client.bind(const BangumiUser(id: 7, username: 'reader'), 'fake-token');
+      final book = <String, dynamic>{
+        'subject': {'id': 15, 'type': 1, 'volumes': 0},
+        'type': 3,
+        'ep_status': 0,
+        'vol_status': 0,
+      };
+      f.handle = (request) => request.uri.path.endsWith('/15')
+          ? book
+          : {
+              'total': 1,
+              'data': [book],
+            };
+      Future<BangumiPage<BangumiEntry>> page(String user) =>
+          f.client.collections(user, type: 1);
+      expect((await f.client.collection(15))!.progress, 0);
+      expect((await page('reader')).items.single.volumeProgress, 0);
+      Future<void> reject() async {
+        await expectLater(f.client.collection(15), _status(422));
+        await expectLater(page('reader'), _status(422));
+      }
+
+      for (final key in ['ep_status', 'vol_status']) {
+        book.remove(key);
+        await reject();
+        for (final invalid in [null, '0', 0.5, -1, false]) {
+          book[key] = invalid;
+          await reject();
+        }
+        book[key] = 0;
+      }
+      book.remove('vol_status');
+      expect((await page('another')).items.single.volumeProgress, isNull);
+      expect(f.calls.last.headers['Authorization'], isNull);
+    },
+  );
+
+  test(
     'Only a matching book permits nonnegative integer reading counters',
     () async {
       final f = _Probe();
