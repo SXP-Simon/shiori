@@ -34,6 +34,7 @@ import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/spotlight.dart';
+import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
@@ -2609,4 +2610,121 @@ void main() {
     expect(app.isBookmarked(_sample.slug), isTrue);
     expect(app.bangumi.entry(_sample.id), isNull);
   });
+
+  testWidgets(
+    'Bangumi tracking sheet disables focus, pills, and external links while saving',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      const book = BangumiSubject(
+        id: 777,
+        type: 1,
+        name: 'Harbor Atlas',
+        nameCn: '港湾图鉴',
+      );
+      final session = _PausedTrackingSession(
+        initial: const BangumiEntry(
+          subject: book,
+          status: BangumiStatus.watching,
+          rate: 7,
+        ),
+      );
+      addTearDown(session.dispose);
+
+      await t.pumpWidget(
+        f.host(
+          Builder(
+            builder: (context) => Center(
+              child: NouveauVineButton(
+                label: 'Open tracker',
+                onPressed: () => showBangumiTracking(context, session, book),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _frames(t);
+      await _tap(t, find.text('Open tracker'));
+
+      final readingLink = find.ancestor(
+        of: find.text('Update reading progress on Bangumi'),
+        matching: find.byType(NouveauButton),
+      );
+      final removeLink = find.ancestor(
+        of: find.text('Remove on Bangumi'),
+        matching: find.byType(NouveauButton),
+      );
+      final sheetFocus = find.descendant(
+        of: find.byType(NouveauGlassBottomSheet),
+        matching: find.byType(ExcludeFocus),
+      );
+      final saveButton = find.byKey(const ValueKey('bangumi-save'));
+      final wishPill = find.byKey(const ValueKey('bangumi-status-wish'));
+      final rateNinePill = find.byKey(const ValueKey('bangumi-rate-9'));
+      final readingPill = find.byKey(const ValueKey('bangumi-status-watching'));
+      final rateSevenPill = find.byKey(const ValueKey('bangumi-rate-7'));
+
+      expect(t.widget<ExcludeFocus>(sheetFocus).excluding, isFalse);
+      expect(t.widget<NouveauButton>(readingLink).onPressed, isNotNull);
+      expect(t.widget<NouveauButton>(removeLink).onPressed, isNotNull);
+      expect(t.widget<NouveauSelectablePill>(wishPill).enabled, isTrue);
+      expect(t.widget<NouveauSelectablePill>(rateNinePill).enabled, isTrue);
+
+      final gate = session.gate = Completer<void>();
+      await t.ensureVisible(saveButton);
+      await _frames(t);
+      await t.tap(saveButton);
+      await t.pump();
+
+      expect(t.widget<ExcludeFocus>(sheetFocus).excluding, isTrue);
+      for (final element in find.byType(NouveauSelectablePill).evaluate()) {
+        expect((element.widget as NouveauSelectablePill).enabled, isFalse);
+      }
+      expect(t.widget<NouveauButton>(readingLink).onPressed, isNull);
+      expect(t.widget<NouveauButton>(removeLink).onPressed, isNull);
+
+      await t.tap(wishPill, warnIfMissed: false);
+      await t.tap(rateNinePill, warnIfMissed: false);
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.sendKeyEvent(LogicalKeyboardKey.space);
+      await t.pump();
+      expect(t.widget<NouveauSelectablePill>(readingPill).selected, isTrue);
+      expect(t.widget<NouveauSelectablePill>(rateSevenPill).selected, isTrue);
+      expect(t.widget<NouveauSelectablePill>(wishPill).selected, isFalse);
+      expect(t.widget<NouveauSelectablePill>(rateNinePill).selected, isFalse);
+
+      gate.completeError(StateError('offline'));
+      await _frames(t);
+
+      expect(t.widget<ExcludeFocus>(sheetFocus).excluding, isFalse);
+      expect(t.widget<NouveauSelectablePill>(wishPill).enabled, isTrue);
+      expect(t.widget<NouveauSelectablePill>(rateNinePill).enabled, isTrue);
+      expect(t.widget<NouveauButton>(readingLink).onPressed, isNotNull);
+      expect(t.widget<NouveauButton>(removeLink).onPressed, isNotNull);
+      expect(t.takeException(), isNull);
+    },
+  );
+}
+
+class _PausedTrackingSession extends BangumiSession {
+  _PausedTrackingSession({required this.initial});
+
+  final BangumiEntry initial;
+  Completer<void>? gate;
+
+  @override
+  BangumiUser? get viewer => const BangumiUser(id: 99, username: 'reader');
+
+  @override
+  BangumiEntry? entry(int subjectId) =>
+      subjectId == initial.subjectId ? initial : null;
+
+  @override
+  Future<void> save(
+    BangumiEntry item, {
+    BangumiEntry? expected,
+    bool verify = false,
+  }) async {
+    await gate?.future;
+  }
 }
