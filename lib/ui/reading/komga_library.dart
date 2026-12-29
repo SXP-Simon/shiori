@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori/data/reading/komga.dart';
 import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/directory_body.dart';
 import 'package:shiori/ui/reading/local_reader.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -45,7 +46,7 @@ class _KomgaLibraryPageState extends State<KomgaLibraryPage> {
 
   Future<void> _connect() async {
     if (_connecting != null || _session != null) return;
-    FocusScope.of(context).unfocus();
+    FocusScope.of(context).focusedChild?.unfocus();
     final KomgaClient candidate;
     try {
       candidate = widget.createClient(
@@ -81,7 +82,7 @@ class _KomgaLibraryPageState extends State<KomgaLibraryPage> {
   }
 
   void _disconnect([KomgaFailure? error]) {
-    FocusScope.of(context).unfocus();
+    FocusScope.of(context).focusedChild?.unfocus();
     _connecting?.close();
     _session?.close();
     _text.clear();
@@ -115,7 +116,7 @@ class _KomgaLibraryPageState extends State<KomgaLibraryPage> {
   }
 
   void _submit() {
-    FocusScope.of(context).unfocus();
+    FocusScope.of(context).focusedChild?.unfocus();
     final text = _text.text.trim();
     _session?.cancel();
     setState(() {
@@ -290,8 +291,7 @@ class _Page extends StatelessWidget {
           ),
       ],
     ),
-    body: SafeArea(
-      top: false,
+    body: directoryBody(
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -299,6 +299,7 @@ class _Page extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: CustomScrollView(
+              primary: true,
               key: ValueKey(disconnect != null),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
