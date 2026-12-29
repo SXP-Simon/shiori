@@ -272,6 +272,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               schedule.add(const Duration(hours: 9)).weekday == plannedDay);
       final progress = app.progressFor(slug);
       final cached = app.downloads.cachedEpisodesFor(slug, AudioTrack.sub);
+      final bookmark = bangumiBookmarkState(app, slug);
       if (cached.isNotEmpty) {
         final known = playbackEpisodes(id, episodes);
         cached.removeWhere(
@@ -350,6 +351,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               SliverToBoxAdapter(
                 child: RepaintBoundary(
                   child: NouveauDetailHeroHeader(
+                    key: ValueKey((bookmark.slug, bookmark.epoch)),
                     loading: loading && (!metadata || noEpisode && isAnime),
                     title: title,
                     posterUrl: heroPosterUrl,
@@ -404,10 +406,15 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                             subject: s,
                           ),
                     onBack: () => Navigator.maybePop(context),
-                    isBookmarked: app.isBookmarked(slug),
+                    isBookmarked: bookmark.marked,
                     onToggleBookmark: s == null
                         ? null
-                        : () => toggleBangumiBookmark(app, s, context: context),
+                        : () => toggleBangumiBookmark(
+                            app,
+                            s,
+                            context: context,
+                            expected: bookmark,
+                          ),
                     bookmarkTooltip: context.tr(
                       '加入 Shiori 书签',
                       'Bookmark in Shiori',
