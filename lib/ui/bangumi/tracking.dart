@@ -246,200 +246,215 @@ class _TrackingState extends State<_TrackingSheet> {
           ? context.tr('本机收藏', 'Local collection')
           : context.tr('Bangumi 收藏', 'Bangumi collection'),
       titleIcon: Icons.bookmark_outline_rounded,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(subject.title, style: text.titleMedium),
-          if (account != null)
-            Text('@${account.username}', style: text.labelMedium),
-          if (subject.type == 2 && entry != null && entry.progress > 0)
-            Text(
-              context.tr(
-                '标记进度 ${entry.progress} 集',
-                'Episode progress: ${entry.progress}',
+      child: ExcludeFocus(
+        excluding: _busy,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(subject.title, style: text.titleMedium),
+            if (account != null)
+              Text('@${account.username}', style: text.labelMedium),
+            if (subject.type == 2 && entry != null && entry.progress > 0)
+              Text(
+                context.tr(
+                  '标记进度 ${entry.progress} 集',
+                  'Episode progress: ${entry.progress}',
+                ),
+                style: text.labelMedium,
               ),
-              style: text.labelMedium,
-            ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final state in const [
-                BangumiStatus.wish,
-                BangumiStatus.watching,
-                BangumiStatus.completed,
-                BangumiStatus.onHold,
-                BangumiStatus.dropped,
-              ])
-                NouveauSelectablePill(
-                  key: ValueKey('bangumi-status-${state.name}'),
-                  label: bangumiStatusLabel(context, state, type: subject.type),
-                  selected: state == _status,
-                  onTap: () {
-                    if (!_busy) setState(() => _status = state);
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (_status != BangumiStatus.wish) ...[
+            const SizedBox(height: 14),
             Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Text(context.tr('我的评分', 'My rating'), style: text.titleSmall),
-                NouveauButton(
-                  variant: NouveauButtonVariant.text,
-                  onPressed: _busy || _rate == 0
-                      ? null
-                      : () => setState(() => _rate = 0),
-                  label: Text(
-                    _rate == 0
-                        ? context.tr('未评分', 'Unrated')
-                        : context.tr('清除评分', 'Clear rating'),
-                  ),
-                ),
-              ],
-            ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (int i = 1; i <= 10; i++)
+                for (final state in const [
+                  BangumiStatus.wish,
+                  BangumiStatus.watching,
+                  BangumiStatus.completed,
+                  BangumiStatus.onHold,
+                  BangumiStatus.dropped,
+                ])
                   NouveauSelectablePill(
-                    key: ValueKey('bangumi-rate-$i'),
-                    label: '$i',
-                    selected: i == _rate,
+                    key: ValueKey('bangumi-status-${state.name}'),
+                    label: bangumiStatusLabel(
+                      context,
+                      state,
+                      type: subject.type,
+                    ),
+                    selected: state == _status,
+                    enabled: !_busy,
                     onTap: () {
-                      if (!_busy) setState(() => _rate = i);
+                      if (!_busy) setState(() => _status = state);
                     },
                   ),
               ],
             ),
-          ] else
-            Text(
-              context.tr('切换到此状态会清除评分。', 'This status clears the rating.'),
-              style: text.bodySmall,
-            ),
-          const SizedBox(height: 16),
-          _field(
-            _tags,
-            context.tr('标签', 'Tags'),
-            context.tr('空格分隔，最多 10 个', 'Up to 10, separated by spaces'),
-          ),
-          const SizedBox(height: 12),
-          _field(
-            _comment,
-            context.tr('短评', 'Comment'),
-            context.tr('记下你的想法', 'Your thoughts'),
-            lines: 7,
-          ),
-          const SizedBox(height: 12),
-          if (account != null)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    context.tr('仅自己可见', 'Private collection'),
-                    style: text.titleSmall,
+            const SizedBox(height: 16),
+            if (_status != BangumiStatus.wish) ...[
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(context.tr('我的评分', 'My rating'), style: text.titleSmall),
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
+                    onPressed: _busy || _rate == 0
+                        ? null
+                        : () => setState(() => _rate = 0),
+                    label: Text(
+                      _rate == 0
+                          ? context.tr('未评分', 'Unrated')
+                          : context.tr('清除评分', 'Clear rating'),
+                    ),
                   ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (int i = 1; i <= 10; i++)
+                    NouveauSelectablePill(
+                      key: ValueKey('bangumi-rate-$i'),
+                      label: '$i',
+                      selected: i == _rate,
+                      enabled: !_busy,
+                      onTap: () {
+                        if (!_busy) setState(() => _rate = i);
+                      },
+                    ),
+                ],
+              ),
+            ] else
+              Text(
+                context.tr('切换到此状态会清除评分。', 'This status clears the rating.'),
+                style: text.bodySmall,
+              ),
+            const SizedBox(height: 16),
+            _field(
+              _tags,
+              context.tr('标签', 'Tags'),
+              context.tr('空格分隔，最多 10 个', 'Up to 10, separated by spaces'),
+            ),
+            const SizedBox(height: 12),
+            _field(
+              _comment,
+              context.tr('短评', 'Comment'),
+              context.tr('记下你的想法', 'Your thoughts'),
+              lines: 7,
+            ),
+            const SizedBox(height: 12),
+            if (account != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.tr('仅自己可见', 'Private collection'),
+                      style: text.titleSmall,
+                    ),
+                  ),
+                  NouveauSwitch(
+                    value: _private,
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() => _private = v),
+                  ),
+                ],
+              ),
+            Text(
+              account == null
+                  ? context.tr(
+                      '仅保存在本机，连接账号后可自行导入。',
+                      'Saved on this device. You can import it after connecting an account.',
+                    )
+                  : !session.authenticated || !session.autoSync
+                  ? context.tr(
+                      '修改会先保存在本机，重新连接或恢复同步后上传。',
+                      'Changes stay here until you reconnect or resume sync.',
+                    )
+                  : _private
+                  ? context.tr('同步为私密收藏。', 'Sync privately to Bangumi.')
+                  : context.tr(
+                      '同步后，其他人可在 Bangumi 看到此收藏和短评。',
+                      'This entry and its comment will be visible to others on Bangumi.',
+                    ),
+              style: text.bodySmall?.copyWith(
+                color: context.nouveau.scheme.onSurfaceVariant,
+              ),
+            ),
+            if (_error case final Object e) ...[
+              const SizedBox(height: 10),
+              NouveauFormMessage.error(
+                localizedErrorMessage(e, chinese: context.isChinese) ??
+                    context.tr('无法保存，请重试', 'Could not save. Try again.'),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                NouveauVineButton(
+                  key: const ValueKey('bangumi-save'),
+                  label: context.tr('保存', 'Save'),
+                  icon: Icons.check_rounded,
+                  onPressed: _busy ? null : _save,
                 ),
-                NouveauSwitch(
-                  value: _private,
-                  onChanged: _busy ? null : (v) => setState(() => _private = v),
+                NouveauVineButton(
+                  label: context.tr('取消', 'Cancel'),
+                  secondary: true,
+                  onPressed: _busy ? null : () => Navigator.pop(context),
                 ),
               ],
             ),
-          Text(
-            account == null
-                ? context.tr(
-                    '仅保存在本机，连接账号后可自行导入。',
-                    'Saved on this device. You can import it after connecting an account.',
-                  )
-                : !session.authenticated || !session.autoSync
-                ? context.tr(
-                    '修改会先保存在本机，重新连接或恢复同步后上传。',
-                    'Changes stay here until you reconnect or resume sync.',
-                  )
-                : _private
-                ? context.tr('同步为私密收藏。', 'Sync privately to Bangumi.')
-                : context.tr(
-                    '同步后，其他人可在 Bangumi 看到此收藏和短评。',
-                    'This entry and its comment will be visible to others on Bangumi.',
+            if (subject.type == 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
+                  icon: const Icon(Icons.menu_book_outlined, size: 18),
+                  label: Text(
+                    context.tr(
+                      '在 Bangumi 管理阅读进度',
+                      'Update reading progress on Bangumi',
+                    ),
                   ),
-            style: text.bodySmall?.copyWith(
-              color: context.nouveau.scheme.onSurfaceVariant,
-            ),
-          ),
-          if (_error case final Object e) ...[
-            const SizedBox(height: 10),
-            NouveauFormMessage.error(
-              localizedErrorMessage(e, chinese: context.isChinese) ??
-                  context.tr('无法保存，请重试', 'Could not save. Try again.'),
-            ),
+                  onPressed: _busy
+                      ? null
+                      : () => ShioriShare.openWithFeedback(
+                          context,
+                          subject.siteUrl,
+                        ),
+                ),
+              ),
+            if (entry != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
+                  icon: Icon(
+                    account == null
+                        ? Icons.delete_outline_rounded
+                        : Icons.open_in_new_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    account == null
+                        ? context.tr('移除本机收藏', 'Remove local entry')
+                        : context.tr('前往 Bangumi 移除收藏', 'Remove on Bangumi'),
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : account == null
+                      ? () => _save(remove: true)
+                      : () => ShioriShare.openWithFeedback(
+                          context,
+                          subject.siteUrl,
+                        ),
+                ),
+              ),
           ],
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              NouveauVineButton(
-                key: const ValueKey('bangumi-save'),
-                label: context.tr('保存', 'Save'),
-                icon: Icons.check_rounded,
-                onPressed: _busy ? null : _save,
-              ),
-              NouveauVineButton(
-                label: context.tr('取消', 'Cancel'),
-                secondary: true,
-                onPressed: _busy ? null : () => Navigator.pop(context),
-              ),
-            ],
-          ),
-          if (subject.type == 1)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: NouveauButton(
-                variant: NouveauButtonVariant.text,
-                icon: const Icon(Icons.menu_book_outlined, size: 18),
-                label: Text(
-                  context.tr(
-                    '在 Bangumi 管理阅读进度',
-                    'Update reading progress on Bangumi',
-                  ),
-                ),
-                onPressed: () =>
-                    ShioriShare.openWithFeedback(context, subject.siteUrl),
-              ),
-            ),
-          if (entry != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: NouveauButton(
-                variant: NouveauButtonVariant.text,
-                icon: Icon(
-                  account == null
-                      ? Icons.delete_outline_rounded
-                      : Icons.open_in_new_rounded,
-                  size: 18,
-                ),
-                label: Text(
-                  account == null
-                      ? context.tr('移除本机收藏', 'Remove local entry')
-                      : context.tr('前往 Bangumi 移除收藏', 'Remove on Bangumi'),
-                ),
-                onPressed: _busy
-                    ? null
-                    : account == null
-                    ? () => _save(remove: true)
-                    : () => ShioriShare.openWithFeedback(
-                        context,
-                        subject.siteUrl,
-                      ),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
