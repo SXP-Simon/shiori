@@ -429,6 +429,35 @@ void main() {
   );
 
   test(
+    'a blank featured tile cannot hide a complete card for the same show',
+    () async {
+      source.feed = HomeFeed(
+        featured: [
+          homeCard(1, title: ''),
+          homeCard(2, title: 'Featured'),
+          homeCard(2, title: ''),
+          homeCard(3, title: ''),
+        ],
+        fresh: [homeCard(1), homeCard(2)],
+        topWeek: [homeCard(1)],
+        topAll: const [],
+      );
+      final app = AppController(
+        store: store,
+        client: source,
+        anilist: api.client,
+      );
+      addTearDown(app.dispose);
+      await app.refreshHome(includeSeason: false);
+      final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+        ..start();
+      expect(list.spotlight.map((e) => e.card.enTitle), ['Show 1', 'Featured']);
+      expect(list.updates.map((e) => e.card.enTitle), ['Show 1', 'Featured']);
+      expect(list.trending.single.card.enTitle, 'Show 1');
+    },
+  );
+
+  test(
     'a late source cannot delay the main feed and can be disposed safely',
     () async {
       final wait = source.gate = Completer<List<AnimeCardItem>>();

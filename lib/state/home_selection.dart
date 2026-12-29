@@ -117,9 +117,10 @@ class HomeSelection {
         }
       }
     }
+    final tiles = feed?.featured ?? const <AnimeCardItem>[];
     final featured = <String, AnimeCardItem>{
-      for (final card in feed?.featured ?? const <AnimeCardItem>[])
-        card.slug: card,
+      for (final card in tiles)
+        if (HomeCatalog.validCard(card)) card.slug: card,
     };
     final popular = <String, double>{};
     void add(List<AnimeCardItem> items, double base) {
@@ -132,7 +133,7 @@ class HomeSelection {
     }
 
     add(feed?.topWeek ?? const [], 1);
-    add(feed?.featured ?? const [], .85);
+    add(tiles, .85);
     if (_current) add(_extra.englishSeason, .85);
     final thisSeason = {
       if (_current)
@@ -205,7 +206,8 @@ class HomeSelection {
       }
     }
 
-    fill(_fallback, featured.values);
+    // A tile with no title can still point to a complete release card.
+    fill(_fallback, tiles);
     fill(updates, feed?.fresh ?? const []);
     fill(trending, [...?feed?.topWeek, ...?feed?.topAll]);
   }
