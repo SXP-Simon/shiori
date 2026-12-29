@@ -552,7 +552,9 @@ class _BangumiTrackingCard extends StatelessWidget {
     final palette = context.nouveau;
     final scheme = palette.scheme;
     final subject = entry.subject;
-    final total = subject.episodeCount;
+    final total = entry.status == BangumiStatus.completed && entry.progress == 0
+        ? subject.eps
+        : subject.episodeCount;
     final progress = entry.progress;
     final pending = app.bangumi.pending(subject.id);
 
@@ -564,7 +566,7 @@ class _BangumiTrackingCard extends StatelessWidget {
       else
         bangumiStatusLabel(context, entry.status, type: subject.type),
       if (total > 0)
-        context.tr('全 $total 话', '$total eps')
+        context.tr('全 $total 话', total == 1 ? '1 ep' : '$total eps')
       else if (subject.date.isNotEmpty)
         subject.date,
       if (entry.rate > 0) '★ ${entry.rate}',

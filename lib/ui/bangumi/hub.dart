@@ -58,7 +58,7 @@ class _BangumiHubState extends State<BangumiHub> {
   Widget _pane(_Pane pane) {
     final user = session.viewer;
     return switch (pane) {
-      _Pane.library => _Library(app: app),
+      _Pane.library => _Library(app: app, active: tab == _Pane.library),
       _Pane.discover => BgmBrowse(controller: app),
       _Pane.stats => _Statistics(app: app),
       _Pane.account => ListView(
@@ -213,7 +213,7 @@ class _BangumiHubState extends State<BangumiHub> {
                 ),
               Expanded(
                 child: IndexedStack(
-                  key: ValueKey(session.epoch),
+                  key: ValueKey((session, session.epoch)),
                   index: tab.index,
                   sizing: StackFit.expand,
                   children: [
@@ -243,8 +243,9 @@ class _BangumiHubState extends State<BangumiHub> {
 }
 
 class _Library extends StatefulWidget {
-  const _Library({required this.app});
+  const _Library({required this.app, required this.active});
   final AppController app;
+  final bool active;
   @override
   State<_Library> createState() => _LibraryState();
 }
@@ -257,8 +258,12 @@ class _LibraryState extends State<_Library> {
   String filter = '';
   bool highScore = false;
   BangumiSession get session => widget.app.bangumi;
+  late final int _epoch;
+  BangumiSession? _waiting;
+
   @override
   void dispose() {
+    _waiting?.removeListener(_loadSelected);
     _filterText.dispose();
     super.dispose();
   }
@@ -266,14 +271,39 @@ class _LibraryState extends State<_Library> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          !session.loadedFor(type) &&
-          session.autoSync &&
-          !session.syncing) {
-        unawaited(_load());
+    _epoch = session.epoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadSelected());
+  }
+
+  @override
+  void didUpdateWidget(_Library oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadSelected());
+    }
+  }
+
+  // A sync can already be in progress when this tab opens. Re-evaluate only
+  // the final choice; never queue requests for categories the user left.
+  void _loadSelected() {
+    if (!mounted) return;
+    final needed =
+        widget.active &&
+        session.epoch == _epoch &&
+        session.authenticated &&
+        session.autoSync &&
+        !session.loadedFor(type) &&
+        ModalRoute.of(context)?.isActive != false;
+    if (needed && session.syncing) {
+      if (_waiting == null) {
+        _waiting = session;
+        session.addListener(_loadSelected);
       }
-    });
+      return;
+    }
+    _waiting?.removeListener(_loadSelected);
+    _waiting = null;
+    if (needed) unawaited(_load());
   }
 
   Future<void> _load({bool next = false}) async {
@@ -351,7 +381,7 @@ class _LibraryState extends State<_Library> {
       type = value;
       status = 0;
     });
-    if (!session.loadedFor(type) && session.autoSync) unawaited(_load());
+    _loadSelected();
   }
 
   @override
@@ -588,7 +618,13 @@ class _LibraryState extends State<_Library> {
           }
           final entry = items[i - 1], subject = entry.subject;
           final progress = entry.progress;
-          final count = subject.episodeCount;
+          // total_episodes can include specials. A series-level completion
+          // does not tell us which episodes were marked.
+          final completedOnly =
+              subject.type == 2 &&
+              entry.status == BangumiStatus.completed &&
+              progress == 0;
+          final count = completedOnly ? subject.eps : subject.episodeCount;
           final pending = session.pending(subject.id);
           final title = bgmTitle(app, subject);
           final hint = local && items.length > 1 && title != subject.nameCn
@@ -626,7 +662,13 @@ class _LibraryState extends State<_Library> {
                                   entry.status,
                                   type: type,
                                 ),
-                                if (progress > 0 || count > 0)
+                                if (completedOnly && count > 0)
+                                  context.tr(
+                                    '全 $count 话',
+                                    count == 1 ? '1 ep' : '$count eps',
+                                  )
+                                else if (!completedOnly &&
+                                    (progress > 0 || count > 0))
                                   '$progress / ${count == 0 ? '—' : count}',
                                 if (entry.rate > 0) '★ ${entry.rate}',
                                 if (session.viewer != null && entry.isPrivate)
@@ -634,7 +676,7 @@ class _LibraryState extends State<_Library> {
                               ].join(' · '),
                               hint: hint,
                             ),
-                            if (count > 0) ...[
+                            if (!completedOnly && count > 0) ...[
                               const SizedBox(height: 8),
                               LinearProgressIndicator(
                                 value: (progress / count).clamp(0.0, 1.0),

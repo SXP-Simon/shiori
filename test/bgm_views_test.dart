@@ -373,6 +373,29 @@ class _PicksShelf extends BangumiSession {
   List<BangumiEntry> entriesFor(int type) => records;
 }
 
+class _BusySession extends BangumiSession {
+  bool pendingSync = true;
+  bool automatic = true;
+  final loads = <int>[];
+  @override
+  BangumiUser get viewer => const BangumiUser(id: 1);
+  @override
+  bool get authenticated => true;
+  @override
+  bool get autoSync => automatic;
+  @override
+  bool get syncing => pendingSync;
+  @override
+  Future<void> loadCollection(int type) async {
+    loads.add(type);
+  }
+
+  void complete() {
+    pendingSync = false;
+    notifyListeners();
+  }
+}
+
 class _Fixture {
   _Fixture({this.englishLabel = '', this.loadTitles});
   final Future<String> Function()? loadTitles;
@@ -895,6 +918,79 @@ void main() {
     expect(find.text('星之日记 第二部分'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  for (final state in ['active', 'disabled', 'left', 'disposed']) {
+    testWidgets(
+      'A busy sync only loads the visible anime list when ready ($state)',
+      (t) async {
+        final session = _BusySession();
+        final app = AppController(bangumi: session);
+        addTearDown(app.dispose);
+        final f = _Fixture();
+        addTearDown(f.app.dispose);
+        await t.pumpWidget(f.host(BangumiHub(controller: app, embedded: true)));
+        await _frames(t);
+        expect(session.loads, isEmpty);
+        if (state == 'left') {
+          await _tap(t, find.text('Stats'));
+        } else if (state == 'disabled') {
+          session.automatic = false;
+        } else if (state == 'disposed') {
+          await t.pumpWidget(const SizedBox.shrink());
+        }
+        session.complete();
+        await _frames(t);
+        expect(session.loads, state == 'active' ? [2] : isEmpty);
+        if (state == 'left') {
+          await _tap(t, find.text('Library'));
+          expect(session.loads, [2]);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'Completed anime do not invent episode marks or include specials',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, mainland: false);
+      final session = f.app.bangumi;
+      const completed = BangumiEntry(
+        subject: BangumiSubject(
+          id: 15,
+          name: 'Show',
+          eps: 12,
+          totalEpisodes: 14,
+        ),
+        status: BangumiStatus.completed,
+        rate: 8,
+      );
+      await session.save(completed);
+      await t.pumpWidget(f.host(BangumiHub(controller: f.app, embedded: true)));
+      await _frames(t);
+      final bars = find.byType(LinearProgressIndicator);
+      expect(find.text('Completed · 12 eps · ★ 8'), findsOneWidget);
+      expect(bars, findsNothing);
+      expect(session.entry(15)!.progress, 0);
+      await session.save(
+        completed.copyWith(
+          subject: const BangumiSubject(
+            id: 15,
+            name: 'Show',
+            totalEpisodes: 14,
+          ),
+        ),
+      );
+      await _frames(t);
+      expect(find.text('Completed · ★ 8'), findsOneWidget);
+      expect(bars, findsNothing);
+      // Editing a collection preserves its existing per-episode marks.
+      await session.removeLocal(15);
+      await session.save(completed.copyWith(progress: 3));
+      await _frames(t);
+      expect(t.widget<LinearProgressIndicator>(bars).value, 3 / 12);
+    },
+  );
 
   testWidgets('Public group links keep their own directory and topic routes', (
     t,
