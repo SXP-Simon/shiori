@@ -216,7 +216,12 @@ class HomeSelection {
     }
 
     fill(_fallback, tiles);
-    fill(trending, feed?.topWeek, _withTracks);
+    // Weekly ranks may describe an older release. Reuse a tile that already
+    // advertises tracks, falling back to the chart for otherwise empty tiles.
+    fill(trending, feed?.topWeek, (row, item) {
+      if (row.card.subCount > 0 || row.card.dubCount > 0) return row;
+      return _withTracks(row, item);
+    });
     // Use the first complete chart entry for each ID. A later occurrence
     // may add counts, but mustn't change a rank or drop playable metadata.
     final ranked = <String>{};
