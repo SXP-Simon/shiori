@@ -3,6 +3,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/widgets/entry_number_input.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -178,9 +179,8 @@ class _TrackingState extends State<_TrackingSheet> {
 
   int? _change(TextEditingController? input, int? before) {
     if (input == null) return null;
-    final raw = input.text.trim();
-    if (raw.isEmpty && before == null) return null;
-    final count = _parseCount(raw);
+    if (before == null && input.text.trim().isEmpty) return null;
+    final count = input.wholeNumber;
     if (count == null) {
       throw LocalizedArgumentError(
         '请用非负整数填写已读进度，填 0 可重置。',
@@ -580,13 +580,6 @@ class _TrackingState extends State<_TrackingSheet> {
   }
 }
 
-// Reject pasted negative and fractional values instead of dropping punctuation.
-int? _parseCount(String text) {
-  if (!RegExp(r'^[0-9]+$').hasMatch(text)) return null;
-  final n = int.tryParse(text);
-  return n != null && n <= 0x7fffffff ? n : null;
-}
-
 class _BookCounter extends StatelessWidget {
   const _BookCounter({
     required this.field,
@@ -605,9 +598,8 @@ class _BookCounter extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: input,
-    builder: (context, value, _) {
-      final raw = value.text.trim();
-      final n = raw.isEmpty ? 0 : _parseCount(raw);
+    builder: (context, _, _) {
+      final n = input.counterValue;
       Widget step(int by, String hint) => IconButton(
         key: ValueKey('bangumi-$field-${by > 0 ? 'plus' : 'minus'}'),
         tooltip: '$label · $hint',
@@ -641,6 +633,9 @@ class _BookCounter extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleMedium,
                       keyboardType: TextInputType.number,
+                      // A single-line field silently joins numbers on pasted lines.
+                      minLines: 1,
+                      maxLines: 2,
                       textInputAction: TextInputAction.done,
                       decoration: const InputDecoration(
                         isDense: true,
