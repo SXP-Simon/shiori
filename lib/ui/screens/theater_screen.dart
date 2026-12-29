@@ -3345,17 +3345,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _seekBy(int deltaSeconds, {bool quick = false}) {
     if (_webViewActive) return;
-    final target = _position + Duration(seconds: deltaSeconds);
-    if (target.isNegative) return _seekTo(Duration.zero);
-    final end = _duration > Duration.zero && target > _duration
-        ? _duration
-        : target;
-    _seekTo(end, forward: quick ? (end - _position).inSeconds : null);
+    _seekTo(_position + Duration(seconds: deltaSeconds), quick: quick);
   }
 
-  void _seekTo(Duration target, {bool section = false, int? forward}) {
+  void _seekTo(Duration requested, {bool section = false, bool quick = false}) {
     if (!_liveNative || _startCheck != null) return;
-    if (!section) _skips.manualSeek(forwardSeconds: forward);
+    final target = _swipeSeek.boundedTarget(_position, requested, _duration);
+    if (requested > _position && target == _position) return;
+    if (!section) {
+      _skips.manualSeek(
+        forwardSeconds: quick ? (target - _position).inSeconds : null,
+      );
+    }
     // The first clock from a new mirror may still be outstanding. An
     // explicit choice must supersede automatic resume, even back to zero.
     _pendingResume = null;
@@ -3367,7 +3368,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     unawaited(
       _player.seek(target).catchError((_) {
         if (mounted && _isCurrentMedia(generation) && _liveNative) {
-          if (section || forward != null) _skips.seekFailed();
+          if (section || quick) _skips.seekFailed();
           _notice(context.tr('暂时无法跳转到此处', 'Could not seek to this position.'));
         }
       }),
