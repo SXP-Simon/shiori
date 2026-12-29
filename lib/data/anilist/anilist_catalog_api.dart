@@ -381,11 +381,16 @@ mixin _CatalogQueries on _AniListTransport {
   Future<AniListPage<AniListCredit>> fetchCredits({
     required AniListRef person,
     required AniListCreditType type,
+    bool animeOnly = false,
     String sort = 'START_DATE_DESC',
     String? language = 'JAPANESE',
     int page = 1,
     String? token,
   }) async {
+    if (animeOnly && !type.supportsMediaType) {
+      throw LocalizedArgumentError('此名单不支持按类型筛选', 'Unsupported media filter');
+    }
+    final typeFilter = animeOnly ? ',type:ANIME' : '';
     final appearances = type == AniListCreditType.appearances;
     final fields = switch (type) {
       AniListCreditType.appearances =>
@@ -398,7 +403,7 @@ mixin _CatalogQueries on _AniListTransport {
         '''
       query (\$id:Int!,\$page:Int!,\$sort:[MediaSort] ${appearances ? r',$language:StaffLanguage' : ''}) {
         profile: ${_entityName(person.kind)}(id:\$id) {
-          credits: ${type.field}(sort:\$sort,page:\$page,perPage:24) {
+          credits: ${type.field}(sort:\$sort,page:\$page,perPage:24$typeFilter) {
             pageInfo { hasNextPage } edges { $fields node { $_cardFields } }
           }
         }
@@ -418,7 +423,10 @@ mixin _CatalogQueries on _AniListTransport {
       _node(data['profile'])['credits'],
       'edges',
       AniListCredit.fromEdge,
-      where: (edge) => edge['node'] is Map && _publicMedia(_node(edge['node'])),
+      where: (edge) =>
+          edge['node'] is Map &&
+          (!animeOnly || edge['node']['type'] == 'ANIME') &&
+          _publicMedia(_node(edge['node'])),
     );
   }
 

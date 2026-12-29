@@ -25,13 +25,14 @@ class AniListProfileScreen extends StatefulWidget {
 class _AniListProfileScreenState extends State<AniListProfileScreen> {
   late AniListCreditType _type;
   late String _sort;
+  bool _animeOnly = false;
   String _language = 'JAPANESE';
   bool _aliases = false;
   bool _selectedType = false;
   AppController get controller => widget.controller;
-  bool get _pairedCredits =>
-      _type == AniListCreditType.appearances ||
-      _type == AniListCreditType.voice;
+  bool get _filterAnime => _type.supportsMediaType && _animeOnly;
+  bool get _showLanguage => _type == AniListCreditType.appearances;
+  bool get _pairedCredits => _showLanguage || _type == AniListCreditType.voice;
 
   @override
   void initState() {
@@ -47,12 +48,20 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
   }
 
   Future<AniListProfile> _load() async {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
     final profile = await controller.anilist.fetchProfile(
       kind: widget.initial.kind,
       id: widget.initial.id,
       token: controller.anilistToken,
     );
-    if (mounted && !_selectedType && profile.ref.kind == AniListKind.staff) {
+    // AniListResource drops stale results after this method returns. Guard
+    // the profile's choice of credits before it can affect the new session.
+    if (mounted &&
+        session == controller.aniListSession &&
+        epoch == session.epoch &&
+        !_selectedType &&
+        profile.ref.kind == AniListKind.staff) {
       final role = widget.initial.subtitle;
       final fromProduction =
           role.isNotEmpty &&
@@ -113,6 +122,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                   ref.key,
                   _sort,
                   _type,
+                  _filterAnime,
                   _language,
                   controller.aniListSession.epoch,
                 ),
@@ -120,6 +130,10 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                 keepHeaderPosition: true,
                 columns: true,
                 emptyLabel: switch (_type) {
+                  _ when _filterAnime => context.tr(
+                    '暂无动画作品，可取消「仅动画」筛选',
+                    'No anime found. Turn off Anime only to see all credits.',
+                  ),
                   AniListCreditType.voice => context.tr(
                     '暂无配音记录，可切换到「参与制作」',
                     'No voice roles found. Check staff credits.',
@@ -181,7 +195,14 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (_type == AniListCreditType.appearances)
+                          if (_type.supportsMediaType)
+                            NouveauSelectablePill(
+                              label: context.tr('仅动画', 'Anime only'),
+                              selected: _filterAnime,
+                              onTap: () =>
+                                  setState(() => _animeOnly = !_animeOnly),
+                            ),
+                          if (_showLanguage)
                             AniListLanguagePicker(
                               selected: _language,
                               onChanged: (v) => setState(() => _language = v),
@@ -211,6 +232,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                 load: (page) => controller.anilist.fetchCredits(
                   person: ref,
                   type: _type,
+                  animeOnly: _filterAnime,
                   sort: _sort,
                   language: _language.isEmpty ? null : _language,
                   page: page,
