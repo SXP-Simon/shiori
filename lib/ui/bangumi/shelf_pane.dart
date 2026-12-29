@@ -13,6 +13,7 @@ import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 const _localTab = -1;
@@ -22,19 +23,68 @@ const _localTab = -1;
 /// collection so quick-bookmarking stays unified with Bangumi tracking.
 Future<void> toggleBangumiBookmark(
   AppController app,
-  BangumiSubject subject,
-) async {
+  BangumiSubject subject, {
+  BuildContext? context,
+}) async {
   final adding = !app.isBookmarked(subject.slug);
-  await app.toggleBookmark(subject.toCard());
-  if (adding && subject.type == 2 && app.bangumi.entry(subject.id) == null) {
-    await app.bangumi.save(
-      BangumiEntry(
-        subject: subject,
-        status: BangumiStatus.wish,
-        updatedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      ),
+  final epoch = app.bangumi.epoch;
+  bool addedToList = false;
+  try {
+    await app.toggleBookmark(subject.toCard());
+    if (app.isBookmarked(subject.slug) != adding) return;
+    if (adding &&
+        subject.type == 2 &&
+        app.bangumi.epoch == epoch &&
+        app.bangumi.entry(subject.id) == null) {
+      await app.bangumi.save(
+        BangumiEntry(
+          subject: subject,
+          status: BangumiStatus.wish,
+          updatedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
+        verify: true,
+      );
+      addedToList =
+          app.bangumi.epoch == epoch &&
+          app.bangumi.entry(subject.id)?.status == BangumiStatus.wish;
+    }
+  } catch (_) {
+    if (context == null) rethrow;
+    if (!context.mounted) return;
+    showErrorToast(
+      context,
+      adding && app.isBookmarked(subject.slug)
+          ? context.tr(
+              '书签已保存，未能加入想看',
+              'Bookmarked. Could not add to your plan.',
+            )
+          : context.tr(
+              '未能保存书签更改，请重试',
+              'Could not update bookmarks. Try again.',
+            ),
     );
+    return;
   }
+  if (context == null ||
+      !context.mounted ||
+      app.isBookmarked(subject.slug) != adding) {
+    return;
+  }
+  final tracked = app.bangumi.entry(subject.id) != null;
+  showSuccessToast(
+    context,
+    adding
+        ? addedToList
+              ? context.tr('已加入书签和想看', 'Bookmarked and added to your plan')
+              : context.tr('已加入书签匣', 'Bookmark added')
+        : tracked
+        ? context.tr(
+            '已移除书签，追番记录保留',
+            'Bookmark removed. Your list is unchanged.',
+          )
+        : context.tr('已移除书签', 'Bookmark removed'),
+    icon: adding ? Icons.bookmark_added_rounded : Icons.bookmark_remove_rounded,
+  );
 }
 
 /// Animeko-style Bangumi tracking shelf for `书签匣 -> 我的追番`.

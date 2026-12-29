@@ -5,8 +5,8 @@ import 'package:shiori/data/anilist/anilist_markup.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
-import 'common.dart';
 import 'private_content.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'rich_text.dart';
 
 /// Formatting controls shared by quick replies, activities and the full editor.
@@ -111,7 +111,7 @@ class AniListEditorTools extends StatelessWidget {
 
   void _preview(BuildContext context) {
     if (editor.text.trim().isEmpty) {
-      aniListToast(context, context.tr('请先输入内容', 'Enter some text first'));
+      showToast(context, context.tr('请先输入内容', 'Enter some text first'));
       return;
     }
     final epoch = controller.aniListSession.epoch;

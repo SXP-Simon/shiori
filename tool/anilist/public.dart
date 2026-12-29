@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/models/schedule_period.dart';
 
 Future<void> main() async {
   final dio = Dio(
@@ -23,7 +24,7 @@ Future<void> main() async {
     InterceptorsWrapper(
       onRequest: (request, handler) {
         final query = (request.data as Map)['query'] as String;
-        if (++requests > 5 ||
+        if (++requests > 6 ||
             request.uri.toString() != AniListClient.endpoint ||
             request.headers.keys.any(
               (k) => k.toLowerCase() == 'authorization',
@@ -56,6 +57,18 @@ Future<void> main() async {
     await check('catalog and credits', () async {
       final info = await api.fetchMedia(id: 1, includeRichDetails: true);
       return info != null && info.id == 1 && info.bestTitle.isNotEmpty;
+    });
+    await check('seasonal home as a guest', () async {
+      final today = DateTime.now().toUtc().add(const Duration(hours: 9));
+      final page = await api.homeMetadata(
+        year: today.year,
+        season: AnimeSeason.fromMonth(today.month).aniListName,
+      );
+      return page.recent.isEmpty &&
+          page.season.isNotEmpty &&
+          page.season.every(
+            (m) => m.id > 0 && !m.isAdult && m.seasonYear == today.year,
+          );
     });
     await check('public airing schedule', () async {
       final now = DateTime.now();

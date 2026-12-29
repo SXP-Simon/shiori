@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide AudioTrack;
 import 'package:media_kit/media_kit.dart' as native show AudioTrack;
@@ -16,6 +17,8 @@ import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/services/player/hls_sections.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
@@ -27,6 +30,11 @@ import 'package:shiori_ui/shiori_ui.dart';
 class _Events extends PlatformPlayer {
   _Events() : super(configuration: const PlayerConfiguration());
   void playing(bool play) => playingController.add(play);
+  void dimensions(int width, int height) {
+    widthController.add(width);
+    heightController.add(height);
+  }
+
   void position(Duration pos) => positionController.add(pos);
   void duration(Duration value) => durationController.add(value);
   void complete() {
@@ -63,6 +71,7 @@ class _Backend extends Fake implements NativePlayer {
   final seeks = <Duration>[];
   final starts = <Duration?>[];
   bool ignoreStart = false;
+  bool omitTerminalTick = false;
   Duration length = const Duration(seconds: 100);
   final subtitles = <SubtitleTrack>[];
   final audio = <native.AudioTrack>[];
@@ -110,6 +119,10 @@ class _Backend extends Fake implements NativePlayer {
   }
 
   @override
+  Future<void> playOrPause({bool notify = true, bool synchronized = true}) =>
+      state.playing ? pause() : play();
+
+  @override
   Future<void> play({bool synchronized = true}) async {
     state = state.copyWith(playing: true);
     _events.playing(true);
@@ -151,7 +164,7 @@ class _Backend extends Fake implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     seeks.add(duration);
-    tick(duration);
+    if (!omitTerminalTick || duration < length) tick(duration);
   }
 
   @override
@@ -416,6 +429,7 @@ class _Controller extends AppController {
     required super.sources,
     required super.resolver,
     required super.downloads,
+    super.store,
   });
 
   final synced = <(String, int, String)>[];
@@ -431,13 +445,17 @@ class _Controller extends AppController {
 }
 
 class _Theater {
+  final local = _TheaterStore();
   final library = _Library();
+  final timelines = <String, void Function(HlsTimeline)>{};
+  final filters = <bool>[];
   final transports = <String, (CancelToken, GatewayFailure)>{};
   final backend = _Backend();
   late final video = _Video(Player(platformPlayer: backend));
   final resolver = _Resolver();
   final downloads = _Downloads();
   late final controller = _Controller(
+    store: local,
     sources: library,
     resolver: resolver,
     downloads: downloads,
@@ -455,9 +473,13 @@ class _Theater {
     AppLanguage language = AppLanguage.en,
     String? watchUrl,
     AnimeDetail? metadata,
+    SkipSettings? skipSettings,
   }) async {
     SharedPreferences.setMockInitialValues({'shiori_autoplay_next_v1': true});
     await controller.store.init();
+    if (skipSettings != null) {
+      await controller.store.saveSkipSettings(skipSettings);
+    }
     if (english) {
       await controller.setViewingMode(
         ViewingMode.english,
@@ -511,10 +533,19 @@ class _Theater {
             animeDetail: detail,
             initialAudio: audio,
             video: video,
-            gateway: (source, cancel, failure) async {
-              transports[source.id] = (cancel, failure);
-              return Uri.parse('http://127.0.0.1:12345/${source.id}.m3u8');
-            },
+            gateway:
+                (
+                  source,
+                  cancel,
+                  failure, {
+                  required filterAds,
+                  required onTimeline,
+                }) async {
+                  timelines[source.id] = onTimeline;
+                  filters.add(filterAds);
+                  transports[source.id] = (cancel, failure);
+                  return Uri.parse('http://127.0.0.1:12345/${source.id}.m3u8');
+                },
             elapsed: () => tester.binding.clock.now().difference(start),
             sampleNetwork: sampleNetwork,
           ),
@@ -535,6 +566,19 @@ class _Theater {
     await tester.ensureVisible(target);
     await tester.pump();
     await tester.tap(target);
+    await drain();
+  }
+
+  Future<void> showControls() async {
+    if (find.byType(NouveauCinemaSkipButton).hitTestable().evaluate().isEmpty) {
+      await tester.tapAt(tester.getCenter(find.byType(CinemaControls)));
+      await drain();
+    }
+  }
+
+  Future<void> nextEpisode() async {
+    await showControls();
+    await tester.tap(find.byIcon(Icons.skip_next_rounded));
     await drain();
   }
 
@@ -566,7 +610,10 @@ class _Theater {
     await openMore();
     await tap('Sleep timer');
     await tap(setting);
-    await tester.tap(find.byTooltip('Close').last);
+    final close = find.byTooltip('Close').last;
+    await tester.ensureVisible(close);
+    await tester.pump();
+    await tester.tap(close.hitTestable());
     await drain();
   }
 
@@ -590,7 +637,7 @@ class _Theater {
   Future<void> releaseSwipe(TestGesture finger) async {
     await finger.up();
     await tester.pump();
-    // media_kit starts a three-second controls timer on pointer down.
+    // Let any seek feedback and control bars time out.
     await tester.pump(const Duration(seconds: 3));
   }
 
@@ -603,14 +650,525 @@ class _Theater {
   }
 }
 
+class _TheaterStore extends LocalShelfStore {
+  bool refuseWrites = false;
+  int attempts = 0;
+
+  @override
+  Future<void> saveProgressMap(Map<String, WatchProgress> map) async {
+    attempts++;
+    if (refuseWrites) throw StateError('disk full');
+    await super.saveProgressMap(map);
+  }
+
+  @override
+  Future<bool> saveAutoPip(bool value) async {
+    if (refuseWrites) return false;
+    return super.saveAutoPip(value);
+  }
+}
+
+class _CinemaBridge {
+  _CinemaBridge(this.tester, {bool supported = true}) {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      switch (call.method) {
+        case 'supported':
+          return supported;
+        case 'playback':
+          updates.add(Map<String, dynamic>.from(call.arguments as Map));
+          return true;
+        case 'enter':
+          enters++;
+          return false;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+  }
+
+  final WidgetTester tester;
+  static const _channel = MethodChannel('io.shiori.nouveau.shiori/cinema');
+  final updates = <Map<String, dynamic>>[];
+  int enters = 0;
+  bool get armed => updates.last['autoEnter'] as bool;
+  bool get playing => updates.last['playing'] as bool;
+
+  Future<void> send(String method, [Object? args]) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      _channel.name,
+      _channel.codec.encodeMethodCall(MethodCall(method, args)),
+      (_) {},
+    );
+    await tester.pump();
+  }
+}
+
 void main() {
+  group('playback sections', () {
+    void chapters(_Backend backend) {
+      backend.length = const Duration(seconds: 1470);
+      backend.properties.addAll({
+        'chapters': '4',
+        'chapter-list/0/title': 'Cold open',
+        'chapter-list/0/time': '0',
+        'chapter-list/1/title': 'OP',
+        'chapter-list/1/time': '8',
+        'chapter-list/2/title': 'Episode',
+        'chapter-list/2/time': '98.75',
+        'chapter-list/3/title': 'ED',
+        'chapter-list/3/time': '1380',
+      });
+    }
+
+    const automatic = SkipSettings(songs: SkipMode.automatic);
+
+    Future<void> play(_Theater app, int from, int through) async {
+      for (int i = from * 2; i <= through * 2; i++) {
+        app.backend.tick(Duration(milliseconds: i * 500));
+        await app.tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    testWidgets(
+      'default offer is small, then leaves the screen until controls reopen',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        await app.show(width: 320, scale: 1.7);
+        await play(app, 0, 8);
+        final video = tester.getRect(find.byType(CinemaControls));
+        final hint = find.text('Skip intro');
+        expect(hint.hitTestable(), findsOneWidget);
+        expect(tester.getRect(hint).bottom, lessThan(video.center.dy));
+        expect(find.byType(CinemaTransport), findsNothing);
+        await play(app, 9, 15);
+        expect(hint, findsNothing);
+        await app.showControls();
+        expect(hint.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(hint).top,
+          greaterThan(tester.getRect(find.text('85')).bottom),
+        );
+        await tester.tap(hint);
+        await app.drain();
+        expect(app.backend.seeks, [const Duration(milliseconds: 98750)]);
+        expect(find.text('Skipped intro'), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await app.drain();
+        expect(app.backend.seeks.last, const Duration(seconds: 15));
+        expect(hint, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'a cancellable automatic OP, a terminal ED and normal autoplay',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        await app.show(skipSettings: automatic);
+        await play(app, 0, 4);
+        expect(find.text('Cancel').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await play(app, 5, 12);
+        expect(app.backend.seeks, isEmpty);
+        await play(app, 1374, 1380);
+        expect(app.backend.seeks, [app.backend.length]);
+        app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+        expect(find.text('Undo'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'terminal ED waits for EOF and respects sleep even without a final position',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        app.backend.omitTerminalTick = true;
+        await app.show(skipSettings: automatic);
+        await app.sleep('After ep');
+        await play(app, 1372, 1380);
+        expect(app.backend.seeks, [app.backend.length]);
+        expect(app.backend.state.playing, isTrue);
+        expect(app.library.attempts, ['A1']);
+        app.backend._events.complete();
+        await app.drain();
+        expect(app.backend.state.playing, isFalse);
+        expect(app.library.attempts, ['A1']);
+      },
+    );
+
+    testWidgets(
+      'delayed chapter metadata is read once more after playback starts',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(seconds: 1470);
+        await app.show(skipSettings: automatic);
+        chapters(app.backend);
+        await play(app, 0, 13);
+        expect(app.backend.seeks, [const Duration(milliseconds: 98750)]);
+      },
+    );
+
+    testWidgets(
+      'auto skip lands on a fractional boundary and the keyboard undoes once',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        await app.show(skipSettings: automatic);
+        await play(app, 0, 8);
+        expect(app.backend.seeks, [const Duration(milliseconds: 98750)]);
+        expect(find.text('Undo').hitTestable(), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+        await app.drain();
+        expect(app.backend.seeks.last, const Duration(seconds: 8));
+        await play(app, 9, 16);
+        expect(app.backend.seeks, hasLength(2));
+        expect(find.text('Cancel'), findsNothing);
+        expect(find.text('Undo'), findsNothing);
+      },
+    );
+
+    testWidgets('a menu over the player prevents automatic seeking', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      chapters(app.backend);
+      await app.show(skipSettings: automatic);
+      await play(app, 0, 5);
+      await app.openMore();
+      await play(app, 6, 10);
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      await play(app, 11, 18);
+      expect(app.backend.seeks, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'a filtered ad receives one passive hint, stale timelines cannot change a new episode',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(minutes: 20);
+        await app.show(skipSettings: automatic);
+        final old = app.timelines['A1']!;
+        old((
+          duration: app.backend.length,
+          sections: [],
+          cuts: [const Duration(seconds: 3)],
+        ));
+        await play(app, 0, 3);
+        expect(find.text('Ad filtered'), findsOneWidget);
+        expect(app.backend.seeks, isEmpty);
+        await play(app, 4, 6);
+        expect(find.text('Ad filtered'), findsNothing);
+        await app.nextEpisode();
+        old((
+          duration: app.backend.length,
+          sections: [],
+          cuts: [const Duration(seconds: 3)],
+        ));
+        await play(app, 0, 3);
+        expect(find.text('Ad filtered'), findsNothing);
+        expect(app.backend.seeks, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'long press edits quick forward, persists one OP/ED mode and disables filtering',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(minutes: 24);
+        await app.show();
+        await app.showControls();
+        await tester.longPress(find.text('85'));
+        await app.drain();
+        expect(find.text('Skip settings'), findsOneWidget);
+        await app.tap('Auto-skip');
+        expect(
+          find.text('Automatic intro and ending skips enabled'),
+          findsOneWidget,
+        );
+        await app.tap('Filter HLS ads');
+        expect(
+          find.text('HLS ad filtering stops with the next stream'),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(find.byTooltip('One second more'));
+        await tester.pump();
+        await tester.tap(find.byTooltip('One second more'));
+        await app.drain();
+        expect(app.controller.store.loadSkipSettings().forwardSeconds, 86);
+        expect(
+          app.controller.store.loadSkipSettings().songs,
+          SkipMode.automatic,
+        );
+        expect(app.controller.store.loadSkipSettings().filterAds, isFalse);
+        await tester.ensureVisible(find.byTooltip('Close').last);
+        await tester.pump();
+        await tester.tap(find.byTooltip('Close').last);
+        await app.drain();
+        await app.showControls();
+        expect(find.text('86').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('86'));
+        await app.drain();
+        expect(app.backend.seeks, [const Duration(seconds: 86)]);
+        expect(find.text('Forward 86s'), findsOneWidget);
+        await app.nextEpisode();
+        expect(app.filters, [true, false]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  testWidgets(
+    'Home keeps one playing stream in PiP and interruption pauses it',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      expect(bridge.armed, isTrue);
+      expect(bridge.updates.last['aspect'], closeTo(16 / 9, .001));
+      final before = app.backend.state.position;
+      final stops = app.backend.stops;
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      await bridge.send('mode', true);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.paused);
+      await tester.pump();
+      expect(app.backend.stops, stops);
+      expect(app.backend.state.playing, isTrue);
+      expect(app.backend.state.position, before);
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      await bridge.send('control', 'forward');
+      expect(app.backend.seeks.last, before + const Duration(seconds: 10));
+      await bridge.send('control', 'pause');
+      expect(app.backend.state.playing, isFalse);
+      await bridge.send('control', 'play');
+      expect(bridge.playing, isTrue);
+      await bridge.send('interrupt');
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.playing, isFalse);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.inactive);
+      await bridge.send('mode', false);
+      lifecycle(AppLifecycleState.resumed);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.armed, isFalse);
+      await bridge.send('control', 'play');
+      expect(app.backend.state.playing, isFalse);
+      final center = tester.getCenter(find.byType(CinemaControls));
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(center);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      expect(bridge.armed, isTrue);
+      expect(app.backend.opened, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'automatic PiP waits for video dimensions and disarms on a source change',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      app.backend.video = false;
+      await app.show();
+      expect(bridge.playing, isTrue);
+      expect(bridge.armed, isFalse);
+      app.backend.state = app.backend.state.copyWith(width: 1280, height: 720);
+      app.backend._events.dimensions(1280, 720);
+      await tester.pump();
+      expect(bridge.armed, isTrue);
+      final gate = app.library.delays['A2'] = Completer<void>();
+      await app.nextEpisode();
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isFalse);
+      app.backend.video = true;
+      gate.complete();
+      await app.drain();
+      expect(bridge.armed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'PiP follows playback and the current video route, including fullscreen',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.backend.pause();
+      await tester.pump();
+      expect(bridge.armed, isFalse);
+      await app.backend.play();
+      await tester.pump();
+      expect(bridge.armed, isTrue);
+      const videoChannel = MethodChannel('com.alexmercerind/media_kit_video');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(videoChannel, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(videoChannel, null));
+      await enterFullscreen(tester.element(find.byType(CinemaControls)));
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      await app.openMore();
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      await exitFullscreen(tester.element(find.byType(CinemaControls)));
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      await app.openDetails();
+      await tester.pump(const Duration(seconds: 32));
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'failed periodic checkpoints warn once and retry without pausing',
+    (tester) async {
+      const warning = 'Could not save progress. Will retry automatically.';
+      final app = _Theater(tester);
+      await app.show();
+      app.local.refuseWrites = true;
+      await app.confirm();
+      expect(find.text(warning), findsOneWidget);
+      final attempts = app.local.attempts;
+      await app.confirm();
+      expect(app.local.attempts, greaterThan(attempts));
+      expect(find.text(warning), findsNothing);
+      expect(app.backend.state.playing, isTrue);
+      app.local.refuseWrites = false;
+      await app.confirm();
+      expect(
+        app.local.loadProgressMap().values.single.positionSeconds,
+        greaterThan(0),
+      );
+      app.local.refuseWrites = true;
+      app.backend.tick(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 2));
+      await app.drain();
+      expect(find.text(warning), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'feedback describes saved settings and a session-only PiP switch',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      expect(bridge.armed, isTrue);
+      await app.openMore();
+      await app.tap('Autoplay next');
+      expect(find.text('Autoplay disabled'), findsOneWidget);
+      await app.tap('Remember speed');
+      expect(find.text('Playback speed memory disabled'), findsOneWidget);
+      expect(app.local.loadRememberPlaybackRate(), isFalse);
+      app.local.refuseWrites = true;
+      await app.tap('Automatic picture-in-picture');
+      expect(bridge.armed, isFalse);
+      expect(
+        find.text('PiP setting applies to this session only.'),
+        findsOneWidget,
+      );
+      expect(app.local.loadAutoPip(), isTrue);
+      expect(find.text('Automatic picture-in-picture disabled'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'inline tools and opt-out remain reachable, manual PiP denial falls back to pause',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.showControls();
+      expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsOneWidget);
+      await app.openMore();
+      expect(find.byTooltip('Take screenshot').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Lock screen').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsNothing);
+      await app.tap('Automatic picture-in-picture');
+      expect(
+        find.text('Automatic picture-in-picture disabled'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      final reopened = LocalShelfStore();
+      await reopened.init();
+      expect(reopened.loadAutoPip(), isFalse);
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      final controls = find.byType(CinemaControls);
+      tester.widget<CinemaControls>(controls).float(tester.element(controls));
+      await app.drain();
+      expect(bridge.enters, 1);
+      expect(app.backend.state.playing, isTrue);
+      await app.openMore();
+      await tester.tap(find.byTooltip('Lock screen'));
+      await app.drain();
+      expect(find.byTooltip('Unlock screen').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('Unlock screen'));
+      await app.drain();
+      expect(find.byType(CinemaTransport), findsOneWidget);
+      expect(find.byIcon(Icons.lock_open_rounded), findsNothing);
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.paused);
+      await tester.pump();
+      expect(app.backend.state.playing, isFalse);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'audio interruptions work without PiP and never restart a paused player',
+    (tester) async {
+      final bridge = _CinemaBridge(tester, supported: false);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      await bridge.send('interrupt');
+      await bridge.send('interrupt');
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.playing, isFalse);
+      await app.drain();
+      expect(app.backend.opened, hasLength(1));
+    },
+  );
+
   for (final english in [true, false]) {
     testWidgets(
       'theater keeps the playing ${english ? "DUB" : "mainland"} episode selected until download confirmation',
       (tester) async {
         final app = _Theater(tester);
         await app.show(english: english, audio: AudioTrack.dub);
-        if (!english) await app.tap('Next episode');
+        if (!english) await app.nextEpisode();
         final opened = app.backend.opened.toList();
         await app.tap('Download');
         expect(app.downloads.batches, isEmpty);
@@ -934,7 +1492,8 @@ void main() {
     await app.drain();
     await app.openDetails();
     await app.returnToTheater();
-    await app.tap('Next episode');
+    // The resume overlay covers the video. The episode list remains usable.
+    await app.tap('2');
     late.complete();
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1', 'A2']);
@@ -1120,7 +1679,7 @@ void main() {
     }
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1']);
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts.last, 'A2');
   });
 
@@ -1357,6 +1916,70 @@ void main() {
     return app;
   }
 
+  testWidgets(
+    'recording from More leaves playback alone and applies to the open episode',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.openMore();
+      await app.tap('Shortcuts & gestures');
+      await app.tap('Play / pause');
+      await app.tap('Clear');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await app.drain();
+      await app.tap('Save');
+      await app.tap('Done');
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'theater double tap pauses and resumes, speed keys follow the menu',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final video = find.byType(CinemaControls).first;
+      expect(app.backend.state.playing, isTrue);
+      for (final playing in [false, true]) {
+        await tester.tap(video);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(video);
+        await app.drain();
+        expect(app.backend.state.playing, playing);
+      }
+      expect(app.backend.seeks, isEmpty);
+      for (final (key, rate) in [
+        (LogicalKeyboardKey.keyD, 1.25),
+        (LogicalKeyboardKey.keyA, 1.0),
+        (LogicalKeyboardKey.keyA, .75),
+        (LogicalKeyboardKey.keyS, 1.0),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(app.backend.state.rate, rate);
+        expect(
+          tester
+              .widget<NouveauCinemaSpeedPopupButton>(
+                find.byType(NouveauCinemaSpeedPopupButton).first,
+              )
+              .currentRate,
+          rate,
+        );
+      }
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
+
   testWidgets('a right double tap still seeks forward once', (tester) async {
     final app = await doubleTapForward(tester);
     await tester.pump(const Duration(seconds: 4));
@@ -1535,7 +2158,7 @@ void main() {
     app.backend._events.duration(app.backend.length);
     await app.confirm();
     expect(app.backend.seeks, isEmpty);
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.backend.starts.last, isNull);
     expect(app.backend.state.position, Duration.zero);
     expect(app.backend.seeks, isEmpty);
@@ -1677,7 +2300,7 @@ void main() {
       app.backend.finish();
       await app.drain();
       expect(app.library.attempts, ['A1']);
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.backend.opened.last, endsWith('A2.m3u8'));
       expect(app.backend.state.playing, isTrue);
     },
@@ -1690,7 +2313,7 @@ void main() {
     final late = app.library.delays['A2'] = Completer<void>();
     await app.show();
     await app.sleep('15 min');
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts.last, 'A2');
     await tester.pump(const Duration(minutes: 15));
     late.complete();
@@ -1744,7 +2367,7 @@ void main() {
     await app.sleep('15 min');
     await tester.pump(const Duration(minutes: 14, seconds: 54));
     final late = app.backend.opening = Completer<void>();
-    await app.tap('Next episode');
+    await app.tap('2');
     expect(app.backend.opened.last, endsWith('A2.m3u8'));
     await tester.pump(const Duration(seconds: 6));
     late.complete();
@@ -1760,7 +2383,7 @@ void main() {
     final app = _Theater(tester);
     await app.show();
     await app.sleep('After ep');
-    await app.tap('Next episode');
+    await app.nextEpisode();
     app.backend._events.complete();
     await app.drain();
     expect(app.backend.state.playing, isTrue);
@@ -1792,7 +2415,8 @@ void main() {
       app.backend.finish();
       await app.drain();
       expect(app.library.queries, 0);
-      expect(find.text('Next episode'), findsNothing);
+      await app.showControls();
+      expect(find.byType(NouveauCinemaNextButton), findsNothing);
       final grid = tester.widget<NouveauEpisodePillGrid>(
         find.byType(NouveauEpisodePillGrid),
       );
@@ -1829,7 +2453,8 @@ void main() {
       app.backend.finish();
       await app.drain();
       expect(app.library.attempts, isEmpty);
-      expect(find.text('Next episode'), findsNothing);
+      await app.showControls();
+      expect(find.byType(NouveauCinemaNextButton), findsNothing);
     },
   );
 
@@ -1861,7 +2486,9 @@ void main() {
         ],
       ),
     );
-    expect(find.text('Next episode'), findsOneWidget);
+    await app.showControls();
+    expect(find.text('Next episode'), findsNothing);
+    expect(find.byType(NouveauCinemaNextButton).hitTestable(), findsOneWidget);
     expect(app.resolver.requests, [AudioTrack.dub]);
     expect(app.library.queries, 0);
   });
@@ -1882,7 +2509,7 @@ void main() {
       expect(app.backend.opened.single, endsWith('C1.m3u8'));
       expect(find.text('Dub'), findsNothing);
       await app.confirm();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.library.attempts, ['A1', 'B1', 'C1', 'C2', 'D2']);
       await app.confirm();
       app.backend.finish();
@@ -1919,7 +2546,7 @@ void main() {
       await app.drain();
       expect(app.backend.opened.last, 'http://127.0.0.1:12345/B1.m3u8');
       expect(app.transports['B1']!.$1.isCancelled, isFalse);
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.transports['B1']!.$1.isCancelled, isTrue);
       expect(tester.takeException(), isNull);
     },
@@ -1945,7 +2572,7 @@ void main() {
     final late = app.library.delays['A1'] = Completer<void>();
     await app.show();
     expect(app.library.attempts, ['A1']);
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts, ['A1', 'A2']);
     late.complete();
     await app.drain();
@@ -1970,7 +2597,7 @@ void main() {
         picker.items[1].onPlay!();
         await app.drain();
         expect(app.library.attempts, ['A1', 'B1', 'Mirror1']);
-        await app.tap('Next episode');
+        await app.nextEpisode();
         expect(app.library.attempts.last, 'A2');
       },
     );
@@ -2010,7 +2637,7 @@ void main() {
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1', 'A1']);
     await app.confirm();
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts.last, 'C2');
     expect(tester.takeException(), isNull);
   });
@@ -2089,7 +2716,7 @@ void main() {
       expect(app.library.queries, 0);
       expect(app.resolver.requests, isEmpty);
       await app.confirm();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.library.queries, 1);
       expect(app.library.attempts, ['A2']);
       expect(tester.takeException(), isNull);
@@ -2167,12 +2794,12 @@ void main() {
       await app.show(sampleNetwork: () async => network);
       expect(app.library.attempts, ['B1']);
       app.library.searchFailures.clear();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.library.attempts, ['B1', 'B2']);
       expect(app.library.queries, 1);
 
       network = 'cellular';
-      await app.tap('Next episode');
+      await app.nextEpisode();
       await app.drain();
       expect(app.library.attempts, ['B1', 'B2', 'A3']);
       expect(app.library.queries, 2);
@@ -2188,7 +2815,7 @@ void main() {
       app.library.searchFailures['A'] = SourceIssue.limited;
       await app.show(sampleNetwork: () async => network);
       network = 'cellular';
-      await app.tap('Next episode');
+      await app.nextEpisode();
       await app.drain();
       expect(app.library.queries, 1);
       expect(app.library.attempts, ['B1', 'B2']);
@@ -2262,7 +2889,7 @@ void main() {
       expect(app.library.captions.single.$1, 'A');
       expect(app.library.captions.single.$2, sidecars[1].url);
       app.library.delayedCaption = null;
-      await app.tap('下一集');
+      await app.nextEpisode();
       expect(app.library.captions.first.$3!.isCancelled, isTrue);
       delayed.complete('WEBVTT\n\n00:00.000 --> 00:01.000\nLate\n');
       await app.drain();
@@ -2387,7 +3014,7 @@ void main() {
       );
       await app.drain();
       expect(app.backend.audio.map((e) => e.id), ['2', '5']);
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.backend.state.track.subtitle.id, 'auto');
       expect(find.text('Audio tracks'), findsNothing);
       expect(tester.takeException(), isNull);

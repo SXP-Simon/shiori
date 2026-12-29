@@ -10,6 +10,7 @@ import 'package:shiori/data/nine_anime/nine_anime_parser.dart';
 import 'package:shiori/data/sources/source_http.dart' show publicSourceUri;
 import 'package:shiori/data/sources/source_models.dart' show SourceFailure;
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/episode_sections.dart';
 import 'package:shiori/services/player/media_tracks.dart' show primaryCaption;
 import 'package:shiori/services/watch_network.dart' show WatchNetwork;
 
@@ -640,6 +641,7 @@ class StreamResolver {
           headers: _anisrcHeaders,
           subtitles: subtitles,
           durationSeconds: duration,
+          sections: [...sourceSections(map), ...sourceSections(cfg)],
         ),
       );
     }

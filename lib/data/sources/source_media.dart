@@ -4,13 +4,20 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html;
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/services/player/episode_sections.dart';
 
 import 'source_http.dart';
 import 'source_models.dart';
 import 'source_search.dart';
 import 'source_spec.dart';
 
-typedef _Media = ({Uri uri, bool hls, List<SubtitleItem> tracks});
+typedef _Media = ({
+  Uri uri,
+  bool hls,
+  List<SubtitleItem> tracks,
+  List<PlaybackSection> sections,
+});
 typedef _Page = ({List<_Media> videos, Uri? frame});
 
 bool _hls(Uri uri) => uri.path.toLowerCase().endsWith('.m3u8');
@@ -78,6 +85,7 @@ _Page _parsePage(SourceDocument page) {
     bool requireFormat = false,
     Object? mime,
     List<SubtitleItem>? tracks,
+    List<PlaybackSection> sections = const [],
   }) {
     final contentType = mime is String ? mime : null;
     final url = _publicLink(value, page.uri);
@@ -91,6 +99,7 @@ _Page _parsePage(SourceDocument page) {
       uri: url,
       hls: _hls(url) || contentType?.toLowerCase().contains('mpegurl') == true,
       tracks: tracks ?? standaloneTracks,
+      sections: sections,
     ));
   }
 
@@ -116,6 +125,7 @@ _Page _parsePage(SourceDocument page) {
           data['contentUrl'],
           requireFormat: true,
           mime: data['encodingFormat'],
+          sections: sourceSections(data),
         );
       }
       return;
@@ -125,7 +135,12 @@ _Page _parsePage(SourceDocument page) {
       if (data[key] is String) {
         final decoded = _decodeMacCmsUrl(data[key] as String, encrypt);
         if (decoded != null) {
-          add(decoded, requireFormat: true, mime: data['type']);
+          add(
+            decoded,
+            requireFormat: true,
+            mime: data['type'],
+            sections: sourceSections(data),
+          );
         }
       }
     }
@@ -141,7 +156,12 @@ _Page _parsePage(SourceDocument page) {
         if (item is JsonMap) {
           final src = item['src'] ?? item['file'] ?? item['url'];
           if (src is String) {
-            add(src, requireFormat: true, mime: item['type']);
+            add(
+              src,
+              requireFormat: true,
+              mime: item['type'],
+              sections: sourceSections(item),
+            );
           }
         }
       }
@@ -287,34 +307,38 @@ Future<HlsStreamSource> resolveJsonApiMedia(
     }
   }
 
-  Uri? chosen;
-  Uri? fallback;
+  // Carry the declaration with its own URL. A sibling channel can use
+  // a different cut even when the episode number matches.
+  (Uri, Object?)? chosen, fallback;
   final expected = road.name.toLowerCase();
   for (final item in candidates.take(24)) {
     final uri = parseMedia(valueAt(item, videoPath));
     if (uri == null) continue;
     final name = channelPath.isEmpty ? '' : valueAt(item, channelPath);
     if (channelPath.isEmpty || name == road.name) {
-      chosen = uri;
+      chosen = (uri, item);
       break;
     }
     // Prefer an exact channel even when an earlier label differs only by case.
-    if (name.toLowerCase() == expected) chosen ??= uri;
-    if (playCfg['fallbackToFirstCandidate'] == true) fallback ??= uri;
+    if (name.toLowerCase() == expected) chosen ??= (uri, item);
+    if (playCfg['fallbackToFirstCandidate'] == true) fallback ??= (uri, item);
   }
   chosen ??= fallback;
   if (chosen == null && channelPath.isEmpty && candidates.isEmpty) {
-    chosen = parseMedia(valueAt(decoded, videoPath));
+    final uri = parseMedia(valueAt(decoded, videoPath));
+    if (uri != null) chosen = (uri, decoded);
   }
   // A line can be absent for one episode. Never attribute another line's
   // stream to it when the site explicitly forbids a first-choice fallback.
   if (chosen == null) throw const SourceFailure(SourceIssue.missing);
-  await reader.checkMedia(chosen, token);
+  final (url, declaration) = chosen;
+  await reader.checkMedia(url, token);
   final referer = field(playCfg['referer']);
   return HlsStreamSource(
     id: road.id,
     name: '${entry.name} · ${road.name}',
-    m3u8Url: chosen.toString(),
+    m3u8Url: url.toString(),
+    sections: declaration is Map ? sourceSections(declaration) : const [],
     headers: {
       'User-Agent': entry.agent,
       'Referer': referer.isNotEmpty ? referer : '${entry.base.origin}/',
@@ -335,6 +359,7 @@ _Media? _embeddedMediaParam(Uri uri, {required bool hlsOnly}) {
         uri: embedded,
         hls: _hls(embedded),
         tracks: const <SubtitleItem>[],
+        sections: const <PlaybackSection>[],
       );
     }
   }
@@ -358,7 +383,12 @@ Future<HlsStreamSource> resolveSourceMedia(
     if (token.isCancelled) throw const SourceFailure(SourceIssue.cancelled);
     if (_dash(url, null)) throw unsupportedRule;
     if (isMediaUri(url)) {
-      selected = (uri: url, hls: _hls(url), tracks: const <SubtitleItem>[]);
+      selected = (
+        uri: url,
+        hls: _hls(url),
+        tracks: const <SubtitleItem>[],
+        sections: const <PlaybackSection>[],
+      );
       break;
     }
     selected = _embeddedMediaParam(url, hlsOnly: hlsOnly);
@@ -384,6 +414,7 @@ Future<HlsStreamSource> resolveSourceMedia(
         uri: page.uri,
         hls: isPlaylist,
         tracks: const <SubtitleItem>[],
+        sections: const <PlaybackSection>[],
       );
       break;
     }
@@ -412,5 +443,6 @@ Future<HlsStreamSource> resolveSourceMedia(
     m3u8Url: selected.uri.toString(),
     headers: {'User-Agent': entry.agent, 'Referer': referer},
     subtitles: selected.tracks,
+    sections: selected.sections,
   );
 }
