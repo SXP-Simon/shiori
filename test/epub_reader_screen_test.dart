@@ -264,6 +264,22 @@ void main() {
   );
 
   testWidgets(
+    'a resize during a fling cannot move the next chapter past its opening',
+    (tester) async {
+      await mount(tester, initial: start);
+      await fling(tester);
+      // Resize before the reader has painted the one-paragraph chapter.
+      await tester.tap(find.byTooltip('Next section'));
+      await tester.binding.setSurfaceSize(const Size(420, 740));
+      await tester.pumpAndSettle();
+      expect(find.text('Return').hitTestable(), findsOneWidget);
+      expect(find.text('Dawn.').hitTestable(), findsOneWidget);
+      expect(saved.single.section, 2);
+      expect(saved.single.offset, 0);
+    },
+  );
+
+  testWidgets(
     'backgrounding a backward fling records the paragraph immediately',
     (tester) async {
       await mount(tester, initial: start);

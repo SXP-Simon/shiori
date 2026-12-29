@@ -278,6 +278,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final count = extra ? widget.book.supplements.length : _mainCount;
     final progress = '$number / $count';
     final scaler = MediaQuery.textScalerOf(context);
+    final revision = _revision;
     return Scaffold(
       appBar: AppBar(
         title: Tooltip(
@@ -301,12 +302,13 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: LayoutBuilder(
               builder: (context, bounds) => _AnchoredList(
-                key: ValueKey((_revision, _fontSize, bounds.maxWidth, scaler)),
+                key: ValueKey((revision, _fontSize, bounds.maxWidth, scaler)),
                 controller: _body,
                 start: _offset,
                 count: _current.paragraphs.length,
                 row: _paragraph,
                 onStopped: _stopped,
+                isCurrent: () => revision == _revision,
               ),
             ),
           ),
@@ -522,6 +524,7 @@ class _AnchoredList extends StatefulWidget {
     this.onStopped,
     this.anchor = 0,
     this.controller,
+    this.isCurrent,
   });
 
   final int start;
@@ -530,6 +533,7 @@ class _AnchoredList extends StatefulWidget {
   final ValueChanged<int>? onStopped;
   final double anchor;
   final ScrollController? controller;
+  final ValueGetter<bool>? isCurrent;
 
   @override
   State<_AnchoredList> createState() => _AnchoredListState();
@@ -579,7 +583,9 @@ class _AnchoredListState extends State<_AnchoredList>
   }
 
   void _measure() {
-    if (!mounted || _exiting) return;
+    // After a chapter change the old list can still receive an interruption
+    // before the next frame replaces it, even when restarting the same chapter.
+    if (!mounted || _exiting || widget.isCurrent?.call() == false) return;
     final viewport = _viewport.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
     int? first;
