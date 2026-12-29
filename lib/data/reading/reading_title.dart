@@ -94,7 +94,52 @@ class ReadingTitle {
         }
       }
     }
-    return works.singleOrNull;
+    if (works.isNotEmpty) return works.singleOrNull;
+    return _publisherEdition(subject.info);
+  }
+
+  // Link the publisher's book page. A preview may not exist for this ISBN.
+  static ({String name, String url})? _publisherEdition(
+    Map<String, String> info,
+  ) {
+    final isbn = info['ISBN'] ?? info['ISBN-13'];
+    if (isbn == null ||
+        (info['ISBN-13'] ?? isbn) != isbn ||
+        !RegExp(r'^9784[0-9]{9}$').hasMatch(isbn)) {
+      return null;
+    }
+    // ISBN-13 uses alternating weights. ISBN-10 shares the nine middle digits.
+    var sum = 0, legacy = 0;
+    for (var i = 0; i < 13; i++) {
+      final digit = isbn.codeUnitAt(i) - 48;
+      sum += digit * (i.isEven ? 1 : 3);
+      if (i >= 3 && i < 12) legacy += digit * (i - 2);
+    }
+    if (sum % 10 != 0) return null;
+    if (info['ISBN-10'] case final old?) {
+      final check = legacy % 11;
+      if (old != '${isbn.substring(3, 12)}${check == 10 ? 'X' : check}') {
+        return null;
+      }
+    }
+    final publisher = info['出版社'];
+    if (publisher == '小学館' && isbn.startsWith('978409')) {
+      return (
+        name: '小学館',
+        url: 'https://www.shogakukan.co.jp/books/${isbn.substring(4, 12)}',
+      );
+    }
+    const sb = 'SBクリエイティブ';
+    if ((publisher == sb && isbn.startsWith('97848156')) ||
+        ((publisher == sb || publisher == 'ソフトバンククリエイティブ') &&
+            isbn.startsWith('97847973'))) {
+      // SB keeps the ISBN-13 check digit even on older imprints.
+      return (
+        name: sb,
+        url: 'https://www.sbcr.jp/product/${isbn.substring(3)}/',
+      );
+    }
+    return null;
   }
 
   static ReadingTitle? fromBangumi(BangumiSubject subject, String display) {
