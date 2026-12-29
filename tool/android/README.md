@@ -19,6 +19,8 @@ apksigner verify --verbose --print-certs "$apk"
 
 后两条命令使用 Android SDK Build Tools。保留对应的 `build/symbols/android`。打包通用版前先复制各架构的 APK，再去掉 `--split-per-abi` 构建。比对体积时记录签名完成的 APK 字节数。应用内更新传输层的 `.apk.gz` 需要先还原成同一份 APK。
 
+发布工作流会为分架构 APK 生成标准 gzip 下载包。先用 `gzip -n -9` 压缩，运行器有 7-Zip 时再试一次 `7z a -tgzip -mx=7 -mtm=off -an -si -so -bd < "$apk" > candidate.gz`。只有候选文件更小且解压结果与签名 APK 逐字节一致时才采用。核对更新流量时单独记录最终 `.apk.gz` 的字节数，通用版无需这个步骤。
+
 Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 读取签名配置。缺少正式密钥时，本地 Release 使用调试签名，无法覆盖安装正式版。发布流程检查证书、版本号、ABI、16 KiB 对齐以及分架构包与通用包中各架构的库是否一致。保留原有版本号规则，每次正式升级递增 `pubspec.yaml` 中的构建号。
 
 ## 对照崩溃记录
