@@ -131,6 +131,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   Future<void> _contents() async {
+    final searchable = _sectionCount > 8;
     // Even a few long titles can scroll off screen in landscape or large type.
     final current = GlobalKey();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -143,7 +144,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     });
     final section = await showNouveauGlassBottomSheet<int>(
       context: context,
-      title: context.tr('目录', 'Contents'),
+      title: searchable ? null : context.tr('目录', 'Contents'),
       titleIcon: Icons.format_list_bulleted_rounded,
       child: Builder(
         builder: (sheet) {
@@ -161,24 +162,23 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               onTap: () => Navigator.of(sheet).pop(index),
             ),
           );
-          final height =
-              MediaQuery.sizeOf(sheet).height -
-              MediaQuery.viewInsetsOf(sheet).bottom;
+          final size = MediaQuery.sizeOf(sheet);
+          final height = size.height - MediaQuery.viewInsetsOf(sheet).bottom;
+          if (searchable) {
+            return _LongContents(
+              viewport: Size(size.width, height),
+              start: _section,
+              count: _sectionCount,
+              name: _name,
+              row: option,
+            );
+          }
           return ConstrainedBox(
             constraints: BoxConstraints(maxHeight: height * .6),
-            child: _sectionCount <= 8
-                ? SingleChildScrollView(
-                    primary: false,
-                    child: Column(
-                      children: List.generate(_sectionCount, option),
-                    ),
-                  )
-                : _AnchoredList(
-                    start: _section,
-                    anchor: _section == 0 ? 0 : .35,
-                    count: _sectionCount,
-                    row: option,
-                  ),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(children: List.generate(_sectionCount, option)),
+            ),
           );
         },
       ),
@@ -404,6 +404,94 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                 letterSpacing: .1,
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LongContents extends StatefulWidget {
+  const _LongContents({
+    required this.viewport,
+    required this.start,
+    required this.count,
+    required this.name,
+    required this.row,
+  });
+
+  final Size viewport;
+  final int start;
+  final int count;
+  final String Function(int) name;
+  final Widget Function(int) row;
+
+  @override
+  State<_LongContents> createState() => _LongContentsState();
+}
+
+class _LongContentsState extends State<_LongContents> {
+  final _search = TextEditingController();
+  List<int>? _matches;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _filter(String input) {
+    final query = input.trim().toLowerCase();
+    setState(() {
+      _matches = query.isEmpty
+          ? null
+          : [
+              for (var i = 0; i < widget.count; i++)
+                if (widget.name(i).toLowerCase().contains(query)) i,
+            ];
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _matches;
+    final start = matches == null ? widget.start : 0;
+    // Leave room for a result next to the input above a landscape keyboard.
+    // Keep the field mounted when the keyboard changes the available height.
+    final compact = widget.viewport.height < 300;
+    final wide = compact && widget.viewport.width >= 560;
+    return SizedBox(
+      height: (widget.viewport.height * .6).clamp(
+        wide ? 82.0 : 160.0,
+        double.infinity,
+      ),
+      child: Flex(
+        direction: wide ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: wide ? 200 : null,
+            child: NouveauSearchBar(
+              controller: _search,
+              hintText: context.tr('搜索目录', 'Search contents'),
+              onChanged: _filter,
+            ),
+          ),
+          const SizedBox(width: 12, height: 8),
+          Expanded(
+            child: matches != null && matches.isEmpty
+                ? Center(
+                    child: Text(context.tr('没有匹配的章节', 'No matching chapters')),
+                  )
+                : _AnchoredList(
+                    // A new filter starts at the first match. Clearing it
+                    // restores the active chapter, even after scrolling results.
+                    key: ObjectKey(matches),
+                    start: start,
+                    anchor: start == 0 || compact ? 0 : .35,
+                    count: matches?.length ?? widget.count,
+                    row: (index) => widget.row(matches?[index] ?? index),
+                  ),
+          ),
         ],
       ),
     );

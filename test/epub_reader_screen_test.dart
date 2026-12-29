@@ -356,6 +356,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         await tap(tester, find.byTooltip('Contents'));
+        expect(find.byType(NouveauSearchBar), findsNothing);
         final sheet = find.byType(NouveauGlassBottomSheet);
         final current = find.descendant(
           of: sheet,
@@ -401,6 +402,95 @@ void main() {
       expect(saved.single.section, 2045);
     },
   );
+
+  testWidgets('filter titles locally and reset to the active chapter', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      initial: const LocalReadingPosition(section: 1999),
+      book: EpubBook(
+        title: 'Tide',
+        author: '',
+        sections: [
+          for (var i = 0; i < 2047; i++)
+            EpubSection(title: 'Letter $i', paragraphs: ['Body $i']),
+        ],
+        supplements: const [
+          EpubSection(title: 'Night map', paragraphs: ['By the lighthouse.']),
+        ],
+      ),
+    );
+    await tap(tester, find.byTooltip('Contents'));
+    final field = find.byType(TextField);
+    Future<void> search(String query) async {
+      await tester.enterText(field, query);
+      await tester.pumpAndSettle();
+    }
+
+    await search('letter');
+    final tiles = find.byType(
+      NouveauSelectOptionTile<int>,
+      skipOffstage: false,
+    );
+    expect(tiles.evaluate().length, lessThan(30));
+    await search('snow');
+    expect(find.text('No matching chapters'), findsOneWidget);
+    await tap(tester, find.byTooltip('Clear'));
+    expect(find.text('Letter 1999').hitTestable(), findsOneWidget);
+    await search('  niGHT  ');
+    expect(find.text('Extra').hitTestable(), findsOneWidget);
+    expect(saved, isEmpty);
+    await tap(tester, find.text('Night map'));
+    expect(find.text('By the lighthouse.'), findsOneWidget);
+    expect(saved.single.section, 2047);
+    await tap(tester, find.byTooltip('Contents'));
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.text('Letter 2046').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a landscape keyboard keeps both filter and match reachable', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      compact: true,
+      english: false,
+      book: EpubBook(
+        title: '潮汐驿站',
+        author: '',
+        sections: [
+          for (var i = 1; i <= 12; i++)
+            EpubSection(title: '第$i话', paragraphs: ['信件 $i']),
+          const EpubSection(title: '雪夜来客', paragraphs: ['灯塔的雪停了。']),
+        ],
+      ),
+    );
+    tester.view.physicalSize =
+        const Size(640, 320) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.binding.setSurfaceSize(null);
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('目录'));
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 220 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(field.hitTestable(), findsOneWidget);
+    await tester.enterText(field, '雪夜');
+    await tester.pumpAndSettle();
+    final match = find.text('雪夜来客').hitTestable();
+    expect(match, findsOneWidget);
+    await tester.tap(match);
+    await tester.pumpAndSettle();
+    expect(saved.single.section, 12);
+    expect(find.text('灯塔的雪停了。'), findsOneWidget);
+  });
 
   testWidgets(
     'keeps only the latest queued paragraph even if the reader closes',
