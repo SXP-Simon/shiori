@@ -236,6 +236,89 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
     }
   }
 
+  Widget _authorizationFields(BuildContext context, BoxConstraints bounds) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    // Keep the input width stable as "Create app" changes to "Get token".
+    final size = textTheme.labelLarge?.fontSize ?? 14;
+    final stacked =
+        bounds.maxWidth < MediaQuery.textScalerOf(context).scale(size) * 20;
+    final action = TextButton(
+      onPressed: _busy ? null : _openOAuthPage,
+      child: Text(
+        _clientIdCtrl.text.trim().isEmpty
+            ? context.tr('创建应用', 'Create app')
+            : context.tr('获取 Token', 'Get token'),
+      ),
+    );
+    final clientId = TextField(
+      controller: _clientIdCtrl,
+      enabled: !_busy,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      onChanged: (_) => setState(() {}),
+      keyboardType: TextInputType.number,
+      style: textTheme.labelMedium,
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: stacked
+            ? 'Client ID'
+            : context.tr(
+                'AniList Client ID（可选）',
+                'AniList client ID (optional)',
+              ),
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        NouveauPillFieldSurface(
+          child: Row(
+            children: [
+              Expanded(child: clientId),
+              if (!stacked) action,
+            ],
+          ),
+        ),
+        if (stacked) action,
+        const SizedBox(height: 10),
+        NouveauPillFieldSurface(
+          child: TextField(
+            key: const ValueKey('anilist-token'),
+            controller: _tokenCtrl,
+            enabled: !_busy,
+            autofillHints: null,
+            keyboardType: TextInputType.text,
+            autocorrect: false,
+            onSubmitted: (_) => _submit(),
+            style: textTheme.labelSmall?.copyWith(
+              fontFamily: 'monospace',
+              color: scheme.onSurface,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: stacked
+                  ? context.tr('Token 或网址', 'Token or URL')
+                  : context.tr(
+                      '粘贴 Access Token 或授权返回地址…',
+                      'Paste an access token or redirect URL…',
+                    ),
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -310,70 +393,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            NouveauPillFieldSurface(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _clientIdCtrl,
-                      enabled: !_busy,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) => setState(() {}),
-                      keyboardType: TextInputType.number,
-                      style: textTheme.labelMedium,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: context.tr(
-                          'AniList Client ID（可选）',
-                          'AniList client ID (optional)',
-                        ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _busy ? null : _openOAuthPage,
-                    child: Text(
-                      _clientIdCtrl.text.trim().isEmpty
-                          ? context.tr('创建应用', 'Create app')
-                          : context.tr('获取 Token', 'Get token'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            NouveauPillFieldSurface(
-              child: TextField(
-                key: const ValueKey('anilist-token'),
-                controller: _tokenCtrl,
-                enabled: !_busy,
-                autofillHints: null,
-                keyboardType: TextInputType.text,
-                autocorrect: false,
-                onSubmitted: (_) => _submit(),
-                style: textTheme.labelSmall?.copyWith(
-                  fontFamily: 'monospace',
-                  color: scheme.onSurface,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: context.tr(
-                    '粘贴 Access Token 或授权返回地址…',
-                    'Paste an access token or redirect URL…',
-                  ),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
+            LayoutBuilder(builder: _authorizationFields),
           ] else ...[
             Text(
               widget.controller.isAniListAuthenticated
