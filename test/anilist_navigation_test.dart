@@ -313,8 +313,9 @@ Widget _app(
   Widget page, {
   Brightness brightness = Brightness.light,
   double scale = 1,
+  AppLanguage language = AppLanguage.zh,
 }) => MaterialApp(
-  locale: AppLanguage.zh.locale,
+  locale: language.locale,
   supportedLocales: AppLanguage.supportedLocales,
   localizationsDelegates: AppLanguage.localizationsDelegates,
   theme: buildNouveauTheme(BotanicalPalette.celadon, brightness),
@@ -334,6 +335,47 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 
 void main() {
   setUp(mockCredentials);
+  for (final (chapters, volumes) in [(0, 1), (12, 0), (-1, -1)]) {
+    testWidgets(
+      'Public book totals for $chapters chapters and $volumes volumes',
+      (t) async {
+        final api = _Catalog()
+          ..anime = AniListMediaInfo(
+            id: 13,
+            kind: AniListKind.manga,
+            format: 'MANGA',
+            siteUrl: 'https://anilist.co/manga/13',
+            englishTitle: 'Post',
+            details: AniListMediaDetails(chapters: chapters, volumes: volumes),
+          );
+        final controller = await _boot(t, api);
+        await t.pumpWidget(
+          _app(
+            AniListMediaDetailScreen(
+              controller: controller,
+              mediaId: 13,
+              initialKind: AniListKind.manga,
+            ),
+            language: AppLanguage.en,
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(
+          find.text('1 volume'),
+          volumes == 1 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('12 ch'),
+          chapters == 12 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining(RegExp(r'^(-1|0) (ch|volumes?)$|^1 volumes$')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
   testWidgets('AniList MANGA with NOVEL format is shared as a novel', (
     t,
   ) async {

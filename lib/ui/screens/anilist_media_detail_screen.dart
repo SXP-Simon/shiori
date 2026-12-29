@@ -372,12 +372,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             : '${aniListLabel(media.season, chinese: context.isChinese)} ${media.seasonYear}'
                   .trim(),
       if (media.averageScore != null) '★ ${media.averageScore}%',
-      if (media.total != null)
+      if ((media.total ?? 0) > 0)
         '${media.total} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}',
-      if (details.volumes != null)
-        (context.isChinese
-            ? '${details.volumes} 卷'
-            : '${details.volumes} volumes'),
+      ?media.volumeLabel(chinese: context.isChinese),
       if (media.status.isNotEmpty)
         aniListLabel(media.status, chinese: context.isChinese),
     ];
