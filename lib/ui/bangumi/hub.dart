@@ -599,18 +599,29 @@ class _LibraryState extends State<_Library> {
           // total_episodes can include specials. A series-level completion
           // does not tell us which episodes were marked.
           final completedOnly =
-              subject.type == 2 &&
+              (subject.type == 2 || subject.type == 1) &&
               entry.status == BangumiStatus.completed &&
-              progress == 0;
+              progress == 0 &&
+              entry.volStatus == 0;
           final count = completedOnly ? subject.eps : subject.episodeCount;
           final pending = session.pending(subject.id);
           final title = bgmTitle(app, subject);
           final hint = local && items.length > 1 && title != subject.nameCn
               ? hints[subject.id]
               : null;
+          final bookProgress = subject.type == 1
+              ? bgmBookProgressLabel(context, entry)
+              : null;
           final metadata = [
             bangumiStatusLabel(context, entry.status, type: type),
-            if (completedOnly && count > 0)
+            if (subject.type == 1) ...[
+              ?bookProgress,
+              if (bookProgress == null && subject.volumes > 0)
+                context.tr(
+                  '全 ${subject.volumes} 卷',
+                  subject.volumes == 1 ? '1 vol' : '${subject.volumes} vols',
+                ),
+            ] else if (completedOnly && count > 0)
               context.tr('全 $count 话', count == 1 ? '1 ep' : '$count eps')
             else if (!completedOnly && (progress > 0 || count > 0))
               '$progress / ${count == 0 ? '—' : count}',
@@ -629,9 +640,7 @@ class _LibraryState extends State<_Library> {
               title: title,
               metadata: metadata,
               hint: hint,
-              progress: !completedOnly && count > 0
-                  ? (progress / count).clamp(0.0, 1.0)
-                  : null,
+              progress: bgmEntryProgressRatio(entry),
               excerpt: showMatch ? entry.comment : null,
               tags: entry.tags.join(' · '),
               onOpen: () => openBgmSubject(context, app, subject),

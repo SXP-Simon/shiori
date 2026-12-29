@@ -134,8 +134,15 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
     BangumiStatus.dropped,
   ];
 
-  int _selectedTab = BangumiStatus.watching.code;
-  bool _userPickedTab = false;
+  int _selectedType = 2;
+  final _selectedTabs = <int, int>{
+    2: BangumiStatus.watching.code,
+    1: BangumiStatus.watching.code,
+  };
+  final _userPickedTabs = <int, bool>{2: false, 1: false};
+  late BangumiSession _listenedSession;
+  late int _seenEpoch;
+  late int _seenManualSync;
 
   AppController get app => widget.controller;
   BangumiSession get session => app.bangumi;
@@ -143,26 +150,86 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
   @override
   void initState() {
     super.initState();
+    _listenedSession = session;
+    _seenEpoch = session.epoch;
+    _seenManualSync = session.manualSyncRevision;
+    _listenedSession.addListener(_onSessionChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           session.authenticated &&
           !session.loadedFor(2) &&
           session.autoSync &&
           !session.syncing) {
-        unawaited(_load());
+        unawaited(_load(type: 2));
       }
     });
   }
 
-  Future<void> _load({bool next = false}) async {
+  @override
+  void didUpdateWidget(covariant BangumiShelfPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller.bangumi != widget.controller.bangumi) {
+      _listenedSession.removeListener(_onSessionChanged);
+      _listenedSession = session;
+      _seenEpoch = session.epoch;
+      _seenManualSync = session.manualSyncRevision;
+      _listenedSession.addListener(_onSessionChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _listenedSession.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    if (_seenEpoch != session.epoch) {
+      _seenEpoch = session.epoch;
+      _seenManualSync = session.manualSyncRevision;
+      if (_selectedType == 1 &&
+          session.authenticated &&
+          !session.loadedFor(1) &&
+          !session.syncing) {
+        unawaited(_load(type: 1));
+      }
+      return;
+    }
+    if (_seenManualSync != session.manualSyncRevision) {
+      _seenManualSync = session.manualSyncRevision;
+      if (_selectedType != session.lastSyncedType &&
+          session.authenticated &&
+          !session.syncing) {
+        unawaited(_load(type: _selectedType));
+      }
+    }
+  }
+
+  void _selectType(int type) {
+    if (type == _selectedType) return;
+    setState(() => _selectedType = type);
+    if (type == 1 &&
+        session.authenticated &&
+        !session.loadedFor(1) &&
+        !session.syncing) {
+      unawaited(_load(type: 1));
+    }
+  }
+
+  Future<void> _load({int? type, bool next = false}) async {
+    final target = type ?? _selectedType;
     if (!session.authenticated || session.syncing) return;
     await bgmAction(
       context,
-      () => next ? session.loadMore(type: 2) : session.loadCollection(2),
+      () => next
+          ? session.loadMore(type: target)
+          : session.loadCollection(target),
     );
   }
 
   List<AnimeCardItem> _legacyBookmarks(List<BangumiEntry> bgmEntries) {
+    if (_selectedType != 2) return const [];
     final trackedSlugs = {for (final e in bgmEntries) e.subject.slug};
     return [
       for (final item in app.bookmarks)
@@ -171,15 +238,17 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
   }
 
   int _effectiveTab(
+    int type,
     Map<BangumiStatus, List<BangumiEntry>> grouped,
     List<AnimeCardItem> legacy,
   ) {
-    if (_selectedTab == _localTab && legacy.isEmpty) {
+    final selected = _selectedTabs[type] ?? BangumiStatus.watching.code;
+    if (selected == _localTab && legacy.isEmpty) {
       return BangumiStatus.watching.code;
     }
-    if (_userPickedTab) return _selectedTab;
-    // Prefer Watching by default (Animeko-style); if empty, fall back to the
-    // first non-empty Bangumi status so signed-in users never land on an empty tab.
+    if (_userPickedTabs[type] == true) return selected;
+    // Prefer Watching/Reading by default (Animeko-style); if empty, fall back
+    // to the first non-empty Bangumi status so signed-in users never land on an empty tab.
     for (final s in const [
       BangumiStatus.watching,
       BangumiStatus.wish,
@@ -198,7 +267,8 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
     return ListenableBuilder(
       listenable: Listenable.merge([app, session]),
       builder: (context, _) {
-        final allEntries = session.entriesFor(2);
+        final type = _selectedType;
+        final allEntries = session.entriesFor(type);
         final grouped = <BangumiStatus, List<BangumiEntry>>{
           for (final s in _statusOrder) s: <BangumiEntry>[],
         };
@@ -206,14 +276,14 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
           grouped[entry.status]?.add(entry);
         }
         final legacy = _legacyBookmarks(allEntries);
-        final activeTab = _effectiveTab(grouped, legacy);
+        final activeTab = _effectiveTab(type, grouped, legacy);
         final x = bgmInset(context);
-        final more = session.hasMoreFor(2);
+        final more = session.hasMoreFor(type);
 
         final tabOptions = <int, String>{
           for (final s in _statusOrder)
             s.code:
-                '${bangumiStatusLabel(context, s, type: 2)} ${(grouped[s] ?? const []).length}',
+                '${bangumiStatusLabel(context, s, type: type)} ${(grouped[s] ?? const []).length}',
           if (legacy.isNotEmpty)
             _localTab: '${context.tr('本机书签', 'Local')} ${legacy.length}',
         };
@@ -221,14 +291,41 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(x, 8, x, 2),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: PrismSegmentedPill<int>(
+                  key: const ValueKey('bgm-shelf-type-switcher'),
+                  compact: true,
+                  adaptToWidth: true,
+                  selected: type,
+                  onChanged: _selectType,
+                  options: [
+                    PillOption(
+                      key: const ValueKey('bgm-shelf-type-anime'),
+                      value: 2,
+                      icon: Icons.live_tv_rounded,
+                      label: context.tr('动画', 'Anime'),
+                    ),
+                    PillOption(
+                      key: const ValueKey('bgm-shelf-type-book'),
+                      value: 1,
+                      icon: Icons.menu_book_rounded,
+                      label: context.tr('书籍', 'Books'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             NouveauTabs<int>.underlined(
               key: const ValueKey('bgm-shelf-status-tabs'),
               padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
               options: tabOptions,
               selected: activeTab,
               onSelect: (v) => setState(() {
-                _selectedTab = v;
-                _userPickedTab = true;
+                _selectedTabs[type] = v;
+                _userPickedTabs[type] = true;
               }),
             ),
             if (session.syncing) const NouveauProgressBar(height: 2),
@@ -237,6 +334,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                   ? _buildLegacyGrid(context, legacy)
                   : _buildStatusList(
                       context,
+                      type: type,
                       status:
                           BangumiStatus.parse(activeTab) ??
                           BangumiStatus.watching,
@@ -272,14 +370,16 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
 
   Widget _buildStatusList(
     BuildContext context, {
+    required int type,
     required BangumiStatus status,
     required List<BangumiEntry> entries,
     required double inset,
     required bool hasMore,
   }) {
-    final statusName = bangumiStatusLabel(context, status, type: 2);
+    final isBook = type == 1;
+    final statusName = bangumiStatusLabel(context, status, type: type);
     return NouveauRefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(type: type),
       child: LayoutBuilder(
         builder: (context, bounds) {
           final columns = bounds.maxWidth >= 720 ? 2 : 1;
@@ -293,7 +393,11 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                 action: context.tr('查看', 'Review'),
               ),
           ];
-          final key = PageStorageKey('shelf.bgm.${status.code}');
+          final key = PageStorageKey(
+            type == 2
+                ? 'shelf.bgm.${status.code}'
+                : 'shelf.bgm.$type.${status.code}',
+          );
           if (entries.isEmpty) {
             return CustomScrollView(
               key: key,
@@ -310,32 +414,47 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                     ),
                   ),
                 NouveauCrestEmptyState.sliver(
-                  title: context.tr(
-                    '「$statusName」暂无番剧',
-                    'No anime in $statusName',
-                  ),
-                  subtitle: session.viewer == null
+                  title: isBook
                       ? context.tr(
-                          '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
-                          'Save shows from any anime page, or connect Bangumi to sync.',
+                          '「$statusName」暂无书籍',
+                          'No books in $statusName',
                         )
                       : context.tr(
-                          '在番剧页修改追番状态即可自动同步至 Bangumi',
-                          'Update a show’s status on its page to sync with Bangumi.',
+                          '「$statusName」暂无番剧',
+                          'No anime in $statusName',
                         ),
+                  subtitle: session.viewer == null
+                      ? (isBook
+                            ? context.tr(
+                                '在书籍页点「加入收藏」可按想读/在读/读过管理，连接 Bangumi 自动同步云端',
+                                'Save books from any book page, or connect Bangumi to sync.',
+                              )
+                            : context.tr(
+                                '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
+                                'Save shows from any anime page, or connect Bangumi to sync.',
+                              ))
+                      : (isBook
+                            ? context.tr(
+                                '在书籍页修改阅读状态或进度即可同步至 Bangumi',
+                                'Update a book’s status or progress on its page to sync with Bangumi.',
+                              )
+                            : context.tr(
+                                '在番剧页修改追番状态即可自动同步至 Bangumi',
+                                'Update a show’s status on its page to sync with Bangumi.',
+                              )),
                   bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
                   actionIcon: hasMore
                       ? Icons.cloud_download_outlined
                       : Icons.explore_rounded,
                   actionLabel: hasMore
-                      ? (session.loadedFor(2)
+                      ? (session.loadedFor(type)
                             ? context.tr('载入更多云端收藏', 'Load more')
                             : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
                       : (widget.onGoDiscover != null
                             ? context.tr('去探索', 'Explore')
                             : null),
                   onAction: hasMore
-                      ? () => _load(next: session.loadedFor(2))
+                      ? () => _load(type: type, next: session.loadedFor(type))
                       : widget.onGoDiscover,
                 ),
               ],
@@ -366,9 +485,12 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                       icon: const Icon(Icons.cloud_download_outlined),
                       onPressed: session.syncing
                           ? null
-                          : () => _load(next: session.loadedFor(2)),
+                          : () => _load(
+                              type: type,
+                              next: session.loadedFor(type),
+                            ),
                       label: Text(
-                        session.loadedFor(2)
+                        session.loadedFor(type)
                             ? context.tr('加载更多', 'Load more')
                             : context.tr('载入云端收藏', 'Load from Bangumi'),
                       ),
@@ -467,7 +589,8 @@ class _BangumiTrackingCard extends StatelessWidget {
     BangumiRecord? record,
   ) {
     final subject = entry.subject;
-    if (entry.status == BangumiStatus.completed ||
+    if (subject.type != 2 ||
+        entry.status == BangumiStatus.completed ||
         entry.status == BangumiStatus.dropped) {
       return null;
     }
@@ -544,6 +667,22 @@ class _BangumiTrackingCard extends StatelessWidget {
 
   Widget _actions(BuildContext context) {
     final subject = entry.subject;
+    if (subject.type == 1) {
+      return Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          NouveauButton(
+            variant: NouveauButtonVariant.tonal,
+            size: NouveauControlSize.compact,
+            onPressed: () => showBangumiTracking(context, app.bangumi, subject),
+            label: Text(context.tr('更新进度', 'Update progress')),
+          ),
+        ],
+      );
+    }
     final record = app.catalog.memory(subject.id);
     final action = _playAction(context, record);
 
@@ -588,25 +727,63 @@ class _BangumiTrackingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final subject = entry.subject;
+    final isBook = subject.type == 1;
     final total = entry.status == BangumiStatus.completed && entry.progress == 0
         ? subject.eps
         : subject.episodeCount;
     final progress = entry.progress;
     final pending = app.bangumi.pending(subject.id);
 
-    final subtitleParts = <String>[
-      if (entry.status == BangumiStatus.completed)
-        context.tr('已看完', 'Completed')
-      else if (progress > 0)
-        context.tr('已记录 $progress 话', '$progress marked')
-      else
-        bangumiStatusLabel(context, entry.status, type: subject.type),
-      if (total > 0)
-        context.tr('全 $total 话', total == 1 ? '1 ep' : '$total eps')
-      else if (subject.date.isNotEmpty)
-        subject.date,
-      if (entry.rate > 0) '★ ${entry.rate}',
-    ];
+    final bookProgress = isBook ? bgmBookProgressLabel(context, entry) : null;
+    final subtitleParts = isBook
+        ? <String>[
+            ?bookProgress,
+            if (bookProgress == null)
+              bangumiStatusLabel(context, entry.status, type: subject.type),
+            if (entry.progress > 0 && entry.volStatus > 0) ...[
+              if (subject.episodeCount > 0 && subject.volumes > 0)
+                context.tr(
+                  '全 ${subject.episodeCount} 话 · ${subject.volumes} 卷',
+                  '${subject.episodeCount} ch · ${subject.volumes} vol',
+                )
+              else if (subject.volumes > 0)
+                context.tr(
+                  '全 ${subject.volumes} 卷',
+                  subject.volumes == 1 ? '1 vol' : '${subject.volumes} vols',
+                ),
+            ] else if (entry.progress == 0 &&
+                entry.volStatus == 0 &&
+                subject.volumes > 0)
+              context.tr(
+                '全 ${subject.volumes} 卷',
+                subject.volumes == 1 ? '1 vol' : '${subject.volumes} vols',
+              )
+            else if (entry.progress == 0 &&
+                entry.volStatus == 0 &&
+                subject.episodeCount > 0)
+              context.tr(
+                '全 ${subject.episodeCount} 话',
+                subject.episodeCount == 1
+                    ? '1 ch'
+                    : '${subject.episodeCount} ch',
+              )
+            else if (subject.date.isNotEmpty)
+              subject.date,
+            if (entry.rate > 0) '★ ${entry.rate}',
+          ]
+        : <String>[
+            if (entry.status == BangumiStatus.completed)
+              context.tr('已看完', 'Completed')
+            else if (progress > 0)
+              context.tr('已记录 $progress 话', '$progress marked')
+            else
+              bangumiStatusLabel(context, entry.status, type: subject.type),
+            if (total > 0)
+              context.tr('全 $total 话', total == 1 ? '1 ep' : '$total eps')
+            else if (subject.date.isNotEmpty)
+              subject.date,
+            if (entry.rate > 0) '★ ${entry.rate}',
+          ];
 
     final title = bgmTitle(app, subject);
     return NouveauCollectionCard(
@@ -618,13 +795,12 @@ class _BangumiTrackingCard extends StatelessWidget {
       ),
       title: title,
       metadata: subtitleParts.join(' · '),
-      progress:
-          total > 0 && progress > 0 && entry.status != BangumiStatus.completed
-          ? (progress / total).clamp(0.0, 1.0)
-          : null,
+      progress: bgmEntryProgressRatio(entry),
       onOpen: () => openBgmSubject(context, app, subject),
       onEdit: () => showBangumiTracking(context, app.bangumi, subject),
-      editLabel: context.tr('编辑追番状态', 'Edit tracking status'),
+      editLabel: isBook
+          ? context.tr('编辑阅读状态', 'Edit reading status')
+          : context.tr('编辑追番状态', 'Edit tracking status'),
       editIcon: pending ? Icons.cloud_upload_outlined : Icons.more_vert_rounded,
       footer: ListenableBuilder(
         listenable: app.catalog.recordChanges,

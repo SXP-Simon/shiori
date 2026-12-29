@@ -431,7 +431,23 @@ class _SubjectCard extends StatelessWidget {
         context.tr(
           '标记进度 ${item.progress} 集',
           'Episode progress · ${item.progress}',
+        )
+      else if (item != null &&
+          subject.type == 2 &&
+          item.status == BangumiStatus.completed &&
+          subject.eps > 0)
+        context.tr(
+          '全 ${subject.eps} 话',
+          subject.eps == 1 ? '1 ep' : '${subject.eps} eps',
         ),
+      if (item != null && subject.type == 1)
+        if (bgmBookProgressLabel(context, item) case final label?)
+          label
+        else if (item.status == BangumiStatus.completed && subject.volumes > 0)
+          context.tr(
+            '全 ${subject.volumes} 卷',
+            subject.volumes == 1 ? '1 vol' : '${subject.volumes} vols',
+          ),
       if (item != null && item.rate > 0) '★ ${item.rate}',
     ];
     final details = [
