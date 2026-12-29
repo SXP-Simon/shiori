@@ -802,6 +802,53 @@ void main() {
     },
   );
 
+  for (final format in ['MANGA', 'NOVEL']) {
+    testWidgets('$format links share the safe site labels', (tester) async {
+      const first = 'https://book.example.org/series?id=13';
+      const second = 'https://publication.example.org/work/13';
+      final api = _Catalog()
+        ..anime = AniListMediaInfo(
+          id: 13,
+          kind: AniListKind.manga,
+          format: format,
+          siteUrl: 'https://anilist.co/manga/13',
+          englishTitle: 'Starlight Express',
+          details: AniListMediaDetails.fromGraphQl({
+            'externalLinks': [
+              for (final url in [
+                first,
+                second,
+                second,
+                'https://guest:secret@hidden.example.org/series',
+              ])
+                {'site': 'Official Site', 'language': 'Japanese', 'url': url},
+            ],
+          }),
+        );
+      final controller = await _boot(tester, api, size: const Size(320, 2800));
+      await tester.pumpWidget(
+        _app(
+          AniListMediaDetailScreen(
+            controller: controller,
+            mediaId: 13,
+            initialKind: AniListKind.manga,
+          ),
+          scale: 1.65,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Official Site · Japanese'), findsNWidgets(2));
+      expect(find.text('https://book.example.org'), findsOneWidget);
+      expect(find.text('https://publication.example.org'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'guest|secret|hidden\.example|id=13')),
+        findsNothing,
+      );
+      expect(api.mediaRequests, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Anime with no usable links omits the external links section', (
     tester,
   ) async {

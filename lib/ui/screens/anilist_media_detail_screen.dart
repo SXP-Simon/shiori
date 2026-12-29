@@ -687,12 +687,6 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       iconColor: ink,
       onTap: () => openAniListUrl(context, controller, url),
     );
-    if (media.kind != AniListKind.anime) {
-      for (final link in links) {
-        yield pill(link.site, link.url);
-      }
-      return;
-    }
 
     // The display name includes the language. Preserve site and URL order.
     final sites = <String, Set<({String url, String source})>>{};
