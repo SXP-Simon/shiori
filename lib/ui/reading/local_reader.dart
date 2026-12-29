@@ -7,6 +7,11 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 
+// Sending the file to a second worker for its fingerprint can temporarily
+// allocate another full copy, even when the text edition is small.
+(EpubBook, LocalBookFingerprint) _readEpub(Uint8List bytes) =>
+    (parseEpub(bytes), LocalBookFingerprint(bytes));
+
 /// Open the selected bytes with one device-local position per file. Keep
 /// addresses, paths and the original EPUB out of the reader route builder.
 Future<Widget?> loadLocalReader(
@@ -21,9 +26,12 @@ Future<Widget?> loadLocalReader(
     final session = await LocalReadingStore.instance.open(format, bytes);
     return CbzReaderScreen(bytes: bytes, session: session);
   }
-  final book = await compute(parseEpub, bytes);
+  final (book, fingerprint) = await compute(_readEpub, bytes);
   if (!active()) return null;
-  final session = await LocalReadingStore.instance.open(format, bytes);
+  final session = await LocalReadingStore.instance.openIdentified(
+    format,
+    fingerprint,
+  );
   return EpubReaderScreen(book: book, session: session);
 }
 

@@ -6,12 +6,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/reading/local_book_picker.dart';
+import 'package:shiori/data/reading/local_reading_session.dart';
+import 'package:shiori/data/reading/local_reading_store.dart';
 import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/reading/book_finder.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
+import 'package:shiori/ui/reading/local_reader.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'support/comic_page.dart';
@@ -159,6 +163,45 @@ void main() {
       FileSelectorPlatform.instance = old;
     });
   });
+
+  test(
+    'a dismissed EPUB leaves the previous session active until retry',
+    () async {
+      const format = LocalBookFormat.epub;
+      final bytes = _book();
+      final store = LocalReadingStore.instance;
+      final previous = await store.open(format, bytes);
+      var checks = 0;
+      final dismissed = await loadLocalReader(
+        format,
+        () async => bytes,
+        active: () => ++checks == 1,
+      );
+      expect(dismissed, isNull);
+      expect(checks, 2);
+      expect(
+        await previous.save(const LocalReadingPosition(section: 1)),
+        isTrue,
+      );
+
+      final selected = Uint8List.fromList(bytes);
+      checks = 0;
+      final retry = await loadLocalReader(
+        format,
+        () async => selected,
+        active: () {
+          // Reuse the picker buffer after parsing. The identity must come
+          // from the same bytes as the text, without a second file transfer.
+          if (++checks == 2) selected.fillRange(0, selected.length, 0);
+          return true;
+        },
+      );
+      final session = (retry as EpubReaderScreen).session;
+      expect(session.initial?.section, 1);
+      expect(await previous.forget(), isFalse);
+      expect(await session.forget(), isTrue);
+    },
+  );
 
   testWidgets(
     'find book, read a real EPUB, resume, then confirm device-only clearing',
