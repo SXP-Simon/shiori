@@ -384,6 +384,18 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                             '${s.episodeCount} 集',
                             '${s.episodeCount} eps',
                           ),
+                        if (s.type == 1 && s.volumes > 0)
+                          context.tr(
+                            '${s.volumes} 卷',
+                            s.volumes == 1 ? '1 vol' : '${s.volumes} vols',
+                          ),
+                        if (s.type == 1 && s.episodeCount > 0)
+                          context.tr(
+                            '${s.episodeCount} 话',
+                            s.episodeCount == 1
+                                ? '1 ch'
+                                : '${s.episodeCount} ch',
+                          ),
                       ],
                     ],
                     primaryActionLabel: detail == null ? null : action,
@@ -1131,6 +1143,74 @@ class _Credits extends StatelessWidget {
   }
 }
 
+const _relationOrder = <String>['原作', '书籍', '动画', '前传', '续集', '番外', '不同演绎'];
+
+String _bgmRelationLabel(BuildContext context, String raw) => switch (raw) {
+  '原作' => context.tr('原作', 'Source'),
+  '书籍' => context.tr('书籍', 'Books'),
+  '动画' => context.tr('动画', 'Anime'),
+  '前传' => context.tr('前传', 'Prequel'),
+  '续集' => context.tr('续集', 'Sequel'),
+  '番外' => context.tr('番外', 'Spin-off'),
+  '不同演绎' => context.tr('不同演绎', 'Alternative'),
+  _ => raw,
+};
+
+IconData _bgmRelationIcon(String raw, int fallbackType) => switch (raw) {
+  '原作' || '书籍' => Icons.menu_book_rounded,
+  '动画' => Icons.live_tv_rounded,
+  '前传' => Icons.skip_previous_rounded,
+  '续集' => Icons.skip_next_rounded,
+  '番外' => Icons.auto_awesome_outlined,
+  '不同演绎' => Icons.alt_route_rounded,
+  _ =>
+    fallbackType == 1
+        ? Icons.menu_book_rounded
+        : fallbackType == 2
+        ? Icons.live_tv_rounded
+        : Icons.hub_outlined,
+};
+
+Future<void> _openRelatedChoices(
+  BuildContext context,
+  AppController app, {
+  required String title,
+  required IconData icon,
+  required List<BangumiSubject> candidates,
+}) async {
+  if (candidates.isEmpty) return;
+  final choice = candidates.length == 1
+      ? candidates.single
+      : await showNouveauSelectOptionSheet<BangumiSubject?>(
+          context: context,
+          title: title,
+          titleIcon: icon,
+          selectedValue: null,
+          options: [
+            for (final item in candidates)
+              NouveauSelectOption(
+                value: item,
+                label: bgmTitle(app, item),
+                icon: item.type == 1
+                    ? Icons.menu_book_rounded
+                    : item.type == 2
+                    ? Icons.live_tv_rounded
+                    : icon,
+                tag: [
+                  if (item.platform.isNotEmpty)
+                    item.platform
+                  else
+                    bgmType(context, item.type),
+                  if (item.year > 0) '${item.year}',
+                  '#${item.id}',
+                ].join(' · '),
+              ),
+          ],
+        );
+  if (!context.mounted || choice == null) return;
+  openBgmSubject(context, app, choice);
+}
+
 class _Relations extends StatelessWidget {
   const _Relations({super.key, required this.app, required this.subject});
   final AppController app;
@@ -1153,34 +1233,91 @@ class _Relations extends StatelessWidget {
       builder: (items) {
         final groups = <String, List<BangumiSubject>>{};
         final seen = {subject.id};
+        final visible = <BangumiSubject>[];
         for (final other in items) {
+          if (other.nsfw ||
+              other.locked ||
+              other.id <= 0 ||
+              other.title.isEmpty ||
+              !const {1, 2, 3, 4, 6}.contains(other.type)) {
+            continue;
+          }
           if (!seen.add(other.id)) continue;
+          visible.add(other);
           final tag = other.relation.isEmpty
-              ? bgmType(context, other.type)
+              ? switch (other.type) {
+                  1 => '书籍',
+                  2 => '动画',
+                  _ => bgmType(context, other.type),
+                }
               : other.relation;
           (groups[tag] ??= []).add(other);
         }
         if (groups.isEmpty) return const SizedBox.shrink();
-        return _RelationShelf(app: app, groups: groups);
+        final ordered = <String, List<BangumiSubject>>{
+          for (final key in _relationOrder)
+            if (groups.containsKey(key)) key: groups[key]!,
+          for (final entry in groups.entries)
+            if (!_relationOrder.contains(entry.key)) entry.key: entry.value,
+        };
+        return _RelationShelf(app: app, groups: ordered, allItems: visible);
       },
     );
   }
 }
 
 class _RelationShelf extends StatefulWidget {
-  const _RelationShelf({required this.app, required this.groups});
+  const _RelationShelf({
+    required this.app,
+    required this.groups,
+    required this.allItems,
+  });
   final AppController app;
   final Map<String, List<BangumiSubject>> groups;
+  final List<BangumiSubject> allItems;
   @override
   State<_RelationShelf> createState() => _RelationShelfState();
 }
 
 class _RelationShelfState extends State<_RelationShelf> {
   String tag = '';
+
+  void _openFromCard(BuildContext context, BangumiSubject selected) {
+    final normalized = bgmTitle(widget.app, selected).trim().toLowerCase();
+    final sameTitle = widget.allItems
+        .where(
+          (item) =>
+              bgmTitle(widget.app, item).trim().toLowerCase() == normalized,
+        )
+        .toList(growable: false);
+    if (sameTitle.length > 1) {
+      _openRelatedChoices(
+        context,
+        widget.app,
+        title: bgmTitle(widget.app, selected),
+        icon: _bgmRelationIcon(selected.relation, selected.type),
+        candidates: sameTitle,
+      );
+      return;
+    }
+    openBgmSubject(context, widget.app, selected);
+  }
+
+  String _badgeFor(BuildContext context, BangumiSubject other) {
+    final media = bgmType(context, other.type);
+    if (other.relation.isEmpty) return media;
+    final relation = _bgmRelationLabel(context, other.relation);
+    return relation == media ? media : '$relation · $media';
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = widget.groups;
-    final items = groups[tag] ?? groups.values.expand((v) => v).toList();
+    final items = groups[tag] ?? widget.allItems;
+    final quickKeys = [
+      for (final key in _relationOrder)
+        if (groups.containsKey(key)) key,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1189,10 +1326,48 @@ class _RelationShelfState extends State<_RelationShelf> {
           icon: Icons.hub_outlined,
           count: items.length,
         ),
+        if (quickKeys.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final key in quickKeys)
+                Builder(
+                  builder: (context) {
+                    final list = groups[key]!;
+                    final single = list.length == 1 ? list.single : null;
+                    final label = _bgmRelationLabel(context, key);
+                    final icon = _bgmRelationIcon(key, list.first.type);
+                    final format = single == null
+                        ? ''
+                        : (single.platform.isNotEmpty
+                              ? single.platform
+                              : bgmType(context, single.type));
+                    return NouveauTheaterRoutePill(
+                      key: ValueKey('bgm-relation-pill-$key'),
+                      icon: icon,
+                      iconColor: context.nouveau.scheme.primary,
+                      label: single == null
+                          ? '$label · ${list.length}'
+                          : '$label · $format · ${bgmTitle(widget.app, single)}',
+                      onTap: () => _openRelatedChoices(
+                        context,
+                        widget.app,
+                        title: label,
+                        icon: icon,
+                        candidates: list,
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         NouveauTabs<String>.segmented(
           options: {
             '': context.tr('全部', 'All'),
-            for (final key in groups.keys) key: key,
+            for (final key in groups.keys) key: _bgmRelationLabel(context, key),
           },
           selected: tag,
           onSelect: (v) => setState(() => tag = v),
@@ -1202,7 +1377,8 @@ class _RelationShelfState extends State<_RelationShelf> {
           key: ValueKey(tag),
           controller: widget.app,
           items: items,
-          onOpen: (s) => openBgmSubject(context, widget.app, s),
+          badgeFor: (s) => _badgeFor(context, s),
+          onOpen: (s) => _openFromCard(context, s),
         ),
       ],
     );

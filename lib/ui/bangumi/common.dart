@@ -543,12 +543,14 @@ class BgmShelf extends StatelessWidget {
     required this.items,
     this.loading = false,
     this.inset = 0,
+    this.badgeFor,
   });
   final AppController controller;
   final List<BangumiSubject> items;
   final ValueChanged<BangumiSubject> onOpen;
   final bool loading;
   final double inset;
+  final String Function(BangumiSubject)? badgeFor;
 
   @override
   Widget build(BuildContext context) {
@@ -572,6 +574,7 @@ class BgmShelf extends StatelessWidget {
                 : _Poster(
                     controller: controller,
                     subject: items[i],
+                    badge: badgeFor?.call(items[i]),
                     tileWidth: w,
                     onTap: () => onOpen(items[i]),
                   ),
