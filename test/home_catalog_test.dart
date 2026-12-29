@@ -471,9 +471,10 @@ void main() {
       featured: [tile, homeCard(2)],
       fresh: [
         homeCard(2, title: '', dub: 7),
-        homeCard(1),
+        homeCard(1, dub: 1),
+        homeCard(2, dub: 2),
         homeCard(2, dub: 3),
-        homeCard(2, dub: 3),
+        homeCard(2, dub: 1),
       ],
       topWeek: [homeCard(1)],
       topAll: const [],
@@ -494,6 +495,12 @@ void main() {
       ('show-1', 2, 4),
     ]);
     expect(list.updates.last.card.directWatchUrl, tile.directWatchUrl);
+    final merged = list.updates.last;
+    final original = list.trending.single;
+    expect(merged.trend, greaterThan(0));
+    expect(merged.trend, original.trend);
+    expect(merged.topics, same(original.topics));
+    expect(merged.withReleaseTracks(homeCard(2, dub: 30)), same(merged));
   });
 
   test(

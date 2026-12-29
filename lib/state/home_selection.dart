@@ -213,38 +213,13 @@ class HomeSelection {
     final releases = <String, HomeCandidate>{};
     for (final item in feed?.fresh ?? const <AnimeCardItem>[]) {
       final row = releases[item.slug] ?? _items[item.slug];
-      if (row != null) releases[item.slug] = _release(row, item);
+      if (row != null) {
+        releases[item.slug] = HomeCatalog.validCard(item)
+            ? row.withReleaseTracks(item)
+            : row;
+      }
     }
     updates.addAll(releases.values);
-  }
-
-  // Keep the original watch link and artwork. A seasonal or featured tile
-  // may omit a track that the source advertises on its latest release.
-  static HomeCandidate _release(HomeCandidate row, AnimeCardItem item) {
-    final card = row.card;
-    final addsTrack =
-        (item.subCount > 0 && card.subCount <= 0) ||
-        (item.dubCount > 0 && card.dubCount <= 0);
-    if (!addsTrack || !HomeCatalog.validCard(item)) return row;
-    return HomeCandidate(
-      AnimeCardItem(
-        slug: card.slug,
-        infoUrl: card.infoUrl,
-        enTitle: card.enTitle,
-        jpTitle: card.jpTitle,
-        posterUrl: card.posterUrl,
-        backdropUrl: card.backdropUrl,
-        latestEp: card.latestEp,
-        subCount: item.subCount > 0 ? item.subCount : card.subCount,
-        dubCount: item.dubCount > 0 ? item.dubCount : card.dubCount,
-        meta: card.meta,
-        genres: card.genres,
-        rank: card.rank,
-        directWatchUrl: card.directWatchUrl,
-        ref: card.ref,
-        bangumiType: card.bangumiType,
-      ),
-    );
   }
 
   void _profile() {
