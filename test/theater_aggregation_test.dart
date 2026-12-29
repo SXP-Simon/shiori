@@ -25,6 +25,9 @@ import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'support/anilist_fixture.dart';
+import 'support/credential_fixture.dart';
+
 class _Events extends PlatformPlayer {
   _Events() : super(configuration: const PlayerConfiguration());
   void playing(bool play) => playingController.add(play);
@@ -426,6 +429,7 @@ class _Controller extends AppController {
     required super.sources,
     required super.resolver,
     required super.downloads,
+    super.anilist,
   });
 
   final synced = <(String, int, String)>[];
@@ -451,8 +455,10 @@ class _Theater {
     sources: library,
     resolver: resolver,
     downloads: downloads,
+    anilist: aniList?.client,
   );
-  _Theater(this.tester);
+  _Theater(this.tester, {this.aniList});
+  final AniListFixture? aniList;
   final WidgetTester tester;
 
   Future<void> show({
@@ -471,8 +477,14 @@ class _Theater {
     if (english) {
       await controller.setViewingMode(
         ViewingMode.english,
-        tracker: TrackingService.bangumi,
+        tracker: aniList == null
+            ? TrackingService.bangumi
+            : TrackingService.aniList,
       );
+    }
+    if (aniList != null) {
+      await tester.runAsync(() => controller.connectAniListWithToken('sample'));
+      await controller.setAniListAutoSync(true);
     }
     addTearDown(controller.dispose);
     addTearDown(backend.dispose);
@@ -480,6 +492,7 @@ class _Theater {
     await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final fixture = AnimeDetail(
+      anilistId: aniList == null ? null : 42,
       slug: english ? 'test-en' : bangumiSlug(42),
       infoUrl: english
           ? 'https://9anime.ms/info/test-en'
@@ -2421,6 +2434,71 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final state in ['paused', 'buffering', 'starting']) {
+    testWidgets(
+      'AniList waits for real playback after a high position while $state',
+      (tester) async {
+        mockCredentials();
+        final api = AniListFixture();
+        const entry = {
+          'id': 101,
+          'mediaId': 42,
+          'userId': 11,
+          'status': 'CURRENT',
+          'progress': 0,
+          'private': true,
+        };
+        var checks = 0;
+        final writes = <Map<String, dynamic>>[];
+        api.respond = (query, variables) {
+          if (query.contains('ProgressTarget')) checks++;
+          if (query.contains('SaveMediaListEntry')) {
+            writes.add(variables);
+            return {
+              'SaveMediaListEntry': {...entry, ...variables},
+            };
+          }
+          return {
+            'Viewer': {'id': 11, 'name': 'Test'},
+            'Media': {
+              'id': 42,
+              'type': 'ANIME',
+              'episodes': 1,
+              'title': {'english': 'Test series'},
+              'mediaListEntry': entry,
+            },
+          };
+        };
+        final app = _Theater(tester, aniList: api);
+        await app.show(english: true);
+        if (state != 'starting') await app.confirm();
+        if (state == 'paused') await app.backend.pause();
+        if (state == 'buffering') app.backend.buffer(true);
+        await app.drain();
+        app.backend._events.duration(app.backend.length);
+        await app.backend.seek(const Duration(seconds: 85));
+        await app.drain();
+        final beforePlayback = (checks, writes.length);
+
+        if (state == 'paused') await app.backend.play();
+        if (state == 'buffering') app.backend.buffer(false);
+        await app.confirm();
+        await app.drain();
+        expect(beforePlayback, (0, 0));
+        expect(checks, 1);
+        expect(writes.single, {
+          'entryId': 101,
+          'status': 'COMPLETED',
+          'progress': 1,
+          'private': true,
+        });
+        expect(app.controller.synced, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'English Dub never silently switches to a subscription and unlinked progress stays local',
     (tester) async {
@@ -2434,6 +2512,11 @@ void main() {
       await app.drain();
       expect(app.controller.synced, isEmpty);
       await app.controller.linkBangumi('test-en', 42);
+      await app.backend.pause();
+      await app.backend.seek(const Duration(milliseconds: 85500));
+      await app.drain();
+      expect(app.controller.synced, isEmpty);
+      await app.backend.play();
       app.backend.tick(const Duration(seconds: 86));
       await app.drain();
       expect(app.controller.synced, [

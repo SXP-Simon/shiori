@@ -1373,13 +1373,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final durSec = _duration.inSeconds;
     final posSec = _position.inSeconds;
     if (durSec <= 0 || posSec <= 0 || posSec / durSec < 0.8) return;
+    // A resume timestamp or a seek while paused can also cross 80%.
+    if (_selection.active?.motion.confirmed != true ||
+        !_player.state.playing ||
+        _player.state.buffering) {
+      return;
+    }
     if (_trackBangumi) {
       final controller = widget.controller;
       final id = controller.bangumiSubjectFor(_effectiveSlug);
       final episode = _currentEpisodeNumber;
       if (id == null ||
           episode <= 0 ||
-          _selection.active?.motion.confirmed != true ||
           _nextSyncAttempt?.isAfter(DateTime.now()) == true) {
         return;
       }
