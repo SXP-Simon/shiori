@@ -117,9 +117,10 @@ class HomeSelection {
         }
       }
     }
+    final tiles = feed?.featured ?? const <AnimeCardItem>[];
     final featured = <String, AnimeCardItem>{
-      for (final card in feed?.featured ?? const <AnimeCardItem>[])
-        card.slug: card,
+      for (final card in tiles)
+        if (HomeCatalog.validCard(card)) card.slug: card,
     };
     final popular = <String, double>{};
     void add(List<AnimeCardItem> items, double base) {
@@ -132,7 +133,7 @@ class HomeSelection {
     }
 
     add(feed?.topWeek ?? const [], 1);
-    add(feed?.featured ?? const [], .85);
+    add(tiles, .85);
     if (_current) add(_extra.englishSeason, .85);
     final thisSeason = {
       if (_current)
@@ -205,9 +206,45 @@ class HomeSelection {
       }
     }
 
-    fill(_fallback, featured.values);
-    fill(updates, feed?.fresh ?? const []);
+    // A tile with no title can still point to a complete release card.
+    fill(_fallback, tiles);
     fill(trending, [...?feed?.topWeek, ...?feed?.topAll]);
+
+    final releases = <String, HomeCandidate>{};
+    for (final item in feed?.fresh ?? const <AnimeCardItem>[]) {
+      final row = releases[item.slug] ?? _items[item.slug];
+      if (row != null) releases[item.slug] = _release(row, item);
+    }
+    updates.addAll(releases.values);
+  }
+
+  // Keep the original watch link and artwork. A seasonal or featured tile
+  // may omit a track that the source advertises on its latest release.
+  static HomeCandidate _release(HomeCandidate row, AnimeCardItem item) {
+    final card = row.card;
+    final addsTrack =
+        (item.subCount > 0 && card.subCount <= 0) ||
+        (item.dubCount > 0 && card.dubCount <= 0);
+    if (!addsTrack || !HomeCatalog.validCard(item)) return row;
+    return HomeCandidate(
+      AnimeCardItem(
+        slug: card.slug,
+        infoUrl: card.infoUrl,
+        enTitle: card.enTitle,
+        jpTitle: card.jpTitle,
+        posterUrl: card.posterUrl,
+        backdropUrl: card.backdropUrl,
+        latestEp: card.latestEp,
+        subCount: item.subCount > 0 ? item.subCount : card.subCount,
+        dubCount: item.dubCount > 0 ? item.dubCount : card.dubCount,
+        meta: card.meta,
+        genres: card.genres,
+        rank: card.rank,
+        directWatchUrl: card.directWatchUrl,
+        ref: card.ref,
+        bangumiType: card.bangumiType,
+      ),
+    );
   }
 
   void _profile() {
