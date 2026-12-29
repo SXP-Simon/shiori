@@ -596,7 +596,19 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               staff: true,
             ),
           if (others.isNotEmpty) ...[
-            heading(context.tr('关联系列', 'Relations'), Icons.timeline_rounded),
+            heading(
+              context.tr('关联系列', 'Relations'),
+              Icons.timeline_rounded,
+              trailing: media.relations.length > 1
+                  ? NouveauSectionLinkPill(
+                      label: context.tr(
+                        '全部 · ${media.relations.length}',
+                        'All · ${media.relations.length}',
+                      ),
+                      onTap: () => _chooseRelation(context, media.relations),
+                    )
+                  : null,
+            ),
             _related(context, inset, others),
           ],
           if (recommendations.isNotEmpty) ...[
@@ -873,60 +885,72 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     'SEQUEL': Icons.skip_next_rounded,
   };
 
+  String _relationFormat(BuildContext context, AniListRelatedItem item) {
+    if (item.format.isNotEmpty) {
+      return aniListLabel(item.format, chinese: context.isChinese);
+    }
+    return item.kind == AniListKind.manga
+        ? context.tr('书籍', 'Book')
+        : context.tr('动画', 'Anime');
+  }
+
   Widget _relationAction(
     BuildContext context,
     String type,
     List<AniListRelatedItem> items,
   ) {
-    final icon = _relationIcons[type]!;
     final relation = aniListLabel(type, chinese: context.isChinese);
-    String format(AniListRelatedItem item) {
-      if (item.format.isNotEmpty) {
-        return aniListLabel(item.format, chinese: context.isChinese);
-      }
-      return context.tr('动画', 'Anime');
-    }
-
-    final single = items.length == 1 ? items.single : null;
+    final single = items.singleOrNull;
     return NouveauTheaterRoutePill(
-      icon: icon,
+      icon: _relationIcons[type]!,
       iconColor: context.nouveau.scheme.primary,
       label: single == null
           ? '$relation · ${items.length}'
-          : '$relation · ${format(single)} · ${single.title}',
-      onTap: () async {
-        final session = controller.aniListSession;
-        final epoch = session.epoch;
-        final choice =
-            single ??
-            await showNouveauSelectOptionSheet<AniListRelatedItem?>(
-              context: context,
-              title: relation,
-              titleIcon: icon,
-              selectedValue: null,
-              options: [
-                for (final item in items)
-                  NouveauSelectOption(
-                    value: item,
-                    label: item.title,
-                    icon: icon,
-                    tag: [
-                      format(item),
-                      if (item.year != null) '${item.year}',
-                      '#${item.id}',
-                    ].join(' · '),
-                  ),
-              ],
-            );
-        if (!context.mounted ||
-            choice == null ||
-            session != controller.aniListSession ||
-            epoch != session.epoch) {
-          return;
-        }
-        await openAniListRef(context, controller, choice.ref);
-      },
+          : '$relation · ${_relationFormat(context, single)} · ${single.title}',
+      onTap: () => _chooseRelation(context, items, type: type),
     );
+  }
+
+  Future<void> _chooseRelation(
+    BuildContext context,
+    List<AniListRelatedItem> items, {
+    String? type,
+  }) async {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
+    final icon = _relationIcons[type] ?? Icons.timeline_rounded;
+    final choice =
+        items.singleOrNull ??
+        await showNouveauSelectOptionSheet<AniListRelatedItem?>(
+          context: context,
+          title: type == null
+              ? context.tr('关联系列', 'Relations')
+              : aniListLabel(type, chinese: context.isChinese),
+          titleIcon: icon,
+          selectedValue: null,
+          options: [
+            for (final item in items)
+              NouveauSelectOption(
+                value: item,
+                label: item.title,
+                icon: _relationIcons[item.relationType] ?? icon,
+                tag: [
+                  if (type == null && item.relationType.isNotEmpty)
+                    aniListLabel(item.relationType, chinese: context.isChinese),
+                  _relationFormat(context, item),
+                  if (item.year != null) '${item.year}',
+                  '#${item.id}',
+                ].join(' · '),
+              ),
+          ],
+        );
+    if (!context.mounted ||
+        choice == null ||
+        session != controller.aniListSession ||
+        epoch != session.epoch) {
+      return;
+    }
+    await openAniListRef(context, controller, choice.ref);
   }
 
   Widget _related(
