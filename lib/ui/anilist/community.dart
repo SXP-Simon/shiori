@@ -682,12 +682,16 @@ class _Reaction extends StatelessWidget {
   final AppController controller;
   final AniListActivityItem post;
 
-  Future<void> _toggle(BuildContext context) async {
+  Future<void> _toggle(BuildContext context, int epoch, bool selected) async {
     final session = controller.aniListSession;
-    final epoch = session.epoch;
-    if (!await requireAniListAccount(context, controller) ||
+    // Check the painted state. A previous viewer's button can still receive
+    // a tap before Flutter presents the next frame.
+    if (epoch != session.epoch ||
+        !await requireAniListAccount(context, controller) ||
         !context.mounted ||
-        epoch != session.epoch) {
+        epoch != session.epoch ||
+        session.isBusy((post.likeType, post.id)) ||
+        session.reaction(post).isLiked != selected) {
       return;
     }
     try {
@@ -753,6 +757,7 @@ class _Reaction extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        final epoch = session.epoch;
         final reaction = session.reaction(post);
         final busy = session.isBusy((post.likeType, post.id));
         final scheme = context.nouveau.scheme;
@@ -764,7 +769,7 @@ class _Reaction extends StatelessWidget {
               tooltip: selected
                   ? context.tr('取消点赞', 'Unlike')
                   : context.tr('点赞', 'Like'),
-              onPressed: busy ? null : () => _toggle(context),
+              onPressed: busy ? null : () => _toggle(context, epoch, selected),
               loading: busy,
               icon: Icon(
                 selected

@@ -549,6 +549,38 @@ void main() {
     },
   );
 
+  testWidgets('An old activity heart cannot toggle twice or cross viewers', (
+    t,
+  ) async {
+    final c = _Community();
+    await c.open(t, AniListDiscussionScreen(controller: c.controller, id: 30));
+    final add = find.byTooltip('点赞').first;
+
+    await t.tap(add);
+    await t.idle();
+    expect(c.liked, isTrue);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(c.writes.single, {'id': 30, 'type': 'ACTIVITY'});
+    await _tap(t, find.byTooltip('取消点赞'));
+    expect(c.liked, isFalse);
+
+    final respond = c.server.respond;
+    c.server.respond = (query, vars) => query.contains('Viewer')
+        ? {
+            'Viewer': {..._viewer, 'id': 456},
+          }
+        : respond(query, vars);
+    final login = c.controller.connectAniListWithToken('other');
+    await t.idle();
+    expect(c.controller.anilistUser?.id, 456);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    await login;
+    expect(c.writes, hasLength(2));
+    expect(c.liked, isFalse);
+  });
+
   testWidgets(
     'Notifications route to posts, likes, liker profiles and replies without clearing the inbox implicitly',
     (tester) async {
