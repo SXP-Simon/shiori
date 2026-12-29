@@ -260,6 +260,23 @@ void main() {
       }
       await t.tap(find.text('All time'));
       await t.pumpAndSettle();
+
+      // A partial refresh can remove the selected chart, leaving three tabs.
+      f.app.seedForTest(feed: homeFeed()..topAll.clear());
+      await t.pumpAndSettle();
+      expect(find.text('All time'), findsNothing);
+      final latest = find.text('Latest');
+      expect(latest.hitTestable(), findsOneWidget);
+      expect(
+        t.getRect(latest).right,
+        lessThan(t.getRect(find.byTooltip('View all').first).left),
+      );
+      expect(t.widget<Text>(latest).semanticsLabel, 'Latest updates');
+      await t.tap(latest);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('View all'));
+      await t.pumpAndSettle();
+      expect(f.source.requests.last.sort, 'latest');
       expect(t.takeException(), isNull);
     },
   );
