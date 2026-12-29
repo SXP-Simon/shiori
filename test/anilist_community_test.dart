@@ -6,6 +6,7 @@ import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/catalog.dart';
+import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/community.dart';
 import 'package:shiori/ui/anilist/library.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -314,6 +315,44 @@ Future<void> _back(WidgetTester tester) async {
 
 void main() {
   setUp(mockCredentials);
+  testWidgets('An incomplete favorite receipt explains how to retry safely', (
+    t,
+  ) async {
+    final c = _Community();
+    const ref = AniListRef(
+      kind: AniListKind.manga,
+      id: 11,
+      name: 'The paper garden',
+      favourites: 31,
+    );
+    await c.open(t, AniListFavouriteButton(controller: c.controller, ref: ref));
+    var writes = 0;
+    c.server.respond = (query, _) {
+      if (query.contains('ToggleFavourite(')) {
+        writes++;
+        return {'ToggleFavourite': null};
+      }
+      return {
+        'target': {
+          '__typename': 'Media',
+          'id': 11,
+          'type': 'MANGA',
+          'isAdult': false,
+          'isFavouriteBlocked': false,
+          'isFavourite': true,
+          'favourites': 32,
+        },
+      };
+    };
+    await _tap(t, find.text('喜欢 · 31'));
+    expect(find.textContaining('再点一次会先核对'), findsOneWidget);
+    await _tap(t, find.text('喜欢 · 31'));
+    expect(writes, 1);
+    expect(find.text('已喜欢 · 32'), findsOneWidget);
+    expect(find.textContaining('再点一次会先核对'), findsNothing);
+    expect(find.text('已加入 AniList 喜欢'), findsOneWidget);
+  });
+
   testWidgets(
     'Direct links respect restrictions even without a media overview',
     (tester) async {

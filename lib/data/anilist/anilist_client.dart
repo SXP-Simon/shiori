@@ -719,6 +719,43 @@ class AniListClient extends _AniListTransport
     }
   }
 
+  /// Read one authenticated membership directly. The first page of favorites
+  /// cannot tell us whether a title further down the list is already present.
+  Future<({bool selected, int? count})> fetchFavouriteState({
+    required String token,
+    required AniListKind kind,
+    required int id,
+  }) async {
+    if (token.trim().isEmpty) throw AniListAuthorizationError();
+    final entity = kind.isMedia ? 'Media' : _entityName(kind);
+    final type = kind.isMedia ? ',type:${kind.type}' : '';
+    final media = kind.isMedia ? 'type isAdult' : '';
+    final blocked = kind == AniListKind.studio ? '' : 'isFavouriteBlocked';
+    final data = await _query(
+      '''
+      query FavouriteState(\$id:Int!) {
+        target: $entity(id:\$id$type) {
+          __typename id isFavourite favourites $media $blocked
+        }
+      }
+      ''',
+      token: token,
+      variables: {'id': id},
+      fresh: true,
+    );
+    final row = _node(data['target']);
+    final selected = row['isFavourite'];
+    if (row['__typename'] != entity ||
+        row['id'] != id ||
+        selected is! bool ||
+        kind.isMedia && (row['type'] != kind.type || row['isAdult'] == true) ||
+        kind != AniListKind.studio && row['isFavouriteBlocked'] != false) {
+      throw LocalizedStateError('无法核对喜欢状态', 'Could not verify this favorite.');
+    }
+    final count = row['favourites'];
+    return (selected: selected, count: count is int ? count : null);
+  }
+
   Future<void> toggleFavourite({
     required String token,
     required AniListKind kind,
@@ -737,7 +774,10 @@ class AniListClient extends _AniListTransport
       token: token,
       variables: {'id': id},
     );
-    _node(data['ToggleFavourite'], ('未能更新喜欢状态', 'Could not update favorites'));
+    final receipt = data['ToggleFavourite'];
+    if (receipt is! Map || receipt['__typename'] != 'Favourites') {
+      throw LocalizedStateError('未能确认喜欢状态', 'Could not confirm this favorite.');
+    }
   }
 
   Future<AniListPage<AniListRef>> fetchFavourites({

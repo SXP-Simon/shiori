@@ -290,12 +290,13 @@ class AniListFavouriteButton extends StatelessWidget {
                 color: color,
               );
         Future<void> toggle() async {
+          final epoch = session.epoch;
           if (!await requireAniListAccount(context, controller) ||
-              !context.mounted) {
+              !context.mounted ||
+              epoch != session.epoch) {
             return;
           }
           try {
-            final epoch = session.epoch;
             await session.toggleFavourite(controller.anilistToken, ref);
             if (!context.mounted || epoch != session.epoch) return;
             final saved = session.favourite(ref).selected;
@@ -309,9 +310,12 @@ class AniListFavouriteButton extends StatelessWidget {
                   : Icons.favorite_border_rounded,
             );
           } catch (e) {
-            if (context.mounted) {
-              showErrorToast(context, aniListError(context, e));
-            }
+            if (!context.mounted || epoch != session.epoch) return;
+            final hint = context.tr(
+              '再点一次会先核对，避免重复操作。',
+              'Tap again to check first and avoid undoing your change.',
+            );
+            showErrorToast(context, '${aniListError(context, e)}\n$hint');
           }
         }
 
