@@ -638,6 +638,93 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Cold English filters keep direct matches and reuse local names',
+    (t) async {
+      final ready = Completer<String>();
+      var loads = 0;
+      final f = _Fixture(
+        loadTitles: () {
+          loads++;
+          return ready.future;
+        },
+      );
+      await f.setup(t, mainland: false);
+      await f.app.setAppLanguage(AppLanguage.zh);
+      await f.app.bangumi.save(const BangumiEntry(subject: _sample));
+      await t.pumpWidget(
+        f.host(BangumiHub(controller: f.app, embedded: true), zh: true),
+      );
+      await _frames(t);
+      f.api.calls.clear();
+      Future<void> search(String query) async {
+        await t.enterText(find.byType(TextField), query);
+        await _frames(t);
+      }
+
+      await search('Summer train');
+      expect(find.text(_sample.title), findsOneWidget);
+      for (final short in ['TV', 'A-B', '1234', '']) {
+        await search(short);
+      }
+      expect(loads, 0);
+      const sequel = BangumiSubject(id: 16, nameCn: '夏日列车 第二季');
+      await f.app.bangumi.save(const BangumiEntry(subject: sequel));
+      await search('Su');
+      expect(loads, 0);
+      await search('sUm');
+      expect(loads, 1);
+      expect(find.text(_sample.title), findsOneWidget);
+      await search('summer train');
+      ready.complete(
+        '15\t\t\t20250101\ttv\t\t\t\t列车\t\tSummer Train\t\n'
+        '16\t\t\t20260101\ttv\t\t\t\t列车续篇\t\tSummer Train 2\t',
+      );
+      await _frames(t);
+      expect(find.text(_sample.title), findsOneWidget);
+      expect(find.text(sequel.title), findsOneWidget);
+      await search('Summer Train 2');
+      expect(find.text(_sample.title), findsNothing);
+      expect(find.text(sequel.title), findsOneWidget);
+      await search('summertrain');
+      // A warm index still matches literal English spacing.
+      expect(find.text(sequel.title), findsNothing);
+      expect(loads, 1);
+      expect(f.api.calls, isEmpty);
+    },
+  );
+
+  for (final failed in [false, true]) {
+    testWidgets(
+      'An unavailable English index settles offline (failure: $failed)',
+      (t) async {
+        var loads = 0;
+        final f = _Fixture(
+          loadTitles: () async {
+            loads++;
+            if (failed) throw StateError('missing asset');
+            return '';
+          },
+        );
+        await f.setup(t, mainland: false);
+        await f.app.bangumi.save(const BangumiEntry(subject: _sample));
+        await t.pumpWidget(
+          f.host(BangumiHub(controller: f.app, embedded: true)),
+        );
+        await _frames(t);
+        f.api.calls.clear();
+        for (final query in ['K-ON!', 'Still missing', 'Library']) {
+          await t.enterText(find.byType(TextField), query);
+          await _frames(t);
+          expect(loads, 1);
+          expect(find.text('Searching local titles…'), findsNothing);
+        }
+        expect(find.text(_sample.title), findsOneWidget);
+        expect(f.api.calls, isEmpty);
+      },
+    );
+  }
+
   testWidgets('Bangumi filters loaded anime by ID, even after switching kind', (
     t,
   ) async {
@@ -676,6 +763,7 @@ void main() {
     expect(find.text(_sample.title), findsOneWidget);
     await search('蓝');
     await kind('Books');
+    await search('Missing title');
     await search('蓝色信封');
     expect(loads, 0);
     await kind('Anime');
