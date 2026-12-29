@@ -57,6 +57,83 @@ class BgmInfo extends StatelessWidget {
   }
 }
 
+/// The full credits are already loaded for the subject preview. Filter those
+/// rows locally, retaining the role and ID of each appearance.
+class BgmCreditsList extends StatefulWidget {
+  const BgmCreditsList({
+    super.key,
+    required this.controller,
+    required this.characters,
+    required this.items,
+  });
+
+  final AppController controller;
+  final bool characters;
+  final List<BangumiPerson> items;
+
+  @override
+  State<BgmCreditsList> createState() => _BgmCreditsListState();
+}
+
+class _BgmCreditsListState extends State<BgmCreditsList> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _search.text.trim().toLowerCase();
+    bool named(BangumiPerson person) =>
+        person.name.toLowerCase().contains(query) ||
+        person.nameCn.toLowerCase().contains(query);
+    final items = query.isEmpty
+        ? widget.items
+        : [
+            for (final person in widget.items)
+              if (named(person) ||
+                  person.relation.toLowerCase().contains(query) ||
+                  person.actors.any(named))
+                person,
+          ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: bgmPadding(context, top: 4, bottom: 6),
+          child: NouveauSearchBar(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            hintText: widget.characters
+                ? context.tr('搜索角色或声优', 'Search characters or voices')
+                : context.tr('搜索姓名或职务，如原作', 'Search names or roles'),
+          ),
+        ),
+        Expanded(
+          child: CustomScrollView(
+            key: ValueKey(query),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              if (items.isEmpty)
+                SliverToBoxAdapter(
+                  child: NouveauCrestEmptyState(
+                    title: context.tr('没有匹配的人员', 'No matching credits'),
+                  ),
+                )
+              else
+                BgmPeopleList(controller: widget.controller, items: items),
+              const SliverToBoxAdapter(child: SizedBox(height: 48)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class BgmPeopleList extends StatelessWidget {
   const BgmPeopleList({
     super.key,

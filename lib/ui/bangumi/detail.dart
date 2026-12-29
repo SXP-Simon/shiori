@@ -1115,13 +1115,10 @@ class _Credits extends StatelessWidget {
                       context,
                       BgmScaffold(
                         title: label,
-                        child: CustomScrollView(
-                          slivers: [
-                            BgmPeopleList(controller: app, items: items),
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 48),
-                            ),
-                          ],
+                        child: BgmCreditsList(
+                          controller: app,
+                          characters: characters,
+                          items: items,
                         ),
                       ),
                     ),

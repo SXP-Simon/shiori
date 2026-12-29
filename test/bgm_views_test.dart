@@ -134,6 +134,8 @@ const _english = AnimeDetail(
 
 class _Api extends BangumiClient {
   final calls = <String>[];
+  List<BangumiPerson> cast = const [_lead];
+  List<BangumiPerson> staff = const [_actor];
   bool fail = false, noEpisodes = false, noRecommendations = false;
   BangumiError? recommendationError;
   List<BangumiSubject> Function(List<String>)? filtered;
@@ -183,9 +185,17 @@ class _Api extends BangumiClient {
   @override
   Future<List<BangumiSubject>> relations(int id) async => _more;
   @override
-  Future<List<BangumiPerson>> characters(int subjectId) async => [_lead];
+  Future<List<BangumiPerson>> characters(int subjectId) async {
+    calls.add('characters/$subjectId');
+    return cast;
+  }
+
   @override
-  Future<List<BangumiPerson>> persons(int subjectId) async => [_actor];
+  Future<List<BangumiPerson>> persons(int subjectId) async {
+    calls.add('persons/$subjectId');
+    return staff;
+  }
+
   @override
   Future<BangumiPerson> person(int id, {required bool isCharacter}) async {
     calls.add('person/$isCharacter/$id');
@@ -678,6 +688,92 @@ void main() {
       expect(find.byType(BangumiDetailScreen), findsOneWidget);
       expect(f.english.log, isEmpty);
       expect(t.takeException(), isNull);
+    },
+  );
+
+  Future<void> showCredits(WidgetTester t, _Fixture f, String label) async {
+    await t.pumpWidget(f.host(BangumiDetailScreen(controller: f.app, id: 15)));
+    await _frames(t);
+    final header = find.byWidgetPredicate(
+      (w) => w is BgmLabel && w.text == label,
+    );
+    await t.scrollUntilVisible(
+      header,
+      320,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await _tap(
+      t,
+      find.descendant(of: header, matching: find.byType(IconButton)),
+    );
+    expect(find.byType(TextField), findsOneWidget);
+  }
+
+  testWidgets(
+    'Bangumi staff search reaches original creators beyond the preview without reloading',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      f.api.staff = [
+        for (var i = 0; i < 862; i++)
+          BangumiPerson(id: 100 + i, name: 'Artist $i', relation: '原画'),
+        const BangumiPerson(
+          id: 21,
+          name: 'Author A',
+          nameCn: '作者甲',
+          relation: '原作',
+        ),
+        const BangumiPerson(
+          id: 22,
+          name: 'Author B',
+          nameCn: '作者乙',
+          relation: '原作 / 监修',
+        ),
+      ];
+      await showCredits(t, f, 'Staff');
+      expect(find.text('Artist 0'), findsOneWidget);
+      expect(find.text('作者甲'), findsNothing);
+      final field = find.byType(TextField);
+      await t.enterText(field, '  原作  ');
+      await _frames(t);
+      expect(find.text('Artist 0'), findsNothing);
+      expect(find.text('作者甲'), findsOneWidget);
+      expect(find.text('作者乙'), findsOneWidget);
+      await t.enterText(field, 'missing');
+      await _frames(t);
+      expect(find.text('No matching credits'), findsOneWidget);
+      await _tap(t, find.byTooltip('Clear'));
+      expect(find.text('Artist 0'), findsOneWidget);
+      await t.enterText(field, 'AUThor B');
+      await _frames(t);
+      expect(find.text('作者甲'), findsNothing);
+      expect(f.api.calls.where((c) => c == 'persons/15'), hasLength(1));
+      await _tap(t, find.text('作者乙'));
+      expect(f.api.calls, contains('person/false/22'));
+    },
+  );
+
+  testWidgets(
+    'Bangumi cast search matches the credited voice and keeps character IDs distinct',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      f.api.cast = const [
+        BangumiPerson(id: 22, isCharacter: true, name: 'Another'),
+        _lead,
+      ];
+      await showCredits(t, f, 'Characters & voices');
+      await t.enterText(find.byType(TextField), '北川');
+      await _frames(t);
+      expect(find.text('Another'), findsNothing);
+      expect(find.text('夏希'), findsOneWidget);
+      expect(f.api.calls.where((c) => c == 'characters/15'), hasLength(1));
+      await _tap(t, find.text('夏希'));
+      expect(f.api.calls, contains('person/true/70'));
+      await t.pageBack();
+      await _frames(t);
+      await _tap(t, find.text('CV  北川'));
+      expect(f.api.calls, contains('person/false/22'));
     },
   );
 
