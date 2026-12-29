@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -297,8 +298,16 @@ void main() {
       await _tap(t, find.byType(BookFinderButton));
       await _tap(t, find.text('Choose another title'));
       await _tap(t, find.text(selected));
+      for (final label in [
+        selected,
+        'BOOK☆\u200bWALKER',
+        'Find editions and previews in the Japanese store',
+      ]) {
+        final text = t.renderObject<RenderParagraph>(find.text(label));
+        expect(text.didExceedMaxLines, isFalse, reason: label);
+      }
       expect(launches, isEmpty);
-      await _tap(t, find.text('BOOK☆WALKER'));
+      await _tap(t, find.text('BOOK☆\u200bWALKER'));
       expect(launches.single.origin, 'https://bookwalker.jp');
       expect(launches.single.path, '/search/');
       expect(launches.single.queryParametersAll, {

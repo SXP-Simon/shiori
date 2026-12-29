@@ -31,6 +31,8 @@ class BookFinderButton extends StatelessWidget {
       titleIcon: Icons.menu_book_rounded,
       child: StatefulBuilder(
         builder: (sheet, update) {
+          final screen = MediaQuery.sizeOf(sheet);
+          final scaler = MediaQuery.textScalerOf(sheet);
           Widget destination(
             String name,
             String description,
@@ -38,6 +40,8 @@ class BookFinderButton extends StatelessWidget {
             VoidCallback action, {
             bool external = false,
           }) => PrismListRow(
+            titleMaxLines: null,
+            subtitleMaxLines: null,
             leading: PrismGlyphBadge(icon: icon),
             title: name,
             subtitle: description,
@@ -55,6 +59,9 @@ class BookFinderButton extends StatelessWidget {
             children: [
               if (title.names.length > 1)
                 PrismListRow(
+                  // Leave room for a source. The picker shows the full title.
+                  titleMaxLines: (screen.height ~/ (3 * scaler.scale(20)))
+                      .clamp(1, 6),
                   title: query,
                   subtitle: sheet.tr('切换书名或别名', 'Choose another title'),
                   trailing: const Icon(Icons.unfold_more_rounded),
@@ -119,7 +126,11 @@ class BookFinderButton extends StatelessWidget {
                       ),
                     ),
                   destination(
-                    'BOOK☆WALKER',
+                    // The row reserves 148px for padding, badge and arrow.
+                    // Allow a break at the star if the name (8 em) may wrap.
+                    screen.width - 148 < 8 * scaler.scale(15)
+                        ? 'BOOK☆\u200bWALKER'
+                        : 'BOOK☆WALKER',
                     sheet.tr(
                       '前往日本书店查找原版和试读',
                       'Find editions and previews in the Japanese store',
