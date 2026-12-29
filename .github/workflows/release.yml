@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e android/key.properties
-          options=(--release --no-pub --split-per-abi "--split-debug-info=$RUNNER_TEMP/controls-symbols")
+          options=(--release --no-pub --obfuscate --split-per-abi "--split-debug-info=$RUNNER_TEMP/controls-symbols")
           build_controls() {
             flutter build apk "${options[@]}"
             mkdir -p "controls/$1"
@@ -179,11 +179,12 @@ jobs:
           : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
           symbols="$RUNNER_TEMP/shiori-symbols/android"
           mkdir -p dist "$symbols"
-          flutter build apk --release --split-per-abi --no-pub --split-debug-info="$symbols"
+          options=(--release --no-pub --obfuscate "--split-debug-info=$symbols")
+          flutter build apk "${options[@]}" --split-per-abi
           for abi in arm64-v8a armeabi-v7a x86_64; do
             cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "dist/Shiori-$TAG-$abi.apk"
           done
-          flutter build apk --release --no-pub --split-debug-info="$symbols"
+          flutter build apk "${options[@]}"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/Shiori-$TAG-universal.apk"
           cp "$RUNNER_TEMP/shiori-mpv/"libmpv.*.debug "$symbols/"
 
@@ -237,6 +238,12 @@ jobs:
             echo "Verified $apk with certificate $digest"
           done
 
+          # Both builds write symbols to the same directory. Check the final
+          # files against the Dart code in each pair of signed APKs.
+          dart_build_id() {
+            LC_ALL=C readelf -n "$1" | awk '/Build ID:/ {print $3}'
+          }
+          declare -A dart_arch=([arm64-v8a]=arm64 [armeabi-v7a]=arm [x86_64]=x64)
           # The APKs must contain the same libraries that were checked before
           # signing, regardless of single-ABI vs universal ZIP compression.
           for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -244,6 +251,14 @@ jobs:
               entry="lib/$abi/$lib.so"
               unzip -p "dist/Shiori-$TAG-$abi.apk" "$entry" > "$RUNNER_TEMP/checked.so"
               unzip -p "dist/Shiori-$TAG-universal.apk" "$entry" | cmp - "$RUNNER_TEMP/checked.so"
+              if [[ "$lib" == libapp ]]; then
+                symbols="$RUNNER_TEMP/shiori-symbols/android/app.android-${dart_arch[$abi]}.symbols"
+                id=$(dart_build_id "$RUNNER_TEMP/checked.so")
+                if [[ -z "$id" || "$id" != "$(dart_build_id "$symbols")" ]]; then
+                  echo "::error::Missing or mismatched Dart symbols for $abi"
+                  exit 1
+                fi
+              fi
               # Also catch an AGP task rename that skips both transformations.
               case "$abi/$lib" in
                 arm64-v8a/libflutter) expected=87aff410a049705d942ccac4f501dc7590d09637382ed746ff1415cf6bf0a799 ;;

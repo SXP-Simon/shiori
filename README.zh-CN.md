@@ -166,7 +166,7 @@ flutter analyze --no-pub
 flutter test --no-pub
 
 # Android，按架构分别生成可独立安装的 APK
-flutter build apk --release --no-pub --split-per-abi --split-debug-info=build/symbols/android
+flutter build apk --release --no-pub --split-per-abi --obfuscate --split-debug-info=build/symbols/android
 
 # Windows，构建后使用 PowerShell 7 打包
 flutter build windows --release --no-pub --dart-define=TreeShakeIcons=true --split-debug-info=build/symbols/windows
@@ -189,7 +189,7 @@ tool/linux/package_deb.sh "$tag" build/linux/x64/release/bundle dist
 
 在 Windows 上请保留 `--dart-define=TreeShakeIcons=true`，让 Flutter 3.44.8 仅打包应用实际使用的图标。打包脚本会在归档前从 Windows 构建目录和 Linux 打包临时目录中移除 media_kit 仅供 Web 使用的 HLS 脚本，并同步更新资源清单。
 
-去掉 `--split-per-abi` 可构建通用 APK。请保留每次构建对应的符号文件。签名、播放器源码和 Release 工作流输入组合见 [Android 构建说明](tool/android/README.md)。
+去掉 `--split-per-abi` 可构建通用 APK。Android 发布包会缩短 Dart 标识符。请按构建和架构保存符号文件，以便用 `flutter symbolize` 还原调用栈。签名、播放器源码和 Release 工作流输入组合见 [Android 构建说明](tool/android/README.md)。
 
 在分支上运行 [Release 工作流](.github/workflows/release.yml)可获取构建产物。`tag` 可留空，填写时使用 `pubspec.yaml` 中去掉构建号的版本并加上 `v`。只构建新平台时，可勾选 `ports_only`，也可直接运行 [Linux 与 Apple 工作流](.github/workflows/platforms.yml)。关闭测试输入后，版本标签可触发 Release 发布。`v0.0.5-pre.2` 这类标签会标为预发行版。
 
