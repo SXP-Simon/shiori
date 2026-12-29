@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
@@ -45,6 +46,17 @@ const _sp = BangumiEpisode(
 const _other = BangumiEpisode(id: 202, subjectId: 15, type: 1, sort: 2);
 const _episodes = [_sp, _three, _two, _other, _one];
 const _season = (subject: _show, episodes: _episodes);
+
+class _FilterSubject extends BangumiSubject {
+  _FilterSubject() : super(id: 15, name: 'Original title');
+  int aliasReads = 0;
+
+  @override
+  List<String> get aliases {
+    aliasReads++;
+    return const [];
+  }
+}
 
 class _Cache extends PublicCatalogCache {
   int reads = 0;
@@ -239,6 +251,51 @@ void main() {
       expect(a.calls, isEmpty);
       expect(a.subjectRequests, 0);
       a.unchanged();
+    },
+  );
+
+  testWidgets(
+    'Typing reuses playback details and picks up late title aliases',
+    (t) async {
+      final index = TitleIndex(
+        load: () async => '15\t\t\t20250101\ttv\t\t\t\t列车\t\tEnglish title\t',
+      );
+      final app = AppController(titleIndex: index);
+      addTearDown(app.dispose);
+      final subject = _FilterSubject();
+      await t.pumpWidget(
+        MaterialApp(
+          home: BgmEpisodeList(
+            controller: app,
+            subject: subject,
+            episodes: [
+              for (var i = 1; i <= 14; i++)
+                BangumiEpisode(id: 100 + i, subjectId: 15, sort: i.toDouble()),
+            ],
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> search(String query) async {
+        await t.enterText(find.byType(TextField), query);
+        await t.pumpAndSettle();
+      }
+
+      final initial = subject.aliasReads;
+      expect(initial, greaterThan(0));
+      expect(find.text('Original title'), findsOneWidget);
+      await search('1');
+      await search('10');
+      expect(subject.aliasReads, initial);
+      await index.prepare();
+      await search('EP12');
+      expect(find.text('English title'), findsOneWidget);
+      expect(find.text('EP 12'), findsOneWidget);
+      expect(subject.aliasReads, initial + 1);
+      await search('EP1');
+      await _tap(t, find.byTooltip('Clear'));
+      expect(subject.aliasReads, initial + 1);
+      expect(t.widget<BgmLabel>(find.byType(BgmLabel)).count, 14);
     },
   );
 

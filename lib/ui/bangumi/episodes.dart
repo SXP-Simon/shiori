@@ -192,10 +192,11 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
   int tab = 0;
   bool reverse = false;
   final _queryController = TextEditingController();
-  String query = '';
+  final _filter = ValueNotifier('');
 
   @override
   void dispose() {
+    _filter.dispose();
     _queryController.dispose();
     super.dispose();
   }
@@ -208,20 +209,24 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
     final all = widget.episodes;
     final kinds = all.map((v) => v.type).toSet();
     final main = playbackEpisodes(subject.id, all);
-    final detail = subject.playback(
-      all,
-      extraAliases: app.catalog.index.aliasesFor(subject.id),
-    );
+    final aliases = app.catalog.index.aliasesFor(subject.id);
+    final detail = subject.playback(all, extraAliases: aliases);
     final byId = {
       for (final item in detail.episodes)
         bangumiWatch(item.watchUrl)!.episode: item,
     };
     final record = (subject: subject, episodes: all);
     final validTab = kinds.contains(tab) ? tab : kinds.firstOrNull ?? 0;
-    final number =
-        validTab == 0 && query.isNotEmpty && _numbered.hasMatch(query)
-        ? sourceEpisodeNumber(query)
-        : null;
+
+    void filter(String value) {
+      _filter.value = value.trim().toLowerCase();
+      // An index loaded since the last page build can add playback aliases.
+      if (aliases.isEmpty &&
+          app.catalog.index.aliasesFor(subject.id).isNotEmpty) {
+        setState(() {});
+      }
+    }
+
     return BgmScaffold(
       title: bgmTitle(app, subject),
       actions: [
@@ -236,8 +241,13 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
         ),
       ],
       child: ListenableBuilder(
-        listenable: session,
+        listenable: Listenable.merge([session, _filter]),
         builder: (context, _) {
+          final query = _filter.value;
+          final number =
+              validTab == 0 && query.isNotEmpty && _numbered.hasMatch(query)
+              ? sourceEpisodeNumber(query)
+              : null;
           final rows =
               all.where((e) {
                 if (e.type != validTab) return false;
@@ -300,14 +310,12 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                                         icon: const Icon(Icons.close_rounded),
                                         onPressed: () {
                                           _queryController.clear();
-                                          setState(() => query = '');
+                                          filter('');
                                         },
                                       )
                                     : null,
                               ),
-                              onChanged: (v) => setState(
-                                () => query = v.trim().toLowerCase(),
-                              ),
+                              onChanged: filter,
                             ),
                           BgmLabel(
                             context.tr('分集进度', 'Episodes'),
