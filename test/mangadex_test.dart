@@ -201,6 +201,44 @@ void main() {
     },
   );
 
+  test('series keys never introduce a host, credentials or query', () async {
+    final keys = [
+      'series/206645',
+      'series/260459/list',
+      'series/56105/list/',
+      'series/1/',
+      'series/0',
+      'series/01',
+      'series/11111111111',
+      'series/1/list?token=private',
+      'series/1/list#page',
+      'series/1%2flist',
+      'series/1/../2',
+      'series/1\n',
+      'https://bookwalker.jp/series/1/',
+      '//example.org/series/1',
+      2,
+      null,
+    ];
+    final client = _client(
+      (request) async => _page([
+        for (final key in keys)
+          _title(
+            'Edition',
+            attrs: {
+              'links': {'bw': key},
+            },
+          ),
+      ]),
+    );
+    final page = await client.search('Edition');
+    expect(page.items.map((item) => item.japaneseVolumesUrl), [
+      for (final id in [206645, 260459, 56105, 1])
+        'https://bookwalker.jp/series/$id/list/',
+      ...List.filled(keys.length - 4, null),
+    ]);
+  });
+
   test(
     'chapter feed keeps variants, fractions, credits and publisher rows',
     () async {

@@ -56,14 +56,25 @@ class MangaDexTitle {
     required this.year,
     required this.match,
     required this.languages,
+    required this.japaneseVolumesUrl,
   });
 
   final String id, name, chineseName, englishName, authors;
   final int? year;
   final MangaDexMatch match;
   final Set<MangaDexLanguage> languages;
+  final String? japaneseVolumesUrl;
 
   String get url => 'https://mangadex.org/title/$id';
+
+  // MangaDex supplies a relative series key. Never open a metadata URL.
+  static String? _volumes(Object? key) {
+    if (key is! String) return null;
+    final id = RegExp(
+      r'^series/([1-9][0-9]{0,9})(?:/list)?/?$',
+    ).firstMatch(key)?.group(1);
+    return id == null ? null : 'https://bookwalker.jp/series/$id/list/';
+  }
 
   static MangaDexTitle? _parse(Map row, int? aniListId, int? malId) {
     final id = row['id'];
@@ -120,6 +131,7 @@ class MangaDexTitle {
           : mal != null && mal == malId
           ? MangaDexMatch.mal
           : MangaDexMatch.unverified,
+      japaneseVolumesUrl: _volumes(links is Map ? links['bw'] : null),
       languages: {
         if (languages is List)
           for (final code in languages) ?MangaDexLanguage._translations[code],
