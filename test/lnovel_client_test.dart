@@ -201,6 +201,91 @@ void main() {
   );
 
   test(
+    'an unchanged directory renews the parsed snapshot, never a volume',
+    () async {
+      var now = DateTime.utc(2026, 8);
+      final sent = <String?>[];
+      final service = LNovelClient(
+        now: () => now,
+        clientFactory: () => MockClient((r) async {
+          sent.add(r.headers['if-none-match']);
+          return switch (sent.length) {
+            1 => http.Response.bytes(bytes, 200, headers: {'etag': 'W/"a"'}),
+            // The directory actually returns a strong tag on 304.
+            2 => http.Response('', 304, headers: {'etag': '"a"'}),
+            3 => http.Response('', 304),
+            4 => http.Response.bytes(
+              _payload({...rows.last, 'volumes': []}),
+              200,
+            ),
+            _ => http.Response.bytes(_payload([_book(30, '雪夜')]), 200),
+          };
+        }),
+      );
+      final first = await service.catalog();
+      now = now.add(const Duration(days: 1));
+      final check = service.catalog();
+      expect(service.catalog(refresh: true), same(check));
+      expect(await check, same(first));
+      now = now.add(const Duration(hours: 23));
+      expect(await service.catalog(), same(first));
+      expect(sent, hasLength(2));
+      expect(await service.catalog(refresh: true), same(first));
+      await service.details(first.search('列车').first);
+      final changed = await service.catalog(refresh: true);
+      expect(changed.search('雪夜').single.id, 30);
+      await service.catalog(refresh: true);
+      expect(sent, [null, 'W/"a"', 'W/"a"', null, 'W/"a"', null]);
+    },
+  );
+
+  test(
+    'only validators from successfully decoded directories can renew a snapshot',
+    () async {
+      final sent = <String?>[];
+      final service = LNovelClient(
+        clientFactory: () => MockClient((r) async {
+          sent.add(r.headers['if-none-match']);
+          return switch (sent.length) {
+            1 => http.Response('', 304),
+            2 => http.Response.bytes(
+              bytes,
+              200,
+              headers: {'etag': 'not quoted'},
+            ),
+            3 => http.Response.bytes(bytes, 200, headers: {'etag': '"a"'}),
+            4 => http.Response('broken', 200, headers: {'etag': '"b"'}),
+            5 => http.Response('', 304, headers: {'etag': '"other"'}),
+            6 => http.Response('', 304, headers: {'etag': 'W/W/"a"'}),
+            _ => http.Response('', 304),
+          };
+        }),
+      );
+      await expectLater(service.catalog(), throwsA(LNovelFailure.network));
+      await service.catalog();
+      final good = await service.catalog(refresh: true);
+      await expectLater(
+        service.catalog(refresh: true),
+        throwsA(LNovelFailure.invalidResponse),
+      );
+      await expectLater(
+        service.catalog(refresh: true),
+        throwsA(LNovelFailure.network),
+      );
+      await expectLater(
+        service.catalog(refresh: true),
+        throwsA(LNovelFailure.network),
+      );
+      expect(await service.catalog(refresh: true), same(good));
+      await expectLater(
+        service.details(good.search('列车').first),
+        throwsA(LNovelFailure.network),
+      );
+      expect(sent, [null, null, null, '"a"', '"a"', '"a"', '"a"', null]);
+    },
+  );
+
+  test(
     'cache expires after one day, refresh failure preserves a fresh snapshot',
     () async {
       var now = DateTime.utc(2026, 5, 14);
