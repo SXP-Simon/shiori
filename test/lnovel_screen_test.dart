@@ -230,6 +230,22 @@ void main() {
       expect(find.text('Volume 754').hitTestable(), findsOneWidget);
       expect(find.text('Volume 80'), findsNothing);
       expect(find.byType(PrismPress).evaluate().length, lessThan(50));
+
+      void expectVolumeOrder(int index) {
+        final row = tester.getSemantics(find.text('Volume 752'));
+        expect(row.indexInParent, index);
+        final list = row.parent!;
+        expect(list.scrollChildCount, 1001); // One header, then 1,000 volumes.
+        var next = list.scrollIndex!;
+        list.visitChildren((child) {
+          if (!child.flagsCollection.isHidden) {
+            expect(child.indexInParent, next++);
+          }
+          return true;
+        });
+      }
+
+      expectVolumeOrder(752);
       await tap(tester, find.byTooltip('Reverse order'));
       expect(find.text('Volume 1000').hitTestable(), findsOneWidget);
       await tap(tester, find.byTooltip('Refresh catalog'));
@@ -240,6 +256,7 @@ void main() {
         tester.getTopLeft(find.text('Volume 754')).dy,
         lessThan(tester.getTopLeft(find.text('Volume 752')).dy),
       );
+      expectVolumeOrder(249);
       await tap(tester, find.byTooltip('Refresh catalog'));
       directory.listings.last.complete(_volumes(10));
       await tester.pumpAndSettle();

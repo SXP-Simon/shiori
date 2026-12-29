@@ -11,6 +11,7 @@ import 'package:shiori/data/reading/lnovel_history.dart';
 import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/preceding_sliver_list.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 
 /// Reached only after the user selects the Simplified Chinese lnovel source.
@@ -627,15 +628,13 @@ Widget _directoryList({
     center: center,
     anchor: .22,
     semanticChildCount: itemCount,
+    paintOrder: SliverPaintOrder.lastIsTop,
     slivers: [
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-        sliver: SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (context, i) => itemBuilder(context, initial - 1 - i),
-            semanticIndexCallback: (_, i) => initial - 1 - i,
-            childCount: initial,
-          ),
+        sliver: PrecedingSliverList(
+          itemCount: initial,
+          itemBuilder: itemBuilder,
         ),
       ),
       SliverPadding(
