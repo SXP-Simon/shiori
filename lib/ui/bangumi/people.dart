@@ -364,16 +364,32 @@ class _Profile extends StatefulWidget {
 }
 
 class _ProfileState extends State<_Profile> {
-  bool _animeOnly = false;
+  int _mediaFilter = 0;
   Widget _works(List<BangumiSubject> items) {
     final anime = items.where((item) => item.type == 2).toList(growable: false);
-    final mixed = anime.isNotEmpty && anime.length != items.length;
-    final selected = mixed && _animeOnly;
+    final books = items.where((item) => item.type == 1).toList(growable: false);
+    final mixed =
+        items.map((item) => item.type).toSet().length > 1 ||
+        (anime.isNotEmpty && anime.length != items.length) ||
+        (books.isNotEmpty && books.length != items.length);
+    final options = <int, String>{
+      0: '${context.tr('全部', 'All')} ${items.length}',
+      if (anime.isNotEmpty) 2: '${context.tr('动画', 'Anime')} ${anime.length}',
+      if (books.isNotEmpty) 1: '${context.tr('书籍', 'Books')} ${books.length}',
+    };
+    final selected = mixed && options.containsKey(_mediaFilter)
+        ? _mediaFilter
+        : 0;
+    final filtered = switch (selected) {
+      2 => anime,
+      1 => books,
+      _ => items,
+    };
     final grid = BgmPosterGrid(
       controller: app,
-      items: selected ? anime : items,
+      items: filtered,
       onOpen: (v) => openBgmSubject(context, app, v),
-      badgeFor: mixed && !selected
+      badgeFor: mixed
           ? (v) => [
               if (const {1, 2, 3, 4, 6}.contains(v.type))
                 bgmType(context, v.type)
@@ -387,14 +403,12 @@ class _ProfileState extends State<_Profile> {
     return SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
-          child: NouveauTabs<bool>.segmented(
+          child: NouveauTabs<int>.segmented(
+            key: const ValueKey('bgm-person-media-filter'),
             padding: bgmPadding(context, top: 0, bottom: 0),
-            options: {
-              false: '${context.tr('全部', 'All')} ${items.length}',
-              true: '${context.tr('动画', 'Anime')} ${anime.length}',
-            },
+            options: options,
             selected: selected,
-            onSelect: (value) => setState(() => _animeOnly = value),
+            onSelect: (value) => setState(() => _mediaFilter = value),
           ),
         ),
         grid,
