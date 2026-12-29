@@ -320,6 +320,10 @@ class CinemaWindow extends ValueNotifier<CinemaMode> {
     ({Rect rect, Size viewSize})? source,
   }) {
     if (!_connected || _disposed || (!playing && _owner != this)) return;
+    // On iOS and Android devices without PiP the host manages audio only.
+    // A late aspect or locale change must not reactivate an interrupted
+    // session while the player is still processing the pause.
+    if (value == CinemaMode.unavailable && _last?.playing == playing) return;
     final enabled =
         playing && autoEnter && aspect != null && value == CinemaMode.inline;
     final state = (

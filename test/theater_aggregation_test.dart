@@ -19,6 +19,7 @@ import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/hls_sections.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -1732,6 +1733,47 @@ void main() {
       await app.drain();
       expect(app.backend.state.playing, isFalse);
     },
+  );
+
+  testWidgets(
+    'audio-only hosts cannot reacquire focus from a late video size',
+    (tester) async {
+      final bridge = _CinemaBridge(tester, supported: false);
+      var interruptions = 0;
+      final window = CinemaWindow(
+        control: (_) => fail('An audio-only host has no video controls'),
+        onInterrupt: () => interruptions++,
+      );
+      addTearDown(window.dispose);
+      await window.initialize();
+      window.sync(playing: true, autoEnter: true, chinese: false);
+      await bridge.send('interrupt');
+      expect(interruptions, 1);
+
+      // The decoder and locale can update before the pause is acknowledged.
+      void sync(bool playing) => window.sync(
+        playing: playing,
+        autoEnter: true,
+        chinese: true,
+        aspect: 16 / 9,
+      );
+      sync(true);
+      sync(false);
+      await bridge.send('interrupt');
+      expect(interruptions, 1);
+      sync(true);
+      await tester.pump();
+      expect(bridge.updates.map((update) => update['playing']), [
+        true,
+        false,
+        true,
+      ]);
+      expect(bridge.armed, isFalse);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets(
