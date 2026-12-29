@@ -509,10 +509,25 @@ void main() {
         expect(find.text(tr('查看精简亮点', 'Show highlights')), findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text(tr('完整日志', 'Full notes')));
-        await tester.tap(find.text(tr('完整日志', 'Full notes')));
+        final heading = find.text(
+          tr('更新日志 · v0.0.4', 'Release notes · v0.0.4'),
+        );
+        final expand = find.text(tr('完整日志', 'Full notes'));
+        final collapse = find.text(tr('收起详情', 'Show less'));
+        await tester.ensureVisible(expand);
         await tester.pumpAndSettle();
-        expect(find.text(tr('收起详情', 'Show less')), findsOneWidget);
+        expect(
+          tester.getTopLeft(expand).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(heading).dy),
+        );
+        expect(tester.getRect(expand).right, lessThanOrEqualTo(280));
+        await tester.tap(expand);
+        await tester.pumpAndSettle();
+        expect(collapse, findsOneWidget);
+        await tester.ensureVisible(collapse);
+        await tester.tap(collapse);
+        await tester.pumpAndSettle();
+        expect(expand, findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

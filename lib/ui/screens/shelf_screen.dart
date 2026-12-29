@@ -155,29 +155,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   child: PrismSectionHeader(
                     title: context.tr('书签匣', 'Library'),
                     large: true,
-                    trailing: Wrap(
-                      children: [
-                        PrismSegmentedPill<int>(
-                          compact: compact,
-                          selected: _pane,
-                          onChanged: _setPane,
-                          options: [
-                            PillOption(
-                              value: 0,
-                              icon: Icons.bookmark_rounded,
-                              label: context.tr('我的追番', 'Saved'),
-                            ),
-                            PillOption(
-                              value: 1,
-                              icon: Icons.history_rounded,
-                              label: context.tr('观看历史', 'History'),
-                            ),
-                            PillOption(
-                              value: 2,
-                              icon: Icons.download_done_rounded,
-                              label: context.tr('离线缓存', 'Offline'),
-                            ),
-                          ],
+                    trailing: PrismSegmentedPill<int>(
+                      compact: compact,
+                      adaptToWidth: true,
+                      selected: _pane,
+                      onChanged: _setPane,
+                      options: [
+                        PillOption(
+                          value: 0,
+                          icon: Icons.bookmark_rounded,
+                          label: context.tr('我的追番', 'Saved'),
+                          shortLabel: context.isChinese ? '追番' : null,
+                        ),
+                        PillOption(
+                          value: 1,
+                          icon: Icons.history_rounded,
+                          label: context.tr('观看历史', 'History'),
+                          shortLabel: context.isChinese ? '历史' : null,
+                        ),
+                        PillOption(
+                          value: 2,
+                          icon: Icons.download_done_rounded,
+                          label: context.tr('离线缓存', 'Offline'),
+                          shortLabel: context.isChinese ? '离线' : null,
                         ),
                       ],
                     ),
