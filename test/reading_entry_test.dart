@@ -244,6 +244,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Add sources'), findsNothing);
       await _tap(t, find.byType(BookFinderButton));
+      expect(find.text('MangaDex'), findsNothing);
       expect(find.text('BOOK☆\u200bWALKER'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
@@ -258,6 +259,34 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('MangaDex starts with the chosen alias and waits for search', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.start(t);
+    f.api.respond = (_, _) => {'Media': _manga};
+    await t.pumpWidget(
+      f.host(
+        AniListMediaDetailScreen(
+          controller: f.app,
+          mediaId: 42,
+          initialKind: AniListKind.manga,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await _tap(t, find.byType(BookFinderButton));
+    await _tap(t, find.text('Choose another title'));
+    await _tap(t, find.text('Night Station').last);
+    await _tap(t, find.text('MangaDex'));
+    final field = t.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, 'Night Station');
+    expect(find.byTooltip('Search'), findsOneWidget);
+    expect(f.api.calls, hasLength(1));
+    expect(f.bgm, isEmpty);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'Bookstore opens only on tap, preserving the selected title as one parameter at large text',
