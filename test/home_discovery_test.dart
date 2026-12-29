@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/core/rules/kazumi_rule.dart';
@@ -232,6 +233,36 @@ void main() {
       });
     }
   }
+
+  testWidgets(
+    'all four English shortcuts are reachable without swiping on a phone',
+    (t) async {
+      // The test environment's square fallback glyphs cannot represent the
+      // width of short Latin labels. Measure the bundled display face.
+      await t.runAsync(
+        () =>
+            (FontLoader(kNouveauDisplayFont)..addFont(
+                  rootBundle.load(
+                    'packages/shiori_ui/assets/fonts/PlayfairDisplay-Variable.ttf',
+                  ),
+                ))
+                .load(),
+      );
+      final f = _Fixture(false);
+      await f.launch(t, size: const Size(320, 640), zh: false);
+      for (final label in ['Season', 'Weekly', 'Latest', 'All time']) {
+        final tab = find.text(label);
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(
+          t.getRect(tab).right,
+          lessThan(t.getRect(find.byTooltip('View all').first).left),
+        );
+      }
+      await t.tap(find.text('All time'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'the seasonal listing still works with a custom keyword search source',

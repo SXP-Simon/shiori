@@ -490,6 +490,19 @@ class _HomeScreenState extends State<HomeScreen> {
         _Tray.allTime: context.tr('总榜', 'All time'),
     };
     if (categories.isEmpty) return const SizedBox.shrink();
+    // Keep all four shortcuts visible on phones at the normal text size.
+    // BgmStrip still scrolls for larger accessibility text.
+    final compactLabels =
+        !context.isChinese &&
+        !mainland &&
+        categories.length == 4 &&
+        MediaQuery.sizeOf(context).width < 520;
+    String shortLabel(_Tray tab) => switch (tab) {
+      _Tray.season => 'Season',
+      _Tray.trending => 'Weekly',
+      _Tray.updates => 'Latest',
+      _Tray.allTime => 'All time',
+    };
     final active = categories.containsKey(_tray)
         ? _tray!
         : _selection.season.isEmpty && _selection.updates.isNotEmpty
@@ -537,15 +550,21 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(14),
                           onTap: () => setState(() => _tray = tab.key),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compactLabels ? 2 : 5,
+                            ),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const SizedBox(height: 10),
                                 Text(
-                                  tab.value,
+                                  compactLabels
+                                      ? shortLabel(tab.key)
+                                      : tab.value,
+                                  semanticsLabel: tab.value,
                                   style: Theme.of(context).textTheme.titleMedium
                                       ?.copyWith(
+                                        fontSize: compactLabels ? 14 : null,
                                         color: active == tab.key
                                             ? accent
                                             : Theme.of(
