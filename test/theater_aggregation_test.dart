@@ -429,6 +429,7 @@ class _Controller extends AppController {
     required super.sources,
     required super.resolver,
     required super.downloads,
+    super.store,
   });
 
   final synced = <(String, int, String)>[];
@@ -444,6 +445,7 @@ class _Controller extends AppController {
 }
 
 class _Theater {
+  final local = _TheaterStore();
   final library = _Library();
   final timelines = <String, void Function(HlsTimeline)>{};
   final filters = <bool>[];
@@ -453,6 +455,7 @@ class _Theater {
   final resolver = _Resolver();
   final downloads = _Downloads();
   late final controller = _Controller(
+    store: local,
     sources: library,
     resolver: resolver,
     downloads: downloads,
@@ -644,6 +647,24 @@ class _Theater {
       backend.tick(start + Duration(milliseconds: 500 * i));
       await tester.pump(const Duration(milliseconds: 500));
     }
+  }
+}
+
+class _TheaterStore extends LocalShelfStore {
+  bool refuseWrites = false;
+  int attempts = 0;
+
+  @override
+  Future<void> saveProgressMap(Map<String, WatchProgress> map) async {
+    attempts++;
+    if (refuseWrites) throw StateError('disk full');
+    await super.saveProgressMap(map);
+  }
+
+  @override
+  Future<bool> saveAutoPip(bool value) async {
+    if (refuseWrites) return false;
+    return super.saveAutoPip(value);
   }
 }
 
@@ -921,7 +942,15 @@ void main() {
         await app.drain();
         expect(find.text('Skip settings'), findsOneWidget);
         await app.tap('Auto-skip');
+        expect(
+          find.text('Automatic intro and ending skips enabled'),
+          findsOneWidget,
+        );
         await app.tap('Filter HLS ads');
+        expect(
+          find.text('HLS ad filtering stops with the next stream'),
+          findsOneWidget,
+        );
         await tester.ensureVisible(find.byTooltip('One second more'));
         await tester.pump();
         await tester.tap(find.byTooltip('One second more'));
@@ -1064,6 +1093,60 @@ void main() {
   );
 
   testWidgets(
+    'failed periodic checkpoints warn once and retry without pausing',
+    (tester) async {
+      const warning = 'Could not save progress. Will retry automatically.';
+      final app = _Theater(tester);
+      await app.show();
+      app.local.refuseWrites = true;
+      await app.confirm();
+      expect(find.text(warning), findsOneWidget);
+      final attempts = app.local.attempts;
+      await app.confirm();
+      expect(app.local.attempts, greaterThan(attempts));
+      expect(find.text(warning), findsNothing);
+      expect(app.backend.state.playing, isTrue);
+      app.local.refuseWrites = false;
+      await app.confirm();
+      expect(
+        app.local.loadProgressMap().values.single.positionSeconds,
+        greaterThan(0),
+      );
+      app.local.refuseWrites = true;
+      app.backend.tick(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 2));
+      await app.drain();
+      expect(find.text(warning), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'feedback describes saved settings and a session-only PiP switch',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      expect(bridge.armed, isTrue);
+      await app.openMore();
+      await app.tap('Autoplay next');
+      expect(find.text('Autoplay disabled'), findsOneWidget);
+      await app.tap('Remember speed');
+      expect(find.text('Playback speed memory disabled'), findsOneWidget);
+      expect(app.local.loadRememberPlaybackRate(), isFalse);
+      app.local.refuseWrites = true;
+      await app.tap('Automatic picture-in-picture');
+      expect(bridge.armed, isFalse);
+      expect(
+        find.text('PiP setting applies to this session only.'),
+        findsOneWidget,
+      );
+      expect(app.local.loadAutoPip(), isTrue);
+      expect(find.text('Automatic picture-in-picture disabled'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'inline tools and opt-out remain reachable, manual PiP denial falls back to pause',
     (tester) async {
       final bridge = _CinemaBridge(tester);
@@ -1077,6 +1160,10 @@ void main() {
       expect(find.byTooltip('Lock screen').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsNothing);
       await app.tap('Automatic picture-in-picture');
+      expect(
+        find.text('Automatic picture-in-picture disabled'),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Close').last);
       await app.drain();
       final reopened = LocalShelfStore();

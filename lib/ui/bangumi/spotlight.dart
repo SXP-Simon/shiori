@@ -430,7 +430,8 @@ class _FeatureInfo extends StatelessWidget {
                   ),
                 const SizedBox(width: 8),
                 IconButton.outlined(
-                  onPressed: () => toggleBangumiBookmark(app, subject),
+                  onPressed: () =>
+                      toggleBangumiBookmark(app, subject, context: context),
                   tooltip: bookmarked
                       ? context.tr('移除 Shiori 书签', 'Remove Shiori bookmark')
                       : context.tr('加入 Shiori 书签', 'Bookmark in Shiori'),
