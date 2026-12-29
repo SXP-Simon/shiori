@@ -6,7 +6,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:media_kit_video/media_kit_video.dart'
+    show VideoState, exitFullscreen, isFullscreen, toggleFullscreen;
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/l10n/app_language.dart';
@@ -419,47 +420,63 @@ class _CinemaControlsState extends State<CinemaControls> {
 
   // Subscribe only while the bars are visible. Decoder ticks should never
   // rebuild the title, captions, or the rest of the transport controls.
-  Widget _timeline(
-    NouveauCinemaLayout layout,
-    NouveauCinemaControlsStyle style,
-  ) {
+  Widget _clock(
+    Widget Function(Duration position, Duration duration) builder, {
+    bool secondsOnly = false,
+  }) {
     final player = widget.player;
+    final positions = secondsOnly
+        ? player.stream.position.distinct((a, b) => a.inSeconds == b.inSeconds)
+        : player.stream.position;
     return StreamBuilder<Duration>(
       key: ObjectKey(player),
       stream: player.stream.duration,
       initialData: player.state.duration,
       builder: (_, duration) => StreamBuilder<Duration>(
+        stream: positions,
+        initialData: player.state.position,
+        builder: (_, clock) => builder(
+          clock.data ?? Duration.zero,
+          duration.data ?? Duration.zero,
+        ),
+      ),
+    );
+  }
+
+  Widget _timeline(
+    NouveauCinemaLayout layout,
+    NouveauCinemaControlsStyle style,
+  ) {
+    final player = widget.player;
+    return _clock(
+      (position, duration) => StreamBuilder<Duration>(
         stream: player.stream.buffer,
         initialData: player.state.buffer,
-        builder: (_, buffer) => StreamBuilder<Duration>(
-          stream: player.stream.position,
-          initialData: player.state.position,
-          builder: (context, clock) => NouveauCinemaSeekBar(
-            style: style,
-            height: layout.seekHeight,
-            desktop: layout.desktop,
-            duration: duration.data ?? Duration.zero,
-            buffered: buffer.data ?? Duration.zero,
-            position: clock.data ?? Duration.zero,
-            step: Duration(seconds: widget.inputs.seekSeconds),
-            semanticLabel: context.tr('播放进度', 'Playback position'),
-            onSeekStart: () {
-              _seekGeneration = widget.swipeSeek?.generation;
-              widget.skips?.manualSeek();
-            },
-            onSeek: (target) {
-              // The player is reused for every episode and source. An old
-              // pointer release must never seek the newly opened stream.
-              if (!_visibleBars.value ||
-                  _isLocked ||
-                  !_canPlay ||
-                  _seekGeneration != widget.swipeSeek?.generation) {
-                return;
-              }
-              widget.seekTo(target);
-              _showBars();
-            },
-          ),
+        builder: (context, buffer) => NouveauCinemaSeekBar(
+          style: style,
+          height: layout.seekHeight,
+          desktop: layout.desktop,
+          duration: duration,
+          buffered: buffer.data ?? Duration.zero,
+          position: position,
+          step: Duration(seconds: widget.inputs.seekSeconds),
+          semanticLabel: context.tr('播放进度', 'Playback position'),
+          onSeekStart: () {
+            _seekGeneration = widget.swipeSeek?.generation;
+            widget.skips?.manualSeek();
+          },
+          onSeek: (target) {
+            // The player is reused for every episode and source. An old
+            // pointer release must never seek the newly opened stream.
+            if (!_visibleBars.value ||
+                _isLocked ||
+                !_canPlay ||
+                _seekGeneration != widget.swipeSeek?.generation) {
+              return;
+            }
+            widget.seekTo(target);
+            _showBars();
+          },
         ),
       ),
     );
@@ -615,17 +632,31 @@ class _CinemaControlsState extends State<CinemaControls> {
           ?moreButton,
         ];
         final top = _buildTitleBar(context, actions);
-        final bottom = NouveauCinemaTransport(
-          playPause: desktop
-              ? MaterialDesktopPlayOrPauseButton(iconSize: style.playIconSize)
-              : MaterialPlayOrPauseButton(iconSize: style.playIconSize),
+        // Read the latest player snapshot when the controls reappear. There
+        // are no stream subscriptions while these actions are offstage.
+        Widget bottom() => NouveauCinemaTransport(
+          playPause: StreamBuilder<bool>(
+            key: ObjectKey(widget.player),
+            stream: widget.player.stream.playing,
+            initialData: widget.player.state.playing,
+            builder: (_, playing) => NouveauCinemaPlayPauseButton(
+              playing: playing.data ?? false,
+              onPressed: widget.player.playOrPause,
+              style: style,
+            ),
+          ),
           next: widget.next,
           volume: desktop && !layout.volumeInTopBar
               ? _DesktopVolume(widget.player)
               : null,
-          position: desktop
-              ? MaterialDesktopPositionIndicator(style: style.timeStyle)
-              : MaterialPositionIndicator(style: style.timeStyle),
+          position: _clock(
+            (position, duration) => NouveauCinemaPositionIndicator(
+              position: position,
+              duration: duration,
+              style: style,
+            ),
+            secondsOnly: true,
+          ),
           afterTime: [
             if (layout.showSeekButtons) ...[
               NouveauCinemaIconButton(
@@ -650,11 +681,11 @@ class _CinemaControlsState extends State<CinemaControls> {
               : null,
           speed: widget.speed,
           subtitles: widget.subtitles,
-          fullscreen: desktop
-              ? MaterialDesktopFullscreenButton(
-                  iconSize: style.fullscreenIconSize,
-                )
-              : MaterialFullscreenButton(iconSize: style.fullscreenIconSize),
+          fullscreen: NouveauCinemaFullscreenButton(
+            fullscreen: isFullscreen(context),
+            onPressed: () => toggleFullscreen(context),
+            style: style,
+          ),
         );
         final device = widget.deviceControls;
         final swipe = !pip && !locked && !desktop && mode != CinemaMode.entering
@@ -700,7 +731,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             layout: layout,
             top: top,
             timeline: _timeline(layout, style),
-            bottom: bottom,
+            bottom: bottom(),
             onInteractionStart: () {
               _holdingBars = true;
               _cancelTap();

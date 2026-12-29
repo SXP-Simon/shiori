@@ -156,19 +156,11 @@ void main() {
           expect(tester.takeException(), isNull);
           final videoRect = tester.getRect(find.byType(Video));
           final mobile = platform != TargetPlatform.windows;
-          final play = find.byType(
-            mobile
-                ? MaterialPlayOrPauseButton
-                : MaterialDesktopPlayOrPauseButton,
-          );
-          final time = find.byType(
-            mobile
-                ? MaterialPositionIndicator
-                : MaterialDesktopPositionIndicator,
-          );
-          final full = find.byType(
-            mobile ? MaterialFullscreenButton : MaterialDesktopFullscreenButton,
-          );
+          final play = find.byType(NouveauCinemaPlayPauseButton);
+          final time = find.byType(NouveauCinemaPositionIndicator);
+          final full = find.byType(NouveauCinemaFullscreenButton);
+          expect(full.hitTestable(), findsOneWidget);
+          expect(find.text('01:02:03 / 02:15:12'), findsOneWidget);
           final scrub = tester.getRect(find.byType(NouveauCinemaSeekBar));
           final transport = tester.getRect(find.byType(CinemaTransport));
           final next = tester.getCenter(find.byIcon(Icons.skip_next_rounded));
@@ -504,6 +496,7 @@ void main() {
       expect(updated.duration, backend.state.duration);
       expect(updated.position, backend.state.position);
       expect(updated.buffered, backend.state.buffer);
+      expect(find.text('01:10:00 / 03:00:00'), findsOneWidget);
       expect(tester.widget(find.byType(CinemaTransport)), same(transport));
 
       await tester.pumpWidget(buildWith(BotanicalPalette.azure));
