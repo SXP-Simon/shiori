@@ -2695,56 +2695,34 @@ class _TheaterScreenState extends State<TheaterScreen> {
         track.id: mediaTrackLabel(track.id, track.title, track.language),
     };
     final label = host.tr('视频内音轨', 'Audio tracks');
-    return Material(
-      type: MaterialType.transparency,
-      child: PopupMenuButton<String>(
-        tooltip: label,
-        itemBuilder: (_) => [
-          for (final choice in choices.entries)
-            CheckedPopupMenuItem<String>(
-              value: choice.key,
-              checked: choice.key == selected,
-              child: Text(
-                choice.value,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-        onSelected: (id) async {
-          if (!_isCurrentMedia(generation) || !_liveNative) return;
-          final track = id == 'auto'
-              ? native.AudioTrack.auto()
-              : _mediaAudio.where((track) => track.id == id).firstOrNull;
-          if (track == null) return;
-          try {
-            await _player.setAudioTrack(track);
-            if (_isCurrentMedia(generation)) {
-              _audioChoice = id == 'auto'
-                  ? null
-                  : (language: track.language, title: track.title);
-              _sourceChanged();
-            }
-          } catch (_) {
-            if (mounted && _isCurrentMedia(generation)) {
-              showErrorToast(
-                context,
-                context.tr('切换音轨失败', 'Could not switch audio tracks.'),
-              );
-            }
+    return NouveauTheaterAudioMenu<String>(
+      title: label,
+      value: selected,
+      fallbackLabel: choices['auto']!,
+      choices: choices,
+      onChanged: (id) async {
+        if (!_isCurrentMedia(generation) || !_liveNative) return;
+        final track = id == 'auto'
+            ? native.AudioTrack.auto()
+            : _mediaAudio.where((track) => track.id == id).firstOrNull;
+        if (track == null) return;
+        try {
+          await _player.setAudioTrack(track);
+          if (_isCurrentMedia(generation)) {
+            _audioChoice = id == 'auto'
+                ? null
+                : (language: track.language, title: track.title);
+            _sourceChanged();
           }
-        },
-        child: ListTile(
-          leading: const PrismGlyphBadge(icon: Icons.graphic_eq_rounded),
-          title: Text(label),
-          subtitle: Text(
-            choices[selected] ?? choices['auto']!,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.expand_more_rounded),
-        ),
-      ),
+        } catch (_) {
+          if (mounted && _isCurrentMedia(generation)) {
+            showErrorToast(
+              context,
+              context.tr('切换音轨失败', 'Could not switch audio tracks.'),
+            );
+          }
+        }
+      },
     );
   }
 
@@ -2931,7 +2909,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
         : WebViewController();
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setUserAgent(StreamResolver.mobileUserAgent);
-    if (!Platform.isMacOS) await controller.setBackgroundColor(Colors.black);
+    if (!Platform.isMacOS) {
+      await controller.setBackgroundColor(NouveauColors.cinemaBackground);
+    }
     final android = controller.platform is AndroidWebViewController;
     bool current() =>
         _isCurrentMedia(generation) && identical(_webController, controller);
@@ -3589,11 +3569,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _openServerSheet([BuildContext? host]) async {
     final token = _resolveToken;
-    final action = await showModalBottomSheet<VoidCallback>(
+    final action = await showNouveauModalSheet<VoidCallback>(
       context: host ?? context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
+      surface: NouveauSheetSurface.standard,
       constraints: BoxConstraints(
         maxWidth: 620,
         maxHeight: MediaQuery.sizeOf(host ?? context).height * .87,
@@ -3722,29 +3700,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _confirmRecheck(BuildContext host) async {
     final token = _resolveToken;
     if (_selection.active != null) {
-      final accepted = await showDialog<bool>(
+      final accepted = await showNouveauConfirmation(
         context: host,
-        builder: (dialog) => AlertDialog(
-          title: Text(dialog.tr('重新检测线路？', 'Recheck sources?')),
-          content: Text(
-            dialog.tr(
-              '将清除本次临时失败记录并重新选源，已固定的线路保持不变。',
-              'Clear temporary failures and restart this episode at your position. Your preference stays pinned.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text(dialog.tr('取消', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text(dialog.tr('重新检测', 'Recheck')),
-            ),
-          ],
+        title: host.tr('重新检测线路？', 'Recheck sources?'),
+        message: host.tr(
+          '将清除本次临时失败记录并重新选源，已固定的线路保持不变。',
+          'Clear temporary failures and restart this episode at your position. Your preference stays pinned.',
         ),
+        confirmLabel: host.tr('重新检测', 'Recheck'),
       );
-      if (accepted != true) return;
+      if (!accepted) return;
     }
     if (mounted && token == _resolveToken) _retrySources();
   }
@@ -4073,10 +4038,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Divider(color: Colors.white12, height: 18),
-                menu,
-              ],
+              children: [const NouveauCinemaDivider(), menu],
             );
           },
         ),
@@ -4173,7 +4135,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: nouveauSystemBars(Brightness.dark),
               child: Scaffold(
-                backgroundColor: Colors.black,
+                backgroundColor: NouveauColors.cinemaBackground,
                 body: _buildWebViewStage(context),
               ),
             );
@@ -4202,55 +4164,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
-  Widget _sourceRow(BuildContext host) {
-    final staticTitle = host.tr('播放线路', 'Playback source');
-    final palette = host.nouveau;
-    final text = Theme.of(host).textTheme;
-    final title = _resolveError == null ? _pickerStatus(host) : _resolveError!;
-    final working = _online && _waiting;
-    final icon = _resolving || _webPageLoading
+  Widget _sourceRow(BuildContext host) => NouveauTheaterSourceRow(
+    title: host.tr('播放线路', 'Playback source'),
+    status: _resolveError ?? _pickerStatus(host),
+    icon: _resolving || _webPageLoading
         ? _loadingStatus(host).icon
-        : Icons.dns_rounded;
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: _openServerSheet,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              PrismGlyphBadge(icon: icon),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(staticTitle, style: text.titleSmall),
-                    const SizedBox(height: 3),
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(
-                        color: _resolveError != null
-                            ? palette.scheme.error
-                            : palette.accentInk,
-                      ),
-                    ),
-                    if (working) ...[
-                      const SizedBox(height: 5),
-                      const NouveauStreamingShimmer(height: 3, radius: 2),
-                    ],
-                  ],
-                ),
-              ),
-              Icon(Icons.expand_more_rounded, color: palette.accentInk),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+        : Icons.dns_rounded,
+    pending: _online && _waiting,
+    failed: _resolveError != null,
+    onTap: _openServerSheet,
+  );
 
   // One indicator per stage, including the dedicated fullscreen route.
   // Source events and the first position only rebuild this small overlay.
@@ -4262,20 +4185,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Widget _stageStatus(BuildContext host) {
     if (_window.value == CinemaMode.floating) return const SizedBox.shrink();
     if (_autoplayPaused && _selected == null && _resolveError == null) {
-      final scheme = host.nouveau.scheme;
-      return Center(
-        child: FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: scheme.primaryContainer,
-            foregroundColor: scheme.onPrimaryContainer,
-          ),
-          onPressed: () => _resolveAndPlay(
-            preservePosition: _resumePosition(),
-            resume: true,
-          ),
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: Text(host.tr('继续播放', 'Resume')),
-        ),
+      return NouveauCinemaActionButton(
+        label: host.tr('继续播放', 'Resume'),
+        icon: Icons.play_arrow_rounded,
+        onPressed: () =>
+            _resolveAndPlay(preservePosition: _resumePosition(), resume: true),
       );
     }
     if (_resolving || _webPageLoading) {
@@ -4311,75 +4225,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     final setup =
         _subscriptionOnly && widget.controller.sources.enabledCount == 0;
-    final accent = host.nouveau.cinemaAccent;
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Container(
-          width: 310,
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          decoration: BoxDecoration(
-            color: NouveauColors.cinemaPopup,
-            borderRadius: BorderRadius.circular(19),
-            border: Border.all(color: accent.withValues(alpha: .4)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                setup ? Icons.add_link_rounded : Icons.link_off_rounded,
-                color: accent,
-                size: 20,
-              ),
-              const SizedBox(height: 5),
-              Text(
-                error,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontFamily: kNouveauCjkFont,
-                  fontSize: 12,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  if (!setup)
-                    TextButton(
-                      onPressed: _retrySources,
-                      child: Text(
-                        host.tr('重新检测', 'Retry'),
-                        style: TextStyle(color: accent),
-                      ),
-                    ),
-                  TextButton(
-                    onPressed: setup
-                        ? _editSources
-                        : () => _openServerSheet(host),
-                    child: Text(
-                      setup
-                          ? host.tr('管理订阅源', 'Manage sources')
-                          : host.tr('选择线路', 'Choose source'),
-                      style: TextStyle(color: accent),
-                    ),
-                  ),
-                  if (!setup &&
-                      !_subscriptionOnly &&
-                      _currentAudio == AudioTrack.dub)
-                    TextButton(
-                      onPressed: () => _switchAudio(AudioTrack.sub),
-                      child: Text(
-                        host.tr('切换至原声 SUB', 'Try SUB'),
-                        style: TextStyle(color: accent),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    return NouveauCinemaStatusCard(
+      icon: setup ? Icons.add_link_rounded : Icons.link_off_rounded,
+      message: error,
+      actions: [
+        if (!setup) (host.tr('重新检测', 'Retry'), _retrySources),
+        if (setup)
+          (host.tr('管理订阅源', 'Manage sources'), _editSources)
+        else
+          (host.tr('选择线路', 'Choose source'), () => _openServerSheet(host)),
+        if (!setup && !_subscriptionOnly && _currentAudio == AudioTrack.dub)
+          (host.tr('切换至原声 SUB', 'Try SUB'), () => _switchAudio(AudioTrack.sub)),
+      ],
     );
   }
 
@@ -4387,7 +4244,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final controller = _videoController;
     return ColoredBox(
       key: _stageKey,
-      color: Colors.black,
+      color: NouveauColors.cinemaBackground,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -4401,7 +4258,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 // for both the inline and fullscreen Video widgets.
                 pauseUponEnteringBackgroundMode: false,
                 controls: _nativeControls,
-                fill: Colors.black,
+                fill: NouveauColors.cinemaBackground,
                 fit: fit,
                 onEnterFullscreen: _enterNativeFullscreen,
                 onExitFullscreen: _exitNativeFullscreen,
@@ -4460,7 +4317,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Widget _buildWebViewStage(BuildContext context) {
     // The page owns the only fullscreen control. System Back also exits.
     return ColoredBox(
-      color: Colors.black,
+      color: NouveauColors.cinemaBackground,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -4475,7 +4332,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Widget _buildDesktopBottomBar(BuildContext context) {
     final scheme = context.nouveau.scheme;
-    final textTheme = Theme.of(context).textTheme;
     final lang = widget.controller.titleLanguage;
     final showTitle =
         _session?.titleFor(lang) ??
@@ -4485,110 +4341,54 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final epNum = _currentEpisodeNumber;
     final canOpenDetail = _resolveInfoUrl().isNotEmpty;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 12, 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: canOpenDetail ? _openAnimeDetail : null,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showTitle.isNotEmpty)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              showTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          if (canOpenDetail) ...[
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 18,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ],
-                      ),
-                    const SizedBox(height: 2),
-                    Text(
-                      epNum > 0
-                          ? (context.isChinese
-                                ? '第 $epNum 集'
-                                : 'Episode $epNum')
-                          : context.tr('正在识别集数…', 'Finding episode…'),
-                      style: textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (!_subscriptionOnly)
-                PrismSegmentedPill<AudioTrack>(
-                  compact: true,
-                  selected: _currentAudio,
-                  onChanged: _switchAudio,
-                  options: const [
-                    PillOption(value: AudioTrack.sub, label: 'SUB'),
-                    PillOption(value: AudioTrack.dub, label: 'DUB'),
-                  ],
-                ),
-              NouveauTheaterRoutePill(
-                icon: Icons.dns_rounded,
-                iconColor: scheme.primary,
-                label: context.tr('线路', 'Sources'),
-                onTap: _openServerSheet,
-              ),
-              NouveauTheaterRoutePill(
-                icon: Icons.forum_outlined,
-                iconColor: scheme.primary,
-                highlighted:
-                    _sidebarOpen && _panelTab == _TheaterPanelTab.comments,
-                label: context.tr('评论', 'Comments'),
-                onTap: () => setState(() {
-                  if (_sidebarOpen && _panelTab == _TheaterPanelTab.comments) {
-                    _panelTab = _TheaterPanelTab.episodes;
-                  } else {
-                    _sidebarOpen = true;
-                    _panelTab = _TheaterPanelTab.comments;
-                  }
-                }),
-              ),
-              NouveauTheaterRoutePill(
-                icon: Icons.view_sidebar_rounded,
-                iconColor: scheme.primary,
-                highlighted: _sidebarOpen,
-                label: _sidebarOpen
-                    ? context.tr('收起侧栏', 'Hide panel')
-                    : context.tr('展开侧栏', 'Show panel'),
-                onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
-              ),
+    return NouveauTheaterDesktopBar(
+      title: showTitle,
+      onTitleTap: canOpenDetail ? _openAnimeDetail : null,
+      subtitle: epNum > 0
+          ? context.tr('第 $epNum 集', 'Episode $epNum')
+          : context.tr('正在识别集数…', 'Finding episode…'),
+      actions: [
+        if (!_subscriptionOnly)
+          PrismSegmentedPill<AudioTrack>(
+            compact: true,
+            adaptToWidth: true,
+            selected: _currentAudio,
+            onChanged: _switchAudio,
+            options: const [
+              PillOption(value: AudioTrack.sub, label: 'SUB'),
+              PillOption(value: AudioTrack.dub, label: 'DUB'),
             ],
           ),
-        ],
-      ),
+        NouveauTheaterRoutePill(
+          icon: Icons.dns_rounded,
+          iconColor: scheme.primary,
+          label: context.tr('线路', 'Sources'),
+          onTap: _openServerSheet,
+        ),
+        NouveauTheaterRoutePill(
+          icon: Icons.forum_outlined,
+          iconColor: scheme.primary,
+          highlighted: _sidebarOpen && _panelTab == _TheaterPanelTab.comments,
+          label: context.tr('评论', 'Comments'),
+          onTap: () => setState(() {
+            if (_sidebarOpen && _panelTab == _TheaterPanelTab.comments) {
+              _panelTab = _TheaterPanelTab.episodes;
+            } else {
+              _sidebarOpen = true;
+              _panelTab = _TheaterPanelTab.comments;
+            }
+          }),
+        ),
+        NouveauTheaterRoutePill(
+          icon: Icons.view_sidebar_rounded,
+          iconColor: scheme.primary,
+          highlighted: _sidebarOpen,
+          label: _sidebarOpen
+              ? context.tr('收起侧栏', 'Hide panel')
+              : context.tr('展开侧栏', 'Show panel'),
+          onTap: () => setState(() => _sidebarOpen = !_sidebarOpen),
+        ),
+      ],
     );
   }
 
@@ -4704,8 +4504,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Widget _buildBelowStage(BuildContext context, {bool showTitleHeader = true}) {
-    final scheme = context.nouveau.scheme;
-    final textTheme = Theme.of(context).textTheme;
     final lang = widget.controller.titleLanguage;
     final showTitle =
         _session?.titleFor(lang) ??
@@ -4736,81 +4534,22 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final progress =
         widget.controller.progressFor(_effectiveSlug) ?? widget.initialProgress;
     final watchedSet = progress?.watchedEpisodes ?? const <int>{};
-    final panelPadding = EdgeInsets.fromLTRB(
-      20,
-      16,
-      20,
-      MediaQuery.paddingOf(context).bottom + 24,
-    );
-    final header = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (showTitleHeader) ...[
-          if (showTitle.isNotEmpty)
-            InkWell(
-              onTap: _resolveInfoUrl().isNotEmpty ? _openAnimeDetail : null,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        showTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleLarge?.copyWith(fontSize: 22),
-                      ),
-                    ),
-                    if (_resolveInfoUrl().isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 22,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          const SizedBox(height: 4),
-          Text(
-            epLine,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: textTheme.labelMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: PrismSegmentedPill<_TheaterPanelTab>(
-              key: const ValueKey('theater-panel-tabs'),
-              compact: true,
-              selected: _panelTab,
-              onChanged: (tab) => setState(() => _panelTab = tab),
-              options: [
-                PillOption(
-                  value: _TheaterPanelTab.episodes,
-                  label: context.tr('选集与详情', 'Episodes'),
-                ),
-                PillOption(
-                  value: _TheaterPanelTab.comments,
-                  label: epNum > 0
-                      ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
-                      : context.tr('本集评论', 'Comments'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
+    final panelPadding = NouveauTheaterConsole.paddingOf(context);
+    final header = NouveauTheaterPanelHeader(
+      title: showTitleHeader ? showTitle : null,
+      subtitle: showTitleHeader ? epLine : null,
+      onTitleTap: _resolveInfoUrl().isNotEmpty ? _openAnimeDetail : null,
+      tabs: NouveauTabs<_TheaterPanelTab>.segmented(
+        key: const ValueKey('theater-panel-tabs'),
+        selected: _panelTab,
+        onSelect: (tab) => setState(() => _panelTab = tab),
+        options: {
+          _TheaterPanelTab.episodes: context.tr('选集与详情', 'Episodes'),
+          _TheaterPanelTab.comments: epNum > 0
+              ? context.tr('第 $epNum 集评论', 'EP $epNum comments')
+              : context.tr('本集评论', 'Comments'),
+        },
+      ),
     );
 
     if (_panelTab == _TheaterPanelTab.comments) {
@@ -4841,216 +4580,172 @@ class _TheaterScreenState extends State<TheaterScreen> {
             );
     }
 
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: panelPadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          header,
-          ...[
-            // App-styled Theater Console Card
-            NouveauTheaterConsoleCard(
-              radius: 24,
-              children: [
-                // Imported sources do not assert that they contain an English dub.
-                if (!_subscriptionOnly)
-                  NouveauTheaterConsoleRow(
-                    icon: Icons.graphic_eq_rounded,
-                    label: context.tr('音轨', 'Audio'),
-                    trailing: PrismSegmentedPill<AudioTrack>(
-                      compact: true,
-                      selected: _currentAudio,
-                      onChanged: _switchAudio,
-                      options: [
-                        PillOption(
-                          value: AudioTrack.sub,
-                          label: context.tr('SUB 原声', 'Sub'),
-                        ),
-                        PillOption(
-                          value: AudioTrack.dub,
-                          label: context.tr('DUB 配音', 'Dub'),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                ?_mediaAudioMenu(context),
-                _sourceRow(context),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (_subscriptionOnly &&
-                            widget.controller.sources.enabledCount == 0)
-                          NouveauTheaterRoutePill(
-                            icon: Icons.tune_rounded,
-                            highlighted: true,
-                            label: context.tr('管理订阅源', 'Manage sources'),
-                            onTap: _editSources,
-                          ),
-                        if (nextUrl.isNotEmpty)
-                          NouveauTheaterRoutePill(
-                            icon: Icons.playlist_play_rounded,
-                            label: context.tr('自动连播', 'Autoplay'),
-                            highlighted: _autoNext,
-                            onTap: () => _setAutoNext(!_autoNext),
-                          ),
-                        if (_webViewActive && _sniffedM3u8 != null)
-                          NouveauTheaterRoutePill(
-                            label: context.tr('切回原生 HLS', 'Use direct HLS'),
-                            goldAccent: true,
-                            onTap: () => _openSniffedNative(
-                              _sniffedM3u8!,
-                              referer: _selected?.embedUrl ?? _currentWatchUrl,
-                            ),
-                          ),
-                        if (_effectiveSlug.isNotEmpty && epNum > 0)
-                          _buildDownloadPill(epNum, epTitle, showTitle),
-                        NouveauTheaterRoutePill(
-                          icon: Icons.share_rounded,
-                          label: context.tr('分享', 'Share'),
-                          onTap: () {
-                            final alId = _aniListId;
-                            final alUrl = _trackBangumi
-                                ? ''
-                                : alId != null && alId > 0
-                                ? 'https://anilist.co/anime/$alId'
-                                : (_detail?.anilistUrl ?? '');
-                            final app = widget.controller;
-                            final bgmId = _trackBangumi
-                                ? app.bangumiSubjectFor(_effectiveSlug)
-                                : null;
-                            final anime = AnimeShare(
-                              title: showTitle,
-                              chinese: context.isChinese,
-                              episode: epNum > 0
-                                  ? context.tr('第 $epNum 集', 'Episode $epNum')
-                                  : null,
-                              aniList: _trackBangumi
-                                  ? null
-                                  : _aniListMatch.media,
-                              bangumi: bgmId == null
-                                  ? null
-                                  : app.catalog.memory(bgmId)?.subject ??
-                                        app.bangumi.entry(bgmId)?.subject,
-                              source: _detail,
-                            );
-                            ShioriShare.showShareSheet(
-                              context,
-                              title: showTitle.isNotEmpty
-                                  ? showTitle
-                                  : 'Shiori',
-                              anime: anime,
-                              primaryUrl: bgmId != null
-                                  ? 'https://bgm.tv/subject/$bgmId'
-                                  : _resolveInfoUrl(),
-                              anilistUrl: alUrl.isNotEmpty ? alUrl : null,
-                              onOpenAniList: alUrl.isEmpty
-                                  ? null
-                                  : () {
-                                      unawaited(_pauseForNavigation());
-                                      openAniListUrl(
-                                        context,
-                                        widget.controller,
-                                        alUrl,
-                                      );
-                                    },
-                              malUrl: (_detail?.malUrl.isNotEmpty ?? false)
-                                  ? _detail!.malUrl
-                                  : null,
-                              onPostToAniList:
-                                  !_trackBangumi &&
-                                      widget
-                                          .controller
-                                          .isAniListAuthenticated &&
-                                      epNum > 0
-                                  ? (text) => showAniListPostActivitySheet(
-                                      context,
-                                      widget.controller,
-                                      defaultText: text,
-                                    )
-                                  : null,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
+    return NouveauTheaterConsole(
+      header: header,
+      controls: [
+        // Imported sources do not assert that they contain an English dub.
+        if (!_subscriptionOnly)
+          NouveauTheaterConsoleRow(
+            icon: Icons.graphic_eq_rounded,
+            label: context.tr('音轨', 'Audio'),
+            trailing: PrismSegmentedPill<AudioTrack>(
+              compact: true,
+              adaptToWidth: true,
+              selected: _currentAudio,
+              onChanged: _switchAudio,
+              options: [
+                PillOption(
+                  value: AudioTrack.sub,
+                  label: context.tr('SUB 原声', 'Sub'),
+                ),
+                PillOption(
+                  value: AudioTrack.dub,
+                  label: context.tr('DUB 配音', 'Dub'),
                 ),
               ],
             ),
+          ),
 
-            if (rawEpisodes.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: NouveauWaveDivider(),
-              ),
-              NouveauEpisodePillGrid(
-                episodes: rawEpisodes
-                    .map(
-                      (ep) => NouveauEpisodeItem(
-                        number: ep.number,
-                        title: ep.title,
-                        data: ep,
-                      ),
+        ?_mediaAudioMenu(context),
+        _sourceRow(context),
+      ],
+      actions: [
+        if (_subscriptionOnly && widget.controller.sources.enabledCount == 0)
+          NouveauTheaterRoutePill(
+            icon: Icons.tune_rounded,
+            highlighted: true,
+            label: context.tr('管理订阅源', 'Manage sources'),
+            onTap: _editSources,
+          ),
+        if (nextUrl.isNotEmpty)
+          NouveauTheaterRoutePill(
+            icon: Icons.playlist_play_rounded,
+            label: context.tr('自动连播', 'Autoplay'),
+            highlighted: _autoNext,
+            onTap: () => _setAutoNext(!_autoNext),
+          ),
+        if (_webViewActive && _sniffedM3u8 != null)
+          NouveauTheaterRoutePill(
+            label: context.tr('切回原生 HLS', 'Use direct HLS'),
+            goldAccent: true,
+            onTap: () => _openSniffedNative(
+              _sniffedM3u8!,
+              referer: _selected?.embedUrl ?? _currentWatchUrl,
+            ),
+          ),
+        if (_effectiveSlug.isNotEmpty && epNum > 0)
+          _buildDownloadPill(epNum, epTitle, showTitle),
+        NouveauTheaterRoutePill(
+          icon: Icons.share_rounded,
+          label: context.tr('分享', 'Share'),
+          onTap: () {
+            final alId = _aniListId;
+            final alUrl = _trackBangumi
+                ? ''
+                : alId != null && alId > 0
+                ? 'https://anilist.co/anime/$alId'
+                : (_detail?.anilistUrl ?? '');
+            final app = widget.controller;
+            final bgmId = _trackBangumi
+                ? app.bangumiSubjectFor(_effectiveSlug)
+                : null;
+            final anime = AnimeShare(
+              title: showTitle,
+              chinese: context.isChinese,
+              episode: epNum > 0
+                  ? context.tr('第 $epNum 集', 'Episode $epNum')
+                  : null,
+              aniList: _trackBangumi ? null : _aniListMatch.media,
+              bangumi: bgmId == null
+                  ? null
+                  : app.catalog.memory(bgmId)?.subject ??
+                        app.bangumi.entry(bgmId)?.subject,
+              source: _detail,
+            );
+            ShioriShare.showShareSheet(
+              context,
+              title: showTitle.isNotEmpty ? showTitle : 'Shiori',
+              anime: anime,
+              primaryUrl: bgmId != null
+                  ? 'https://bgm.tv/subject/$bgmId'
+                  : _resolveInfoUrl(),
+              anilistUrl: alUrl.isNotEmpty ? alUrl : null,
+              onOpenAniList: alUrl.isEmpty
+                  ? null
+                  : () {
+                      unawaited(_pauseForNavigation());
+                      openAniListUrl(context, widget.controller, alUrl);
+                    },
+              malUrl: (_detail?.malUrl.isNotEmpty ?? false)
+                  ? _detail!.malUrl
+                  : null,
+              onPostToAniList:
+                  !_trackBangumi &&
+                      widget.controller.isAniListAuthenticated &&
+                      epNum > 0
+                  ? (text) => showAniListPostActivitySheet(
+                      context,
+                      widget.controller,
+                      defaultText: text,
                     )
-                    .toList(),
-                currentEpisodeNumber: epNum,
-                watchedEpisodes: watchedSet,
-                sectionIcon: Icons.playlist_play_rounded,
-                badgeText: (context.isChinese
-                    ? '共 ${rawEpisodes.length} 集'
-                    : '${rawEpisodes.length} episodes'),
-                enableSearch: false,
-                maxColumns: 6,
-                onSelectEpisode: (item) =>
-                    _switchEpisode((item.data as EpisodeItem).watchUrl),
-              ),
-            ],
-
-            if (_trackBangumi)
-              BangumiSourcePanel(
-                controller: widget.controller,
-                detail: _detail,
-                slug: _effectiveSlug,
-                currentEpisode: _currentEpisodeNumber,
-                watchUrl: _currentWatchUrl,
-                beforeOpen: _pauseForNavigation,
-              )
-            else
-              AniListSourceRecommendations(
-                controller: widget.controller,
-                media: _aniListMatch.media,
-                fallback: _detail?.similar ?? const [],
-                sourceTitle: showTitle,
-                resolving: _aniListMatch.loading,
-                compact: true,
-                onRetry: _aniListMatch.failed
-                    ? _loadAniListRecommendations
-                    : null,
-                beforeOpen: _pauseForNavigation,
-                onOpenSource: (item) => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => AnimeDetailScreen(
-                      controller: widget.controller,
-                      infoUrl: item.infoUrl,
-                      initialItem: item,
+                  : null,
+            );
+          },
+        ),
+      ],
+      episodes: rawEpisodes.isEmpty
+          ? null
+          : NouveauEpisodePillGrid(
+              episodes: rawEpisodes
+                  .map(
+                    (ep) => NouveauEpisodeItem(
+                      number: ep.number,
+                      title: ep.title,
+                      data: ep,
                     ),
+                  )
+                  .toList(),
+              currentEpisodeNumber: epNum,
+              watchedEpisodes: watchedSet,
+              sectionIcon: Icons.playlist_play_rounded,
+              badgeText: (context.isChinese
+                  ? '共 ${rawEpisodes.length} 集'
+                  : '${rawEpisodes.length} episodes'),
+              enableSearch: false,
+              maxColumns: 6,
+              onSelectEpisode: (item) =>
+                  _switchEpisode((item.data as EpisodeItem).watchUrl),
+            ),
+      footer: _trackBangumi
+          ? BangumiSourcePanel(
+              controller: widget.controller,
+              detail: _detail,
+              slug: _effectiveSlug,
+              currentEpisode: _currentEpisodeNumber,
+              watchUrl: _currentWatchUrl,
+              beforeOpen: _pauseForNavigation,
+            )
+          : AniListSourceRecommendations(
+              controller: widget.controller,
+              media: _aniListMatch.media,
+              fallback: _detail?.similar ?? const [],
+              sourceTitle: showTitle,
+              resolving: _aniListMatch.loading,
+              compact: true,
+              onRetry: _aniListMatch.failed
+                  ? _loadAniListRecommendations
+                  : null,
+              beforeOpen: _pauseForNavigation,
+              onOpenSource: (item) => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AnimeDetailScreen(
+                    controller: widget.controller,
+                    infoUrl: item.infoUrl,
+                    initialItem: item,
                   ),
                 ),
               ),
-          ],
-        ],
-      ),
+            ),
     );
   }
 }

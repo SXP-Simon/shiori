@@ -492,42 +492,23 @@ class _CinemaControlsState extends State<CinemaControls> {
     valueListenable: widget.window,
     builder: (context, mode, _) => LayoutBuilder(
       builder: (context, box) {
-        final accent = NouveauPalette.of(
-          context.nouveau.kind,
-          Brightness.dark,
-        ).cinemaAccent;
+        final style = NouveauCinemaControlsStyle.of(context);
         final pip = mode == CinemaMode.floating;
         final locked = !pip && _isLocked;
         final desktop = switch (Theme.of(context).platform) {
           TargetPlatform.android || TargetPlatform.iOS => false,
           _ => true,
         };
-        final safe = isFullscreen(context)
-            ? MediaQuery.paddingOf(context)
-            : EdgeInsets.zero;
-        final width = math.max(0.0, box.maxWidth - safe.horizontal);
-        final height = math.max(0.0, box.maxHeight - safe.vertical);
-        final compact = width < (desktop ? 560 : 424) || height < 260;
-        // Leave room above the track for a finger without pushing the
-        // transport away from it. The two hit regions never overlap.
-        final barHeight = (height * .23).clamp(0.0, compact ? 40.0 : 44.0);
-        final seekHeight = desktop
-            ? math.min(20.0, height * .13)
-            : math.min(compact ? 26.0 : 36.0, height * .14);
         final inline = cinemaMobileInline(context);
-        final captionTop = safe.top + barHeight;
-        // The mobile track is near the bottom of its touch target. Let the
-        // non-interactive subtitle plate use a little of the space above it.
-        final captionBottom =
-            safe.bottom +
-            barHeight +
-            seekHeight +
-            (inline ? -math.min(4.0, seekHeight * .16) : 2);
-        final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
+        final layout = NouveauCinemaLayout(
+          size: box.biggest,
+          desktop: desktop,
+          inline: inline,
+          safeArea: isFullscreen(context)
+              ? MediaQuery.paddingOf(context)
+              : EdgeInsets.zero,
+        );
         final showEpisodes = !inline && widget.onEpisodes != null;
-        final showSeekButtons = desktop && width >= 720;
-        final iconOnlyEpisodes = width < (desktop ? 560 : 450);
-        final moveVolume = desktop && width < 490;
         final moreButton = widget.onMore == null
             ? null
             : widget.moreActive == null
@@ -539,23 +520,17 @@ class _CinemaControlsState extends State<CinemaControls> {
                   onTap: () => widget.onMore!(host),
                 ),
               );
-        Widget forward(int seconds) => GestureDetector(
+        Widget forward(int seconds) => NouveauCinemaSkipButton(
+          seconds: seconds,
+          tooltip: context.tr('前进 $seconds 秒', 'Skip $seconds seconds'),
+          onTap: () => (widget.onForward ?? widget.seek)(seconds),
           onLongPress: widget.onSkipSettings == null
               ? null
               : () => widget.onSkipSettings!(context),
-          child: TooltipTheme(
-            data: const TooltipThemeData(
-              triggerMode: TooltipTriggerMode.manual,
-            ),
-            child: NouveauCinemaSkipButton(
-              seconds: seconds,
-              tooltip: context.tr('前进 $seconds 秒', 'Skip $seconds seconds'),
-              onTap: () => (widget.onForward ?? widget.seek)(seconds),
-            ),
-          ),
         );
         final actions = <Widget>[
-          if (moveVolume) _DesktopVolume(widget.player, width: 40),
+          if (layout.volumeInTopBar)
+            _DesktopVolume(widget.player, compact: true),
           if (widget.skipSettings case final settings?)
             ValueListenableBuilder(
               valueListenable: settings,
@@ -564,127 +539,84 @@ class _CinemaControlsState extends State<CinemaControls> {
           else
             forward(85),
           if (widget.sources != null && isFullscreen(context))
-            IconButton(
+            NouveauCinemaIconButton(
               tooltip: context.tr('播放线路', 'Playback sources'),
-              icon: const Icon(
-                Icons.dns_rounded,
-                size: 22,
-                color: Colors.white,
-              ),
+              icon: Icons.dns_rounded,
               onPressed: () => widget.sources!(context),
             ),
           if (mode == CinemaMode.inline)
-            IconButton(
+            NouveauCinemaIconButton(
               tooltip: context.tr('小窗播放', 'Picture-in-picture'),
-              icon: const Icon(
-                Icons.picture_in_picture_alt_outlined,
-                size: 22,
-                color: Colors.white,
-              ),
+              icon: Icons.picture_in_picture_alt_outlined,
               onPressed: () => widget.float(context),
             ),
           ?moreButton,
         ];
         final top = _buildTitleBar(context, actions);
-        const time = TextStyle(
-          fontFamily: kNouveauCjkFont,
-          color: Colors.white,
-          height: 1.1,
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-          fontFeatures: [FontFeature.tabularFigures()],
-        );
-        final bottom = CinemaTransport(
-          // Reserve room for the clock plus an optional 44px episode picker.
-          minWidth: showEpisodes ? 364 : 320,
+        final bottom = NouveauCinemaTransport(
+          playPause: desktop
+              ? MaterialDesktopPlayOrPauseButton(iconSize: style.playIconSize)
+              : MaterialPlayOrPauseButton(iconSize: style.playIconSize),
+          next: widget.next,
+          volume: desktop && !layout.volumeInTopBar
+              ? _DesktopVolume(widget.player)
+              : null,
           position: desktop
-              ? const MaterialDesktopPositionIndicator(style: time)
-              : const MaterialPositionIndicator(style: time),
-          leading: [
-            SizedBox(
-              width: 44,
-              child: desktop
-                  ? const MaterialDesktopPlayOrPauseButton(iconSize: 27)
-                  : const MaterialPlayOrPauseButton(iconSize: 27),
-            ),
-            widget.next,
-            if (desktop && !moveVolume) _DesktopVolume(widget.player),
-            const SizedBox(width: 4),
-          ],
+              ? MaterialDesktopPositionIndicator(style: style.timeStyle)
+              : MaterialPositionIndicator(style: style.timeStyle),
           afterTime: [
-            if (showSeekButtons) ...[
-              const SizedBox(width: 10),
-              IconButton(
+            if (layout.showSeekButtons) ...[
+              NouveauCinemaIconButton(
                 tooltip: context.tr('后退 10 秒', 'Back 10 seconds'),
-                icon: const Icon(
-                  Icons.replay_10_rounded,
-                  color: Colors.white,
-                  size: 21,
-                ),
+                icon: Icons.replay_10_rounded,
                 onPressed: () => widget.seek(-10),
               ),
-              IconButton(
+              NouveauCinemaIconButton(
                 tooltip: context.tr('前进 10 秒', 'Forward 10 seconds'),
-                icon: const Icon(
-                  Icons.forward_10_rounded,
-                  color: Colors.white,
-                  size: 21,
-                ),
+                icon: Icons.forward_10_rounded,
                 onPressed: () => widget.seek(10),
               ),
             ],
           ],
-          trailing: [
-            if (showEpisodes)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: iconOnlyEpisodes ? 44 : 104,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: NouveauCinemaEpisodesButton(
-                    label: iconOnlyEpisodes ? '' : null,
-                    tooltip: context.tr('选集', 'Episodes'),
-                    onTap: () => widget.onEpisodes!(context),
-                  ),
-                ),
-              ),
-            widget.speed,
-            widget.subtitles,
-            SizedBox(
-              width: 44,
-              child: desktop
-                  ? const MaterialDesktopFullscreenButton(iconSize: 26)
-                  : const MaterialFullscreenButton(iconSize: 26),
-            ),
-          ],
+          iconOnlyEpisodes: layout.iconOnlyEpisodes,
+          episodes: showEpisodes
+              ? NouveauCinemaEpisodesButton(
+                  label: layout.iconOnlyEpisodes ? '' : null,
+                  tooltip: context.tr('选集', 'Episodes'),
+                  onTap: () => widget.onEpisodes!(context),
+                )
+              : null,
+          speed: widget.speed,
+          subtitles: widget.subtitles,
+          fullscreen: desktop
+              ? MaterialDesktopFullscreenButton(
+                  iconSize: style.fullscreenIconSize,
+                )
+              : MaterialFullscreenButton(iconSize: style.fullscreenIconSize),
         );
-        final duration = MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 180);
         final device = widget.deviceControls;
         final swipe = !pip && !locked && !desktop && mode != CinemaMode.entering
             ? widget.swipeSeek
             : null;
-        final sensitivity = math.max(300.0, height * 1.6);
+        final sensitivity = math.max(300.0, layout.height * 1.6);
         final mobileTheme = MaterialVideoControlsThemeData(
-          seekBarPositionColor: accent,
-          seekBarThumbColor: accent,
-          seekBarBufferColor: accent.withValues(alpha: 0.30),
-          seekBarContainerHeight: seekHeight,
-          seekBarAlignment: const Alignment(0, .58),
-          seekBarHeight: 2.4,
-          seekBarThumbSize: 11,
-          seekBarMargin: const EdgeInsets.symmetric(horizontal: 14),
+          seekBarPositionColor: style.accent,
+          seekBarThumbColor: style.accent,
+          seekBarBufferColor: style.buffered,
+          seekBarContainerHeight: layout.seekHeight,
+          seekBarAlignment: style.touchTrackAlignment,
+          seekBarHeight: style.trackHeight,
+          seekBarThumbSize: style.thumbSize,
+          seekBarMargin: style.touchTrackMargin,
         );
         final desktopTheme = MaterialDesktopVideoControlsThemeData(
-          seekBarContainerHeight: seekHeight,
-          seekBarPositionColor: accent,
-          seekBarThumbColor: accent,
-          seekBarColor: const Color(0x4DFFFFFF),
-          seekBarBufferColor: accent.withValues(alpha: 0.30),
-          seekBarHeight: 2.4,
-          seekBarHoverHeight: 5,
+          seekBarContainerHeight: layout.seekHeight,
+          seekBarPositionColor: style.accent,
+          seekBarThumbColor: style.accent,
+          seekBarColor: style.track,
+          seekBarBufferColor: style.buffered,
+          seekBarHeight: style.trackHeight,
+          seekBarHoverHeight: style.hoverTrackHeight,
         );
 
         final deviceHud = pip || locked || device == null
@@ -728,108 +660,37 @@ class _CinemaControlsState extends State<CinemaControls> {
           child: MaterialVideoControlsTheme(
             normal: mobileTheme,
             fullscreen: mobileTheme,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Material(
-                type: MaterialType.transparency,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([_visibleBars, swipe?.visible]),
-                  builder: (_, child) {
-                    final show =
-                        _visibleBars.value && swipe?.visible.value != true;
-                    return IgnorePointer(
-                      ignoring: !show,
-                      child: AnimatedSwitcher(
-                        duration: duration,
-                        child: show ? child : null,
-                      ),
-                    );
-                  },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      const IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Color(0x99000000),
-                                Colors.transparent,
-                                Colors.transparent,
-                                Color(0xAC000000),
-                              ],
-                              stops: [0, .32, .56, 1],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: safe,
-                        child: Listener(
-                          onPointerDown: (_) {
-                            _cancelTap();
-                            _hideBars?.cancel();
-                          },
-                          onPointerUp: (_) => _showBars(),
-                          onPointerCancel: (_) => _showBars(),
-                          child: Column(
-                            children: [
-                              Container(
-                                height: barHeight,
-                                margin: margin,
-                                child: top,
-                              ),
-                              const Spacer(),
-                              Listener(
-                                onPointerDown: (_) =>
-                                    widget.skips?.manualSeek(),
-                                child: desktop
-                                    ? const MaterialDesktopSeekBar()
-                                    : const MaterialSeekBar(),
-                              ),
-                              Container(
-                                height: barHeight,
-                                margin: margin,
-                                child: bottom,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_visibleBars, swipe?.visible]),
+              builder: (_, _) => NouveauCinemaBars(
+                visible: _visibleBars.value && swipe?.visible.value != true,
+                layout: layout,
+                top: top,
+                timeline: Listener(
+                  onPointerDown: (_) => widget.skips?.manualSeek(),
+                  child: desktop
+                      ? const MaterialDesktopSeekBar()
+                      : const MaterialSeekBar(),
                 ),
+                bottom: bottom,
+                onInteractionStart: () {
+                  _cancelTap();
+                  _hideBars?.cancel();
+                },
+                onInteractionEnd: _showBars,
               ),
             ),
           ),
         );
 
-        final sideRight =
-            safe.right +
-            (height < 190
-                ? 6.0
-                : compact
-                ? 10.0
-                : 14.0);
-        final sideTop = safe.top + barHeight;
-        final sideBottom = safe.bottom + barHeight + seekHeight;
-        final sideButtonSize = height < 190
-            ? 30.0
-            : compact
-            ? 36.0
-            : 42.0;
-        final sideIconSize = height < 190
-            ? 17.0
-            : compact
-            ? 19.0
-            : 21.0;
-        final sideGap = height < 190
-            ? 4.0
-            : compact
-            ? 8.0
-            : 10.0;
+        final gestureInsets = layout.gestureInsets;
+        Widget gesture(Widget child) => Positioned.fill(
+          left: gestureInsets.left,
+          right: gestureInsets.right,
+          top: gestureInsets.top,
+          bottom: gestureInsets.bottom,
+          child: child,
+        );
 
         Widget stage = Stack(
           fit: StackFit.expand,
@@ -837,15 +698,8 @@ class _CinemaControlsState extends State<CinemaControls> {
             if (!pip && device != null)
               ListenableBuilder(
                 listenable: device,
-                builder: (context, _) {
-                  final dim = device.visualDimOpacity;
-                  if (dim <= 0.001) return const SizedBox.shrink();
-                  return IgnorePointer(
-                    child: ColoredBox(
-                      color: Colors.black.withValues(alpha: dim),
-                    ),
-                  );
-                },
+                builder: (context, _) =>
+                    NouveauCinemaDimmer(opacity: device.visualDimOpacity),
               ),
             if (!pip && !locked)
               Listener(
@@ -869,41 +723,29 @@ class _CinemaControlsState extends State<CinemaControls> {
               ),
             // Limit drags and holds, never taps, to the inset area.
             if (!pip && !locked && !desktop && widget.inputs.holdRate >= 0)
-              Positioned.fill(
-                left: safe.left + 16,
-                right: safe.right + 16,
-                top: safe.top + 16,
-                bottom: safe.bottom + barHeight + seekHeight,
-                child: _SpeedHold(
+              gesture(
+                _SpeedHold(
                   key: ObjectKey(widget.player),
                   player: widget.player,
-                  duration: duration,
-                  inset: barHeight,
+                  inset: layout.barHeight,
                   holdRate: widget.inputs.holdRate,
                 ),
               ),
             if (swipe != null)
-              Positioned.fill(
-                left: safe.left + 16,
-                right: safe.right + 16,
-                top: safe.top + 16,
-                bottom: safe.bottom + barHeight + seekHeight,
-                child: CinemaSwipeSurface(
+              gesture(
+                CinemaSwipeSurface(
                   seek: swipe,
-                  size: Size(width, height),
+                  size: Size(layout.width, layout.height),
                 ),
               ),
             if (!pip && !locked && !desktop && device != null)
-              Positioned.fill(
-                left: safe.left + 16,
-                right: safe.right + 16,
-                top: safe.top + 16,
-                bottom: safe.bottom + barHeight + seekHeight,
-                child: GestureDetector(
+              gesture(
+                GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   excludeFromSemantics: true,
                   onVerticalDragStart: (details) => device.beginGesture(
-                    details.localPosition.dx < (width - 32) / 2
+                    details.localPosition.dx <
+                            (box.maxWidth - gestureInsets.horizontal) / 2
                         ? CinemaGestureKind.brightness
                         : CinemaGestureKind.volume,
                     widget.player,
@@ -915,23 +757,10 @@ class _CinemaControlsState extends State<CinemaControls> {
                 ),
               ),
             if (!pip && !locked) ...[
-              IgnorePointer(
-                child: ValueListenableBuilder(
-                  valueListenable: _feedback,
-                  builder: (_, icon, _) => Center(
-                    child: AnimatedSwitcher(
-                      duration: duration,
-                      child: icon == null
-                          ? null
-                          : CircleAvatar(
-                              key: ValueKey(icon),
-                              radius: 26,
-                              backgroundColor: Colors.black54,
-                              child: Icon(icon, size: 34, color: Colors.white),
-                            ),
-                    ),
-                  ),
-                ),
+              ValueListenableBuilder(
+                valueListenable: _feedback,
+                builder: (_, icon, _) =>
+                    NouveauCinemaPlaybackFeedback(icon: icon),
               ),
               controls,
             ],
@@ -956,16 +785,13 @@ class _CinemaControlsState extends State<CinemaControls> {
               child: _captions(
                 pip,
                 locked: locked,
-                top: captionTop,
-                bottom: captionBottom,
-                previewTop: box.maxHeight * .68,
+                top: layout.captionTop,
+                bottom: layout.captionBottom,
+                previewTop: layout.previewCaptionTop,
               ),
             ),
             if (!pip && !locked && widget.skips != null)
-              Positioned(
-                top: safe.top + 5,
-                left: safe.left + 10,
-                right: safe.right + 10,
+              Positioned.fill(
                 child: ListenableBuilder(
                   listenable: Listenable.merge([
                     widget.skips,
@@ -983,10 +809,7 @@ class _CinemaControlsState extends State<CinemaControls> {
                       return const SizedBox.shrink();
                     }
                     return Padding(
-                      padding: EdgeInsets.only(
-                        top: bars ? barHeight : 0,
-                        right: bars && !inline ? sideButtonSize + 12 : 0,
-                      ),
+                      padding: layout.noticeInsets(barsVisible: bars),
                       child: Align(
                         alignment: Alignment.topRight,
                         child: FittedBox(
@@ -1010,11 +833,8 @@ class _CinemaControlsState extends State<CinemaControls> {
                 valueListenable: widget.showInfo!,
                 builder: (context, visible, _) {
                   if (!visible) return const SizedBox.shrink();
-                  return Positioned(
-                    top: safe.top + barHeight + 6,
-                    left: safe.left + 12,
-                    right: safe.right + 12,
-                    bottom: safe.bottom + barHeight + 12,
+                  return Padding(
+                    padding: layout.infoInsets,
                     child: Align(
                       alignment: Alignment.topLeft,
                       child: IgnorePointer(
@@ -1034,124 +854,42 @@ class _CinemaControlsState extends State<CinemaControls> {
                   );
                 },
               ),
-            // Right-edge screenshot & screen-lock controls (Animeko/Kazumi style).
             if (!pip && (!inline || locked))
-              Positioned(
-                top: sideTop,
-                bottom: sideBottom,
-                right: sideRight,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: ListenableBuilder(
-                    listenable: Listenable.merge([
-                      _visibleBars,
-                      widget.swipeSeek?.visible,
-                    ]),
-                    builder: (host, _) {
-                      final seeking = widget.swipeSeek?.visible.value == true;
-                      final showRail = locked
-                          ? _lockHintVisible
-                          : (!seeking && _visibleBars.value);
-                      return IgnorePointer(
-                        ignoring: !showRail,
-                        child: ExcludeSemantics(
-                          excluding: !showRail,
-                          child: AnimatedOpacity(
-                            opacity: showRail ? 1 : 0,
-                            duration: duration,
-                            curve: Curves.easeOutCubic,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Listener(
-                                onPointerDown: (_) => _cancelTap(),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (!locked)
-                                      _CinemaSideButton(
-                                        tooltip: host.tr(
-                                          '截图',
-                                          'Take screenshot',
-                                        ),
-                                        icon: Icons.photo_camera_outlined,
-                                        size: sideButtonSize,
-                                        iconSize: sideIconSize,
-                                        accent: accent,
-                                        onPressed: () => widget.capture(host),
-                                      )
-                                    else
-                                      SizedBox(
-                                        width: sideButtonSize,
-                                        height: sideButtonSize,
-                                      ),
-                                    SizedBox(height: sideGap),
-                                    _CinemaSideButton(
-                                      tooltip: locked
-                                          ? host.tr('解锁屏幕', 'Unlock screen')
-                                          : host.tr('锁定屏幕', 'Lock screen'),
-                                      icon: locked
-                                          ? Icons.lock_rounded
-                                          : Icons.lock_open_rounded,
-                                      size: sideButtonSize,
-                                      iconSize: sideIconSize,
-                                      accent: accent,
-                                      active: locked,
-                                      onPressed: _toggleLock,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+              Padding(
+                padding: layout.railInsets,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    _visibleBars,
+                    widget.swipeSeek?.visible,
+                  ]),
+                  builder: (host, _) => NouveauCinemaSideRail(
+                    layout: layout,
+                    visible: locked
+                        ? _lockHintVisible
+                        : widget.swipeSeek?.visible.value != true &&
+                              _visibleBars.value,
+                    locked: locked,
+                    onPointerDown: _cancelTap,
+                    captureTooltip: host.tr('截图', 'Take screenshot'),
+                    lockTooltip: locked
+                        ? host.tr('解锁屏幕', 'Unlock screen')
+                        : host.tr('锁定屏幕', 'Lock screen'),
+                    onCapture: () => widget.capture(host),
+                    onToggleLock: _toggleLock,
                   ),
                 ),
               ),
             if (locked && _lockHintVisible && _lockBackNotice)
-              Positioned(
-                top: safe.top + (compact ? 10 : 18),
-                left: safe.left + 16,
-                right: safe.right + 16,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC0E1116),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.65),
-                          width: 0.9,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.lock_rounded, size: 14, color: accent),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              context.tr(
-                                '屏幕已锁定，点击右侧图标解锁',
-                                'Screen locked · tap right to unlock',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: kNouveauCjkFont,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+              Padding(
+                padding: layout.lockNoticeInsets,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: NouveauCinemaNotice(
+                    icon: Icons.lock_rounded,
+                    emphasized: true,
+                    label: context.tr(
+                      '屏幕已锁定，点击右侧图标解锁',
+                      'Screen locked · tap right to unlock',
                     ),
                   ),
                 ),
@@ -1205,62 +943,6 @@ class _CinemaControlsState extends State<CinemaControls> {
   );
 }
 
-class _CinemaSideButton extends StatelessWidget {
-  const _CinemaSideButton({
-    required this.tooltip,
-    required this.icon,
-    required this.size,
-    required this.iconSize,
-    required this.accent,
-    required this.onPressed,
-    this.active = false,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final double size;
-  final double iconSize;
-  final Color accent;
-  final VoidCallback onPressed;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(size * 0.34);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? const Color(0xBD0E1116) : const Color(0x7A0E1116),
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(
-            color: active
-                ? accent.withValues(alpha: 0.85)
-                : Colors.white.withValues(alpha: 0.18),
-            width: active ? 1.1 : 0.8,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          splashColor: Colors.white24,
-          highlightColor: Colors.white12,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              icon,
-              size: iconSize,
-              color: active ? accent : Colors.white,
-              shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // The button and keyboard share the last audible gain across HUD rebuilds.
 final _beforeMute = Expando<double>();
 
@@ -1277,111 +959,42 @@ void _toggleMute(Player player) => _setVolume(
   player.state.volume == 0 ? _beforeMute[player] ?? 100 : 0,
 );
 
-class _DesktopVolume extends StatefulWidget {
-  const _DesktopVolume(this.player, {this.width = 52});
+class _DesktopVolume extends StatelessWidget {
+  const _DesktopVolume(this.player, {this.compact = false});
 
   final Player player;
-  final double width;
+  final bool compact;
 
   @override
-  State<_DesktopVolume> createState() => _DesktopVolumeState();
-}
-
-class _DesktopVolumeState extends State<_DesktopVolume> {
-  bool _hover = false;
-
-  void _set(double value) => _setVolume(widget.player, value);
-
-  Widget _slider(double level) => SizedBox(
-    width: widget.width + 18,
-    child: SliderTheme(
-      data: const SliderThemeData(
-        trackHeight: 1.2,
-        activeTrackColor: Colors.white,
-        inactiveTrackColor: Colors.white24,
-        thumbColor: Colors.white,
-        thumbShape: RoundSliderThumbShape(
-          enabledThumbRadius: 6,
-          elevation: 0,
-          pressedElevation: 0,
-        ),
-      ),
-      child: Slider(
-        padding: const EdgeInsets.only(left: 6, right: 18),
+  Widget build(BuildContext context) => StreamBuilder<double>(
+    stream: player.stream.volume,
+    initialData: player.state.volume,
+    builder: (context, snapshot) {
+      final level = snapshot.requireData.clamp(0.0, 100.0);
+      return NouveauCinemaVolumeControl(
         value: level,
-        max: 100,
-        onChanged: _set,
-      ),
-    ),
+        compact: compact,
+        tooltip: level == 0
+            ? context.tr('取消静音', 'Unmute')
+            : context.tr('静音', 'Mute'),
+        onToggleMute: () => _toggleMute(player),
+        onChanged: (v) => _setVolume(player, v),
+        onScroll: (steps) =>
+            _setVolume(player, player.state.volume + steps * 5),
+      );
+    },
   );
-
-  @override
-  Widget build(BuildContext context) {
-    final player = widget.player;
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 150);
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Listener(
-        onPointerSignal: (event) {
-          if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
-            _set(player.state.volume - event.scrollDelta.dy.sign * 5);
-          }
-        },
-        child: StreamBuilder<double>(
-          stream: player.stream.volume,
-          initialData: player.state.volume,
-          builder: (_, snapshot) {
-            final level = snapshot.requireData.clamp(0.0, 100.0);
-            final icon = switch (level) {
-              0 => Icons.volume_off,
-              < 50 => Icons.volume_down,
-              _ => Icons.volume_up,
-            };
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: level == 0
-                      ? context.tr('取消静音', 'Unmute')
-                      : context.tr('静音', 'Mute'),
-                  color: Colors.white,
-                  iconSize: 22,
-                  icon: AnimatedSwitcher(
-                    duration: duration,
-                    child: Icon(icon, key: ValueKey(icon)),
-                  ),
-                  onPressed: () => _toggleMute(player),
-                ),
-                const SizedBox(width: 12),
-                AnimatedSize(
-                  alignment: Alignment.centerLeft,
-                  duration: duration,
-                  child: _hover ? _slider(level) : const SizedBox.shrink(),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
 }
 
 class _SpeedHold extends StatefulWidget {
   const _SpeedHold({
     super.key,
     required this.player,
-    required this.duration,
     required this.inset,
     required this.holdRate,
   });
 
   final Player player;
-  final Duration duration;
   final double inset;
   final double holdRate;
 
@@ -1442,34 +1055,11 @@ class _SpeedHoldState extends State<_SpeedHold> {
     onLongPress: _start,
     onLongPressCancel: _end,
     onLongPressEnd: (_) => _end(),
-    child: IgnorePointer(
-      child: Padding(
-        padding: EdgeInsets.only(top: widget.inset),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: widget.duration,
-            child: _previous == null
-                ? null
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Chip(
-                      backgroundColor: const Color(0xAA121418),
-                      shape: const StadiumBorder(),
-                      side: BorderSide.none,
-                      avatar: const Icon(
-                        Icons.fast_forward,
-                        color: Colors.white,
-                      ),
-                      label: Text(
-                        '${_boostRate.toStringAsFixed(1)}×',
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-      ),
+    child: NouveauCinemaPlaybackFeedback(
+      alignment: Alignment.topCenter,
+      padding: EdgeInsets.only(top: widget.inset),
+      icon: _previous == null ? null : Icons.fast_forward,
+      label: '${_boostRate.toStringAsFixed(1)}×',
     ),
   );
 }
@@ -1525,50 +1115,5 @@ class _LivePlayerInfoCardState extends State<_LivePlayerInfoCard> {
   }
 }
 
-/// Leave the time label flexible, including when the desktop volume slider
-/// expands on hover. Only exceptionally narrow stages scale the whole row.
-class CinemaTransport extends StatelessWidget {
-  const CinemaTransport({
-    super.key,
-    required this.minWidth,
-    required this.position,
-    required this.afterTime,
-    required this.leading,
-    required this.trailing,
-  });
-
-  final double minWidth;
-  final Widget position;
-  final List<Widget> afterTime;
-  final List<Widget> leading;
-  final List<Widget> trailing;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      return FittedBox(
-        fit: BoxFit.scaleDown,
-        child: SizedBox(
-          width: box.maxWidth.clamp(minWidth, double.infinity),
-          height: box.maxHeight,
-          child: Row(
-            children: [
-              ...leading,
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: FittedBox(fit: BoxFit.scaleDown, child: position),
-                    ),
-                    ...afterTime,
-                  ],
-                ),
-              ),
-              ...trailing,
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
+/// Compatibility name for the shared transport row.
+typedef CinemaTransport = NouveauCinemaTransport;
