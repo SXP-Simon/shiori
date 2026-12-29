@@ -835,12 +835,12 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           _EntryDate(
             context.tr('开始日期', 'Start date'),
             _extras.started,
-            _changed,
+            _saving ? null : _changed,
           ),
           _EntryDate(
             context.tr('完成日期', 'Finish date'),
             _extras.finished,
-            _changed,
+            _saving ? null : _changed,
           ),
           const SizedBox(height: 16),
           _EntryCounter(
@@ -849,7 +849,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             increase: context.tr('提高优先级', 'Raise priority'),
             controller: _extras.priority,
             limit: 255,
-            onChanged: _changed,
+            onChanged: _saving ? null : _changed,
           ),
           const SizedBox(height: 16),
           FutureBuilder<_ListOptions>(
@@ -931,7 +931,10 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ExcludeFocus(excluding: _saving, child: _editor(context));
+
+  Widget _editor(BuildContext context) {
     final media = widget.media;
     final text = Theme.of(context).textTheme;
     final local = widget.localEpisodeProgress;
@@ -996,7 +999,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 controller: _progress,
                 limit: _total,
                 unit: _unit,
-                onChanged: _changed,
+                onChanged: _saving ? null : _changed,
               ),
               if (_manga) ...[
                 const SizedBox(height: 8),
@@ -1007,7 +1010,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                   controller: _volumes,
                   limit: _totalVolumes,
                   unit: context.tr('卷', 'vol'),
-                  onChanged: _changed,
+                  onChanged: _saving ? null : _changed,
                 ),
               ],
               if (local != null && local > _value && local <= _max)
@@ -1075,6 +1078,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 ),
                 child: NouveauTextField(
                   controller: _notes,
+                  enabled: !_saving,
                   minLines: 1,
                   maxLines: 5,
                   onChanged: (_) => _changed(),

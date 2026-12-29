@@ -10,7 +10,7 @@ class _EntryNumber extends StatelessWidget {
 
   final String label;
   final TextEditingController controller;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
   final String? hint;
 
   @override
@@ -24,6 +24,7 @@ class _EntryNumber extends StatelessWidget {
       child: Semantics(
         label: label,
         child: NouveauTextField(
+          enabled: onChanged != null,
           controller: controller,
           style: hint == null ? null : Theme.of(context).textTheme.bodyMedium,
           keyboardType: TextInputType.number,
@@ -38,7 +39,7 @@ class _EntryNumber extends StatelessWidget {
           variant: NouveauFieldStyle.embedded,
           size: NouveauControlSize.compact,
           hint: hint,
-          onChanged: (_) => onChanged(),
+          onChanged: (_) => onChanged?.call(),
         ),
       ),
     ),
@@ -62,18 +63,18 @@ class _EntryCounter extends StatelessWidget {
   final String increase;
   final TextEditingController controller;
   final int? limit;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final value = controller.counterValue;
+    final value = onChanged == null ? null : controller.counterValue;
     final max = limit ?? 999999;
     void set(int next) {
       // Existing progress can exceed a revised total. Each enabled button
       // moves one step, and the editor checks limits before saving.
       controller.text = '$next';
-      onChanged();
+      onChanged?.call();
     }
 
     return Column(
@@ -192,7 +193,7 @@ class _EntryDate extends StatelessWidget {
   const _EntryDate(this.label, this.fields, this.onChanged);
   final String label;
   final _DateFields fields;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -221,17 +222,19 @@ class _EntryDate extends StatelessWidget {
               children: [
                 NouveauButton(
                   variant: NouveauButtonVariant.text,
-                  onPressed: () {
-                    final today = DateTime.now();
-                    fields.set(
-                      AniListDate(
-                        year: today.year,
-                        month: today.month,
-                        day: today.day,
-                      ),
-                    );
-                    onChanged();
-                  },
+                  onPressed: onChanged == null
+                      ? null
+                      : () {
+                          final today = DateTime.now();
+                          fields.set(
+                            AniListDate(
+                              year: today.year,
+                              month: today.month,
+                              day: today.day,
+                            ),
+                          );
+                          onChanged?.call();
+                        },
                   label: Text(context.tr('今天', 'Today')),
                 ),
                 NouveauIconButton(
@@ -239,11 +242,11 @@ class _EntryDate extends StatelessWidget {
                       ? '清除$label'
                       : 'Clear ${label.toLowerCase()}',
                   icon: const Icon(Icons.close_rounded, size: 17),
-                  onPressed: fields.empty
+                  onPressed: onChanged == null || fields.empty
                       ? null
                       : () {
                           fields.set(const AniListDate());
-                          onChanged();
+                          onChanged?.call();
                         },
                 ),
               ],
