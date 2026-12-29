@@ -14,6 +14,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/spotlight.dart';
+import 'package:shiori/ui/bangumi/up_next.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -24,17 +25,29 @@ import 'support/home_fixture.dart';
 final _home = find.byKey(const ValueKey('home-content'));
 final _shuffle = find.byKey(const ValueKey('home-shuffle'));
 
+// Keep all three categories visible regardless of the day the tests run.
+class _TodayBangumi extends HomeBangumi {
+  _TodayBangumi(this.weekday);
+  final int weekday;
+
+  @override
+  Future<Map<int, List<BangumiSubject>>> calendar() async => {weekday: rows};
+}
+
 class _Fixture {
-  _Fixture(this.mainland, {this.mixed = false});
-  final bool mainland, mixed;
+  _Fixture(this.mainland, {this.mixed = false, this.watching = false});
+  final bool mainland, mixed, watching;
   final today = bangumiDay(DateTime.now()).date;
-  final bgm = HomeBangumi();
+  late final bgm = _TodayBangumi(today.weekday);
   final source = HomeSource();
   final api = AniListFixture();
   late final app = AppController(
     client: source,
     anilist: api.client,
-    bangumi: HomeSession(client: bgm),
+    bangumi: HomeSession(
+      client: bgm,
+      rows: [if (watching) BangumiEntry(subject: homeSubject(1))],
+    ),
     titleIndex: TitleIndex(load: () async => ''),
     catalogCache: HomeCache(),
   );
@@ -114,6 +127,19 @@ class _Fixture {
 }
 
 void main() {
+  // Measure both scripts with the bundled fonts. Square fallback glyphs can't
+  // represent short Latin labels or the display face's fallback to Chinese.
+  setUpAll(() async {
+    for (final (family, asset) in [
+      (kNouveauDisplayFont, 'PlayfairDisplay-Variable.ttf'),
+      (kNouveauCjkFont, 'ShioriText-Regular.ttf'),
+    ]) {
+      final loader = FontLoader(family);
+      loader.addFont(rootBundle.load('packages/shiori_ui/assets/fonts/$asset'));
+      await loader.load();
+    }
+  });
+
   for (final mainland in [true, false]) {
     final mode = mainland ? 'Bangumi' : 'AniList';
     testWidgets(
@@ -237,17 +263,6 @@ void main() {
   testWidgets(
     'all four English shortcuts are reachable without swiping on a phone',
     (t) async {
-      // The test environment's square fallback glyphs cannot represent the
-      // width of short Latin labels. Measure the bundled display face.
-      await t.runAsync(
-        () =>
-            (FontLoader(kNouveauDisplayFont)..addFont(
-                  rootBundle.load(
-                    'packages/shiori_ui/assets/fonts/PlayfairDisplay-Variable.ttf',
-                  ),
-                ))
-                .load(),
-      );
       final f = _Fixture(false);
       await f.launch(t, size: const Size(320, 640), zh: false);
       for (final label in ['Season', 'Weekly', 'Latest', 'All time']) {
@@ -421,4 +436,147 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Bangumi phone menu stays outside the shelf and opens each destination',
+    (t) async {
+      final f = _Fixture(true);
+      await f.launch(t);
+      final menu = find.byTooltip('Bangumi 快捷入口');
+      final all = find.byTooltip('查看全部');
+      expect(menu.hitTestable(), findsOneWidget);
+      expect(t.getSemantics(menu).tooltip, 'Bangumi 快捷入口');
+      expect(
+        find.ancestor(of: menu, matching: find.byType(NouveauScrollStrip)),
+        findsNothing,
+      );
+      expect(t.getRect(menu).right, lessThanOrEqualTo(t.getRect(all).left));
+      for (final label in ['当季新番', '热门番剧', '今日放送']) {
+        final tab = find.text(label);
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(t.getRect(tab).right, lessThanOrEqualTo(t.getRect(menu).left));
+      }
+      expect(find.text('排行榜'), findsNothing);
+      await t.tap(find.text('今日放送'));
+      await t.pumpAndSettle();
+      expect(all, findsNothing);
+      final date = find.textContaining(' · JST');
+      expect(date.hitTestable(), findsOneWidget);
+      expect(t.getRect(date).right, lessThanOrEqualTo(390));
+      expect(t.getRect(date).left, greaterThanOrEqualTo(t.getRect(menu).right));
+
+      for (final label in ['排行榜', '新作', '离线番库']) {
+        await t.tap(menu);
+        await t.pumpAndSettle();
+        expect(find.text('追番更新'), findsNothing);
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+        final route = t.widget<BgmBrowse>(find.byType(BgmBrowse));
+        switch (label) {
+          case '排行榜':
+            expect(route.sort, 'rank');
+          case '新作':
+            expect((route.sort, route.year), ('date', f.today.year));
+          case '离线番库':
+            expect(route.offline, isTrue);
+        }
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.text('热门番剧'));
+      await t.pumpAndSettle();
+      expect(all.hitTestable(), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final zh in [true, false]) {
+    testWidgets(
+      'Short ${zh ? 'Chinese' : 'English'} Bangumi tabs keep full names for screen readers',
+      (t) async {
+        final f = _Fixture(true);
+        await f.launch(t, size: const Size(320, 844), zh: zh);
+        final menu = find.byTooltip(zh ? 'Bangumi 快捷入口' : 'Bangumi shortcuts');
+        final labels = zh
+            ? {'新番': '当季新番', '热门': '热门番剧', '今日': '今日放送'}
+            : {
+                'Season': 'This season',
+                'Trending': 'Trending',
+                'Today': 'Airing today',
+              };
+        final menuRect = t.getRect(menu);
+        for (final entry in labels.entries) {
+          final tab = find.text(entry.key);
+          expect(tab.hitTestable(), findsOneWidget);
+          expect(t.getSemantics(tab).label, entry.value);
+          expect(t.getRect(tab).right, lessThan(menuRect.left));
+        }
+        await t.tap(find.text(labels.keys.last));
+        await t.pumpAndSettle();
+        expect(t.getRect(menu), menuRect);
+        expect(find.textContaining(' · JST').hitTestable(), findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Large English Bangumi categories wrap and the menu keeps Up next',
+    (t) async {
+      final f = _Fixture(true, watching: true);
+      await f.launch(t, size: const Size(320, 960), scale: 1.8, zh: false);
+      final menu = find.byTooltip('Bangumi shortcuts');
+      expect(menu.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('View all').hitTestable(), findsOneWidget);
+      for (final label in ['This season', 'Trending', 'Airing today']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      await t.tap(find.text('Airing today'));
+      await t.pumpAndSettle();
+      expect(find.textContaining(' · JST').hitTestable(), findsOneWidget);
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      for (final label in [
+        'Up next',
+        'Top rated',
+        'New releases',
+        'Offline catalog',
+      ]) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      await t.tap(find.text('Up next'));
+      await t.pumpAndSettle();
+      expect(find.byType(BgmUpNextPage), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Roomy Bangumi shelves keep every shortcut directly accessible', (
+    t,
+  ) async {
+    final f = _Fixture(true, watching: true);
+    await f.launch(t, size: const Size(1220, 800), zh: false);
+    expect(find.byTooltip('Bangumi shortcuts'), findsNothing);
+    final all = find.byTooltip('View all');
+    for (final label in [
+      'Up next',
+      'Top rated',
+      'New releases',
+      'Offline catalog',
+    ]) {
+      final link = find.text(label);
+      expect(link.hitTestable(), findsOneWidget);
+      expect(t.getRect(link).right, lessThan(t.getRect(all).left));
+      expect(
+        find.ancestor(of: link, matching: find.byType(NouveauScrollStrip)),
+        findsNothing,
+      );
+    }
+    await t.tap(find.text('Top rated'));
+    await t.pumpAndSettle();
+    expect(t.widget<BgmBrowse>(find.byType(BgmBrowse)).sort, 'rank');
+    expect(t.takeException(), isNull);
+  });
 }
