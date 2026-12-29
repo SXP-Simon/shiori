@@ -84,6 +84,19 @@ class BookFinderButton extends StatelessWidget {
                     style: Theme.of(sheet).textTheme.titleMedium,
                   ),
                 ),
+              if (title.webNovel case final work?)
+                destination(
+                  work.host == 'kakuyomu.jp'
+                      ? sheet.tr('カクヨム', 'Kakuyomu')
+                      : sheet.tr('小説家になろう', 'Shōsetsuka ni Narō'),
+                  sheet.tr(
+                    'Bangumi 所列日文网络版，原站可能已下架',
+                    'Japanese web novel listed by Bangumi. It may no longer be available.',
+                  ),
+                  Icons.menu_book_rounded,
+                  () => ShioriShare.openWithFeedback(context, work.toString()),
+                  external: true,
+                ),
               PrismGroupedCard(
                 children: [
                   if (title.bangumiId == null)

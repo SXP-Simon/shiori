@@ -13,6 +13,7 @@ class ReadingTitle {
     required this.name,
     required this.names,
     this.format = ReadingFormat.book,
+    this.webNovel,
     this.aniListId,
     this.malId,
     this.bangumiId,
@@ -21,6 +22,7 @@ class ReadingTitle {
   final String name;
   final List<String> names;
   final ReadingFormat format;
+  final Uri? webNovel;
   final int? aniListId, malId, bangumiId;
 
   /// Keep IDs and alternate titles when the reader chooses a translation.
@@ -29,6 +31,7 @@ class ReadingTitle {
           name: value,
           names: names,
           format: format,
+          webNovel: webNovel,
           aniListId: aniListId,
           malId: malId,
           bangumiId: bangumiId,
@@ -55,6 +58,33 @@ class ReadingTitle {
     );
   }
 
+  // Infobox lists and repeated keys are joined with 、. Only keep a single
+  // unambiguous work URL. Older Narō listings still use plain HTTP.
+  static Uri? _webNovel(BangumiSubject subject) {
+    if (subject.platform != '小说' && subject.platform != '轻小说') return null;
+    final works = <Uri>{};
+    for (final key in const ['连载地址', '连载网站', '链接']) {
+      final value = subject.info[key];
+      if (value == null) continue;
+      for (final link in value.split('、')) {
+        if (link.length > 80) continue;
+        final code = RegExp(
+          r'^https?://ncode\.syosetu\.com/(n[0-9]{4}[a-z]{1,2})/?$',
+        ).firstMatch(link);
+        if (code != null) {
+          works.add(Uri.https('ncode.syosetu.com', '/${code[1]}/'));
+        }
+        final id = RegExp(
+          r'^https://kakuyomu\.jp/works/([1-9][0-9]{17,19})/?$',
+        ).firstMatch(link);
+        if (id != null) {
+          works.add(Uri.https('kakuyomu.jp', '/works/${id[1]}'));
+        }
+      }
+    }
+    return works.singleOrNull;
+  }
+
   static ReadingTitle? fromBangumi(BangumiSubject subject, String display) {
     if (subject.type != 1 ||
         subject.id <= 0 ||
@@ -72,6 +102,7 @@ class ReadingTitle {
         '小说' || '轻小说' => ReadingFormat.novel,
         _ => ReadingFormat.book,
       },
+      webNovel: _webNovel(subject),
       bangumiId: subject.id,
     );
   }

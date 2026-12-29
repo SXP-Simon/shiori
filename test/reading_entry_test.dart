@@ -116,6 +116,110 @@ void main() {
     ),
   );
 
+  test('Only an unambiguous Japanese web novel work page is offered', () {
+    const n = 'https://ncode.syosetu.com/n2267be/';
+    const k = 'https://kakuyomu.jp/works/16817330649887412046';
+    ReadingTitle? book(
+      String link, {
+      String platform = '轻小说',
+      String? second,
+    }) => ReadingTitle.fromBangumi(
+      BangumiSubject(
+        id: 42,
+        type: 1,
+        platform: platform,
+        name: '夜の駅',
+        nameCn: '夜间车站',
+        info: {'连载网站': link, '链接': ?second, '官方网站': k},
+      ),
+      '夜の駅',
+    );
+    expect(book(n, second: n)?.withName('夜间车站').webNovel, Uri.parse(n));
+    expect(book('$k/')?.webNovel, Uri.parse(k));
+    expect(book(n, second: k)?.webNovel, isNull);
+    expect(book('$k、$n')?.webNovel, isNull);
+    for (final platform in ['漫画', '画集', '']) {
+      expect(book(k, platform: platform)?.webNovel, isNull);
+    }
+    for (final link in [
+      '${n}1/',
+      '$n?x=1',
+      '$n#chapter',
+      '$n../',
+      '$n%2f',
+      'https://ncode.syosetu.com.example.org/n2267be/',
+      'https://ncode.syosetu.com:443/n2267be/',
+      'https://ncode.syosetu.com/n2267be/\n',
+      'https://ncode.syosetu.com/n2267bea/',
+      '$k/episodes/16817330649887412047',
+      '$k?ref=0',
+      'https://member@kakuyomu.jp/works/16817330649887412046',
+      'http://kakuyomu.jp/works/16817330649887412046',
+      'https://kakuyomu.jp/works/00',
+      'https://kakuyomu.jp/works/1234',
+      'https://kakuyomu.jp/works/1%2f68',
+      'https://example.org/',
+    ]) {
+      expect(book(link)?.webNovel, isNull, reason: link);
+    }
+  });
+
+  testWidgets('Direct web novel editions survive alias changes', (t) async {
+    const narou = 'http://ncode.syosetu.com/n2267be/';
+    const kakuyomu = 'https://kakuyomu.jp/works/16817330649887412046';
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final opened = <String>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      opened.add(call.arguments['url'] as String);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final f = _Fixture();
+    await f.start(t);
+    for (final (key, value, site, url) in [
+      (
+        '链接',
+        [
+          {'v': narou},
+        ],
+        'Shōsetsuka ni Narō',
+        'https://ncode.syosetu.com/n2267be/',
+      ),
+      ('连载地址', kakuyomu, 'Kakuyomu', kakuyomu),
+    ]) {
+      final subject = BangumiSubject.fromJson({
+        'id': 42,
+        'type': 1,
+        'platform': '小说',
+        'name': '夜の駅',
+        'name_cn': '夜间车站',
+        'infobox': [
+          {'key': key, 'value': value},
+        ],
+      });
+      await t.pumpWidget(
+        f.host(
+          Scaffold(
+            body: BookFinderButton(
+              controller: f.app,
+              title: ReadingTitle.fromBangumi(subject, subject.name)!,
+            ),
+          ),
+        ),
+      );
+      await _tap(t, find.byType(BookFinderButton));
+      await _tap(t, find.text('Choose another title'));
+      await _tap(t, find.text('夜间车站').last);
+      expect(opened, isEmpty);
+      await _tap(t, find.text(site));
+      expect(opened, [url]);
+      opened.clear();
+      expect(f.bgm, isEmpty);
+      expect(f.api.calls, isEmpty);
+    }
+  });
+
   testWidgets('An offline bookmark alone cannot establish book availability', (
     t,
   ) async {
