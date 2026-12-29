@@ -391,7 +391,7 @@ class AniListClient extends _AniListTransport
       '''
       query ProgressTarget(\$id:Int!) {
         Media(id:\$id) {
-          id type isAdult episodes chapters
+          id type isAdult episodes chapters volumes
           mediaListEntry { $_entryFields }
         }
       }
@@ -411,6 +411,9 @@ class AniListClient extends _AniListTransport
                 (entry['id'] as int) <= 0 ||
                 entry['mediaId'] != mediaId ||
                 entry['progress'] is! int ||
+                (entry['progressVolumes'] != null &&
+                    (entry['progressVolumes'] is! int ||
+                        (entry['progressVolumes'] as int) < 0)) ||
                 entry['private'] is! bool ||
                 AniListMediaStatus.fromApi(entry['status']?.toString()) ==
                     null)) {
@@ -507,6 +510,14 @@ class AniListClient extends _AniListTransport
           (count == null
               ? verify.progress != 0 || !row.containsKey('progress')
               : count is! int || count < 0);
+      final volCount = row['progressVolumes'];
+      final unverifiedVolumes =
+          draft != null &&
+          draft.progressVolumes != verify.progressVolumes &&
+          (volCount == null
+              ? verify.progressVolumes != 0 ||
+                    !row.containsKey('progressVolumes')
+              : volCount is! int || volCount < 0);
 
       final latest = AniListMediaListEntry.fromGraphQl(row);
       // Never submit a private draft into a record made public elsewhere.
@@ -524,6 +535,7 @@ class AniListClient extends _AniListTransport
           latest.id != verify.id ||
           latest.mediaId != verify.mediaId ||
           unverifiedProgress ||
+          unverifiedVolumes ||
           draft != null && latest.conflictsWith(verify, draft) ||
           loadSettings &&
               (!row.containsKey('customLists') ||
@@ -690,13 +702,17 @@ class AniListClient extends _AniListTransport
     final missingProgress =
         (progress != null || (original?.progress ?? 0) > 0) &&
         (confirmed is! int || confirmed < 0);
+    final confirmedVolumes = receipt['progressVolumes'];
+    final missingVolumes =
+        (progressVolumes != null || (original?.progressVolumes ?? 0) > 0) &&
+        (confirmedVolumes is! int || confirmedVolumes < 0);
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         status != null && receipt['status'] != status.apiValue ||
         missingProgress ||
+        missingVolumes ||
         progress != null && confirmed != progress ||
-        progressVolumes != null &&
-            receipt['progressVolumes'] != progressVolumes ||
+        progressVolumes != null && confirmedVolumes != progressVolumes ||
         repeat != null && receipt['repeat'] != repeat ||
         priority != null && receipt['priority'] != priority ||
         notes != null && saved.notes != notes ||
@@ -861,7 +877,7 @@ class AniListClient extends _AniListTransport
           lists { name isCustomList status entries {
             id mediaId status progress score(format:POINT_10_DECIMAL) viewerScore:score private updatedAt
             priority progressVolumes hiddenFromStatusLists
-            media { episodes chapters volumes siteUrl isAdult title { userPreferred english romaji native } coverImage { large medium } }
+            media { episodes chapters volumes format siteUrl isAdult title { userPreferred english romaji native } coverImage { large medium } }
           } }
         }
       }
@@ -953,6 +969,9 @@ class AniListClient extends _AniListTransport
           ],
           coverUrl: ref.imageUrl,
           totalEpisodes: total is int && total > 0 ? total : null,
+          format: media['format'] is String
+              ? (media['format'] as String).trim()
+              : '',
           siteUrl: media['siteUrl'] as String? ?? ref.siteUrl,
           updatedAt: record.updatedAt,
         );

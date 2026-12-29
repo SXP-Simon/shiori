@@ -590,6 +590,7 @@ class AniListListItem {
     this.titleAliases = const [],
     this.coverUrl = '',
     this.totalEpisodes,
+    this.format = '',
     this.siteUrl = '',
     this.updatedAt = 0,
   });
@@ -611,6 +612,7 @@ class AniListListItem {
   final List<String> titleAliases;
   final String coverUrl;
   final int? totalEpisodes;
+  final String format;
   final String siteUrl;
   final int updatedAt;
 
