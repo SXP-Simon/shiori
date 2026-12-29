@@ -8,6 +8,7 @@ import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/reading/komga_screen.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -120,6 +121,21 @@ class BookFinderButton extends StatelessWidget {
                                 'format': 'NOVEL',
                             },
                           ),
+                        ),
+                      ),
+                    ),
+                  if (title.format == ReadingFormat.novel ||
+                      title.format == ReadingFormat.book)
+                    destination(
+                      sheet.tr('本机轻小说 EPUB', 'Local EPUB reader'),
+                      sheet.tr(
+                        '目录锚点、注音插图排版与按段续读',
+                        'TOC anchors, ruby furigana, images and resume',
+                      ),
+                      Icons.auto_stories_outlined,
+                      () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const EpubReaderScreen(),
                         ),
                       ),
                     ),
