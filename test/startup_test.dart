@@ -50,6 +50,9 @@ class _DeferredStore extends LocalShelfStore {
 }
 
 class _Home extends NineAnimeClient {
+  @override
+  Future<List<AnimeCardItem>> browse(BrowseFilter filter) async => const [];
+
   final response = Completer<HomeFeed>();
   int attempts = 0;
 
@@ -337,7 +340,7 @@ void main() {
   );
 
   testWidgets(
-    'local watch history remains visible during a slow or failed feed',
+    'a slow or failed feed keeps history one tap away without duplicate rows',
     (t) async {
       const saved = WatchProgress(
         slug: 'saved',
@@ -364,8 +367,8 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.byType(NouveauSpotlightSkeleton), findsOneWidget);
-      expect(find.byType(ResumeBackdropCard), findsOneWidget);
-      expect(find.text('Local episode'), findsOneWidget);
+      expect(find.byType(ResumeBackdropCard), findsNothing);
+      expect(find.byTooltip('Watch history').hitTestable(), findsOneWidget);
       expect(find.text('Latest updates'), findsOneWidget);
       // The filter can wrap below the heading, keeping the lazy grid just
       // below the viewport. Check its loading state, then restore the scroll
@@ -381,13 +384,17 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(NouveauSpotlightSkeleton), findsNothing);
       expect(find.byType(NouveauPosterSkeleton), findsNothing);
-      expect(find.byType(ResumeBackdropCard), findsOneWidget);
+      expect(find.byType(ResumeBackdropCard), findsNothing);
       // The empty feed should not push the only retry action under the dock.
       t.view.physicalSize = const Size(384, 640);
       await t.pumpAndSettle();
       expect(t.getBottomRight(find.text('Retry')).dy, lessThan(540));
       expect(find.text('Could not load the home feed'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
+      await t.tap(find.byTooltip('Watch history'));
+      await t.pumpAndSettle();
+      expect(find.byType(ResumeBackdropCard), findsOneWidget);
+      expect(find.text('Local episode'), findsOneWidget);
     },
   );
 

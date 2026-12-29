@@ -9,6 +9,7 @@ import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 class BgmInfo extends StatelessWidget {
   const BgmInfo({super.key, required this.fields, required this.history});
@@ -310,7 +311,14 @@ class _ProfileState extends State<_Profile> {
     setState(() => saving = true);
     await bgmAction(context, () async {
       await session.addFavorite(p);
-      if (mounted && epoch == session.epoch) favorite.add(epoch);
+      if (mounted && epoch == session.epoch) {
+        favorite.add(epoch);
+        showSuccessToast(
+          context,
+          context.tr('已收藏到 Bangumi', 'Saved to Bangumi'),
+          icon: Icons.favorite_rounded,
+        );
+      }
     });
     if (mounted) setState(() => saving = false);
   }
