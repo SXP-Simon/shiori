@@ -130,6 +130,40 @@ void main() {
   );
 
   testWidgets(
+    'two taps before repaint advance one chapter and respect the main story',
+    (tester) async {
+      await mount(
+        tester,
+        initial: const LocalReadingPosition(section: 1),
+        book: EpubBook(
+          title: _book.title,
+          author: _book.author,
+          sections: _book.sections,
+          supplements: const [
+            EpubSection(title: 'Map', paragraphs: ['North.']),
+          ],
+        ),
+      );
+
+      Future<void> twice(String tooltip, int section) async {
+        final writes = saved.length;
+        final button = find.byTooltip(tooltip);
+        await tester.tap(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(saved, hasLength(writes + 1));
+        expect(saved.last.section, section);
+      }
+
+      await twice('Next section', 2);
+      expect(find.text('Return'), findsOneWidget);
+      await twice('Previous section', 1);
+      await twice('Previous section', 0);
+      expect(find.text('Harbor'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'opens extras from contents and resumes them without changing the main count',
     (tester) async {
       const book = EpubBook(

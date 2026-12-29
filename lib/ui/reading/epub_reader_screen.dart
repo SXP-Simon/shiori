@@ -287,6 +287,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     VoidCallback? turn(int direction, int remaining) {
       if (remaining == 0) return null;
       return () {
+        // A second tap can still hit this button before the next frame.
+        if (revision != _revision) return;
         // A button disabled during a window switch cannot regain focus.
         // Keep it focused for repeated Enter presses until the last turn.
         if (remaining == 1) (direction < 0 ? _previous : _next).unfocus();
