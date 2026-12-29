@@ -208,13 +208,10 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     final c = widget.controller;
     if (_palette != c.palette) {
       _palette = c.palette;
-      ThemeData buildTheme(Brightness brightness) {
-        final theme = buildNouveauTheme(c.palette, brightness);
-        return theme.copyWith(
-          pageTransitionsTheme: _shioriPageTransitions,
-          snackBarTheme: shioriSnackBarTheme(theme),
-        );
-      }
+      ThemeData buildTheme(Brightness brightness) => buildNouveauTheme(
+        c.palette,
+        brightness,
+      ).copyWith(pageTransitionsTheme: _shioriPageTransitions);
 
       _lightTheme = buildTheme(Brightness.light);
       _darkTheme = buildTheme(Brightness.dark);
