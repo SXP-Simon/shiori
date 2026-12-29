@@ -477,7 +477,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     highlighted: entry != null,
                     onTap: () => _tracking(media),
                   ),
-                if (ReadingTitle.fromAniList(media, title) case final book?)
+                if ((ReadingTitle.fromAniList(media, title) ??
+                        ReadingTitle.sourceHintFromAniList(media, title))
+                    case final book?)
                   BookFinderButton(controller: controller, title: book),
                 AniListFavouriteButton(controller: controller, ref: media.ref),
                 if (!media.isManga && !media.isAdult)

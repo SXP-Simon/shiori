@@ -467,7 +467,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     detail: detail,
                     // Slim bookmarks lack restriction flags and precise formats.
                     book: metadata
-                        ? ReadingTitle.fromBangumi(s, title)
+                        ? (ReadingTitle.fromBangumi(s, title) ??
+                              ReadingTitle.sourceHintFromBangumi(s, title))
                         : null,
                     cached: cached.length,
                     community: () => _openCommunity(s),
