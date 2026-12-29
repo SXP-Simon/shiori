@@ -671,15 +671,16 @@ class _BgmBrowseState extends State<BgmBrowse> {
       ],
       if (local)
         Padding(
-          padding: gap,
-          child: BgmMessage(
-            context.tr(
-              '动画名称与播出信息来自 bangumi-data ${TitleIndex.version}。最多显示 200 项，详情优先读取缓存。',
-              'Up to 200 title matches from bangumi-data ${TitleIndex.version}. Cached details appear first.',
+          padding: EdgeInsets.symmetric(horizontal: x, vertical: 6),
+          child: NouveauNoticeBanner(
+            message: context.tr(
+              'CC BY 4.0 · bangumi-data ${TitleIndex.version}\n最多 200 项，优先显示缓存详情。',
+              'CC BY 4.0 · bangumi-data ${TitleIndex.version}\nUp to 200 titles. Cached details load first.',
             ),
-            retry: () =>
+            trailingIcon: Icons.open_in_new_rounded,
+            actionTooltip: context.tr('查看数据来源', 'Open data source'),
+            onTap: () =>
                 ShioriShare.openWithFeedback(context, TitleIndex.source),
-            action: 'CC BY 4.0',
           ),
         ),
     ];

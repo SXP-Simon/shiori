@@ -1217,6 +1217,39 @@ void main() {
     },
   );
 
+  testWidgets('Offline credits leave the first title visible at large text', (
+    t,
+  ) async {
+    final f = _Fixture();
+    const size = Size(320, 568);
+    await f.setup(t, size: size);
+    await t.pumpWidget(
+      f.host(
+        BgmScaffold(
+          title: '探索 Bangumi',
+          child: BgmBrowse(
+            controller: f.app,
+            offline: true,
+            initialQuery: '夏日',
+          ),
+        ),
+        zh: true,
+        scale: 1.35,
+      ),
+    );
+    await _frames(t);
+    final card = find.byType(Card, skipOffstage: false);
+    expect(card, findsOneWidget);
+    expect(t.getRect(card).bottom, lessThanOrEqualTo(size.height));
+    final note = t.widget<NouveauNoticeBanner>(
+      find.byType(NouveauNoticeBanner),
+    );
+    expect(note.message, contains('CC BY 4.0'));
+    expect(note.message, contains('bangumi-data ${TitleIndex.version}'));
+    expect(note.onTap, isNotNull);
+    expect(find.byTooltip('查看数据来源'), findsOneWidget);
+  });
+
   testWidgets('Offline search, tag filters, direct ID and secret rejection', (
     t,
   ) async {
