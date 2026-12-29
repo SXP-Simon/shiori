@@ -478,7 +478,7 @@ extension BangumiShow on BangumiSubject {
       episodesCount: episodeCount == 0 ? '' : '$episodeCount',
       aired: date,
       score: score > 0 ? score.toStringAsFixed(1) : '',
-      genres: tags,
+      genres: {...metaTags, ...tags}.toList(),
       subCount: numbers.length,
       episodes: [
         for (final n in numbers)
@@ -494,6 +494,7 @@ extension BangumiShow on BangumiSubject {
   AnimeCardItem toCard() => AnimeCardItem(
     slug: slug,
     bangumiType: type,
+    genres: {...metaTags, ...tags}.take(16).toList(),
     infoUrl: siteUrl,
     enTitle: title,
     jpTitle: name,
