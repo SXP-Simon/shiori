@@ -361,6 +361,33 @@ void main() {
     },
   );
 
+  test('A note receipt cannot erase previously confirmed episodes', () async {
+    final c = _Reader();
+    await c.boot();
+    final revision = c.app.aniListSession.listRevision;
+    final respond = c.f.respond;
+    late AniListJson receipt;
+    c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
+        ? {
+            'SaveMediaListEntry': {...receipt, ...vars},
+          }
+        : respond(query, vars);
+    for (final partial in [
+      {..._row}..remove('progress'),
+      for (final invalid in [null, '0', -1, 0.0])
+        {..._row, 'progress': invalid},
+    ]) {
+      receipt = partial;
+      await expectLater(c.edit({'notes': 'new'}), throwsStateError);
+      expect(c.app.aniListSession.listRevision, revision);
+    }
+    // A confirmed zero from another device is a real edit.
+    receipt = {..._row, 'progress': 0};
+    final saved = await c.edit({'notes': 'new'});
+    expect(c.f.variables, {'entryId': 90, 'notes': 'new'});
+    expect(saved?.progress, 0);
+  });
+
   test(
     'A fresh preflight never joins an earlier suspended entry check',
     () async {

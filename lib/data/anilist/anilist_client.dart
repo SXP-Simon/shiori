@@ -684,10 +684,17 @@ class AniListClient extends _AniListTransport
         sent != null &&
         (sent.year, sent.month, sent.day) !=
             (actual.year, actual.month, actual.day);
+    // A successful save replaces the cached entry even when only its notes
+    // changed. Require a real count before overwriting known episode progress.
+    final confirmed = receipt['progress'];
+    final missingProgress =
+        (progress != null || (original?.progress ?? 0) > 0) &&
+        (confirmed is! int || confirmed < 0);
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         status != null && receipt['status'] != status.apiValue ||
-        progress != null && receipt['progress'] != progress ||
+        missingProgress ||
+        progress != null && confirmed != progress ||
         progressVolumes != null &&
             receipt['progressVolumes'] != progressVolumes ||
         repeat != null && receipt['repeat'] != repeat ||
