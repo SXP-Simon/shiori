@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
@@ -252,6 +253,7 @@ class _LibraryState extends State<_Library> {
   int type = 2;
   int status = 0;
   final _filterText = TextEditingController();
+  TitleIndex? _preparing;
   String filter = '';
   bool highScore = false;
   BangumiSession get session => widget.app.bangumi;
@@ -282,6 +284,17 @@ class _LibraryState extends State<_Library> {
     );
   }
 
+  Future<void> _prepareTitles(TitleIndex index) async {
+    _preparing = index;
+    await index.prepare();
+    if (_preparing != index) return;
+    _preparing = null;
+    // Rebuild with the current filter, never the query that started the load.
+    if (mounted && widget.app.catalog.index == index && type == 2) {
+      setState(() {});
+    }
+  }
+
   void _type(int value) {
     setState(() {
       type = value;
@@ -293,12 +306,23 @@ class _LibraryState extends State<_Library> {
   @override
   Widget build(BuildContext context) {
     final app = widget.app;
-    final items = session.entriesFor(type).where((v) {
+    final loaded = session.entriesFor(type);
+    final index = app.catalog.index;
+    final local =
+        type == 2 && loaded.isNotEmpty && TitleIndex.hasHanPair(filter);
+    final matches = local ? index.bangumiTitleMatcher(filter) : null;
+    var waiting = false;
+    final items = loaded.where((v) {
       if (status > 0 && v.status.code != status) return false;
-      return bgmMatchesTitle(app, v.subject, filter) ||
+      if (bgmMatchesTitle(app, v.subject, filter) ||
           v.comment.toLowerCase().contains(filter) ||
-          v.tags.any((s) => s.toLowerCase().contains(filter));
+          v.tags.any((s) => s.toLowerCase().contains(filter))) {
+        return true;
+      }
+      if (local && matches == null) waiting = true;
+      return matches?.call(v.subjectId) == true;
     }).toList();
+    if (waiting && _preparing != index) unawaited(_prepareTitles(index));
     if (highScore) {
       items.sort(
         (a, b) => a.rate == b.rate
@@ -318,9 +342,7 @@ class _LibraryState extends State<_Library> {
           if (i == 0) {
             final hasUpNext =
                 type == 2 &&
-                session
-                    .entriesFor(2)
-                    .any((e) => e.status == BangumiStatus.watching);
+                loaded.any((e) => e.status == BangumiStatus.watching);
             final narrow = MediaQuery.sizeOf(context).width < 320;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -480,6 +502,11 @@ class _LibraryState extends State<_Library> {
             );
           }
           if (i > items.length) {
+            if (items.isEmpty && waiting) {
+              return BgmMessage(
+                context.tr('正在搜索本地译名…', 'Searching local titles…'),
+              );
+            }
             return Column(
               children: [
                 if (items.isEmpty && !session.syncing)
