@@ -13,10 +13,10 @@ import java.io.InterruptedIOException
 import java.util.concurrent.atomic.AtomicReference
 
 /** A provider can omit or understate the size. Read at most one extra byte. */
-internal fun readSceneImage(
+internal fun readSelectedDocument(
     input: InputStream,
     length: Long,
-    limit: Int = 12 * 1024 * 1024,
+    limit: Int,
 ): ByteArray? {
     if (length > limit) return null
     val output = ByteArrayOutputStream(if (length > 0) length.toInt() else 8192)
@@ -32,41 +32,71 @@ internal fun readSceneImage(
     }
 }
 
-/** One temporary read grant. Never copy a selected image to disk or pass a name to Dart. */
-internal class SceneImageHost(private val activity: Activity, messenger: BinaryMessenger) {
+internal enum class SelectedDocument(
+    val limit: Int,
+    val type: String,
+    val mimeTypes: Array<String>,
+) {
+    SCENE(12 shl 20, "image/*", arrayOf("image/jpeg", "image/png", "image/webp")),
+    EPUB(
+        16 shl 20,
+        "application/*",
+        arrayOf("application/epub+zip", "application/zip", "application/octet-stream"),
+    ),
+    CBZ(
+        32 shl 20,
+        "application/*",
+        arrayOf(
+            "application/vnd.comicbook+zip",
+            "application/x-cbz",
+            "application/zip",
+            "application/octet-stream",
+        ),
+    ),
+}
+
+/** One temporary read grant. Never copy the document to disk or pass a name to Dart. */
+internal class DocumentPickerHost(private val activity: Activity, messenger: BinaryMessenger) {
     companion object {
         // Activity results can outlive an engine attachment. Give each dialog its own slot.
         private var sequence = 0
     }
 
-    private class Request(val result: MethodChannel.Result) {
+    private class Request(val result: MethodChannel.Result, val document: SelectedDocument) {
         val code = 43000 + (sequence++ and 1023)
         val cancellation = CancellationSignal()
         var reader: Thread? = null
     }
 
-    private val channel = MethodChannel(messenger, "io.shiori.nouveau.shiori/scene_image")
+    private val image = MethodChannel(messenger, "io.shiori.nouveau.shiori/scene_image")
+    private val book = MethodChannel(messenger, "io.shiori.nouveau.shiori/local_book")
     private val pending = AtomicReference<Request?>()
     private var attached = true
 
     init {
-        channel.setMethodCallHandler { call, result ->
-            when {
-                call.method != "pick" -> result.notImplemented()
-                !attached -> result.success(null)
-                pending.get() != null -> result.error("busy", null, null)
-                else -> pick(Request(result))
+        image.setMethodCallHandler { call, result ->
+            if (call.method == "pick") start(SelectedDocument.SCENE, result)
+            else result.notImplemented()
+        }
+        book.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "epub" -> start(SelectedDocument.EPUB, result)
+                "cbz" -> start(SelectedDocument.CBZ, result)
+                else -> result.notImplemented()
             }
         }
     }
 
-    private fun pick(request: Request) {
+    private fun start(document: SelectedDocument, result: MethodChannel.Result) {
+        if (!attached) return result.success(null)
+        if (pending.get() != null) return result.error("busy", null, null)
+        val request = Request(result, document)
         pending.set(request)
         val intent =
             Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("image/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/webp"))
+                .setType(document.type)
+                .putExtra(Intent.EXTRA_MIME_TYPES, document.mimeTypes)
         try {
             @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, request.code)
@@ -83,7 +113,7 @@ internal class SceneImageHost(private val activity: Activity, messenger: BinaryM
         if (resultCode != Activity.RESULT_OK || uri?.scheme != "content") {
             return finish(request, error = "unavailable")
         }
-        val reader = Thread({ read(request, uri) }, "shiori-scene-image")
+        val reader = Thread({ read(request, uri) }, "shiori-document")
         request.reader = reader
         reader.start()
     }
@@ -97,7 +127,7 @@ internal class SceneImageHost(private val activity: Activity, messenger: BinaryM
                     resolver.openAssetFileDescriptor(uri, "r", signal) ?: throw IOException()
                 document.use { file ->
                     signal.setOnCancelListener { runCatching { file.close() } }
-                    file.createInputStream().use { readSceneImage(it, file.length) }
+                    file.createInputStream().use { readSelectedDocument(it, file.length, request.document.limit) }
                 }
             } catch (_: Exception) {
                 return finish(request, error = "unavailable")
@@ -118,7 +148,8 @@ internal class SceneImageHost(private val activity: Activity, messenger: BinaryM
 
     fun detach() {
         attached = false
-        channel.setMethodCallHandler(null)
+        image.setMethodCallHandler(null)
+        book.setMethodCallHandler(null)
         val request = pending.getAndSet(null) ?: return
         request.reader?.interrupt()
         request.cancellation.cancel()

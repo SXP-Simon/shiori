@@ -28,7 +28,7 @@ class MainActivity : FlutterActivity() {
     )
 
     private var cinema: CinemaHost? = null
-    private var sceneImage: SceneImageHost? = null
+    private var documentPicker: DocumentPickerHost? = null
     private var aniListCredentials: AniListCredentials? = null
     private var clipboardProbe: ClipboardProbeHost? = null
     private var updatesChannel: MethodChannel? = null
@@ -70,8 +70,8 @@ class MainActivity : FlutterActivity() {
         clipboardProbe = ClipboardProbeHost(this, flutterEngine.dartExecutor.binaryMessenger)
         cinema?.detach()
         cinema = CinemaHost(this, flutterEngine.dartExecutor.binaryMessenger)
-        sceneImage?.detach()
-        sceneImage = SceneImageHost(this, flutterEngine.dartExecutor.binaryMessenger)
+        documentPicker?.detach()
+        documentPicker = DocumentPickerHost(this, flutterEngine.dartExecutor.binaryMessenger)
         verifyExecutor = Executors.newSingleThreadExecutor()
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATES_CHANNEL)
         updatesChannel = channel
@@ -108,8 +108,8 @@ class MainActivity : FlutterActivity() {
         clipboardProbe = null
         cinema?.detach()
         cinema = null
-        sceneImage?.detach()
-        sceneImage = null
+        documentPicker?.detach()
+        documentPicker = null
         updatesChannel?.setMethodCallHandler(null)
         updatesChannel = null
         verifyExecutor?.shutdownNow()
@@ -255,7 +255,7 @@ class MainActivity : FlutterActivity() {
         data: Intent?,
     ) {
         super.onActivityResult(requestCode, resultCode, data)
-        sceneImage?.onActivityResult(requestCode, resultCode, data)
+        documentPicker?.onActivityResult(requestCode, resultCode, data)
         if (requestCode == CinemaHost.CREATE_PNG) {
             cinema?.documentSelected(if (resultCode == RESULT_OK) data?.data else null)
         }

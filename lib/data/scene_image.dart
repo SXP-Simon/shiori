@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:shiori/data/scene_search.dart' show sceneImageType;
+import 'package:shiori/data/selected_document.dart';
 
 enum SceneImageIssue { invalid, tooLarge, pickerFailed }
 
@@ -41,11 +42,13 @@ abstract final class SceneImagePicker {
     try {
       final bytes = defaultTargetPlatform == TargetPlatform.android
           ? await _android.invokeMethod<Uint8List>('pick')
-          : await _openFile();
+          : await selectDocument(_types, limit: _inputLimit);
       if (bytes == null) return null;
       return await prepareSceneImage(bytes);
     } on SceneImageException {
       rethrow;
+    } on DocumentTooLarge {
+      throw _tooLarge;
     } on PlatformException catch (error) {
       if (error.code == 'too_large') throw _tooLarge;
       throw const SceneImageException(SceneImageIssue.pickerFailed);
@@ -55,21 +58,6 @@ abstract final class SceneImagePicker {
     } finally {
       _picking = false;
     }
-  }
-
-  static Future<Uint8List?> _openFile() async {
-    final file = await FileSelectorPlatform.instance.openFile(
-      acceptedTypeGroups: const [_types],
-    );
-    if (file == null) return null;
-    if (await file.length() > _inputLimit) throw _tooLarge;
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in file.openRead()) {
-      // A selected file may change between stat and read.
-      if (bytes.length + chunk.length > _inputLimit) throw _tooLarge;
-      bytes.add(chunk);
-    }
-    return bytes.takeBytes();
   }
 }
 
