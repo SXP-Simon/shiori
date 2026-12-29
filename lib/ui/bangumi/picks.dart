@@ -36,6 +36,9 @@ class _Picks extends StatefulWidget {
 
 class _PicksState extends State<_Picks> {
   AppController get app => widget.app;
+  late final _titles = BgmTitleLookup((index) {
+    if (mounted && app.catalog.index == index) setState(() {});
+  });
   bool showPrivate = false;
   bool get privateAllowed => app.bangumi.viewer == null || showPrivate;
   List<BangumiEntry> _eligibleSeeds() =>
@@ -78,8 +81,13 @@ class _PicksState extends State<_Picks> {
   Widget build(BuildContext context) {
     final seeds = candidates;
     final chosen = seeds.where((e) => selected.contains(e.subjectId)).toList();
+    final fallback = _titles.fallback(app.catalog.index, query);
     final matches = seeds
-        .where((e) => bgmMatchesTitle(app, e.subject, query))
+        .where(
+          (e) =>
+              bgmMatchesTitle(app, e.subject, query) ||
+              fallback?.call(e.subjectId) == true,
+        )
         .toList();
     final colors = Theme.of(context).colorScheme;
     final offset = bgmInset(context);
@@ -241,7 +249,10 @@ class _PicksState extends State<_Picks> {
               ),
             ),
             if (matches.isEmpty)
-              block(BgmMessage(context.tr('没有匹配的收藏', 'No matching titles'))),
+              block(
+                _titles.loading(context) ??
+                    BgmMessage(context.tr('没有匹配的收藏', 'No matching titles')),
+              ),
           ] else
             FutureBuilder<BangumiPicks>(
               future: pending,

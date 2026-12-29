@@ -346,6 +346,15 @@ class _SlowProbe implements HttpClient {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
+class _PicksShelf extends BangumiSession {
+  _PicksShelf(this.records, {required super.client});
+  final List<BangumiEntry> records;
+  @override
+  BangumiUser get viewer => const BangumiUser(id: 1);
+  @override
+  List<BangumiEntry> entriesFor(int type) => records;
+}
+
 class _Fixture {
   _Fixture({this.englishLabel = '', this.loadTitles});
   final Future<String> Function()? loadTitles;
@@ -1401,6 +1410,76 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('Picks only expand eligible titles after a cold local lookup', (
+    t,
+  ) async {
+    final api = _Api();
+    final ready = Completer<String>();
+    var loads = 0;
+    final app = AppController(
+      bangumi: _PicksShelf([
+        const BangumiEntry(
+          subject: _sample,
+          tags: ['tag only'],
+          comment: 'note only',
+        ),
+        BangumiEntry(subject: _more[0], isPrivate: true),
+        BangumiEntry(subject: _more[1], rate: 5),
+        BangumiEntry(subject: _more[2], status: BangumiStatus.wish),
+      ], client: api),
+      titleIndex: TitleIndex(
+        load: () {
+          loads++;
+          return ready.future;
+        },
+      ),
+    );
+    addTearDown(app.dispose);
+    await t.pumpWidget(MaterialApp(home: BgmPicksPage(app: app)));
+    await _frames(t);
+    Future<void> search(String value) async {
+      await t.enterText(find.byType(TextField), value);
+      await _frames(t);
+    }
+
+    await search('Summer Train');
+    await search('Ex');
+    expect(loads, 0);
+    await search('Express 30');
+    expect(loads, 1);
+    expect(find.text('Searching local titles…'), findsOneWidget);
+    final privacy = find.text('Show private titles this time');
+    await _tap(t, privacy);
+    await search('蓝色信封');
+    await _tap(t, privacy);
+    ready.complete(
+      [
+        for (final id in [15, 30, 31, 32])
+          '$id\t\t\t20250101\ttv\t\t\t\t列车\t\tExpress $id\t藍色信封',
+      ].join('\n'),
+    );
+    await _frames(t);
+    expect(find.widgetWithText(ListTile, 'Express 15'), findsOneWidget);
+    expect(find.text('Express 30'), findsNothing);
+    await _tap(t, privacy);
+    expect(find.text('Express 30'), findsOneWidget);
+    expect(find.text('Express 31'), findsNothing);
+    expect(find.text('Express 32'), findsNothing);
+    expect(find.byType(InputChip), findsOneWidget);
+    await search('Express');
+    await _tap(t, find.widgetWithText(ListTile, 'Express 30'));
+    expect(find.byType(InputChip), findsNWidgets(2));
+    await _tap(t, privacy);
+    expect(find.byType(InputChip), findsOneWidget);
+    expect(find.text('Express 30'), findsNothing);
+    for (final query in ['Express 30', 'tag only', 'note only']) {
+      await search(query);
+      expect(find.text('No matching titles'), findsOneWidget);
+    }
+    expect(loads, 1);
+    expect(api.calls, isEmpty);
+  });
 
   testWidgets(
     'Personal picks search the displayed title and each local alias',
