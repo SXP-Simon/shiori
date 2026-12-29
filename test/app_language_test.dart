@@ -12,6 +12,8 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'support/shiori_fonts.dart';
+
 class _Catalog extends NineAnimeClient {
   static const _show = AnimeCardItem(
     slug: 'demo',
@@ -100,6 +102,7 @@ Future<void> _tap(WidgetTester tester, String label) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadShioriFonts);
 
   test('Missing or unrecognized app language falls back to English', () async {
     for (final value in [null, '', 'other', 1]) {

@@ -21,6 +21,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'support/anilist_fixture.dart';
 import 'support/home_fixture.dart';
+import 'support/shiori_fonts.dart';
 
 final _home = find.byKey(const ValueKey('home-content'));
 final _shuffle = find.byKey(const ValueKey('home-shuffle'));
@@ -133,18 +134,7 @@ class _Fixture {
 }
 
 void main() {
-  // Measure both scripts with the bundled fonts. Square fallback glyphs can't
-  // represent short Latin labels or the display face's fallback to Chinese.
-  setUpAll(() async {
-    for (final (family, asset) in [
-      (kNouveauDisplayFont, 'PlayfairDisplay-Variable.ttf'),
-      (kNouveauCjkFont, 'ShioriText-Regular.ttf'),
-    ]) {
-      final loader = FontLoader(family);
-      loader.addFont(rootBundle.load('packages/shiori_ui/assets/fonts/$asset'));
-      await loader.load();
-    }
-  });
+  setUpAll(loadShioriFonts);
 
   for (final mainland in [true, false]) {
     final mode = mainland ? 'Bangumi' : 'AniList';
