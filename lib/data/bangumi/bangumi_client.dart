@@ -848,14 +848,31 @@ class BangumiClient {
 
   /// v0 POST is an upsert (the live server also returns 202), PATCH updates
   /// an existing entry. A sparse payload preserves unrelated remote edits.
+  /// Only books (`subjectType == 1`) may send `ep_status` or `vol_status`.
   Future<void> saveCollection(
     int subjectId,
     BangumiJson changes, {
     required bool create,
+    int subjectType = 2,
   }) {
-    const keys = {'type', 'rate', 'tags', 'private', 'comment'};
+    const baseKeys = {'type', 'rate', 'tags', 'private', 'comment'};
+    const bookKeys = {...baseKeys, 'ep_status', 'vol_status'};
+    final keys = subjectType == 1 ? bookKeys : baseKeys;
     if (changes.isEmpty || !changes.keys.every(keys.contains)) {
       throw LocalizedArgumentError('无效的收藏内容', 'Invalid collection fields.');
+    }
+    if (subjectType == 1) {
+      for (final key in const ['ep_status', 'vol_status']) {
+        if (changes.containsKey(key)) {
+          final value = changes[key];
+          if (value is! int || value < 0 || value > 0x7fffffff) {
+            throw LocalizedArgumentError(
+              '阅读进度须为非负整数',
+              'Reading progress must be a non-negative whole number.',
+            );
+          }
+        }
+      }
     }
     return _write(
       '/v0/users/-/collections/${_id(subjectId)}',

@@ -553,7 +553,15 @@ class BangumiSession extends ChangeNotifier {
         final id = item.subjectId;
         missing.remove(id);
         if (!clean(id)) continue;
-        s.entries[id] = item;
+        final previous = s.entries[id];
+        s.entries[id] = item.subject.type == 1 && previous != null
+            ? item.copyWith(
+                progress: item.hasEpStatus ? item.progress : previous.progress,
+                volStatus: item.hasVolStatus
+                    ? item.volStatus
+                    : previous.volStatus,
+              )
+            : item;
         if (details[id] case final states?) {
           s.replaceEpisodes(id, states);
         } else if (stale(item)) {
@@ -659,7 +667,14 @@ class BangumiSession extends ChangeNotifier {
       return;
     }
 
+    final isBook =
+        desired.subject.type == 1 &&
+        (remote == null || remote.subject.type == 1);
     final edits = job.unsent(desired, remote);
+    if (!isBook) {
+      edits.remove('ep_status');
+      edits.remove('vol_status');
+    }
     if (edits.isNotEmpty) {
       // Persist intent before dispatch. A lost response or process exit can
       // otherwise make a later undo indistinguishable from an untouched field.
@@ -674,7 +689,12 @@ class BangumiSession extends ChangeNotifier {
         job = sending;
         if (!fresh()) return;
       }
-      await client.saveCollection(id, edits, create: remote == null);
+      await client.saveCollection(
+        id,
+        edits,
+        create: remote == null,
+        subjectType: isBook ? 1 : desired.subject.type,
+      );
       if (!_enabled(ticket, manual)) return;
     }
     final acknowledged = <int, BangumiEpisodeState>{};
@@ -699,7 +719,18 @@ class BangumiSession extends ChangeNotifier {
       comment: edits.containsKey('comment') ? desired.comment : null,
       tags: edits.containsKey('tags') ? desired.tags : null,
       isPrivate: edits.containsKey('private') ? desired.isPrivate : null,
-      progress: job.episodes.isEmpty ? null : desired.progress,
+      progress: isBook
+          ? (edits.containsKey('ep_status') ||
+                    (remote != null && !remote.hasEpStatus)
+                ? desired.progress
+                : null)
+          : (job.episodes.isEmpty ? null : desired.progress),
+      volStatus:
+          isBook &&
+              (edits.containsKey('vol_status') ||
+                  (remote != null && !remote.hasVolStatus))
+          ? desired.volStatus
+          : null,
       updatedAt: desired.updatedAt,
     );
     if (fresh() && job.episodes.isNotEmpty) {
@@ -758,11 +789,15 @@ class BangumiSession extends ChangeNotifier {
         );
       }
       validateBangumiEntry(item, previous: old);
+      final isBook = item.subject.type == 1;
       s.put(
         item.copyWith(
           comment: item.comment.trim(),
           tags: List.unmodifiable(item.tags),
-          progress: old?.progress ?? item.progress,
+          progress: isBook ? item.progress : (old?.progress ?? item.progress),
+          volStatus: isBook
+              ? item.volStatus
+              : (old?.volStatus ?? item.volStatus),
           updatedAt: _now,
         ),
         enqueue: viewer != null,
@@ -875,6 +910,7 @@ class BangumiSession extends ChangeNotifier {
     if (verify &&
         (!sameBangumiFields(expected, remote) ||
             expected?.progress != remote?.progress ||
+            expected?.volStatus != remote?.volStatus ||
             expected?.updatedAt != remote?.updatedAt)) {
       throw LocalizedStateError(
         '云端收藏有新修改，请重新核对',

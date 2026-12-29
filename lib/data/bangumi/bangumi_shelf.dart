@@ -15,6 +15,7 @@ BangumiJson _compact(BangumiEntry entry) {
       'date': s.date,
       'eps': s.eps,
       'total_episodes': s.totalEpisodes,
+      if (s.volumes > 0) 'volumes': s.volumes,
       'score': s.score,
       'rank': s.rank,
       'platform': s.platform,
@@ -29,18 +30,28 @@ BangumiJson _fields(BangumiEntry e) => {
   'rate': e.rate,
   'tags': e.tags,
   'comment': e.comment,
+  if (e.subject.type == 1) 'ep_status': e.progress,
+  if (e.subject.type == 1) 'vol_status': e.volStatus,
 };
 bool _equal(Object? a, Object? b) =>
     a == b || a is List && b is List && listEquals(a, b);
 
+bool _remoteHasField(BangumiEntry remote, String key) => switch (key) {
+  'ep_status' => remote.hasEpStatus,
+  'vol_status' => remote.hasVolStatus,
+  _ => true,
+};
+
 bool sameBangumiFields(BangumiEntry? a, BangumiEntry? b) {
   if (a == null || b == null) return a == b;
+  final book = a.subject.type == 1 || b.subject.type == 1;
   return a.subjectId == b.subjectId &&
       a.status == b.status &&
       a.isPrivate == b.isPrivate &&
       a.rate == b.rate &&
       a.comment == b.comment &&
-      listEquals(a.tags, b.tags);
+      listEquals(a.tags, b.tags) &&
+      (!book || (a.progress == b.progress && a.volStatus == b.volStatus));
 }
 
 /// v0 compares runes, rather than UTF-16 code units. Validate only edited
@@ -51,6 +62,16 @@ void validateBangumiEntry(BangumiEntry entry, {BangumiEntry? previous}) {
       entry.rate > 10 ||
       entry.status == BangumiStatus.wish && entry.rate != 0) {
     throw LocalizedArgumentError('收藏状态或评分无效', 'Check your status and rating.');
+  }
+  if (entry.subject.type == 1 &&
+      (entry.progress < 0 ||
+          entry.progress > 0x7fffffff ||
+          entry.volStatus < 0 ||
+          entry.volStatus > 0x7fffffff)) {
+    throw LocalizedArgumentError(
+      '阅读进度须为非负整数',
+      'Reading progress must be a non-negative whole number.',
+    );
   }
   if (entry.comment != previous?.comment &&
       (entry.comment.runes.length > 380 ||
@@ -133,6 +154,7 @@ class BangumiPending {
   BangumiEntry merge(BangumiEntry draft, BangumiEntry? remote) {
     if (remote == null) return draft;
     final changes = edits(draft);
+    final isBook = draft.subject.type == 1 && remote.subject.type == 1;
     final status =
         changes.containsKey('type') ||
             changes.containsKey('rate') &&
@@ -152,7 +174,16 @@ class BangumiPending {
       isPrivate: changes.containsKey('private') || draft.isPrivate
           ? draft.isPrivate
           : remote.isPrivate,
-      progress: episodes.isNotEmpty ? draft.progress : remote.progress,
+      progress: isBook
+          ? (changes.containsKey('ep_status') || !remote.hasEpStatus
+                ? draft.progress
+                : remote.progress)
+          : (episodes.isNotEmpty ? draft.progress : remote.progress),
+      volStatus: isBook
+          ? (changes.containsKey('vol_status') || !remote.hasVolStatus
+                ? draft.volStatus
+                : remote.volStatus)
+          : remote.volStatus,
     );
   }
 
@@ -185,6 +216,7 @@ class BangumiPending {
       return true;
     }
     for (final change in changed.entries) {
+      if (!_remoteHasField(remote, change.key)) continue;
       final existing = server[change.key];
       if (!_equal(existing, old[change.key]) &&
           !_equal(existing, change.value)) {
@@ -205,7 +237,9 @@ class BangumiPending {
     final changes = edits(desired);
     if (remote != null) {
       final same = _fields(remote);
-      changes.removeWhere((k, v) => _equal(v, same[k]));
+      changes.removeWhere(
+        (k, v) => _remoteHasField(remote, k) && _equal(v, same[k]),
+      );
     }
     return changes;
   }
