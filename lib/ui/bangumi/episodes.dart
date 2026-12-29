@@ -127,6 +127,17 @@ IconData _stateIcon(BangumiEpisodeState state) => switch (state) {
   BangumiEpisodeState.dropped => Icons.remove_circle_outline_rounded,
 };
 
+bool _shouldSkipMark(
+  BangumiSession session,
+  BangumiSubject subject,
+  List<BangumiEpisode> episodes,
+  BangumiEpisodeState state,
+) =>
+    episodes.isEmpty ||
+    (episodes.length == 1 &&
+        session.episodeState(episodes.single.id) == state &&
+        session.entry(subject.id) != null);
+
 Future<void> _mark(
   BuildContext context,
   AppController app,
@@ -136,16 +147,19 @@ Future<void> _mark(
 ) async {
   final session = app.bangumi;
   final epoch = session.epoch;
-  if (episodes.isEmpty) return;
+  if (_shouldSkipMark(session, subject, episodes, state)) return;
   if (session.viewer != null && session.entry(subject.id) == null) {
+    if (!context.mounted || epoch != session.epoch) return;
     await showBangumiTracking(context, session, subject);
     if (!context.mounted ||
         epoch != session.epoch ||
         session.entry(subject.id) == null) {
       return;
     }
+    if (_shouldSkipMark(session, subject, episodes, state)) return;
   }
   if (episodes.length > 1) {
+    if (!context.mounted || epoch != session.epoch) return;
     final accepted = await showNouveauConfirmation(
       context: context,
       title: context.tr('标记为看过', 'Mark as watched'),
@@ -157,7 +171,9 @@ Future<void> _mark(
     );
     if (!accepted || !context.mounted || epoch != session.epoch) return;
   }
+  if (!context.mounted || epoch != session.epoch) return;
   await bgmAction(context, () async {
+    if (!context.mounted || epoch != session.epoch) return;
     await session.setEpisodes(subject, episodes, state);
     if (!context.mounted || epoch != session.epoch) return;
     final count = episodes.length;
@@ -197,8 +213,29 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
   static final _numbered = RegExp(r'^(?:[第#＃]|ep|ｅｐ)[^话話集回]*$|[话話集回]$');
   int tab = 0;
   bool reverse = false;
+  bool _marking = false;
   final _queryController = TextEditingController();
   final _filter = ValueNotifier('');
+
+  Future<void> _runMark(
+    BuildContext context,
+    AppController app,
+    BangumiSubject subject,
+    List<BangumiEpisode> episodes,
+    BangumiEpisodeState state,
+  ) async {
+    if (_marking || _shouldSkipMark(app.bangumi, subject, episodes, state)) {
+      return;
+    }
+    final epoch = app.bangumi.epoch;
+    setState(() => _marking = true);
+    try {
+      if (!context.mounted || epoch != app.bangumi.epoch) return;
+      await _mark(context, app, subject, episodes, state);
+    } finally {
+      if (mounted) setState(() => _marking = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -292,6 +329,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                   selected: validTab,
                   onSelect: (v) => setState(() => tab = v),
                 ),
+              if (_marking) const NouveauProgressBar(),
               Expanded(
                 child: ListView.builder(
                   padding: EdgeInsets.fromLTRB(x, 6, x, 52),
@@ -375,6 +413,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                             -1: context.tr('看到这里', 'Watched through here'),
                         },
                         onSelected: (choice) {
+                          if (_marking) return;
                           if (choice < 0) {
                             final through = main.entries
                                 .where(
@@ -386,7 +425,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                                 .map((v) => v.value)
                                 .toList();
                             if (through.isNotEmpty) {
-                              _mark(
+                              _runMark(
                                 context,
                                 app,
                                 subject,
@@ -395,7 +434,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                               );
                             }
                           } else {
-                            _mark(
+                            _runMark(
                               context,
                               app,
                               subject,
@@ -438,6 +477,27 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
   // A deep link can open the discussion before the season finishes loading.
   // Share that one lookup, including its offline fallback, with the new route.
   Future<BangumiRecord?>? _season;
+  bool _marking = false;
+
+  Future<void> _runMark(
+    BuildContext context,
+    AppController app,
+    BangumiSubject subject,
+    List<BangumiEpisode> episodes,
+    BangumiEpisodeState state,
+  ) async {
+    if (_marking || _shouldSkipMark(app.bangumi, subject, episodes, state)) {
+      return;
+    }
+    final epoch = app.bangumi.epoch;
+    setState(() => _marking = true);
+    try {
+      if (!context.mounted || epoch != app.bangumi.epoch) return;
+      await _mark(context, app, subject, episodes, state);
+    } finally {
+      if (mounted) setState(() => _marking = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -529,22 +589,41 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                           BgmLabel(context.tr('观看状态', 'Watch status')),
                           ListenableBuilder(
                             listenable: session,
-                            builder: (context, _) =>
-                                NouveauTabs<BangumiEpisodeState>.segmented(
-                                  options: {
-                                    for (final state
-                                        in BangumiEpisodeState.values)
-                                      state: _stateName(context, state),
-                                  },
-                                  selected: session.episodeState(e.id),
-                                  onSelect: (state) => _mark(
-                                    context,
-                                    controller,
-                                    subject,
-                                    [e],
-                                    state,
-                                  ),
+                            builder: (context, _) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child:
+                                      PrismSegmentedPill<BangumiEpisodeState>(
+                                        compact: true,
+                                        adaptToWidth: true,
+                                        enabled: !_marking,
+                                        options: [
+                                          for (final state
+                                              in BangumiEpisodeState.values)
+                                            PillOption(
+                                              value: state,
+                                              label: _stateName(context, state),
+                                            ),
+                                        ],
+                                        selected: session.episodeState(e.id),
+                                        onChanged: (state) => _runMark(
+                                          context,
+                                          controller,
+                                          subject,
+                                          [e],
+                                          state,
+                                        ),
+                                      ),
                                 ),
+                                if (_marking)
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 8),
+                                    child: NouveauProgressBar(),
+                                  ),
+                              ],
+                            ),
                           ),
                         ],
                       );
