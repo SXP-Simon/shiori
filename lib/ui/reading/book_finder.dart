@@ -11,6 +11,8 @@ import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'mangadex.dart';
+
 /// No third-party lookups until the user chooses a destination. Keep account
 /// actions on the original detail page, independent of the selected edition.
 class BookFinderButton extends StatelessWidget {
@@ -83,6 +85,21 @@ class BookFinderButton extends StatelessWidget {
                 ),
               PrismGroupedCard(
                 children: [
+                  if (title.format != ReadingFormat.novel)
+                    destination(
+                      'MangaDex',
+                      sheet.tr(
+                        '选漫画版本、语言和译组，前往原站阅读',
+                        'Choose an edition and translation to read on the source site',
+                      ),
+                      Icons.auto_stories_outlined,
+                      () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              MangaDexSearchPage(title: title.withName(query)),
+                        ),
+                      ),
+                    ),
                   if (title.bangumiId == null)
                     destination(
                       'Bangumi',
