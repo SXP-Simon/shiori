@@ -771,6 +771,80 @@ void main() {
     },
   );
 
+  testWidgets('Pasted progress stays intact through correction and IME input', (
+    t,
+  ) async {
+    final c = _Library(series: {..._series, 'chapters': null, 'volumes': null});
+    await c.open(t);
+    final progress = find.byType(TextField).first;
+    final volumes = find.byType(TextField).at(1);
+    final controller = t.widget<TextField>(progress).controller!;
+    final calls = c.api.calls.length;
+    for (final input in ['12.5', '-1', '12/20', '1234567', '12\n5']) {
+      await t.enterText(progress, input);
+      await _tap(t, find.text('Save & sync'));
+      expect(controller.text, input);
+      expect(c.api.calls, hasLength(calls));
+    }
+    await t.showKeyboard(progress);
+    const composing = TextEditingValue(
+      text: '1２',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange(start: 1, end: 2),
+    );
+    t.testTextInput.updateEditingValue(composing);
+    await t.pump();
+    expect(controller.value, composing);
+    t.testTextInput.updateEditingValue(
+      composing.copyWith(composing: TextRange.empty),
+    );
+    await t.enterText(volumes, '2.5');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved, isEmpty);
+    await t.enterText(volumes, '０');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'private': true,
+      'progress': 12,
+      'progressVolumes': 0,
+    });
+  });
+
+  testWidgets(
+    'Priority and date inputs reject partial numbers and still clear',
+    (t) async {
+      final c = _Library();
+      await c.open(t);
+      await _tap(t, _details());
+      final priority = find
+          .byWidgetPredicate(
+            (w) =>
+                w is TextField &&
+                w.keyboardType == TextInputType.number &&
+                w.decoration?.hintText == null,
+          )
+          .last;
+      await t.enterText(priority, '1.5');
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved, isEmpty);
+      await t.enterText(priority, '０');
+      await t.enterText(_date('YYYY').first, '2024-06-17');
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved, isEmpty);
+      await t.enterText(_date('YYYY').first, '２０２４');
+      await t.enterText(_date('MM').first, '');
+      await t.enterText(_date('DD').first, '');
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved.single, {
+        'entryId': 101,
+        'private': true,
+        'priority': 0,
+        'startedAt': {'year': 2024, 'month': null, 'day': null},
+      });
+    },
+  );
+
   testWidgets(
     'Fuzzy dates preserve unknown parts and reject invalid days and reversed full dates',
     (t) async {
