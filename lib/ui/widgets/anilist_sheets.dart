@@ -21,11 +21,8 @@ Future<void> showAniListConnectSheet(
   BuildContext context,
   AppController controller,
 ) {
-  return showModalBottomSheet<void>(
+  return showNouveauModalSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AniListConnectSheet(controller: controller),
   );
 }
@@ -37,12 +34,9 @@ Future<AniListMediaInfo?> showAniListEntrySheet(
   int? localEpisodeProgress,
 }) {
   final epoch = controller.aniListSession.epoch;
-  return showModalBottomSheet<AniListMediaInfo?>(
+  return showNouveauModalSheet<AniListMediaInfo?>(
     context: context,
     enableDrag: false,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AccountSheet(
       controller: controller,
       epoch: epoch,
@@ -65,12 +59,9 @@ Future<bool?> showAniListPostActivitySheet(
   Future<void> Function(String)? send,
 }) {
   final epoch = controller.aniListSession.epoch;
-  return showModalBottomSheet<bool?>(
+  return showNouveauModalSheet<bool?>(
     context: context,
     enableDrag: false,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AccountSheet(
       controller: controller,
       epoch: epoch,
@@ -236,6 +227,69 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
     }
   }
 
+  Widget _authorizationFields(BuildContext context, BoxConstraints bounds) {
+    final textTheme = Theme.of(context).textTheme;
+    // Keep the input width stable as "Create app" changes to "Get token".
+    final size = textTheme.labelLarge?.fontSize ?? 14;
+    final stacked =
+        bounds.maxWidth < MediaQuery.textScalerOf(context).scale(size) * 20;
+    final action = NouveauButton(
+      variant: NouveauButtonVariant.text,
+      onPressed: _busy ? null : _openOAuthPage,
+      label: Text(
+        _clientIdCtrl.text.trim().isEmpty
+            ? context.tr('创建应用', 'Create app')
+            : context.tr('获取 Token', 'Get token'),
+      ),
+    );
+    final clientId = NouveauTextField(
+      controller: _clientIdCtrl,
+      enabled: !_busy,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      onChanged: (_) => setState(() {}),
+      keyboardType: TextInputType.number,
+      style: textTheme.labelMedium,
+      variant: NouveauFieldStyle.embedded,
+      hint: stacked
+          ? 'Client ID'
+          : context.tr('AniList Client ID（可选）', 'AniList client ID (optional)'),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        NouveauPillFieldSurface(
+          child: Row(
+            children: [
+              Expanded(child: clientId),
+              if (!stacked) action,
+            ],
+          ),
+        ),
+        if (stacked) action,
+        const SizedBox(height: 10),
+        NouveauPillFieldSurface(
+          child: NouveauTextField(
+            fieldKey: const ValueKey('anilist-token'),
+            controller: _tokenCtrl,
+            enabled: !_busy,
+            sensitive: true,
+            keyboardType: TextInputType.text,
+            onSubmitted: (_) => _submit(),
+            monospace: true,
+            style: textTheme.labelSmall,
+            variant: NouveauFieldStyle.embedded,
+            hint: stacked
+                ? context.tr('Token 或网址', 'Token or URL')
+                : context.tr(
+                    '粘贴 Access Token 或授权返回地址…',
+                    'Paste an access token or redirect URL…',
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -253,6 +307,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
               scrollDirection: Axis.horizontal,
               child: PrismSegmentedPill<int>(
                 compact: true,
+                enabled: !_busy,
                 selected: _mode,
                 onChanged: (v) => setState(() {
                   if (_busy) return;
@@ -276,23 +331,20 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                 '可直接粘贴 Access Token 或授权返回地址。首次授权请在 AniList 创建应用，填入下方 Redirect URL，再用 Client ID 获取 Token。',
                 'Paste an access token or redirect URL. First time? Create an app on AniList with the redirect URL below, then enter its client ID to get a token.',
               ),
-              style: textTheme.bodySmall?.copyWith(
+              style: textTheme.helpParagraph?.copyWith(
                 color: scheme.onSurfaceVariant,
-                height: 1.45,
               ),
             ),
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
-                  child: SelectableText(
+                  child: NouveauSelectableText(
                     AniListClient.pinRedirectUrl,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: scheme.primary,
-                    ),
+                    role: NouveauTextRole.link,
                   ),
                 ),
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.tr('复制回调地址', 'Copy redirect URL'),
                   onPressed: () => reportAction(
                     context,
@@ -310,70 +362,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            NouveauPillFieldSurface(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _clientIdCtrl,
-                      enabled: !_busy,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) => setState(() {}),
-                      keyboardType: TextInputType.number,
-                      style: textTheme.labelMedium,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: context.tr(
-                          'AniList Client ID（可选）',
-                          'AniList client ID (optional)',
-                        ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _busy ? null : _openOAuthPage,
-                    child: Text(
-                      _clientIdCtrl.text.trim().isEmpty
-                          ? context.tr('创建应用', 'Create app')
-                          : context.tr('获取 Token', 'Get token'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            NouveauPillFieldSurface(
-              child: TextField(
-                key: const ValueKey('anilist-token'),
-                controller: _tokenCtrl,
-                enabled: !_busy,
-                autofillHints: null,
-                keyboardType: TextInputType.text,
-                autocorrect: false,
-                onSubmitted: (_) => _submit(),
-                style: textTheme.labelSmall?.copyWith(
-                  fontFamily: 'monospace',
-                  color: scheme.onSurface,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: context.tr(
-                    '粘贴 Access Token 或授权返回地址…',
-                    'Paste an access token or redirect URL…',
-                  ),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
+            LayoutBuilder(builder: _authorizationFields),
           ] else ...[
             Text(
               widget.controller.isAniListAuthenticated
@@ -385,36 +374,25 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                       '输入公开用户名即可查看列表、喜欢和动态。同步与点赞需要授权。',
                       'Enter a public username to browse lists, favorites and activity. Sign in to sync or like posts.',
                     ),
-              style: textTheme.bodySmall?.copyWith(
+              style: textTheme.helpParagraph?.copyWith(
                 color: scheme.onSurfaceVariant,
-                height: 1.45,
               ),
             ),
             const SizedBox(height: 10),
             NouveauPillFieldSurface(
-              child: TextField(
+              child: NouveauTextField(
                 controller: _usernameCtrl,
                 enabled: !_busy,
                 onSubmitted: (_) => _submit(),
                 style: textTheme.labelMedium,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: context.tr('AniList 用户名', 'AniList username'),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
+                variant: NouveauFieldStyle.embedded,
+                hint: context.tr('AniList 用户名', 'AniList username'),
               ),
             ),
           ],
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(
-              _error!,
-              style: textTheme.labelSmall?.copyWith(color: scheme.error),
-            ),
+            NouveauFormMessage.error(_error!),
           ],
           const SizedBox(height: 14),
           SizedBox(
@@ -534,6 +512,31 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     );
   }
 
+  void _selectStatus(AniListMediaStatus status) {
+    // Filling or restarting progress requires a change of status.
+    if (_status == status) return;
+    setState(() {
+      _error = null;
+      _status = status;
+      if (status == AniListMediaStatus.completed) {
+        // Old episode progress can exceed a revised catalog total.
+        final total = _total;
+        if (total != null && _value < total) _setProgress(total);
+        if (_manga && _totalVolumes != null) {
+          _volumes.text = '$_totalVolumes';
+        }
+      }
+      if (status == AniListMediaStatus.repeating) {
+        if (_value == _total) _setProgress(0);
+        if (_manga &&
+            _totalVolumes != null &&
+            int.tryParse(_volumes.text) == _totalVolumes) {
+          _volumes.text = '0';
+        }
+      }
+    });
+  }
+
   Future<_ListOptions> _loadOptions() async {
     _checkAccount();
     return widget.controller.anilist.fetchEntryOptions(
@@ -594,9 +597,10 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       listenable: session,
       builder: (sheet, _) => mounted && _epoch == session.epoch
           ? child(sheet)
-          : TextButton(
+          : NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => finishAniListRoute(sheet, false),
-              child: Text(
+              label: Text(
                 sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
               ),
             ),
@@ -796,9 +800,10 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextButton.icon(
+        NouveauButton(
+          variant: NouveauButtonVariant.text,
           key: _optionsKey,
-          style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          alignment: AlignmentDirectional.centerStart,
           onPressed: _toggleDetails,
           icon: Icon(
             _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
@@ -875,7 +880,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                       aniListError(context, state.error!),
                       style: style.bodySmall,
                     ),
-                    TextButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       icon: const Icon(Icons.refresh_rounded),
                       label: Text(
                         context.tr('重试加载列表设置', 'Retry list settings'),
@@ -916,7 +922,6 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   Widget build(BuildContext context) {
     final media = widget.media;
     final text = Theme.of(context).textTheme;
-    final scheme = context.nouveau.scheme;
     final local = widget.localEpisodeProgress;
     return PopScope<AniListMediaInfo?>(
       canPop: !_saving && !_dirty,
@@ -959,29 +964,13 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 children: [
                   for (final st in AniListMediaStatus.values)
                     NouveauSelectablePill(
+                      enabled: !_saving,
                       label: st.labelFor(
                         media.kind,
                         chinese: context.isChinese,
                       ),
                       selected: _status == st,
-                      onTap: () => setState(() {
-                        _error = null;
-                        _status = st;
-                        if (st == AniListMediaStatus.completed) {
-                          if (_total != null) _setProgress(_total!);
-                          if (_manga && _totalVolumes != null) {
-                            _volumes.text = '$_totalVolumes';
-                          }
-                        }
-                        if (st == AniListMediaStatus.repeating) {
-                          if (_value == _total) _setProgress(0);
-                          if (_manga &&
-                              _totalVolumes != null &&
-                              int.tryParse(_volumes.text) == _totalVolumes) {
-                            _volumes.text = '0';
-                          }
-                        }
-                      }),
+                      onTap: () => _selectStatus(st),
                     ),
                 ],
               ),
@@ -1010,7 +999,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 ),
               ],
               if (local != null && local > _value && local <= _max)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () => setState(() => _setProgress(local)),
                   label: Text(
                     (context.isChinese
@@ -1037,7 +1027,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('减少次数', 'Decrease repeats'),
                             onPressed: _repeat > 0
                                 ? () => setState(() => _repeat--)
@@ -1045,7 +1035,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                             icon: const Icon(Icons.remove_rounded),
                           ),
                           Text('$_repeat'),
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('增加次数', 'Increase repeats'),
                             onPressed: _repeat < 1000
                                 ? () => setState(() => _repeat++)
@@ -1071,15 +1061,14 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                   horizontal: 14,
                   vertical: 10,
                 ),
-                child: TextField(
+                child: NouveauTextField(
                   controller: _notes,
                   minLines: 1,
                   maxLines: 5,
                   onChanged: (_) => _changed(),
                   style: text.bodyMedium,
-                  decoration: _inlineDecoration.copyWith(
-                    hintText: context.tr('笔记（可选）', 'Notes (optional)'),
-                  ),
+                  variant: NouveauFieldStyle.embedded,
+                  hint: context.tr('笔记（可选）', 'Notes (optional)'),
                 ),
               ),
               PrismListRow(
@@ -1089,7 +1078,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                   'Only you can see this entry',
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                trailing: Switch.adaptive(
+                trailing: NouveauSwitch(
                   value: _private,
                   onChanged: (v) => setState(() => _private = v),
                 ),
@@ -1098,10 +1087,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    _error!,
-                    style: text.bodySmall?.copyWith(color: scheme.error),
-                  ),
+                  child: NouveauFormMessage.error(_error!),
                 ),
               SizedBox(
                 width: double.infinity,
@@ -1120,7 +1106,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     icon: const Icon(Icons.campaign_outlined),
                     label: Text(context.tr('发公开动态', 'Share publicly')),
                     onPressed: _saving
@@ -1143,17 +1130,17 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                             }
                           },
                   ),
-                  TextButton(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: _saving ? null : _leave,
-                    child: Text(context.tr('取消', 'Cancel')),
+                    label: Text(context.tr('取消', 'Cancel')),
                   ),
                   if (_entry != null)
-                    TextButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: _saving ? null : _delete,
-                      style: TextButton.styleFrom(
-                        foregroundColor: scheme.error,
-                      ),
+                      destructive: true,
                       label: Text(context.tr('移出列表', 'Remove from list')),
                     ),
                 ],
@@ -1262,7 +1249,6 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return PopScope<bool?>(
@@ -1290,7 +1276,7 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
             NouveauEditorSurface(
               height: 112,
               hasError: _error != null,
-              child: TextField(
+              child: NouveauTextField(
                 controller: _textCtrl,
                 focusNode: _focus,
                 enabled: !_posting,
@@ -1298,22 +1284,15 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
                 maxLines: null,
                 expands: true,
                 style: textTheme.bodyMedium,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: widget.privateMessage
-                      ? context.tr('写下回复…', 'Write a reply…')
-                      : widget.replyTo == null
-                      ? context.tr(
-                          '写下观影记录或感想（支持 Markdown）…',
-                          'Share your thoughts… (Markdown supported)',
-                        )
-                      : context.tr('写下公开回复…', 'Write a public reply…'),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
+                variant: NouveauFieldStyle.embedded,
+                hint: widget.privateMessage
+                    ? context.tr('写下回复…', 'Write a reply…')
+                    : widget.replyTo == null
+                    ? context.tr(
+                        '写下观影记录或感想（支持 Markdown）…',
+                        'Share your thoughts… (Markdown supported)',
+                      )
+                    : context.tr('写下公开回复…', 'Write a public reply…'),
               ),
             ),
             AniListEditorTools(
@@ -1325,10 +1304,7 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 6),
-              Text(
-                _error!,
-                style: textTheme.labelSmall?.copyWith(color: scheme.error),
-              ),
+              NouveauFormMessage.error(_error!),
             ],
             const SizedBox(height: 8),
             SizedBox(
@@ -1353,9 +1329,10 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
             ),
             Align(
               alignment: Alignment.center,
-              child: TextButton(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: _posting ? null : () => Navigator.maybePop(context),
-                child: Text(context.tr('取消', 'Cancel')),
+                label: Text(context.tr('取消', 'Cancel')),
               ),
             ),
           ],

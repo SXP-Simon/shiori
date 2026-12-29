@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/anilist_session.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -24,6 +25,7 @@ AniListJson _entry(
   String status = 'CURRENT',
   int progress = 3,
   bool adult = false,
+  Map<String, String> titles = const {},
 }) => {
   'id': id + 100,
   'mediaId': id,
@@ -31,7 +33,7 @@ AniListJson _entry(
   'progress': progress,
   'updatedAt': updated,
   'media': {
-    'title': {'english': title},
+    'title': {'english': title, ...titles},
     'isAdult': adult,
     'episodes': 12,
     'chapters': 23,
@@ -60,10 +62,11 @@ Future<AppController> _boot(
   WidgetTester tester,
   AniListFixture api, {
   bool login = false,
+  TitleIndex? titleIndex,
   Size size = const Size(800, 1000),
 }) async {
   SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
-  final controller = AppController(anilist: api.client);
+  final controller = AppController(anilist: api.client, titleIndex: titleIndex);
   addTearDown(controller.dispose);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -105,6 +108,57 @@ Future<void> _reconnect(WidgetTester tester, AppController controller) async {
 
 void main() {
   setUp(mockCredentials);
+
+  for (final (episodes, stamp, requests) in [
+    (12, 12, 1),
+    (13, 12, 2),
+    (12, 9, 2),
+    (12, 0, 2),
+  ]) {
+    testWidgets(
+      'Anime +1 validates the receipt ($episodes episodes, updated $stamp)',
+      (t) async {
+        final api = AniListFixture();
+        final row = {..._entry(5, 'Sky', updated: 10), 'private': true};
+        var reads = 0, checks = 0, writes = 0;
+        api.respond = (query, vars) {
+          if (query.contains('Viewer')) return {'Viewer': _reader};
+          if (query.contains('ProgressTarget')) {
+            checks++;
+            return {
+              'Media': {
+                'id': 5,
+                'type': 'ANIME',
+                'episodes': episodes,
+                'mediaListEntry': row,
+              },
+            };
+          }
+          if (query.contains('SaveMediaListEntry')) {
+            writes++;
+            expect(vars['private'], isTrue);
+            return {
+              'SaveMediaListEntry': {...row, 'progress': 4, 'updatedAt': stamp},
+            };
+          }
+          reads++;
+          return _collection([
+            writes == 0 ? row : {...row, 'progress': 4, 'updatedAt': 14},
+          ]);
+        };
+        final controller = await _boot(t, api, login: true);
+        await t.pumpWidget(
+          _app(
+            Scaffold(body: AniListLibrary(controller: controller, userId: 42)),
+          ),
+        );
+        await t.pumpAndSettle();
+        await _tap(t, find.byTooltip('进度 +1'));
+        expect((checks, writes, reads), (1, 1, requests));
+        expect(find.textContaining('4 / 12'), findsOneWidget);
+      },
+    );
+  }
   test(
     'All chunks share filters and credentials and merge custom lists by latest update',
     () async {
@@ -206,6 +260,210 @@ void main() {
         throwsStateError,
       );
       expect(api.calls, hasLength(2));
+    },
+  );
+
+  const aliases =
+      '123\t5\t\t20260401\ttv\t\t\t\t蓝色信封\t青い封筒\tBlue Letter\t藍色信封\n'
+      '124\t6\t\t20260401\ttv\t\t\t\t蓝色信封续篇\t続編\tSecond Letter\t藍色信封續篇';
+
+  Widget library(AppController app, {int user = 42}) => _app(
+    Scaffold(
+      body: AniListLibrary(controller: app, userId: user),
+    ),
+  );
+
+  Future<void> search(WidgetTester t, String query) async {
+    await t.enterText(find.byType(TextField), query);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Search uses all AniList names even if the offline index fails', (
+    t,
+  ) async {
+    const names = {
+      'userPreferred': 'A Letter',
+      'native': '青い封筒',
+      'romaji': 'Aoi Fuutou',
+    };
+    final api = AniListFixture()
+      ..respond = (query, vars) => query.contains('Viewer')
+          ? {'Viewer': _reader}
+          : _collection([
+              _entry(5, 'Blue Letter', titles: names),
+              _entry(8, 'Moon'),
+            ]);
+    var loads = 0;
+    final app = await _boot(
+      t,
+      api,
+      login: true,
+      titleIndex: TitleIndex(
+        load: () async {
+          loads++;
+          throw StateError('missing asset');
+        },
+      ),
+    );
+    await t.pumpWidget(library(app));
+    await t.pumpAndSettle();
+    for (final query in ['a letter', '  BLUE letter  ', 'aOi']) {
+      await search(t, query);
+      expect(find.text('A Letter'), findsOneWidget);
+      expect(find.text('Moon'), findsNothing);
+    }
+    expect(loads, 0);
+    await search(t, '青い');
+    expect(loads, 1);
+    expect(find.text('A Letter'), findsOneWidget);
+    expect(api.calls, hasLength(2));
+    app.aniListSession.recordEntry(
+      5,
+      AniListMediaListEntry.fromGraphQl(_entry(5, '', progress: 4, updated: 2)),
+      app.aniListSession.epoch,
+    );
+    await t.pump();
+    await t.pumpAndSettle();
+    expect(find.textContaining('4 / 12 集'), findsOneWidget);
+    expect(find.text('A Letter'), findsOneWidget);
+    await search(t, '缺失');
+    expect(find.text('没有匹配的作品'), findsOneWidget);
+    expect(loads, 1);
+  });
+
+  testWidgets('Only anime matches the bundled aliases for its AniList ID', (
+    t,
+  ) async {
+    var loads = 0;
+    final api = AniListFixture()
+      ..respond = (query, vars) => vars['type'] == 'ANIME'
+          ? _collection([
+              _entry(5, 'Letter'),
+              _entry(6, 'Filtered', adult: true),
+              _entry(7, 'Moon'),
+            ])
+          : _collection([
+              _entry(5, 'Comic', titles: {'native': '月の手紙'}),
+            ]);
+    final app = await _boot(
+      t,
+      api,
+      titleIndex: TitleIndex(
+        load: () async {
+          loads++;
+          return aliases;
+        },
+      ),
+    );
+    await t.pumpWidget(library(app));
+    await t.pumpAndSettle();
+    expect(loads, 0);
+    for (final query in ['蓝色 信封', '藍色信封']) {
+      await search(t, query);
+      expect(find.text('Letter'), findsOneWidget);
+      expect(find.text('全部 · 1'), findsOneWidget);
+      expect(find.text('Filtered'), findsNothing);
+    }
+    expect(loads, 1);
+    expect(api.calls, hasLength(1));
+    await _tap(t, find.text('漫画'));
+    await search(t, '蓝色信封');
+    expect(find.text('没有匹配的作品'), findsOneWidget);
+    await search(t, '月の手紙');
+    expect(find.text('Comic'), findsOneWidget);
+    expect(api.calls, hasLength(2));
+  });
+
+  testWidgets('Mixed Han aliases keep seasons and remakes selectable', (
+    t,
+  ) async {
+    final index = TitleIndex(
+      load: () async =>
+          '101\t5\t\t20260401\ttv\t\t\t\t药屋手记\t\tNotes\t藥師·日記\n'
+          '102\t6\t\t20260401\ttv\t\t\t\t药屋手记 第二季\t\t\t藥師日記 第二季\n'
+          '103\t7\t\t20260401\ttv\t\t\t\t药师日记 新作',
+    );
+    final api = AniListFixture()
+      ..respond = (_, _) => _collection([
+        _entry(5, 'Diary'),
+        _entry(6, 'Season two'),
+        _entry(7, 'Remake'),
+        _entry(8, 'Other'),
+      ]);
+    final app = await _boot(t, api, titleIndex: index);
+    await t.pumpWidget(library(app));
+    await t.pumpAndSettle();
+    for (final query in ['药师 日记', '藥師日記']) {
+      await search(t, query);
+      expect(find.text('全部 · 3'), findsOneWidget);
+      expect(find.text('Diary'), findsOneWidget);
+      expect(find.text('Season two'), findsOneWidget);
+      expect(find.text('Remake'), findsOneWidget);
+      expect(find.text('Other'), findsNothing);
+    }
+    await search(t, '药师日记 第二季');
+    expect(find.text('全部 · 1'), findsOneWidget);
+    expect(find.text('Season two'), findsOneWidget);
+    await search(t, '师');
+    expect(find.text('全部 · 1'), findsOneWidget);
+    expect(find.text('Remake'), findsOneWidget);
+    expect(api.calls, hasLength(1));
+    // Shared catalog lookups and automatic cross-references remain strict.
+    expect(await index.searchRows('药师日记 第二季'), isEmpty);
+  });
+
+  test('Two Han characters only add whole aliases when folded', () async {
+    final index = TitleIndex(
+      load: () async =>
+          '101\t5\t\t20260401\ttv\t\t\t\tDragon\t\t\t龍族\n'
+          '102\t6\t\t20260401\ttv\t\t\t\t龙之信条\t\t\t龍族教義\n'
+          '103\t7\t\t20260401\ttv\t\t\t\t龙族 第二季',
+    );
+    await index.prepare();
+    final simplified = index.aniListTitleMatcher('龙族')!;
+    expect(simplified(5), isTrue);
+    expect(simplified(6), isFalse);
+    expect(simplified(7), isTrue); // Original substring match.
+    final traditional = index.aniListTitleMatcher('龍族')!;
+    expect(traditional(6), isTrue);
+    expect(traditional(7), isFalse);
+  });
+
+  testWidgets(
+    'A delayed title index respects the current profile, query and media kind',
+    (t) async {
+      final index = Completer<String>();
+      final api = AniListFixture()
+        ..respond = (query, vars) => _collection([
+          _entry(5, 'Letter ${vars['user']}'),
+          _entry(7, 'Moon ${vars['user']}'),
+        ]);
+      final app = await _boot(
+        t,
+        api,
+        titleIndex: TitleIndex(load: () => index.future),
+      );
+      await t.pumpWidget(library(app));
+      await t.pumpAndSettle();
+      await search(t, '蓝色信封');
+      expect(find.text('正在搜索本地译名…'), findsOneWidget);
+      expect(find.text('没有匹配的作品'), findsNothing);
+      await search(t, 'Moon');
+      expect(find.text('Moon 42'), findsOneWidget);
+      await search(t, '蓝色信封');
+      await t.pumpWidget(library(app, user: 43));
+      await t.pumpAndSettle();
+      await _tap(t, find.text('漫画'));
+      await search(t, 'Moon');
+      index.complete(aliases);
+      await t.pumpAndSettle();
+      expect(find.text('Moon 43'), findsOneWidget);
+      expect(find.text('Letter 43'), findsNothing);
+      expect(find.text('Letter 42'), findsNothing);
+      await _tap(t, find.text('动画'));
+      await search(t, '蓝色信封');
+      expect(find.text('Letter 43'), findsOneWidget);
+      expect(api.calls, hasLength(4));
     },
   );
 

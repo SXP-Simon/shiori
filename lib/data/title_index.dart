@@ -5,6 +5,7 @@ import 'dart:typed_data' show Uint32List;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/data/title_folding.dart';
 
 /// The complete series database stays on Bangumi. A small, read-only extract
 /// of bangumi-data provides cross-references, local title search and schedules
@@ -22,7 +23,13 @@ class TitleIndex {
 
   /// Never perform I/O from a tile build. Load the index in the background
   /// only for local search, cross-references and Bangumi title localization.
-  String? englishTitle(int id) => _ready?.english[id];
+  String? englishTitle(int id) {
+    final rows = _ready;
+    final i = rows?.byBangumi[id];
+    if (rows == null || i == null || !rows._columns[10].has(i)) return null;
+    return rows.englishByRow[i] ??= rows._columns[10][i];
+  }
+
   List<String> aliasesFor(int id) {
     final rows = _ready;
     final i = rows?.byBangumi[id];
@@ -33,9 +40,56 @@ class TitleIndex {
     ];
   }
 
+  /// Also true if reading the optional index yielded no titles.
+  bool get prepared => _ready != null;
+
   Future<void> prepare() async {
     if (_ready == null) await _rows;
   }
+
+  /// Filter an existing anime list by ID. Normalize once per query and
+  /// reuse the packed index without scanning the catalog or unpacking rows.
+  bool Function(int aniListId)? aniListTitleMatcher(String query) =>
+      _animeTitleMatcher(query, bangumi: false);
+
+  bool Function(int bangumiId)? bangumiTitleMatcher(String query) =>
+      _animeTitleMatcher(query, bangumi: true);
+
+  bool Function(int)? _animeTitleMatcher(
+    String query, {
+    required bool bangumi,
+  }) {
+    final rows = _ready;
+    if (rows == null) return null;
+    final ids = bangumi ? rows.byBangumi : rows.byAniList;
+    final text = _normalize(query);
+    if (text.isEmpty) return null;
+    // Only expand two-character searches to whole aliases: 龙族 should
+    // not add 龍族教義. Direct substring matches are always preserved.
+    final key = text.length == 2 ? '\t$text\t' : text;
+    final folded = hasHanPair(text) ? foldTitleText(key, foldHan: true) : null;
+    // Bangumi's compact records have already been checked directly.
+    final direct = bangumi ? key : text;
+    return (id) {
+      final i = ids[id];
+      if (i == null) return false;
+      return rows.normalized[i].contains(direct) ||
+          folded != null && rows.hasFoldedAlias(i, key, folded);
+    };
+  }
+
+  /// Recover the spelling that explains an offline title match.
+  static String? regionalAlias(String query, Iterable<String> variants) {
+    if (!hasHanPair(query)) return null;
+    final key = foldTitleText(_normalize(query), foldHan: true);
+    for (final name in variants) {
+      if (foldTitleText(_normalize(name), foldHan: true) == key) return name;
+    }
+    return null;
+  }
+
+  static final _hanPair = RegExp(r'[\u3400-\u9fff].*[\u3400-\u9fff]');
+  static bool hasHanPair(String query) => _hanPair.hasMatch(query);
 
   static _Rows _unpack(Uint8List bytes) =>
       _Rows(const LineSplitter().convert(utf8.decode(gzip.decode(bytes))));
@@ -90,6 +144,7 @@ class TitleIndex {
     String text, {
     int? year,
     int limit = 50,
+    bool regional = false,
   }) async {
     final normalized = _normalize(text);
     if (limit < 1 || (normalized.isEmpty && text.trim().isNotEmpty)) {
@@ -112,6 +167,21 @@ class TitleIndex {
         break;
       }
     }
+    // Only manual offline browsing opts in. A literal whole title wins,
+    // but a sequel containing the query should not hide the original.
+    if (regional && matches.isEmpty && hasHanPair(normalized)) {
+      final folded = foldTitleText(whole, foldHan: true);
+      for (var i = rows.normalized.length - 1; i >= 0; i--) {
+        if (!rows.hasFoldedAlias(i, whole, folded) ||
+            rows.normalized[i].contains(normalized)) {
+          continue;
+        }
+        final record = rows.at(i);
+        if (record == null || year != null && record.year != year) continue;
+        matches.add(record);
+        if (matches.length >= limit) break;
+      }
+    }
     return [...matches, ...partial.take(limit - matches.length)];
   }
 
@@ -119,10 +189,12 @@ class TitleIndex {
     String text, {
     int? year,
     int limit = 50,
+    bool regional = false,
   }) async => (await searchRows(
     text,
     year: year,
     limit: limit,
+    regional: regional,
   )).map((row) => row.subject).toList();
 
   /// The server's weekday is authoritative. When the bundled schedule
@@ -275,7 +347,6 @@ class _Rows {
         if (!column.has(i)) continue;
         if (int.tryParse(column[i]) case final int id) {
           ids[j][id] = i;
-          if (j == 0 && _columns[10].has(i)) english[id] = _columns[10][i];
         }
       }
     }
@@ -295,11 +366,29 @@ class _Rows {
   static const _width = 12;
   final _columns = <_Column>[];
   final normalized = <String>[];
-  final english = <int, String>{};
+  // Reuse Bangumi row numbers and cache English names as they are used.
+  late final englishByRow = List<String?>.filled(normalized.length, null);
   final byBangumi = <int, int>{},
       byAniList = <int, int>{},
       byMal = <int, int>{};
   final weekly = <int>[];
+
+  bool hasFoldedAlias(int i, String key, String folded) {
+    final names = normalized[i];
+    if (folded != key && names.contains(folded)) return true;
+    // The last alias, when present, is zh-Hant. Only fold that alias
+    // on demand, skipping impossible lengths for whole-title matches.
+    if (!_columns.last.has(i)) return false;
+    final start = names.lastIndexOf('\t', names.length - 2);
+    final size = names.length - start;
+    if (size < folded.length || key.startsWith('\t') && size != folded.length) {
+      return false;
+    }
+    return foldTitleText(
+      names.substring(start),
+      foldHan: true,
+    ).contains(folded);
+  }
 
   TitleRow? at(int i) {
     final fields = [for (final column in _columns) column[i]];

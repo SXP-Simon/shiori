@@ -258,7 +258,7 @@ void main() {
         } else if (action == 'AniList') {
           expect((destination as AniListMediaDetailScreen).mediaId, 31);
         } else {
-          final safe = (destination as Scaffold).body as SafeArea;
+          final safe = (destination as NouveauPage).body as SafeArea;
           final browse = safe.child as DiscoverScreen;
           expect(browse.initialQuery, 'Train at dusk');
           expect(browse.aniListOrigin, (id: 31, malId: 42));

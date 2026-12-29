@@ -21,15 +21,15 @@ Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what ai
 
 ## Get started
 
-Choose the v0.0.7 installer for your device below. The [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) lists all assets.
+Choose the v0.0.8 installer for your device below. The [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) lists all assets.
 
 | Platform | Download | Installation and updates |
 | --- | --- | --- |
-| Android 7.0+ | [ARM64 (recommended)](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-arm64-v8a.apk) · [32-bit ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-x86_64.apk) · [Universal](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
-| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
-| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.7-linux-x64.deb` in the download folder. |
-| macOS | [Apple silicon 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
-| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.7/Shiori-v0.0.7-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
+| Android 7.0+ | [ARM64 (recommended)](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-arm64-v8a.apk) · [32-bit ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-x86_64.apk) · [Universal](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
+| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
+| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.8-linux-x64.deb` in the download folder. |
+| macOS | [Apple silicon 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
+| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
 
 - **Android** uses `.apk.gz` for in-app updates. Choose the APK above for manual installation.
 - **Linux** builds use Ubuntu 24.04. APT installs GTK 3, `libgles2`, `libmpv2` and other dependencies. Unlock your system keyring to save sign-ins.
@@ -146,6 +146,12 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 | ![A post with an image, a hidden spoiler and replies](docs/preview/activity.png) | ![A thread with a collapsible reply and quote controls](docs/preview/thread.png) | ![Watch status and score distributions for an anime](docs/preview/stats.png) |
 
 *Screenshots show Shiori’s Flutter screens in Coral Rose and Azure with sample accounts, posts and viewing progress.*
+
+## Contributing UI
+
+Read [AGENTS.md](AGENTS.md) and the [UI development guide](docs/ui.zh-CN.md) before editing a screen. Reuse the public [Shiori UI library](https://github.com/SXP-Simon/shiori-ui). Add missing controls, styling, accessibility, examples and component tests there first. This app owns domain state, navigation, platform integration and localized copy. Keep both dependency files on the same published Git commit.
+
+Run the [UI integration checks](.github/workflows/ui.yml) locally with `(cd tool/ui && dart pub get --enforce-lockfile && dart run check_test.dart && dart run check.dart)`. Include narrow, large-text, light and dark layouts when reviewing a visual change.
 
 ## Build from source
 

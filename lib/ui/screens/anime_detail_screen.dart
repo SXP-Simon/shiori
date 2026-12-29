@@ -29,6 +29,7 @@ class AnimeDetailScreen extends StatefulWidget {
     required this.infoUrl,
     this.initialItem,
     this.initialDetail,
+    this.initialAniList,
     this.aniListOrigin,
   });
 
@@ -36,6 +37,7 @@ class AnimeDetailScreen extends StatefulWidget {
   final String infoUrl;
   final AnimeCardItem? initialItem;
   final AnimeDetail? initialDetail;
+  final ({int epoch, AniListMediaInfo media})? initialAniList;
   final AniListOrigin? aniListOrigin;
 
   @override
@@ -95,7 +97,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         _detail = fetched;
         _loading = false;
       });
-      _loadAniListInfo(fetched);
+      final initial = widget.initialAniList;
+      if (!_bangumi &&
+          initial != null &&
+          initial.epoch == _accountEpoch &&
+          initial.media.id == widget.aniListOrigin?.id &&
+          widget.initialDetail == fetched) {
+        _anilistMedia = initial.media;
+      } else {
+        _loadAniListInfo(fetched);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -375,8 +386,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           initial,
         );
 
-        return Scaffold(
-          backgroundColor: scheme.surface,
+        return NouveauPage(
           body: LayoutBuilder(
             builder: (context, constraints) {
               final viewportWidth = constraints.maxWidth;
@@ -505,18 +515,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 42),
                         child: Center(
-                          child: PrismPress(
+                          child: NouveauGlassCircleButton(
+                            icon: Icons.refresh_rounded,
                             onTap: _loadDetail,
-                            borderRadius: BorderRadius.circular(999),
-                            child: PrismGlassSurface(
-                              borderRadius: BorderRadius.circular(999),
-                              padding: const EdgeInsets.all(14),
-                              child: Icon(
-                                Icons.refresh_rounded,
-                                size: 24,
-                                color: scheme.primary,
-                              ),
-                            ),
+                            tooltip: context.tr('重试', 'Retry'),
+                            iconColor: scheme.primary,
+                            size: 24,
+                            padding: const EdgeInsets.all(14),
                           ),
                         ),
                       ),
@@ -951,17 +956,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (highlights.isNotEmpty) ...[
-                AnimeFactHighlights(highlights),
+                NouveauFactHighlights(facts: highlights),
                 const SizedBox(height: 16),
               ],
               if (detailRows.isNotEmpty) ...[
                 for (var i = 0; i < detailRows.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 18,
-                      thickness: 0.6,
-                      color: scheme.outlineVariant.withValues(alpha: 0.35),
-                    ),
+                  if (i > 0) NouveauDivider(subtle: true, height: 18),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1005,10 +1005,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             : Text(
                                 detailRows[i].value,
                                 textAlign: TextAlign.right,
-                                style: textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.35,
-                                ),
+                                style: textTheme.metadataValue,
                               ),
                       ),
                     ],
@@ -1055,13 +1052,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                SelectableText(
-                  jpName,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurface.withValues(alpha: 0.88),
-                    height: 1.5,
-                  ),
-                ),
+                NouveauSelectableText(jpName, role: NouveauTextRole.detail),
               ],
               if (alUrl.isNotEmpty ||
                   malUrl.isNotEmpty ||

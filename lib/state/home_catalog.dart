@@ -145,7 +145,7 @@ class HomeCatalog extends ChangeNotifier {
       } else {
         final page = await _source.browse(seasonFilter(period));
         if (_generation != generation) return;
-        final rows = page.where(validCard).take(24).toList();
+        final rows = page.where(HomeFeed.validCard).take(24).toList();
         if (rows.isEmpty) return;
         englishSeason = rows;
       }
@@ -186,11 +186,6 @@ class HomeCatalog extends ChangeNotifier {
     sort: 'popularity',
   );
 
-  static bool validCard(AnimeCardItem c) =>
-      c.slug.isNotEmpty &&
-      (c.infoUrl.isNotEmpty ||
-          RegExp(r'^[A-Za-z0-9_-]{1,255}$').hasMatch(c.slug)) &&
-      (c.enTitle.isNotEmpty || c.jpTitle.isNotEmpty);
   static bool visible(BangumiSubject s) =>
       s.id > 0 && s.type == 2 && s.title.isNotEmpty && !s.nsfw && !s.locked;
   static bool inSeason(BangumiSubject s, SchedulePeriod period) =>
@@ -257,7 +252,7 @@ class HomeCatalog extends ChangeNotifier {
         final result = await _source.browse(filter);
         if (_generation != generation) return;
         final rows = {
-          for (final item in result.where(validCard).take(24))
+          for (final item in result.where(HomeFeed.validCard).take(24))
             item.slug: (
               card: item,
               genre:
@@ -296,7 +291,7 @@ class HomeCatalog extends ChangeNotifier {
         englishSeason = rows
             .take(24)
             .map(AnimeCardItem.fromJson)
-            .where(validCard)
+            .where(HomeFeed.validCard)
             .toList();
       }
       _updated = DateTime.tryParse(json['updated'] as String);

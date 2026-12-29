@@ -38,7 +38,11 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
   Timer? _hideBrief;
   Duration? _lastClock;
   Duration? _previous;
-  Duration? _returnTo;
+  // A menu or new timing metadata can hide the undo prompt before the
+  // decoder reports the skip. Tracking must retain the original clock.
+  ({Duration origin, Duration end})? _lastSkip;
+  Duration? get _returnTo =>
+      value?.notice == SkipNotice.undo ? _lastSkip?.origin : null;
   Duration _shown = Duration.zero;
   bool _seeking = false;
 
@@ -57,7 +61,8 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
     _manualOnly.clear();
     _announced.clear();
     _active = null;
-    _lastClock = _previous = _returnTo = null;
+    _lastClock = _previous = null;
+    _lastSkip = null;
     _shown = Duration.zero;
     _seeking = false;
   }
@@ -115,7 +120,6 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
   void _clear() {
     _hideBrief?.cancel();
     _active = null;
-    _returnTo = null;
     _shown = Duration.zero;
     value = null;
   }
@@ -124,6 +128,7 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
   void pause() => _lastClock = null;
 
   void manualSeek({int? forwardSeconds}) {
+    _lastSkip = null;
     if (_active != null) _manualOnly.add(_key(_active!));
     _seeking = true;
     if (forwardSeconds != null && forwardSeconds > 0) {
@@ -138,8 +143,9 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
     _clear();
   }
 
-  bool targetsEnd(Duration duration) =>
-      _returnTo != null && _active?.end == duration;
+  /// The position reached before skipping a section that ends at EOF.
+  Duration? terminalOrigin(Duration duration) =>
+      _lastSkip?.end == duration ? _lastSkip?.origin : null;
 
   /// Use the actual position for undo, including a manual jump in the middle
   /// of a song. Never rearm that section after seeking back.
@@ -147,6 +153,7 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
     final section = _active;
     if (section == null) return null;
     if (_returnTo case final target?) {
+      _lastSkip = null;
       _clear();
       return target;
     }
@@ -155,7 +162,7 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
       return null;
     }
     _dismissed.add(_key(section));
-    _returnTo = position;
+    _lastSkip = (origin: position, end: section.end);
     _shown = Duration.zero;
     value = (
       notice: SkipNotice.undo,
@@ -167,6 +174,7 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
   }
 
   void seekFailed() {
+    _lastSkip = null;
     if (_active != null) {
       _dismissed.remove(_key(_active!));
       _manualOnly.add(_key(_active!));
@@ -185,6 +193,12 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
     final clock = _lastClock;
     _previous = position;
     _lastClock = playing && visible ? now : null;
+    // Playing an ended file can restart it without a manual seek.
+    if (_lastSkip case final skip?
+        when position + const Duration(seconds: 1) < skip.origin) {
+      _lastSkip = null;
+      if (value?.notice == SkipNotice.undo) _clear();
+    }
     if (_sections.isEmpty && _cuts.isEmpty && value == null) return null;
 
     final elapsed = clock == null ? Duration.zero : now - clock;

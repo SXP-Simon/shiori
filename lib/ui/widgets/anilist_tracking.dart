@@ -1,15 +1,5 @@
 part of 'anilist_sheets.dart';
 
-// Nouveau field surfaces supply the border, fill and outer padding.
-const _inlineDecoration = InputDecoration(
-  isDense: true,
-  filled: false,
-  contentPadding: EdgeInsets.zero,
-  border: InputBorder.none,
-  enabledBorder: InputBorder.none,
-  focusedBorder: InputBorder.none,
-);
-
 class _EntryNumber extends StatelessWidget {
   const _EntryNumber({
     required this.label,
@@ -35,7 +25,7 @@ class _EntryNumber extends StatelessWidget {
     child: Center(
       child: Semantics(
         label: label,
-        child: TextField(
+        child: NouveauTextField(
           controller: controller,
           style: hint == null ? null : Theme.of(context).textTheme.bodyMedium,
           keyboardType: TextInputType.number,
@@ -44,10 +34,9 @@ class _EntryNumber extends StatelessWidget {
           textInputAction: hint == null
               ? TextInputAction.done
               : TextInputAction.next,
-          decoration: _inlineDecoration.copyWith(
-            hintText: hint,
-            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          ),
+          variant: NouveauFieldStyle.embedded,
+          size: NouveauControlSize.compact,
+          hint: hint,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(length),
@@ -84,7 +73,9 @@ class _EntryCounter extends StatelessWidget {
     final value = int.tryParse(controller.text) ?? 0;
     final max = limit ?? 999999;
     void set(int next) {
-      controller.text = '${next.clamp(0, max)}';
+      // Existing progress can exceed a revised total. Each enabled button
+      // moves one step, and the editor checks limits before saving.
+      controller.text = '$next';
       onChanged();
     }
 
@@ -112,7 +103,7 @@ class _EntryCounter extends StatelessWidget {
         const SizedBox(height: 4),
         Row(
           children: [
-            IconButton(
+            NouveauIconButton(
               tooltip: decrease,
               onPressed: value > 0 ? () => set(value - 1) : null,
               icon: const Icon(Icons.remove_circle_outline_rounded),
@@ -124,7 +115,7 @@ class _EntryCounter extends StatelessWidget {
                 onChanged: onChanged,
               ),
             ),
-            IconButton(
+            NouveauIconButton(
               tooltip: increase,
               onPressed: value < max ? () => set(value + 1) : null,
               icon: const Icon(Icons.add_circle_outline_rounded),
@@ -228,7 +219,8 @@ class _EntryDate extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () {
                     final today = DateTime.now();
                     fields.set(
@@ -240,9 +232,9 @@ class _EntryDate extends StatelessWidget {
                     );
                     onChanged();
                   },
-                  child: Text(context.tr('今天', 'Today')),
+                  label: Text(context.tr('今天', 'Today')),
                 ),
-                IconButton(
+                NouveauIconButton(
                   tooltip: context.isChinese
                       ? '清除$label'
                       : 'Clear ${label.toLowerCase()}',
@@ -268,12 +260,7 @@ class _EntryDate extends StatelessWidget {
           ],
         ),
         if (!fields.valid && fields.changed)
-          Text(
-            context.tr('请核对日期', 'Check this date'),
-            style: text.labelSmall?.copyWith(
-              color: context.nouveau.scheme.error,
-            ),
-          ),
+          NouveauFormMessage.error(context.tr('请核对日期', 'Check this date')),
       ],
     );
   }
@@ -387,7 +374,8 @@ class _CustomListsAndScores extends StatelessWidget {
           children: [
             Text(context.tr('自定义列表', 'Custom lists'), style: theme.labelLarge),
             if (canEditGroups)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: onCreate,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text(context.tr('新建分组', 'New group')),
@@ -417,7 +405,7 @@ class _CustomListsAndScores extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final group in options.lists)
-                Tooltip(
+                NouveauTooltip(
                   message: group,
                   child: NouveauSelectablePill(
                     label: group,
@@ -440,7 +428,7 @@ class _CustomListsAndScores extends StatelessWidget {
               '保留在自定义列表中。隐私仍由「私密记录」控制。',
               'Keep in custom lists. Use Private entry to limit visibility.',
             ),
-            trailing: Switch.adaptive(
+            trailing: NouveauSwitch(
               value: extras.hidden,
               onChanged: groups.isEmpty && !extras.hidden
                   ? null
@@ -479,7 +467,8 @@ class _CustomListsAndScores extends StatelessWidget {
                 },
               ),
             if (mean > 0)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.calculate_outlined, size: 18),
                 label: Text(
                   '${context.tr('采用分项平均分', 'Use average')} · ${scale.label(context, mean)}',

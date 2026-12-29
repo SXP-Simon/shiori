@@ -45,7 +45,7 @@ class _TimelineState extends State<BgmUserTimeline> {
       request: _fetch,
       before: [
         ...widget.before,
-        BgmTabs<int>(
+        NouveauTabs<int>.segmented(
           padding: bgmPadding(context, top: 2, bottom: 8),
           selected: _category,
           options: {
@@ -78,7 +78,7 @@ class _TimelineState extends State<BgmUserTimeline> {
           itemCount: items.length,
           addAutomaticKeepAlives: false,
           addRepaintBoundaries: true,
-          separatorBuilder: (_, _) => const Divider(height: 1),
+          separatorBuilder: (_, _) => const NouveauDivider(),
           itemBuilder: (_, i) => _Event(
             key: ValueKey(items[i].post.id),
             controller: widget.controller,
@@ -175,7 +175,8 @@ class _Event extends StatelessWidget {
             BgmBody(post.content, controller: controller),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
+            child: NouveauButton(
+              variant: NouveauButtonVariant.text,
               icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
               label: Text(
                 context.tr('讨论 · ${post.replies}', 'Replies · ${post.replies}'),
@@ -210,15 +211,16 @@ class _EventLinks extends StatelessWidget {
   final BangumiActivity activity;
   @override
   Widget build(BuildContext context) {
-    Widget link(String title, VoidCallback open, {Widget? leading}) => ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: _protectedTitle(title)
-          ? BgmBody(title, preview: true)
-          : Text(title, maxLines: 3, overflow: TextOverflow.ellipsis),
-      leading: leading,
-      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-      onTap: open,
-    );
+    Widget link(String title, VoidCallback open, {Widget? leading}) =>
+        NouveauListTile(
+          contentPadding: EdgeInsets.zero,
+          title: _protectedTitle(title)
+              ? BgmBody(title, preview: true)
+              : Text(title, maxLines: 3, overflow: TextOverflow.ellipsis),
+          leading: leading,
+          showChevron: true,
+          onTap: open,
+        );
     final links = [
       for (final v in activity.subjects)
         link(
@@ -254,7 +256,7 @@ class _EventLinks extends StatelessWidget {
     return Column(
       children: [
         ...links.take(3),
-        ExpansionTile(
+        NouveauExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: Text(
             context.tr(

@@ -21,6 +21,7 @@ const _row = <String, dynamic>{
   'advancedScores': <String, double>{},
 };
 const _series = <String, dynamic>{'id': 22, 'type': 'ANIME', 'episodes': 12};
+const _book = <String, dynamic>{'id': 22, 'type': 'MANGA'};
 const _item = AniListListItem(
   entryId: 90,
   mediaId: 22,
@@ -217,16 +218,18 @@ void main() {
     },
   );
 
-  test('A partial check cannot authorize a progress edit', () async {
-    final c = _Reader();
-    await c.boot();
-    for (final field in ['progress', 'progressVolumes']) {
-      const title = {'id': 22, 'type': 'MANGA'};
-      final empty = {..._row, field: 0};
-      final started = {..._row, field: 2};
+  for (final (unit, field, title) in [
+    ('episode', 'progress', _series),
+    ('chapter', 'progress', _book),
+    ('volume', 'progressVolumes', _book),
+  ]) {
+    final empty = {..._row, field: 0}, started = {..._row, field: 6};
+    test('A partial check cannot authorize a $unit edit or reset', () async {
+      final c = _Reader();
+      await c.boot();
       for (final broken in [
         {..._row}..remove(field),
-        {..._row, field: '0'},
+        for (final value in ['0', 0.0, -1, false]) {..._row, field: value},
       ]) {
         c.online = broken;
         await expectLater(
@@ -243,29 +246,25 @@ void main() {
         c.edit({field: 0}, initial: started, title: title),
         throwsStateError,
       );
-    }
-    expect(c.written, isEmpty);
-  });
+      expect(c.written, isEmpty);
+    });
 
-  test(
-    'An empty count can start at null or zero, and notes stay independent',
-    () async {
-      for (final field in ['progress', 'progressVolumes']) {
-        const title = {'id': 22, 'type': 'MANGA'};
-        final empty = {..._row, field: 0};
+    test(
+      'Empty $unit counts can start at null or zero and notes stay independent',
+      () async {
         for (final value in [null, 0]) {
           final c = _Reader()..online = {..._row, field: value};
           await c.boot();
           await c.edit({field: 1}, initial: empty, title: title);
           expect(c.written.single, {'entryId': 90, field: 1});
         }
-      }
-      final c = _Reader()..online = ({..._row}..remove('progress'));
-      await c.boot();
-      await c.edit({'notes': 'new'}, initial: {..._row, 'progress': 0});
-      expect(c.written.single, {'entryId': 90, 'notes': 'new'});
-    },
-  );
+        final c = _Reader()..online = ({..._row}..remove(field));
+        await c.boot();
+        await c.edit({'notes': 'new'}, initial: empty, title: title);
+        expect(c.written.single, {'entryId': 90, 'notes': 'new'});
+      },
+    );
+  }
 
   test(
     'A competing edit protects the changed field but leaves independent edits possible',
@@ -376,13 +375,14 @@ void main() {
     },
   );
 
-  test('A receipt cannot silently clear the other reading count', () async {
-    const initial = {..._row, 'progressVolumes': 2};
-    const title = {'id': 22, 'type': 'MANGA'};
-    for (final (field, change) in [
-      ('progress', {'progressVolumes': 3}),
-      ('progressVolumes', {'progress': 7}),
-    ]) {
+  for (final (title, field, change) in [
+    (_series, 'progress', {'notes': 'new'}),
+    (_book, 'progress', {'progressVolumes': 3}),
+    (_book, 'progressVolumes', {'progress': 7}),
+    (_book, 'progressVolumes', {'notes': 'new'}),
+  ]) {
+    test('Editing ${change.keys.single} cannot erase $field', () async {
+      final initial = {..._row, if (title == _book) 'progressVolumes': 2};
       final c = _Reader()..online = initial;
       await c.boot();
       final revision = c.app.aniListSession.listRevision;
@@ -395,8 +395,8 @@ void main() {
           : respond(query, vars);
       for (final partial in [
         {...initial}..remove(field),
-        {...initial, field: null},
-        {...initial, field: '0'},
+        for (final invalid in [null, '0', -1, 0.0, false])
+          {...initial, field: invalid},
       ]) {
         receipt = partial;
         await expectLater(
@@ -405,13 +405,30 @@ void main() {
         );
         expect(c.app.aniListSession.listRevision, revision);
       }
-
+      // A confirmed zero from another device is a real edit.
       receipt = {...initial, field: 0};
       final saved = await c.edit(change, initial: initial, title: title);
       expect(c.f.variables, {'entryId': 90, ...change});
-      expect(saved?.progress, change['progress'] ?? 0);
-      expect(saved?.progressVolumes, change['progressVolumes'] ?? 0);
-    }
+      expect(field == 'progress' ? saved?.progress : saved?.progressVolumes, 0);
+    });
+  }
+
+  test('A decimal volume receipt cannot confirm an integer reset', () async {
+    const initial = {..._row, 'progressVolumes': 2};
+    final c = _Reader()..online = initial;
+    await c.boot();
+    final revision = c.app.aniListSession.listRevision;
+    final respond = c.f.respond;
+    c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
+        ? {
+            'SaveMediaListEntry': {...initial, 'progressVolumes': 0.0},
+          }
+        : respond(query, vars);
+    await expectLater(
+      c.edit({'progressVolumes': 0}, initial: initial, title: _book),
+      throwsStateError,
+    );
+    expect(c.app.aniListSession.listRevision, revision);
   });
 
   test(

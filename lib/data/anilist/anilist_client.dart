@@ -498,14 +498,14 @@ class AniListClient extends _AniListTransport
           value == null ||
           value is List && value.isEmpty ||
           value is Map && value.values.every((item) => item is T);
-      // Both counts are nullable. An explicit null can start an empty
-      // count, but a missing field must never authorize an edit as zero.
-      bool unverifiedCount(String key, int before, int? wanted) {
-        if (wanted == null || wanted == before) return false;
-        final value = row[key];
-        return value == null
+      // An empty record may explicitly contain null. Do not let the model's
+      // default zero turn an omitted or malformed check into permission to edit.
+      bool unverified(String key, int before, int? edited) {
+        if (edited == null || edited == before) return false;
+        final count = row[key];
+        return count == null
             ? before != 0 || !row.containsKey(key)
-            : value is! int;
+            : count is! int || count < 0;
       }
 
       final latest = AniListMediaListEntry.fromGraphQl(row);
@@ -523,12 +523,13 @@ class AniListClient extends _AniListTransport
       if (row['userId'] != userId ||
           latest.id != verify.id ||
           latest.mediaId != verify.mediaId ||
-          unverifiedCount('progress', verify.progress, draft?.progress) ||
-          unverifiedCount(
-            'progressVolumes',
-            verify.progressVolumes,
-            draft?.progressVolumes,
-          ) ||
+          unverified('progress', verify.progress, draft?.progress) ||
+          kind == AniListKind.manga &&
+              unverified(
+                'progressVolumes',
+                verify.progressVolumes,
+                draft?.progressVolumes,
+              ) ||
           draft != null && latest.conflictsWith(verify, draft) ||
           loadSettings &&
               (!row.containsKey('customLists') ||
@@ -689,17 +690,23 @@ class AniListClient extends _AniListTransport
         sent != null &&
         (sent.year, sent.month, sent.day) !=
             (actual.year, actual.month, actual.day);
+    // The receipt replaces the whole entry, even on a notes-only edit.
+    // Missing counts cannot confirm a reset or erase a known reading position.
+    bool unconfirmed(String key, int? before, int? sent) {
+      if (sent == null && (before ?? 0) <= 0) return false;
+      final value = receipt[key];
+      return value is! int || value < 0 || sent != null && value != sent;
+    }
+
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         status != null && receipt['status'] != status.apiValue ||
-        // This receipt replaces the whole entry. A missing count must
-        // not turn previously read chapters or volumes into zero.
-        (original?.progress ?? 0) > 0 && receipt['progress'] is! int ||
-        (original?.progressVolumes ?? 0) > 0 &&
-            receipt['progressVolumes'] is! int ||
-        progress != null && receipt['progress'] != progress ||
-        progressVolumes != null &&
-            receipt['progressVolumes'] != progressVolumes ||
+        unconfirmed('progress', original?.progress, progress) ||
+        unconfirmed(
+          'progressVolumes',
+          original?.progressVolumes,
+          progressVolumes,
+        ) ||
         repeat != null && receipt['repeat'] != repeat ||
         priority != null && receipt['priority'] != priority ||
         notes != null && saved.notes != notes ||
@@ -740,6 +747,43 @@ class AniListClient extends _AniListTransport
     }
   }
 
+  /// Read one authenticated membership directly. The first page of favorites
+  /// cannot tell us whether a title further down the list is already present.
+  Future<({bool selected, int? count})> fetchFavouriteState({
+    required String token,
+    required AniListKind kind,
+    required int id,
+  }) async {
+    if (token.trim().isEmpty) throw AniListAuthorizationError();
+    final entity = kind.isMedia ? 'Media' : _entityName(kind);
+    final type = kind.isMedia ? ',type:${kind.type}' : '';
+    final media = kind.isMedia ? 'type isAdult' : '';
+    final blocked = kind == AniListKind.studio ? '' : 'isFavouriteBlocked';
+    final data = await _query(
+      '''
+      query FavouriteState(\$id:Int!) {
+        target: $entity(id:\$id$type) {
+          __typename id isFavourite favourites $media $blocked
+        }
+      }
+      ''',
+      token: token,
+      variables: {'id': id},
+      fresh: true,
+    );
+    final row = _node(data['target']);
+    final selected = row['isFavourite'];
+    if (row['__typename'] != entity ||
+        row['id'] != id ||
+        selected is! bool ||
+        kind.isMedia && (row['type'] != kind.type || row['isAdult'] == true) ||
+        kind != AniListKind.studio && row['isFavouriteBlocked'] != false) {
+      throw LocalizedStateError('无法核对喜欢状态', 'Could not verify this favorite.');
+    }
+    final count = row['favourites'];
+    return (selected: selected, count: count is int ? count : null);
+  }
+
   Future<void> toggleFavourite({
     required String token,
     required AniListKind kind,
@@ -758,7 +802,10 @@ class AniListClient extends _AniListTransport
       token: token,
       variables: {'id': id},
     );
-    _node(data['ToggleFavourite'], ('未能更新喜欢状态', 'Could not update favorites'));
+    final receipt = data['ToggleFavourite'];
+    if (receipt is! Map || receipt['__typename'] != 'Favourites') {
+      throw LocalizedStateError('未能确认喜欢状态', 'Could not confirm this favorite.');
+    }
   }
 
   Future<AniListPage<AniListRef>> fetchFavourites({
@@ -888,6 +935,7 @@ class AniListClient extends _AniListTransport
           continue;
         }
         final ref = AniListRef.fromGraphQl(kind, _node(media)..['id'] = id);
+        final titles = media['title'];
         final volumes = media['volumes'];
         final total =
             media[kind == AniListKind.manga ? 'chapters' : 'episodes'];
@@ -906,6 +954,13 @@ class AniListClient extends _AniListTransport
           score: record.score,
           viewerScore: record.viewerScore,
           title: ref.name,
+          titleAliases: [
+            if (titles is Map)
+              for (final field in const ['english', 'romaji', 'native'])
+                if (titles[field] case final String name
+                    when name.isNotEmpty && name != ref.name)
+                  name,
+          ],
           coverUrl: ref.imageUrl,
           totalEpisodes: total is int && total > 0 ? total : null,
           siteUrl: media['siteUrl'] as String? ?? ref.siteUrl,

@@ -17,25 +17,59 @@ internal class CinemaAudioFocus(
 
     private var listener: OnAudioFocusChangeListener? = null
     private var release: (() -> Unit)? = null
+    private var awaitingPause = false
+
+    val playing: Boolean get() = listener != null
 
     fun acquire(): Boolean {
+        // PiP can send another playing=true snapshot while Dart is still
+        // handling an interruption. Only playing=false acknowledges the loss.
+        if (awaitingPause) return false
         if (listener != null) return true
         val next = object : OnAudioFocusChangeListener {
             override fun onAudioFocusChange(change: Int) {
                 if (listener !== this || change >= 0) return
-                abandon()
-                interrupt()
+                interruptPlayback()
             }
         }
-        release = request(next) ?: return false
+        release = try {
+            request(next)
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (release == null) {
+            waitForPause()
+            return false
+        }
         listener = next
         return true
     }
 
+    fun interruptPlayback() {
+        if (playing) waitForPause()
+    }
+
+    private fun waitForPause() {
+        awaitingPause = true
+        releaseGrant()
+        interrupt()
+    }
+
+    /** Called for the player's stopped/paused snapshot or engine detach. */
     fun abandon() {
+        awaitingPause = false
+        releaseGrant()
+    }
+
+    private fun releaseGrant() {
+        val abandon = release
         listener = null
-        release?.invoke()
         release = null
+        try {
+            abandon?.invoke()
+        } catch (_: RuntimeException) {
+            // A disconnected audio service must not prevent pausing the video.
+        }
     }
 }
 

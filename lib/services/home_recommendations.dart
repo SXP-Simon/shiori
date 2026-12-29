@@ -122,6 +122,52 @@ class HomeCandidate {
   final Set<String> topics;
   String get id => card.slug;
 
+  HomeCandidate._withCard(HomeCandidate row, this.card)
+    : subject = row.subject,
+      aniList = row.aniList,
+      seasonal = row.seasonal,
+      trend = row.trend,
+      quality = row.quality,
+      banner = row.banner,
+      topics = row.topics,
+      family = row.family;
+
+  /// Prefer the individual chart's artwork and ranking for the same source
+  /// ID while retaining resolved titles and recommendation features.
+  HomeCandidate withChartCard(AnimeCardItem item) =>
+      item.slug != id || identical(item, card)
+      ? this
+      : HomeCandidate._withCard(this, item);
+
+  /// Merge track counts for one source title. Release rows may lag each other
+  /// or omit one track. Preserve the featured artwork, routing and ranking.
+  HomeCandidate withReleaseTracks(AnimeCardItem item) {
+    if (item.slug != id ||
+        (item.subCount <= card.subCount && item.dubCount <= card.dubCount)) {
+      return this;
+    }
+    return HomeCandidate._withCard(
+      this,
+      AnimeCardItem(
+        slug: card.slug,
+        infoUrl: card.infoUrl,
+        enTitle: card.enTitle,
+        jpTitle: card.jpTitle,
+        posterUrl: card.posterUrl,
+        backdropUrl: card.backdropUrl,
+        latestEp: card.latestEp,
+        subCount: math.max(card.subCount, item.subCount),
+        dubCount: math.max(card.dubCount, item.dubCount),
+        meta: card.meta,
+        genres: card.genres,
+        rank: card.rank,
+        directWatchUrl: card.directWatchUrl,
+        ref: card.ref,
+        bangumiType: card.bangumiType,
+      ),
+    );
+  }
+
   // Shrink small samples towards the prior. A single early ten-star
   // rating should not consistently outrank a well-reviewed series.
   static double rating(double score, int votes) {

@@ -58,11 +58,14 @@ const _options = {
 };
 
 class _Library {
-  _Library({String? format = 'POINT_10_DECIMAL', AniListJson? entry = _record})
-    : media = AniListMediaInfo.fromGraphQl({
-        ..._series,
-        'mediaListEntry': entry,
-      }) {
+  _Library({
+    String? format = 'POINT_10_DECIMAL',
+    AniListJson? entry = _record,
+    AniListJson series = _series,
+  }) : media = AniListMediaInfo.fromGraphQl({
+         ...series,
+         'mediaListEntry': entry,
+       }) {
     viewer = {
       'id': 41,
       'name': 'Viewer',
@@ -88,7 +91,7 @@ class _Library {
         return {
           'Viewer': viewer,
           if (vars.containsKey('media'))
-            'Media': {..._series, 'mediaListEntry': entry},
+            'Media': {...series, 'mediaListEntry': entry},
           if (vars.containsKey('entry'))
             'MediaList': {...?entry, 'userId': 41, ...?externalEdit},
         };
@@ -131,7 +134,7 @@ class _Library {
       if (query.contains('Media(')) {
         return mediaRequest?.future ??
             {
-              'Media': {..._series, 'mediaListEntry': entry},
+              'Media': {...series, 'mediaListEntry': entry},
             };
       }
       throw StateError('Unexpected operation');
@@ -222,6 +225,40 @@ Finder _notes() => find.byWidgetPredicate(
 
 void main() {
   setUp(mockCredentials);
+
+  for (final (status, value, action, expected) in [
+    ('REPEATING', 12, 'Rewatching', '12'),
+    ('CURRENT', 17, 'Completed', '17'),
+    ('CURRENT', 4, 'Completed', '12'),
+    ('CURRENT', 12, 'Rewatching', '0'),
+    ('CURRENT', 17, 'Decrease progress', '16'),
+  ]) {
+    testWidgets('Anime $status $value after $action keeps the intended count', (
+      t,
+    ) async {
+      final c = _Library(
+        series: const {
+          'id': 11,
+          'type': 'ANIME',
+          'episodes': 12,
+          'title': {'english': 'Animation'},
+        },
+        entry: {..._record, 'status': status, 'progress': value},
+      );
+      await c.open(t);
+      await _tap(
+        t,
+        action == 'Decrease progress'
+            ? find.byTooltip(action)
+            : find.text(action),
+      );
+      expect(
+        t.widget<TextField>(find.byType(TextField).first).controller!.text,
+        expected,
+      );
+      expect(c.saved, isEmpty);
+    });
+  }
 
   test(
     'Collections merge custom groups across chunks and ignore obsolete memberships',

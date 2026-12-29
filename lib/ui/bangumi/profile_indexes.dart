@@ -122,7 +122,8 @@ class _IndexActions extends StatelessWidget {
         if (!session.authenticated) {
           return Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: NouveauButton(
+              variant: NouveauButtonVariant.text,
               icon: const Icon(Icons.account_circle_outlined),
               label: Text(ctx.tr('连接 Bangumi', 'Connect Bangumi')),
               onPressed: () => showBangumiAccount(ctx, session),
@@ -195,23 +196,20 @@ class _IndexItemMenu extends StatelessWidget {
         return const Icon(Icons.chevron_right_rounded, size: 18);
       }
       final epoch = session.epoch;
-      return PopupMenuButton<BangumiIndexAction>(
+      return NouveauMenu<BangumiIndexAction>(
         tooltip: ctx.tr('管理目录条目', 'Manage index title'),
-        icon: const Icon(Icons.more_horiz_rounded),
-        onSelected: (action) {
+        onSelect: (action) {
           if (ctx.mounted && epoch == session.epoch) onEdit(action);
         },
-        itemBuilder: (ctx) => [
-          PopupMenuItem(
+        items: [
+          NouveauMenuItem(
             value: BangumiIndexAction.editItem,
-            child: Text(ctx.tr('编辑评语与排序', 'Edit note and order')),
+            label: ctx.tr('编辑评语与排序', 'Edit note and order'),
           ),
-          PopupMenuItem(
+          NouveauMenuItem(
             value: BangumiIndexAction.removeItem,
-            child: Text(
-              ctx.tr('从目录移除', 'Remove from index'),
-              style: TextStyle(color: ctx.nouveau.scheme.error),
-            ),
+            label: ctx.tr('从目录移除', 'Remove from index'),
+            destructive: true,
           ),
         ],
       );
@@ -236,11 +234,8 @@ Future<BangumiIndex?> _editIndex(
     subject: subject ?? item?.subject,
     row: row,
   );
-  return showModalBottomSheet<BangumiIndex>(
+  return showNouveauModalSheet<BangumiIndex>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     enableDrag: false,
     builder: (ctx) => item == null
         ? editor(null)
@@ -264,10 +259,11 @@ Future<BangumiIndex?> _editIndex(
               title: ctx.tr('正在核对条目', 'Checking title'),
               child: Column(
                 children: [
-                  const LinearProgressIndicator(),
-                  TextButton(
+                  const NouveauProgressBar(),
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => Navigator.pop(ctx),
-                    child: Text(ctx.tr('取消', 'Cancel')),
+                    label: Text(ctx.tr('取消', 'Cancel')),
                   ),
                 ],
               ),
@@ -277,15 +273,17 @@ Future<BangumiIndex?> _editIndex(
               child: Column(
                 children: [
                   BgmMessage(bgmError(ctx, error), retry: retry),
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () =>
                         ShioriShare.openWithFeedback(ctx, index!.siteUrl),
                     icon: const Icon(Icons.open_in_new_rounded),
                     label: Text(ctx.tr('在 Bangumi 核对', 'Check on Bangumi')),
                   ),
-                  TextButton(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => Navigator.pop(ctx),
-                    child: Text(ctx.tr('取消', 'Cancel')),
+                    label: Text(ctx.tr('取消', 'Cancel')),
                   ),
                 ],
               ),
@@ -475,7 +473,7 @@ class _IndexEditorState extends State<_IndexEditor> {
     padding: const EdgeInsets.only(bottom: 10),
     child: NouveauEditorSurface(
       height: null,
-      child: TextField(
+      child: NouveauTextField(
         controller: controller,
         enabled: !_busy,
         keyboardType: numeric
@@ -485,15 +483,8 @@ class _IndexEditorState extends State<_IndexEditor> {
             : TextInputType.text,
         minLines: lines == 1 ? 1 : 2,
         maxLines: lines,
-        decoration: InputDecoration(
-          labelText: label,
-          filled: false,
-          isDense: true,
-          contentPadding: EdgeInsets.zero,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-        ),
+        variant: NouveauFieldStyle.embedded,
+        label: label,
       ),
     ),
   );
@@ -657,7 +648,7 @@ class _IndexEditorState extends State<_IndexEditor> {
                         ),
                       ),
                       if (_add && widget.subject == null)
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: ctx.tr('更换条目', 'Change title'),
                           onPressed: _busy
                               ? null
@@ -734,18 +725,11 @@ class _IndexEditorState extends State<_IndexEditor> {
               if (_error case final error?)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      bgmError(ctx, error),
-                      style: text.bodyMedium?.copyWith(
-                        color: ctx.nouveau.scheme.error,
-                      ),
-                    ),
-                  ),
+                  child: NouveauFormMessage.error(bgmError(ctx, error)),
                 ),
               if (checking || _error != null && index != null && !picking)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: () => ShioriShare.openWithFeedback(
                     ctx,
                     index?.siteUrl ?? user.siteUrl,
@@ -754,25 +738,22 @@ class _IndexEditorState extends State<_IndexEditor> {
                   label: Text(ctx.tr('在 Bangumi 核对', 'Check on Bangumi')),
                 ),
               if (checking)
-                Material(
-                  type: MaterialType.transparency,
-                  child: CheckboxListTile(
-                    value: _reviewed,
-                    onChanged: _busy
-                        ? null
-                        : (v) => setState(() => _reviewed = v == true),
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(
-                      ctx.tr(
-                        '我已核对。仅解除防重保护，不重新提交。',
-                        'I checked. Clear the safeguard without resubmitting.',
-                      ),
+                NouveauCheckboxTile(
+                  value: _reviewed,
+                  onChanged: _busy
+                      ? null
+                      : (v) => setState(() => _reviewed = v == true),
+                  contentPadding: EdgeInsets.zero,
+                  leading: true,
+                  title: Text(
+                    ctx.tr(
+                      '我已核对。仅解除防重保护，不重新提交。',
+                      'I checked. Clear the safeguard without resubmitting.',
                     ),
                   ),
                 ),
               const SizedBox(height: 14),
-              if (_busy) const LinearProgressIndicator(),
+              if (_busy) const NouveauProgressBar(),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,

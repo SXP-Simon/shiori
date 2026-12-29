@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
@@ -26,6 +27,9 @@ import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+
+import 'support/anilist_fixture.dart';
+import 'support/credential_fixture.dart';
 
 class _Events extends PlatformPlayer {
   _Events() : super(configuration: const PlayerConfiguration());
@@ -71,7 +75,8 @@ class _Backend extends Fake implements NativePlayer {
   final seeks = <Duration>[];
   final starts = <Duration?>[];
   bool ignoreStart = false;
-  bool omitTerminalTick = false;
+  bool omitSeekTick = false;
+  Completer<void>? seekResult;
   Duration length = const Duration(seconds: 100);
   final subtitles = <SubtitleTrack>[];
   final audio = <native.AudioTrack>[];
@@ -164,7 +169,8 @@ class _Backend extends Fake implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     seeks.add(duration);
-    if (!omitTerminalTick || duration < length) tick(duration);
+    if (seekResult case final command?) await command.future;
+    if (!omitSeekTick) tick(duration);
   }
 
   @override
@@ -195,6 +201,14 @@ class _Backend extends Fake implements NativePlayer {
   void finish() {
     tick(state.duration);
     state = state.copyWith(completed: true);
+    _events.complete();
+  }
+
+  // mpv's eof-reached flag is independent of time-pos. The player can
+  // stop and signal completion without ever delivering the target clock.
+  void finishWithoutPosition() {
+    state = state.copyWith(playing: false, completed: true);
+    _events.playing(false);
     _events.complete();
   }
 }
@@ -334,6 +348,7 @@ class _Resolver extends StreamResolver {
     String animeSlug = '',
   }) async {
     requests.add(lang);
+    final episode = int.tryParse(watchUrl.split('/').last) ?? 1;
     if (primary case final pending?) {
       primary = null;
       return WatchSession(
@@ -342,7 +357,7 @@ class _Resolver extends StreamResolver {
         lang: lang,
         enTitle: 'Test series',
         jpTitle: 'テスト',
-        episodeNumber: 1,
+        episodeNumber: episode,
         episodeTitle: 'Test',
         embedUrls: const {'backup': 'https://megaplay.buzz/video'},
         pendingUpdate: pending.future,
@@ -353,7 +368,7 @@ class _Resolver extends StreamResolver {
       watchUrl: watchUrl,
       enTitle: 'Test series',
       jpTitle: 'テスト',
-      episodeNumber: 1,
+      episodeNumber: episode,
       episodeTitle: 'Test',
       lang: lang,
       nativeSources: [
@@ -424,15 +439,59 @@ class _Downloads extends HlsDownloadManager {
   }
 }
 
+class _AniListTracking {
+  final api = AniListFixture();
+  final writes = <Map<String, dynamic>>[];
+  int checks = 0;
+
+  _AniListTracking({
+    int episodes = 1,
+    Future<Map<String, dynamic>>? firstCheck,
+  }) {
+    const entry = {
+      'id': 101,
+      'mediaId': 42,
+      'userId': 11,
+      'status': 'CURRENT',
+      'progress': 0,
+      'private': true,
+    };
+    api.respond = (query, variables) {
+      if (query.contains('ProgressTarget')) {
+        checks++;
+        if (checks == 1 && firstCheck != null) return firstCheck;
+      }
+      if (query.contains('SaveMediaListEntry')) {
+        writes.add(variables);
+        return {
+          'SaveMediaListEntry': {...entry, ...variables},
+        };
+      }
+      return {
+        'Viewer': {'id': 11, 'name': 'Test'},
+        'Media': {
+          'id': 42,
+          'type': 'ANIME',
+          'episodes': episodes,
+          'title': {'english': 'Test series'},
+          'mediaListEntry': entry,
+        },
+      };
+    };
+  }
+}
+
 class _Controller extends AppController {
   _Controller({
     required super.sources,
     required super.resolver,
     required super.downloads,
     super.store,
+    super.anilist,
   });
 
   final synced = <(String, int, String)>[];
+  bool bangumiMatched = true;
   @override
   Future<bool> markBangumiPlayed(
     String slug,
@@ -440,7 +499,7 @@ class _Controller extends AppController {
     String watchUrl,
   ) async {
     synced.add((slug, episodeNumber, watchUrl));
-    return true;
+    return bangumiMatched;
   }
 }
 
@@ -459,14 +518,17 @@ class _Theater {
     sources: library,
     resolver: resolver,
     downloads: downloads,
+    anilist: aniList?.client,
   );
-  _Theater(this.tester);
+  _Theater(this.tester, {this.aniList});
+  final AniListFixture? aniList;
   final WidgetTester tester;
 
   Future<void> show({
     double width = 390,
     double height = 850,
     double scale = 1.0,
+    TargetPlatform platform = TargetPlatform.android,
     bool english = false,
     AudioTrack audio = AudioTrack.dub,
     Future<String?> Function()? sampleNetwork,
@@ -483,8 +545,14 @@ class _Theater {
     if (english) {
       await controller.setViewingMode(
         ViewingMode.english,
-        tracker: TrackingService.bangumi,
+        tracker: aniList == null
+            ? TrackingService.bangumi
+            : TrackingService.aniList,
       );
+    }
+    if (aniList != null) {
+      await tester.runAsync(() => controller.connectAniListWithToken('sample'));
+      await controller.setAniListAutoSync(true);
     }
     addTearDown(controller.dispose);
     addTearDown(backend.dispose);
@@ -492,6 +560,7 @@ class _Theater {
     await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final fixture = AnimeDetail(
+      anilistId: aniList == null ? null : 42,
       slug: english ? 'test-en' : bangumiSlug(42),
       infoUrl: english
           ? 'https://9anime.ms/info/test-en'
@@ -521,7 +590,7 @@ class _Theater {
         theme: buildNouveauTheme(
           BotanicalPalette.celadon,
           Brightness.light,
-        ).copyWith(platform: TargetPlatform.android),
+        ).copyWith(platform: platform),
         home: MediaQuery(
           data: MediaQueryData(
             size: Size(width, height),
@@ -610,6 +679,10 @@ class _Theater {
     await openMore();
     await tap('Sleep timer');
     await tap(setting);
+    await closeMore();
+  }
+
+  Future<void> closeMore() async {
     final close = find.byTooltip('Close').last;
     await tester.ensureVisible(close);
     await tester.pump();
@@ -782,12 +855,339 @@ void main() {
       },
     );
 
+    for (final control in ['Skip ending', '85', 'ArrowRight']) {
+      testWidgets('paused $control stays on this episode until replay', (
+        tester,
+      ) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        final end = app.backend.length;
+        await app.show();
+        await play(app, 1374, 1380);
+        await app.backend.pause();
+        if (control != 'Skip ending') {
+          app.backend.tick(end - const Duration(seconds: 2));
+        }
+        await app.drain();
+        if (control == 'ArrowRight') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        } else {
+          await app.showControls();
+          await tester.tap(find.text(control).hitTestable());
+        }
+        await app.drain();
+        if (app.backend.seeks.single == end) app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1']);
+        expect(app.backend.state.playing, isFalse);
+        expect(
+          app.backend.seeks.single,
+          end - const Duration(milliseconds: 100),
+        );
+
+        await app.backend.play();
+        await app.drain();
+        app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+      });
+    }
+
+    for (final desktop in [false, true]) {
+      final platform = desktop
+          ? TargetPlatform.windows
+          : TargetPlatform.android;
+      final pointer = desktop
+          ? PointerDeviceKind.mouse
+          : PointerDeviceKind.touch;
+      testWidgets(
+        'paused timeline release stays on the current episode ($platform)',
+        (tester) async {
+          final app = _Theater(tester);
+          await app.show(platform: platform, width: desktop ? 1100 : 390);
+          await app.confirm();
+          await app.backend.pause();
+          await app.showControls();
+          final bar = find.byType(NouveauCinemaSeekBar);
+          expect(tester.widget<NouveauCinemaSeekBar>(bar).desktop, desktop);
+          final rect = tester.getRect(bar);
+          final finger = await tester.startGesture(rect.center, kind: pointer);
+          await finger.moveTo(rect.centerRight + const Offset(36, 0));
+          await tester.pump(const Duration(seconds: 4));
+          expect(app.backend.seeks, isEmpty);
+          await finger.up();
+          await app.drain();
+          final end = app.backend.length;
+          if (app.backend.seeks.single == end) app.backend.finish();
+          await app.drain();
+          expect(
+            app.backend.seeks.single,
+            end - const Duration(milliseconds: 100),
+          );
+          expect(app.backend.state.playing, isFalse);
+          expect(app.library.attempts, ['A1']);
+          expect(
+            tester.widget<NouveauCinemaSeekBar>(bar).position,
+            app.backend.seeks.single,
+          );
+
+          await app.backend.play();
+          await app.drain();
+          await tester.tapAt(
+            rect.centerRight - const Offset(2, 0),
+            kind: pointer,
+          );
+          await app.drain();
+          expect(app.backend.seeks.last, end);
+          app.backend.finish();
+          await app.drain();
+          expect(app.library.attempts, ['A1', 'A2']);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'a playing timeline seek to EOF waits for completion without a final position',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.omitSeekTick = true;
+        await app.show();
+        await app.confirm();
+        await app.showControls();
+        final bar = tester.getRect(find.byType(NouveauCinemaSeekBar));
+        await tester.dragFrom(bar.center, Offset(bar.width, 0));
+        await app.drain();
+        expect(app.backend.seeks, [app.backend.length]);
+        expect(app.library.attempts, ['A1']);
+        expect(
+          app.backend.state.position,
+          lessThan(app.backend.length - const Duration(seconds: 2)),
+        );
+        app.backend.finishWithoutPosition();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+      },
+    );
+
+    testWidgets('quick forward to EOF honors sleep without a final position', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      app.backend.omitSeekTick = true;
+      await app.show();
+      await app.confirm();
+      await app.sleep('After ep');
+      app.backend.tick(const Duration(seconds: 25));
+      await app.drain();
+      await app.showControls();
+      await tester.tap(find.text('85').hitTestable());
+      await app.drain();
+      expect(app.backend.seeks, [app.backend.length]);
+      expect(app.backend.state.playing, isTrue);
+      final stops = app.backend.stops;
+      app.backend.finishWithoutPosition();
+      await app.drain();
+      expect(app.backend.stops, stops + 1);
+      expect(app.library.attempts, ['A1']);
+    });
+
+    testWidgets('a timeline drag cannot seek a replacement episode', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.showControls();
+      final rect = tester.getRect(find.byType(NouveauCinemaSeekBar));
+      final finger = await tester.startGesture(rect.center);
+      await finger.moveTo(rect.centerRight);
+      await tester.pump();
+      tester.widget<CinemaControls>(find.byType(CinemaControls)).onNext!();
+      await app.drain();
+      await finger.up();
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'A2']);
+      expect(app.backend.seeks, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'a paused timeline never advances on a rounded EOF until resumed',
+      (tester) async {
+        final app = _Theater(tester);
+        await app.show();
+        await app.confirm();
+        await app.backend.pause();
+        await app.drain();
+        tester
+            .widget<CinemaControls>(find.byType(CinemaControls))
+            .seekTo(app.backend.length);
+        await app.drain();
+        expect(
+          app.backend.seeks.single,
+          app.backend.length - const Duration(milliseconds: 100),
+        );
+        app.backend.finishWithoutPosition();
+        await app.drain();
+        expect(app.library.attempts, ['A1']);
+        await app.backend.play();
+        await app.drain();
+        app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+      },
+    );
+
+    testWidgets('holding a timeline preview across the OP does not auto-skip', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      chapters(app.backend);
+      await app.show(skipSettings: automatic);
+      await app.showControls();
+      final bar = tester.getRect(find.byType(NouveauCinemaSeekBar));
+      final finger = await tester.startGesture(bar.center);
+      await finger.moveBy(const Offset(50, 0));
+      await play(app, 0, 10);
+      expect(app.backend.seeks, isEmpty);
+      await finger.cancel();
+      await app.drain();
+      await play(app, 11, 18);
+      expect(app.backend.seeks, isEmpty);
+      await play(app, 1374, 1381);
+      expect(app.backend.seeks, [app.backend.length]);
+    });
+
+    for (final userPause in [false, true]) {
+      testWidgets(
+        'terminal seek distinguishes a pause property from a pause command (user: $userPause)',
+        (tester) async {
+          final app = _Theater(tester);
+          app.backend.omitSeekTick = true;
+          await app.show();
+          await app.confirm();
+          await app.showControls();
+          tester
+              .widget<CinemaControls>(find.byType(CinemaControls))
+              .seekTo(app.backend.length);
+          await tester.pump();
+          if (userPause) {
+            await tester.tap(find.byType(NouveauCinemaPlayPauseButton));
+          } else {
+            // The pause property can change before eof-reached in mpv.
+            app.backend.state = app.backend.state.copyWith(playing: false);
+            app.backend._events.playing(false);
+          }
+          await tester.pump();
+          expect(app.backend.state.playing, isFalse);
+          app.backend.finishWithoutPosition();
+          await app.drain();
+          expect(app.library.attempts, ['A1', if (!userPause) 'A2']);
+        },
+      );
+    }
+
+    for (final result in ['accepted', 'rejected']) {
+      testWidgets('early EOF waits for the terminal seek result ($result)', (
+        tester,
+      ) async {
+        final app = _Theater(tester);
+        app.backend.omitSeekTick = true;
+        await app.show();
+        await app.confirm();
+        final command = app.backend.seekResult = Completer<void>();
+        tester
+            .widget<CinemaControls>(find.byType(CinemaControls))
+            .seekTo(app.backend.length);
+        await tester.pump();
+        app.backend.finishWithoutPosition();
+        await app.drain();
+        expect(app.library.attempts, ['A1']);
+        if (result == 'rejected') {
+          command.completeError(StateError('seek failed'));
+        } else {
+          command.complete();
+        }
+        await app.drain();
+        expect(app.library.attempts, ['A1', if (result == 'accepted') 'A2']);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final interruption in [
+      'rewind',
+      'near-end seek',
+      'replacement',
+      'truncated clock',
+      'late completion',
+      'changed duration',
+    ]) {
+      testWidgets(
+        'an exact end seek cannot promote a stale EOF after $interruption',
+        (tester) async {
+          final app = _Theater(tester);
+          app.backend.omitSeekTick = true;
+          await app.show();
+          await app.confirm();
+          final controls = tester.widget<CinemaControls>(
+            find.byType(CinemaControls),
+          );
+          controls.seekTo(app.backend.length);
+          await tester.pump();
+          expect(app.backend.seeks, [app.backend.length]);
+          switch (interruption) {
+            case 'rewind':
+              controls.seekTo(const Duration(seconds: 3));
+            case 'near-end seek':
+              controls.seekTo(
+                app.backend.length - const Duration(milliseconds: 1),
+              );
+            case 'replacement':
+              (await app.sources()).items[1].onPlay!();
+              await app.drain();
+              await app.confirm();
+            case 'truncated clock':
+              app.backend.tick(const Duration(seconds: 18));
+            case 'late completion':
+              await tester.pump(const Duration(seconds: 3));
+            case 'changed duration':
+              app.backend._events.duration(const Duration(seconds: 108));
+          }
+          await tester.pump();
+          app.backend.finishWithoutPosition();
+          await app.drain();
+          expect(app.library.attempts, [
+            'A1',
+            if (interruption == 'replacement') 'B1',
+          ]);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'a paused forward action never rewinds a clip shorter than 100ms',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(milliseconds: 80);
+        await app.show();
+        await app.backend.pause();
+        app.backend.tick(const Duration(milliseconds: 40));
+        await app.drain();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await app.drain();
+        expect(app.backend.seeks, isEmpty);
+        expect(app.backend.state.playing, isFalse);
+      },
+    );
+
     testWidgets(
       'terminal ED waits for EOF and respects sleep even without a final position',
       (tester) async {
         final app = _Theater(tester);
         chapters(app.backend);
-        app.backend.omitTerminalTick = true;
+        app.backend.omitSeekTick = true;
         await app.show(skipSettings: automatic);
         await app.sleep('After ep');
         await play(app, 1372, 1380);
@@ -800,6 +1200,82 @@ void main() {
         expect(app.library.attempts, ['A1']);
       },
     );
+
+    void shortEpisode(_Backend backend, int ending) {
+      chapters(backend);
+      backend.length = const Duration(seconds: 360);
+      backend.properties['chapter-list/3/time'] = '$ending';
+    }
+
+    for (final start in [270, 287, 288]) {
+      for (final finalClock in [true, false]) {
+        testWidgets(
+          'terminal ED at $start of 360 uses the pre-skip position for tracking '
+          '(final clock $finalClock)',
+          (tester) async {
+            final app = _Theater(tester);
+            shortEpisode(app.backend, start);
+            app.backend.omitSeekTick = !finalClock;
+            await app.show(skipSettings: automatic);
+            await play(app, start - 11, start);
+            expect(app.backend.seeks, [app.backend.length]);
+            if (finalClock) {
+              app.backend.finish();
+            } else {
+              app.backend.finishWithoutPosition();
+            }
+            await app.drain();
+            expect(app.library.attempts, ['A1', 'A2']);
+            expect(app.controller.synced, hasLength(start >= 288 ? 1 : 0));
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      'hiding a manual ED skip before its final clock cannot mark it watched',
+      (tester) async {
+        final app = _Theater(tester);
+        shortEpisode(app.backend, 270);
+        app.backend.omitSeekTick = true;
+        await app.show();
+        await play(app, 261, 272);
+        await app.showControls();
+        await tester.tap(find.text('Skip ending').hitTestable());
+        expect(app.backend.seeks, [app.backend.length]);
+        await app.openMore();
+        app.backend.tick(const Duration(seconds: 272));
+        await tester.pump();
+        await app.closeMore();
+        app.backend.finish();
+        await app.drain();
+        expect(app.controller.synced, isEmpty);
+        expect(app.library.attempts, ['A1', 'A2']);
+      },
+    );
+
+    testWidgets('AniList waits for 80% after undoing a terminal ED skip', (
+      tester,
+    ) async {
+      mockCredentials();
+      final tracking = _AniListTracking();
+      final app = _Theater(tester, aniList: tracking.api);
+      shortEpisode(app.backend, 270);
+      await app.show(english: true);
+      await play(app, 261, 272);
+      await app.showControls();
+      await tester.tap(find.text('Skip ending').hitTestable());
+      await app.drain();
+      expect(app.backend.seeks, [app.backend.length]);
+      expect(tracking.checks, 0);
+      await tester.tap(find.text('Undo').hitTestable());
+      await app.drain();
+      expect(app.backend.seeks.last, const Duration(seconds: 272));
+      await play(app, 273, 287);
+      expect(tracking.checks, 0);
+      await play(app, 288, 289);
+      expect(tracking.writes.single['progress'], 1);
+    });
 
     testWidgets(
       'delayed chapter metadata is read once more after playback starts',
@@ -1110,8 +1586,7 @@ void main() {
         find.text('Automatic picture-in-picture disabled'),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Close').last);
-      await app.drain();
+      await app.closeMore();
       final reopened = LocalShelfStore();
       await reopened.init();
       expect(reopened.loadAutoPip(), isFalse);
@@ -1279,6 +1754,34 @@ void main() {
       expect(app.library.attempts, ['A1', 'B1', 'B1']);
       expect(app.backend.opened.single, endsWith('B1.m3u8'));
       expect(app.backend.state.playing, isTrue);
+    },
+  );
+
+  testWidgets(
+    'an outdated source picker only closes after the episode changes',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final controls = tester.widget<CinemaControls>(
+        find.byType(CinemaControls),
+      );
+      await app.sources();
+      controls.onNext!();
+      await app.drain();
+
+      expect(find.byType(PlayerSourcePicker), findsNothing);
+      const label = 'Episode changed. Close';
+      final action = find.widgetWithText(NouveauButton, label);
+      expect(
+        tester.widget<NouveauButton>(action).variant,
+        NouveauButtonVariant.text,
+      );
+      await app.tap(label);
+      expect(find.text(label), findsNothing);
+      expect(app.library.attempts, ['A1', 'A2']);
+      expect(app.backend.state.playing, isTrue);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -1930,8 +2433,8 @@ void main() {
       await app.drain();
       await app.tap('Save');
       await app.tap('Done');
-      await tester.tap(find.byTooltip('Close').last);
-      await app.drain();
+      await app.closeMore();
+      expect(find.text('Shortcuts & gestures'), findsNothing);
       expect(app.backend.state.playing, isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await app.drain();
@@ -2757,6 +3260,101 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final state in ['paused', 'buffering', 'starting']) {
+    testWidgets(
+      'AniList waits for real playback after a high position while $state',
+      (tester) async {
+        mockCredentials();
+        final tracking = _AniListTracking();
+        final app = _Theater(tester, aniList: tracking.api);
+        await app.show(english: true);
+        if (state != 'starting') await app.confirm();
+        if (state == 'paused') await app.backend.pause();
+        if (state == 'buffering') app.backend.buffer(true);
+        await app.drain();
+        app.backend._events.duration(app.backend.length);
+        await app.backend.seek(const Duration(seconds: 85));
+        await app.drain();
+        final beforePlayback = (tracking.checks, tracking.writes.length);
+
+        if (state == 'paused') await app.backend.play();
+        if (state == 'buffering') app.backend.buffer(false);
+        await app.confirm();
+        await app.drain();
+        expect(beforePlayback, (0, 0));
+        expect(tracking.checks, 1);
+        expect(tracking.writes.single, {
+          'entryId': 101,
+          'status': 'COMPLETED',
+          'progress': 1,
+          'private': true,
+        });
+        expect(app.controller.synced, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final advance in [true, false]) {
+    testWidgets(
+      'A failed AniList check delays only its own episode and tracker (advance: $advance)',
+      (tester) async {
+        mockCredentials();
+        final pending = Completer<Map<String, dynamic>>();
+        final tracking = _AniListTracking(
+          episodes: 3,
+          firstCheck: pending.future,
+        );
+        final app = _Theater(tester, aniList: tracking.api);
+        await app.show(english: true);
+        await app.confirm();
+        app.backend.tick(const Duration(seconds: 85));
+        await app.drain();
+        expect(tracking.checks, 1);
+
+        if (advance) {
+          tester.widget<CinemaControls>(find.byType(CinemaControls)).onNext!();
+          await app.drain();
+          await app.confirm();
+        }
+        pending.complete({'Media': null});
+        await app.drain();
+        expect(
+          find.textContaining('AniList sync failed'),
+          advance ? findsNothing : findsOneWidget,
+        );
+        app.backend.tick(const Duration(seconds: 86));
+        await app.drain();
+        if (advance) {
+          expect(tracking.checks, 2);
+          expect(tracking.writes.single['progress'], 2);
+        } else {
+          expect(tracking.checks, 1);
+          expect(tracking.writes, isEmpty);
+          await app.controller.setViewingMode(
+            ViewingMode.english,
+            tracker: TrackingService.bangumi,
+          );
+          app.controller.bangumiMatched = false;
+          await app.controller.linkBangumi('test-en', 42);
+          app.backend.tick(const Duration(seconds: 87));
+          await app.drain();
+          expect(app.controller.synced, hasLength(1));
+          expect(app.controller.synced.single.$2, 1);
+          await app.controller.setViewingMode(
+            ViewingMode.english,
+            tracker: TrackingService.aniList,
+          );
+          app.backend.tick(const Duration(seconds: 88));
+          await app.drain();
+          expect(tracking.checks, 1);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'English Dub never silently switches to a subscription and unlinked progress stays local',
     (tester) async {
@@ -2770,6 +3368,11 @@ void main() {
       await app.drain();
       expect(app.controller.synced, isEmpty);
       await app.controller.linkBangumi('test-en', 42);
+      await app.backend.pause();
+      await app.backend.seek(const Duration(milliseconds: 85500));
+      await app.drain();
+      expect(app.controller.synced, isEmpty);
+      await app.backend.play();
       app.backend.tick(const Duration(seconds: 86));
       await app.drain();
       expect(app.controller.synced, [

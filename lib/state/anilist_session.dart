@@ -29,6 +29,7 @@ class AniListSession extends ChangeNotifier {
   int get threadRevision => _threadRevision;
 
   final _favourites = <AniListKey, AniListFavourite>{};
+  final _uncertainFavourites = <AniListKey>{};
   final _likes = <AniListLikeKey, AniListLike>{};
   final _entries = <int, AniListMediaListEntry>{};
   final _deletedEntries = <int, int>{};
@@ -45,6 +46,7 @@ class AniListSession extends ChangeNotifier {
   void reset() {
     _epoch++;
     _favourites.clear();
+    _uncertainFavourites.clear();
     _entries.clear();
     _deletedEntries.clear();
     _pendingEdits.clear();
@@ -191,6 +193,7 @@ class AniListSession extends ChangeNotifier {
       mediaId: row.mediaId,
       kind: row.kind,
       title: row.title,
+      titleAliases: row.titleAliases,
       coverUrl: row.coverUrl,
       siteUrl: row.siteUrl,
       totalEpisodes: row.totalEpisodes,
@@ -310,27 +313,59 @@ class AniListSession extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleFavourite(String token, AniListRef ref) =>
-      _once(ref.key, (current) async {
-        if (token.isEmpty || ref.favouriteBlocked || ref.id <= 0) {
-          throw LocalizedStateError(
-            '当前无法喜欢此条目',
-            'This item cannot be added to favorites right now',
-          );
-        }
-        final before = favourite(ref);
-        await _client.toggleFavourite(token: token, kind: ref.kind, id: ref.id);
-        if (current != _epoch) return;
-        _changedAt[ref.key] = ++_clock;
-        final count = before.count;
-        _favourites[ref.key] = (
-          selected: !before.selected,
-          count: count == null
-              ? null
-              : (count + (before.selected ? -1 : 1)).clamp(0, 0x7fffffff),
-        );
-        _favouritesRevision++;
-      });
+  bool needsFavouriteCheck(AniListKey key) =>
+      _uncertainFavourites.contains(key);
+
+  void _recordFavourite(AniListKey key, AniListFavourite value) {
+    _uncertainFavourites.remove(key);
+    _changedAt[key] = ++_clock;
+    _favourites[key] = value;
+    _favouritesRevision++;
+  }
+
+  Future<void> toggleFavourite(String token, AniListRef ref) => _once(ref.key, (
+    current,
+  ) async {
+    if (token.trim().isEmpty ||
+        ref.favouriteBlocked ||
+        ref.id <= 0 ||
+        ref.kind == AniListKind.user) {
+      throw LocalizedStateError(
+        '当前无法喜欢此条目',
+        'This item cannot be added to favorites right now',
+      );
+    }
+    var before = favourite(ref);
+    // A missing receipt does not mean the toggle failed. Only recheck
+    // on a new tap, and never reverse a change the server already made.
+    if (needsFavouriteCheck(ref.key)) {
+      final latest = await _client.fetchFavouriteState(
+        token: token,
+        kind: ref.kind,
+        id: ref.id,
+      );
+      if (current != _epoch) return;
+      if (latest.selected != before.selected) {
+        _recordFavourite(ref.key, latest);
+        return;
+      }
+      before = latest;
+    }
+    try {
+      await _client.toggleFavourite(token: token, kind: ref.kind, id: ref.id);
+    } catch (_) {
+      if (current == _epoch) _uncertainFavourites.add(ref.key);
+      rethrow;
+    }
+    if (current != _epoch) return;
+    final count = before.count;
+    _recordFavourite(ref.key, (
+      selected: !before.selected,
+      count: count == null
+          ? null
+          : (count + (before.selected ? -1 : 1)).clamp(0, 0x7fffffff),
+    ));
+  });
 
   void favouritesReordered(int epoch) {
     if (epoch != _epoch) return;
@@ -382,11 +417,16 @@ class AniListSession extends ChangeNotifier {
     }
   }
 
-  void recordEntry(int id, AniListMediaListEntry entry, int epoch) {
+  void recordEntry(
+    int id,
+    AniListMediaListEntry entry,
+    int epoch, {
+    bool reloadList = true,
+  }) {
     if (epoch != _epoch) return;
     _entries[id] = entry;
     _deletedEntries.remove(entry.id);
-    _listRevision++;
+    if (reloadList) _listRevision++;
     notifyListeners();
   }
 

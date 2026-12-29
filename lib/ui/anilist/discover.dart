@@ -458,16 +458,16 @@ class _AniListDiscoverState extends State<AniListDiscover> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!widget.previewAnimeOnly)
-            AniListTabs<AniListKind>(
-              values: widget.onSelectMedia == null
+            NouveauTabs<AniListKind>(
+              options: widget.onSelectMedia == null
                   ? aniListCategories(context)
                   : {
                       AniListKind.anime: context.tr('动画', 'Anime'),
                       AniListKind.manga: context.tr('漫画', 'Manga'),
                     },
-              value: _kind,
+              selected: _kind,
               padding: EdgeInsets.fromLTRB(inset, 4, inset, 10),
-              onChanged: (kind) => setState(() {
+              onSelect: (kind) => setState(() {
                 _kind = kind;
                 _filters = {};
                 _birthdays = false;
@@ -501,11 +501,11 @@ class _AniListDiscoverState extends State<AniListDiscover> {
               ),
             ),
           if (_kind.isMedia && _query.isEmpty && !compact)
-            AniListTabs<String>(
-              values: _modes(context.appLanguage),
-              value: _mode,
+            NouveauTabs<String>(
+              options: _modes(context.appLanguage),
+              selected: _mode,
               padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
-              onChanged: (value) => setState(() {
+              onSelect: (value) => setState(() {
                 _mode = value;
                 _filters = {..._filters};
                 if (value == 'this-season' || value == 'next-season') {
@@ -516,14 +516,14 @@ class _AniListDiscoverState extends State<AniListDiscover> {
               }),
             )
           else if (_kind.isPerson && _query.isEmpty && !compact)
-            AniListTabs<bool>(
-              values: {
+            NouveauTabs<bool>(
+              options: {
                 false: context.tr('人气排行', 'Most popular'),
                 true: context.tr('今日生日', 'Birthdays today'),
               },
-              value: _birthdays,
+              selected: _birthdays,
               padding: EdgeInsets.fromLTRB(inset, 0, inset, 10),
-              onChanged: (v) => setState(() => _birthdays = v),
+              onSelect: (v) => setState(() => _birthdays = v),
             ),
         ],
       );
@@ -639,12 +639,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
                               icon: Icons.link_rounded,
                             ),
                             trailing: _selecting
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
+                                ? const NouveauSpinner(size: 18)
                                 : const Icon(Icons.chevron_right_rounded),
                             onTap: () => _submit(_search.text),
                           ),

@@ -29,12 +29,14 @@ class ShelfScreen extends StatefulWidget {
     this.onGoDiscover,
     this.paneNotifier,
     this.settingsOnly = false,
+    this.historyNow = DateTime.now,
   });
 
   final AppController controller;
   final VoidCallback? onGoDiscover;
   final ValueNotifier<int>? paneNotifier;
   final bool settingsOnly;
+  final DateTime Function() historyNow;
 
   @override
   State<ShelfScreen> createState() => _ShelfScreenState();
@@ -117,11 +119,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
   }
 
   void _openRuleSheet({KazumiRule? existing}) {
-    showModalBottomSheet<void>(
+    showNouveauModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
       builder: (_) =>
           _KazumiRuleSheet(controller: widget.controller, existing: existing),
     );
@@ -152,29 +151,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   child: PrismSectionHeader(
                     title: context.tr('书签匣', 'Library'),
                     large: true,
-                    trailing: Wrap(
-                      children: [
-                        PrismSegmentedPill<int>(
-                          compact: compact,
-                          selected: _pane,
-                          onChanged: _setPane,
-                          options: [
-                            PillOption(
-                              value: 0,
-                              icon: Icons.bookmark_rounded,
-                              label: context.tr('我的追番', 'Saved'),
-                            ),
-                            PillOption(
-                              value: 1,
-                              icon: Icons.history_rounded,
-                              label: context.tr('观看历史', 'History'),
-                            ),
-                            PillOption(
-                              value: 2,
-                              icon: Icons.download_done_rounded,
-                              label: context.tr('离线缓存', 'Offline'),
-                            ),
-                          ],
+                    trailing: PrismSegmentedPill<int>(
+                      compact: compact,
+                      adaptToWidth: true,
+                      selected: _pane,
+                      onChanged: _setPane,
+                      options: [
+                        PillOption(
+                          value: 0,
+                          icon: Icons.bookmark_rounded,
+                          label: context.tr('我的追番', 'Saved'),
+                          shortLabel: context.isChinese ? '追番' : null,
+                        ),
+                        PillOption(
+                          value: 1,
+                          icon: Icons.history_rounded,
+                          label: context.tr('观看历史', 'History'),
+                          shortLabel: context.isChinese ? '历史' : null,
+                        ),
+                        PillOption(
+                          value: 2,
+                          icon: Icons.download_done_rounded,
+                          label: context.tr('离线缓存', 'Offline'),
+                          shortLabel: context.isChinese ? '离线' : null,
                         ),
                       ],
                     ),
@@ -218,7 +217,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
       );
     }
     return _AniListShelfPane(
+      key: ValueKey((app, app.aniListSession.epoch)),
       controller: app,
+      bookmarks: app.bookmarks,
       onGoDiscover: widget.onGoDiscover,
       onOpenDetail: _openDetail,
     );
@@ -323,29 +324,17 @@ class _ShelfScreenState extends State<ShelfScreen> {
       ViewingMode.english => context.tr('英配动漫观看历史', 'English catalog history'),
       null => context.tr('全部观看历史', 'all watch history'),
     };
-    final ok = await showDialog<bool>(
+    final ok = await showNouveauConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(context.tr('清空观看历史', 'Clear watch history')),
-        content: Text(
-          context.tr(
-            '确认清空$label？不会影响追番收藏与离线缓存。',
-            'Clear $label? Bookmarks and offline downloads will stay on this device.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(context.tr('取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(context.tr('确认清空', 'Clear')),
-          ),
-        ],
+      title: context.tr('清空观看历史', 'Clear watch history'),
+      message: context.tr(
+        '确认清空$label？不会影响追番收藏与离线缓存。',
+        'Clear $label? Bookmarks and offline downloads will stay on this device.',
       ),
+      confirmLabel: context.tr('确认清空', 'Clear'),
+      destructive: true,
     );
-    if (ok == true && mounted) {
+    if (ok && mounted) {
       try {
         await widget.controller.clearProgress(mode: mode);
         if (mounted) {
@@ -400,7 +389,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
       chinese: context.isChinese,
     );
 
-    final now = DateTime.now();
+    final now = widget.historyNow();
     final grouped = <WatchHistoryBucket, List<WatchProgress>>{};
     for (final entry in history) {
       final bucket = entry.historyBucket(now: now);
@@ -418,21 +407,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
         final width = constraints.maxWidth;
         final hPad = NouveauPosterLayout.inset(width);
         final compact = width < 520;
-        final gridWidth = math.max(200.0, width - hPad * 2);
-        final cols = width < 560
-            ? 1
-            : width < 900
-            ? 2
-            : width < 1200
-            ? 3
-            : 4;
-        const spacing = 16.0;
-        final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
-        final textScale = MediaQuery.textScalerOf(context).scale(15);
-        final metaHeight =
-            MediaQuery.textScalerOf(context).scale(12) * 3.8 + 14;
-        final tileHeight =
-            tileWidth * 9 / 16 + textScale * 1.28 + 10 + metaHeight;
+        final historyGrid = NouveauHistoryCard.gridDelegate(
+          context,
+          width: width,
+          horizontalInset: hPad,
+        );
 
         return CustomScrollView(
           key: const PageStorageKey('shelf.history'),
@@ -505,7 +484,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           ),
                         ),
                         if (history.isNotEmpty)
-                          TextButton.icon(
+                          NouveauButton(
+                            variant: NouveauButtonVariant.text,
                             key: const ValueKey('history-clear-button'),
                             onPressed: () => _confirmClearHistory(mode),
                             icon: const Icon(
@@ -513,13 +493,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                               size: 17,
                             ),
                             label: Text(context.tr('清空', 'Clear')),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                            ),
+                            size: NouveauControlSize.compact,
                           ),
                       ],
                     ),
@@ -555,9 +529,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         children: [
                           Text(
                             _bucketLabel(context, bucket),
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: textTheme.groupHeading,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -586,12 +558,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           onDelete: () => _deleteHistory(progress),
                         );
                       }, childCount: items.length),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        crossAxisSpacing: spacing,
-                        mainAxisSpacing: 14,
-                        mainAxisExtent: tileHeight,
-                      ),
+                      gridDelegate: historyGrid,
                     ),
                   ),
                 ],
@@ -733,7 +700,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     'Detect copied Bangumi or AniList links on open',
                   ),
                   onTap: () => _setClipboard(!controller.clipboardLinkDetect),
-                  trailing: Switch(
+                  trailing: NouveauSwitch(
+                    adaptive: false,
                     value: controller.clipboardLinkDetect,
                     onChanged: _setClipboard,
                   ),
@@ -995,36 +963,22 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           NouveauEditorSurface(
             height: 210,
             hasError: _parseError,
-            child: TextField(
+            child: NouveauTextField(
               controller: _jsonController,
               maxLines: null,
               expands: true,
               textAlignVertical: TextAlignVertical.top,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontFamilyFallback: kNouveauCjkFallback,
-                fontSize: 12,
-                color: scheme.onSurface,
-                height: 1.38,
-              ),
-              decoration: const InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-              ),
+              monospace: true,
+              variant: NouveauFieldStyle.embedded,
             ),
           ),
           if (_parseError) ...[
             const SizedBox(height: 6),
-            Text(
+            NouveauFormMessage.error(
               context.tr(
                 '规则 JSON 格式无效或测试请求失败',
                 'Check the rule JSON and your connection, then try again.',
               ),
-              style: textTheme.labelSmall?.copyWith(color: scheme.error),
             ),
           ],
           const SizedBox(height: 12),
@@ -1038,21 +992,14 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
+                  child: NouveauTextField(
                     controller: _testQueryController,
                     onSubmitted: (_) => _runTest(),
                     style: textTheme.labelMedium,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: context.tr('测试关键词', 'Search term'),
-                      hintStyle: textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-                      ),
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
+                    variant: NouveauFieldStyle.embedded,
+                    hint: context.tr('测试关键词', 'Search term'),
+                    hintStyle: textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ),
@@ -1091,9 +1038,8 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 '测试结果 (${_testResults.length})',
                 'Results (${_testResults.length})',
               ),
-              style: textTheme.labelSmall?.copyWith(
+              style: textTheme.metadataLabel?.copyWith(
                 color: scheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 8),
@@ -1105,34 +1051,9 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final r = _testResults[index];
-                  return Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: palette.goldStroke, width: 0.8),
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 34,
-                          height: 46,
-                          child: NouveauNetworkImage(
-                            url: r.coverUrl,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            r.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelMedium,
-                          ),
-                        ),
-                      ],
-                    ),
+                  return NouveauPosterResult(
+                    title: r.title,
+                    posterUrl: r.coverUrl,
                   );
                 },
               ),
@@ -1163,8 +1084,6 @@ class _HistoryRecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.nouveau.scheme;
-    final textTheme = Theme.of(context).textTheme;
     final isMainland = progress.isMainland;
     final epLabel = context.isChinese
         ? '第 ${progress.episodeNumber} 集'
@@ -1199,145 +1118,35 @@ class _HistoryRecordCard extends StatelessWidget {
         ),
     ].join(' · ');
 
-    Widget badge(
-      String label, {
-      required Color bg,
-      required Color fg,
-      IconData? icon,
-    }) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 11, color: fg),
-            const SizedBox(width: 3),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.labelSmall?.copyWith(
-                color: fg,
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ResumeBackdropCard(
-          title: title,
-          backdropUrl: progress.backdropUrl,
-          posterUrl: progress.posterUrl,
-          statusLabel: progressLabel,
-          progressRatio: progress.progressRatio,
-          width: double.infinity,
-          onTap: onResume,
-          onDismiss: onDelete,
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Flexible(
-              child: badge(
-                modeLabel,
-                icon: isMainland
-                    ? Icons.local_florist_outlined
-                    : Icons.public_rounded,
-                bg: isMainland
-                    ? scheme.primaryContainer.withValues(alpha: .72)
-                    : scheme.secondaryContainer.withValues(alpha: .78),
-                fg: isMainland
-                    ? scheme.onPrimaryContainer
-                    : scheme.onSecondaryContainer,
-              ),
-            ),
-            if (progress.sourceName.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Flexible(
-                child: badge(
-                  progress.sourceName,
-                  bg: scheme.surfaceContainerHighest.withValues(alpha: .85),
-                  fg: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Icon(
-              Icons.access_time_rounded,
-              size: 13,
-              color: scheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text(
-                timeSummary.isNotEmpty
-                    ? timeSummary
-                    : context.tr('最近观看', 'Recently watched'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (onOpenDetail != null)
-              Tooltip(
-                message: context.tr('查看详情', 'Details'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: onOpenDetail,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.info_outline_rounded,
-                      size: 16,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            Tooltip(
-              message: context.tr('删除记录', 'Remove'),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: onDelete,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 16,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
+    return NouveauHistoryCard(
+      title: title,
+      backdropUrl: progress.backdropUrl,
+      posterUrl: progress.posterUrl,
+      statusLabel: progressLabel,
+      progressRatio: progress.progressRatio,
+      modeLabel: modeLabel,
+      modeIcon: isMainland
+          ? Icons.local_florist_outlined
+          : Icons.public_rounded,
+      secondary: !isMainland,
+      sourceLabel: progress.sourceName,
+      summary: timeSummary.isNotEmpty
+          ? timeSummary
+          : context.tr('最近观看', 'Recently watched'),
+      onResume: onResume,
+      onDelete: onDelete,
+      onOpenDetail: onOpenDetail,
+      detailTooltip: context.tr('查看详情', 'Details'),
+      deleteTooltip: context.tr('删除记录', 'Remove'),
     );
   }
 }
 
 class _AniListShelfPane extends StatefulWidget {
   const _AniListShelfPane({
+    super.key,
     required this.controller,
+    required this.bookmarks,
     this.onGoDiscover,
     required this.onOpenDetail,
   });
@@ -1345,6 +1154,7 @@ class _AniListShelfPane extends StatefulWidget {
   final AppController controller;
   final VoidCallback? onGoDiscover;
   final ValueChanged<AnimeCardItem> onOpenDetail;
+  final List<AnimeCardItem> bookmarks;
 
   @override
   State<_AniListShelfPane> createState() => _AniListShelfPaneState();
@@ -1355,18 +1165,27 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
 
   AppController get app => widget.controller;
 
+  @override
+  void didUpdateWidget(_AniListShelfPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.bookmarks.isEmpty) _showLocal = false;
+  }
+
   Widget _buildConnectBanner(BuildContext context, double inset) {
     return Padding(
       padding: EdgeInsets.fromLTRB(inset, 6, inset, 10),
       child: NouveauNoticeBanner(
         key: const ValueKey('shelf-connect-anilist'),
+        compactMessage: context.tr('连接 AniList', 'Connect AniList'),
+        actionLabel: context.tr('连接', 'Connect'),
+        trailingIcon: Icons.chevron_right_rounded,
+        actionTooltip: context.tr('跨设备同步追番', 'Sync your list across devices'),
         leading: const AniListGlyphBadge(size: 32),
         title: context.tr('同步 AniList 追番列表', 'Sync your AniList'),
         message: context.tr(
           '登录后自动复用在看 / 想看 / 看过 / 搁置 / 抛弃列表',
           'Manage Watching, Planning, Completed, Paused & Dropped directly.',
         ),
-        actionLabel: context.tr('连接', 'Connect'),
         onTap: () => showAniListConnectSheet(context, app),
       ),
     );
@@ -1420,43 +1239,45 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
 
   @override
   Widget build(BuildContext context) {
-    final bookmarks = app.bookmarks;
+    final bookmarks = widget.bookmarks;
     final viewer = app.anilistUser;
     final authenticated = app.isAniListAuthenticated && viewer != null;
 
     if (authenticated) {
-      if (bookmarks.isEmpty) {
-        return AniListLibrary(
-          key: ValueKey('shelf.anilist.${viewer.id}'),
-          controller: app,
-          userId: viewer.id,
-          initialStatus: AniListMediaStatus.current,
-          bottom: 112,
-        );
-      }
       final x = bgmInset(context);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          BgmUnderlineTabs<bool>(
-            padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
-            options: {
-              false: context.tr('AniList 追番', 'AniList'),
-              true: '${context.tr('本机书签', 'Local')} ${bookmarks.length}',
-            },
-            selected: _showLocal,
-            onSelect: (v) => setState(() => _showLocal = v),
-          ),
+          if (bookmarks.isNotEmpty)
+            NouveauTabs<bool>.underlined(
+              padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
+              options: {
+                false: context.tr('AniList 追番', 'AniList'),
+                true: '${context.tr('本机书签', 'Local')} ${bookmarks.length}',
+              },
+              selected: _showLocal,
+              onSelect: (v) => setState(() => _showLocal = v),
+            ),
           Expanded(
-            child: _showLocal
-                ? _buildLocalGrid(context, bookmarks)
-                : AniListLibrary(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Keep the same collection, filters and scroll position even
+                // when the first or last local bookmark changes the tab bar.
+                Visibility(
+                  visible: !_showLocal,
+                  maintainState: true,
+                  child: AniListLibrary(
                     key: ValueKey('shelf.anilist.${viewer.id}'),
                     controller: app,
                     userId: viewer.id,
                     initialStatus: AniListMediaStatus.current,
                     bottom: 112,
                   ),
+                ),
+                if (_showLocal) _buildLocalGrid(context, bookmarks),
+              ],
+            ),
           ),
         ],
       );

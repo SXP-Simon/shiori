@@ -44,9 +44,74 @@ class CinemaAudioFocusTest {
     }
 
     @Test
+    fun pipUpdatesDuringAnInterruptionCannotTakeFocusBackBeforePause() {
+        assertTrue(focus.acquire())
+        val original = listeners.single()
+        original.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        // PiP mode, layout and aspect ratio updates can cross the pause
+        // request before Dart has received it from the platform channel.
+        repeat(3) { assertFalse(focus.acquire()) }
+        original.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(focus.acquire())
+        assertEquals(1, listeners.size)
+        assertEquals(1, abandoned)
+        assertEquals(1, interrupts)
+
+        focus.abandon() // Flutter has acknowledged playing=false.
+        assertTrue(focus.acquire())
+        original.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertTrue(focus.acquire())
+        assertEquals(2, listeners.size)
+        assertEquals(1, interrupts)
+    }
+
+    @Test
+    fun stoppingTheWindowDisarmsPendingAndDuplicateSnapshots() {
+        focus.interruptPlayback()
+        assertEquals(0, interrupts)
+        assertTrue(focus.acquire())
+        assertTrue(focus.playing)
+        focus.interruptPlayback()
+        focus.interruptPlayback()
+        assertFalse(focus.playing)
+        assertFalse(focus.acquire())
+        assertEquals(1, listeners.size)
+        assertEquals(1, abandoned)
+        assertEquals(1, interrupts)
+        focus.abandon()
+        assertTrue(focus.acquire())
+        assertTrue(focus.playing)
+    }
+
+    @Test
+    fun aLostAudioServiceCanStillPauseAndRecover() {
+        var unavailable = true
+        val player = CinemaAudioFocus(
+            request = {
+                if (unavailable) throw IllegalStateException()
+                ({ throw IllegalStateException() })
+            },
+            interrupt = { interrupts++ },
+        )
+        assertFalse(player.acquire())
+        assertFalse(player.playing)
+        assertEquals(1, interrupts)
+        player.abandon()
+        unavailable = false
+        assertTrue(player.acquire())
+        player.interruptPlayback()
+        assertFalse(player.playing)
+        assertEquals(2, interrupts)
+    }
+
+    @Test
     fun deniedAndObsoleteRequestsCannotInterruptANewEpisode() {
         allow = false
         assertFalse(focus.acquire())
+        assertFalse(focus.acquire())
+        assertFalse(focus.playing)
+        assertEquals(1, listeners.size)
+        assertEquals(1, interrupts)
         focus.abandon()
         assertEquals(0, abandoned)
         allow = true
@@ -55,9 +120,9 @@ class CinemaAudioFocusTest {
         assertTrue(focus.acquire())
         listeners[0].onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         listeners[1].onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
-        assertEquals(0, interrupts)
-        listeners.last().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         assertEquals(1, interrupts)
+        listeners.last().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertEquals(2, interrupts)
         assertEquals(2, abandoned)
     }
 }

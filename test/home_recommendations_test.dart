@@ -305,6 +305,63 @@ void main() {
     },
   );
 
+  test('only matching anime bookmarks count towards the title sample', () {
+    final app = AppController();
+    addTearDown(app.dispose);
+    final older = homeCard(3);
+    app.seedForTest(
+      feed: HomeFeed(
+        featured: [
+          homeCard(1, title: 'Saved'),
+          homeCard(2),
+          older,
+        ],
+        fresh: const [],
+        topWeek: const [],
+        topAll: const [],
+      ),
+      bookmarks: [
+        for (var i = 0; i < 80; i++)
+          homeSubject(100 + i, type: i.isEven ? 1 : 2).toCard(),
+        homeCard(4, title: 'Saved'),
+        for (var i = 0; i < 79; i++) homeCard(200 + i),
+        older,
+      ],
+    );
+    final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+      ..start();
+    expect(_ids(list.spotlight), ['show-2']);
+  });
+
+  test('private records cannot displace the public Bangumi title sample', () {
+    final session = HomeSession(
+      signed: true,
+      rows: [
+        for (var i = 0; i < 128; i++)
+          BangumiEntry(subject: homeSubject(100 + i), isPrivate: true),
+        BangumiEntry(subject: homeSubject(3, locked: true)),
+        BangumiEntry(subject: homeSubject(4, nsfw: true)),
+        BangumiEntry(subject: homeSubject(5, title: 'Tracked')),
+        for (var i = 0; i < 127; i++)
+          BangumiEntry(subject: homeSubject(300 + i)),
+        BangumiEntry(subject: homeSubject(6)),
+      ],
+    );
+    final app = AppController(bangumi: session);
+    addTearDown(app.dispose);
+    app.catalog.trending = [
+      homeSubject(1, title: 'Tracked'),
+      homeSubject(2),
+      // The catalog can have older flags than the signed-in collection.
+      homeSubject(3), homeSubject(4), homeSubject(6),
+    ];
+    final list = HomeSelection(app, ViewingMode.mainland, homeDay, Random(1))
+      ..start();
+    expect(_ids([...list.spotlight, ...list.season, ...list.picks]), [
+      bangumiSlug(2),
+    ]);
+  });
+
   test(
     'new progress and bookmark tags survive local JSON, older saves still load',
     () {

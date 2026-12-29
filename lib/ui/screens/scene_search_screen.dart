@@ -24,7 +24,7 @@ class SceneSearchButton extends StatelessWidget {
   final bool bangumi;
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => NouveauIconButton(
     tooltip: context.tr('以图搜番', 'Search by image'),
     icon: const Icon(Icons.image_search_rounded),
     color: context.nouveau.accentInk,
@@ -136,7 +136,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
 
   Future<void> _pasteLink() async {
     if (_busy) return;
-    final link = await showDialog<String>(
+    final link = await showNouveauDialog<String>(
       context: context,
       builder: (_) => const _ImageLinkDialog(),
     );
@@ -203,9 +203,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
     final theme = Theme.of(context);
     final palette = context.nouveau;
     final text = theme.textTheme;
-    final helper = text.bodySmall?.copyWith(
+    final helper = text.helpParagraph?.copyWith(
       color: palette.scheme.onSurfaceVariant,
-      height: 1.55,
     );
     final image = _preview;
     final matches = _matches;
@@ -233,8 +232,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
       ],
     );
     void trace() => ShioriShare.openWithFeedback(context, 'https://trace.moe/');
-    return Scaffold(
-      appBar: AppBar(
+    return NouveauPage(
+      appBar: NouveauAppBar(
         titleSpacing: compact ? 4 : null,
         title: FittedBox(
           fit: BoxFit.scaleDown,
@@ -242,13 +241,17 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
         ),
         actions: [
           if (compact)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('访问 trace.moe', 'Visit trace.moe'),
               onPressed: trace,
               icon: const Icon(Icons.info_outline_rounded),
             )
           else
-            TextButton(onPressed: trace, child: const Text('trace.moe')),
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
+              onPressed: trace,
+              label: const Text('trace.moe'),
+            ),
           const SizedBox(width: 8),
         ],
       ),
@@ -279,112 +282,36 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
               children: [
                 if (_error case final message?) ...[
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      message,
-                      style: text.bodyMedium?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
+                  NouveauFormMessage.error(message),
                   const SizedBox(height: 12),
                 ],
                 if (matches == null && !_searching)
-                  PrismPress(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: _busy ? null : _choose,
-                    child: Container(
-                      clipBehavior: Clip.antiAlias,
-                      constraints: const BoxConstraints(minHeight: 156),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: palette.accentStroke),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            palette.accentFill,
-                            palette.scheme.surfaceContainerLow,
-                          ],
-                        ),
-                      ),
-                      child: _busy
-                          ? const NouveauStreamingShimmer(
-                              height: 168,
-                              radius: 24,
-                            )
-                          : image != null
-                          ? Image(
-                              image: image,
-                              fit: BoxFit.contain,
-                              height: 208,
-                              semanticLabel: context.tr(
-                                '截图预览',
-                                'Screenshot preview',
-                              ),
-                            )
-                          : Padding(
-                              padding: const EdgeInsets.all(28),
-                              child: Column(
-                                children: [
-                                  Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                    size: 44,
-                                    color: palette.accentInk,
-                                  ),
-                                  const SizedBox(height: 14),
-                                  Text(
-                                    choose,
-                                    style: text.titleMedium,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'JPG · PNG · WebP    ≤\u00a012\u00a0MB',
-                                    style: helper,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            ),
-                    ),
+                  NouveauSceneChooser(
+                    onChoose: _choose,
+                    busy: _busy,
+                    image: image,
+                    chooseLabel: choose,
+                    previewLabel: context.tr('截图预览', 'Screenshot preview'),
+                    formats: 'JPG · PNG · WebP    ≤\u00a012\u00a0MB',
                   )
                 else if (image != null)
-                  Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image(
-                          image: image,
-                          width: 94,
-                          height: 56,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          _searching
-                              ? context.tr('正在比对画面…', 'Looking for matches…')
-                              : context.tr('识别结果', 'Matches'),
-                          style: text.titleMedium,
-                        ),
-                      ),
-                      if (!_searching)
-                        IconButton(
-                          tooltip: context.tr('更换截图', 'Change screenshot'),
-                          onPressed: _busy ? null : _choose,
-                          icon: const Icon(Icons.add_photo_alternate_outlined),
-                        ),
-                    ],
+                  NouveauSceneHeader(
+                    image: image,
+                    title: _searching
+                        ? context.tr('正在比对画面…', 'Looking for matches…')
+                        : context.tr('识别结果', 'Matches'),
+                    changeTooltip: _searching
+                        ? null
+                        : context.tr('更换截图', 'Change screenshot'),
+                    onChange: _busy ? null : _choose,
                   ),
                 if (_busy)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(
+                    child: NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: _cancel,
-                      child: Text(context.tr('取消', 'Cancel')),
+                      label: Text(context.tr('取消', 'Cancel')),
                     ),
                   )
                 else if (matches == null) ...[
@@ -395,7 +322,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (image != null)
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           icon: const Icon(
                             Icons.photo_library_outlined,
                             size: 18,
@@ -403,7 +331,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                           label: Text(context.tr('更换截图', 'Change screenshot')),
                           onPressed: _choose,
                         ),
-                      TextButton.icon(
+                      NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         icon: const Icon(Icons.link_rounded, size: 20),
                         label: Text(context.tr('使用图片链接', 'Use an image link')),
                         onPressed: _pasteLink,
@@ -411,7 +340,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                     ],
                   ),
                   if (image != null)
-                    SwitchListTile.adaptive(
+                    NouveauSwitchTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(context.tr('自动裁去黑边', 'Trim black borders')),
                       value: _cutBorders,
@@ -465,7 +394,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                     Wrap(
                       spacing: 8,
                       children: [
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           icon: const Icon(Icons.edit_outlined, size: 16),
                           label: Text(context.tr('返回预览', 'Back to preview')),
                           onPressed: () => setState(() {
@@ -473,7 +403,8 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                             _error = null;
                           }),
                         ),
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           icon: const Icon(Icons.link_rounded, size: 18),
                           label: Text(
                             context.tr('使用图片链接', 'Use an image link'),
@@ -522,21 +453,20 @@ class _ImageLinkDialogState extends State<_ImageLinkDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
+  Widget build(BuildContext context) => NouveauDialog(
     title: Text(context.tr('图片链接', 'Image link')),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
+        NouveauTextField(
           controller: _link,
           autofocus: true,
           onSubmitted: (_) => _preview(),
           keyboardType: TextInputType.url,
           autocorrect: false,
           textInputAction: TextInputAction.go,
-          decoration: const InputDecoration(hintText: 'https://'),
+          hint: 'https://',
         ),
         const SizedBox(height: 12),
         Text(
@@ -548,13 +478,15 @@ class _ImageLinkDialogState extends State<_ImageLinkDialog> {
       ],
     ),
     actions: [
-      TextButton(
+      NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: () => Navigator.pop(context),
-        child: Text(context.tr('取消', 'Cancel')),
+        label: Text(context.tr('取消', 'Cancel')),
       ),
-      TextButton(
+      NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: _preview,
-        child: Text(context.tr('载入预览', 'Load preview')),
+        label: Text(context.tr('载入预览', 'Load preview')),
       ),
     ],
   );

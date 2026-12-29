@@ -61,7 +61,7 @@ class _AniListNotificationsScreenState
         title: context.tr('通知', 'Notifications'),
         actions: [
           if (signedIn)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('通知偏好', 'Notification settings'),
               icon: const Icon(Icons.tune_rounded),
               onPressed: () => openAniListEditor(
@@ -71,7 +71,7 @@ class _AniListNotificationsScreenState
               ),
             ),
           if (signedIn)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('全部标为已读', 'Mark all as read'),
               onPressed: _markingFor == _account ? null : _markRead,
               icon: const Icon(Icons.done_all_rounded),
@@ -99,7 +99,7 @@ class _AniListNotificationsScreenState
                     'titles': context.tr('作品更新', 'Title updates'),
                   };
                   final filter = options.containsKey(_filter) ? _filter : 'all';
-                  final tabs = AniListTabs<String>(
+                  final tabs = NouveauTabs<String>(
                     key: const PageStorageKey('notificationCategories'),
                     padding: EdgeInsets.fromLTRB(
                       aniListInset(box.maxWidth),
@@ -107,9 +107,9 @@ class _AniListNotificationsScreenState
                       16,
                       12,
                     ),
-                    values: options,
-                    value: filter,
-                    onChanged: (v) => setState(() => _filter = v),
+                    options: options,
+                    selected: filter,
+                    onSelect: (v) => setState(() => _filter = v),
                   );
                   if (filter == _requests) {
                     return AniListFollowRequests(

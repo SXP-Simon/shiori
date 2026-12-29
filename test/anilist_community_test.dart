@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +8,7 @@ import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/catalog.dart';
+import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/community.dart';
 import 'package:shiori/ui/anilist/library.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -314,6 +317,111 @@ Future<void> _back(WidgetTester tester) async {
 
 void main() {
   setUp(mockCredentials);
+  const showRef = AniListRef(
+    kind: AniListKind.anime,
+    id: 11,
+    name: 'The paper garden',
+    favourites: 31,
+  );
+
+  Future<_Community> openFavorite(WidgetTester t) async {
+    final c = _Community();
+    await c.open(
+      t,
+      AniListFavouriteButton(controller: c.controller, ref: showRef),
+    );
+    return c;
+  }
+
+  testWidgets('A favorite tap uses the state of the displayed button', (
+    t,
+  ) async {
+    final c = await openFavorite(t);
+    final pending = Completer<AniListJson>();
+    const saved = {
+      'ToggleFavourite': {'__typename': 'Favourites'},
+    };
+    var writes = 0;
+    c.server.respond = (query, _) {
+      expect(query, contains('ToggleFavourite('));
+      writes++;
+      return writes == 1 ? pending.future : saved;
+    };
+    Future<void> tapBeforeFrame() async {
+      await t.tap(find.byType(AniListFavouriteButton));
+      await t.idle();
+    }
+
+    await tapBeforeFrame();
+    await tapBeforeFrame();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 220));
+    final premature = find.text('已取消喜欢').evaluate().isNotEmpty;
+    pending.complete(saved);
+    await t.pumpAndSettle();
+    expect(writes, 1);
+    expect(find.text('已喜欢 · 32'), findsOneWidget);
+
+    // The removal finishes before another frame paints the empty heart.
+    await tapBeforeFrame();
+    expect(c.controller.aniListSession.favourite(showRef).selected, isFalse);
+    await tapBeforeFrame();
+    await t.pumpAndSettle();
+    expect(writes, 2);
+    expect(find.text('喜欢 · 31'), findsOneWidget);
+    expect(find.text('已取消喜欢'), findsOneWidget);
+    expect(premature, isFalse);
+  });
+
+  testWidgets(
+    'A previous viewer’s favorite button cannot write after sign-in',
+    (t) async {
+      final c = await openFavorite(t);
+      c.server.respond = (_, _) => {
+        'Viewer': {..._viewer, 'id': 456},
+      };
+      final login = c.controller.connectAniListWithToken('other');
+      await t.idle();
+      expect(c.controller.anilistUser?.id, 456);
+      final calls = c.server.calls.length;
+      await t.tap(find.text('喜欢 · 31'));
+      await t.pumpAndSettle();
+      await login;
+      expect(c.server.calls, hasLength(calls));
+    },
+  );
+
+  testWidgets('An incomplete favorite receipt explains how to retry safely', (
+    t,
+  ) async {
+    final c = await openFavorite(t);
+    var writes = 0;
+    c.server.respond = (query, _) {
+      if (query.contains('ToggleFavourite(')) {
+        writes++;
+        return {'ToggleFavourite': null};
+      }
+      return {
+        'target': {
+          '__typename': 'Media',
+          'id': 11,
+          'type': 'ANIME',
+          'isAdult': false,
+          'isFavouriteBlocked': false,
+          'isFavourite': true,
+          'favourites': 32,
+        },
+      };
+    };
+    await _tap(t, find.text('喜欢 · 31'));
+    expect(find.textContaining('再点一次会先核对'), findsOneWidget);
+    await _tap(t, find.text('喜欢 · 31'));
+    expect(writes, 1);
+    expect(find.text('已喜欢 · 32'), findsOneWidget);
+    expect(find.textContaining('再点一次会先核对'), findsNothing);
+    expect(find.text('已加入 AniList 喜欢'), findsOneWidget);
+  });
+
   testWidgets(
     'Direct links respect restrictions even without a media overview',
     (tester) async {
@@ -440,6 +548,38 @@ void main() {
       expect(find.byType(AniListDiscussionScreen), findsOneWidget);
     },
   );
+
+  testWidgets('An old activity heart cannot toggle twice or cross viewers', (
+    t,
+  ) async {
+    final c = _Community();
+    await c.open(t, AniListDiscussionScreen(controller: c.controller, id: 30));
+    final add = find.byTooltip('点赞').first;
+
+    await t.tap(add);
+    await t.idle();
+    expect(c.liked, isTrue);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(c.writes.single, {'id': 30, 'type': 'ACTIVITY'});
+    await _tap(t, find.byTooltip('取消点赞'));
+    expect(c.liked, isFalse);
+
+    final respond = c.server.respond;
+    c.server.respond = (query, vars) => query.contains('Viewer')
+        ? {
+            'Viewer': {..._viewer, 'id': 456},
+          }
+        : respond(query, vars);
+    final login = c.controller.connectAniListWithToken('other');
+    await t.idle();
+    expect(c.controller.anilistUser?.id, 456);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    await login;
+    expect(c.writes, hasLength(2));
+    expect(c.liked, isFalse);
+  });
 
   testWidgets(
     'Notifications route to posts, likes, liker profiles and replies without clearing the inbox implicitly',

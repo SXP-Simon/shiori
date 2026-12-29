@@ -328,7 +328,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   .toList();
       }
 
-      return RefreshIndicator(
+      return NouveauRefreshIndicator(
         onRefresh: _mode == _BgmCalendarMode.recent
             ? app.refreshHome
             : () => _loadSeason(forceRefresh: true),
@@ -347,7 +347,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (_mode == _BgmCalendarMode.recent)
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: byTime
                               ? context.tr('查看封面', 'Show posters')
                               : context.tr('查看放送时刻', 'Show airtimes'),
@@ -358,7 +358,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                                 : Icons.schedule_rounded,
                           ),
                         ),
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: context.tr('刷新', 'Refresh'),
                         onPressed:
                             (_mode == _BgmCalendarMode.recent
@@ -417,17 +417,15 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                       ),
                       if (!isTodaySelected) ...[
                         const SizedBox(width: 6),
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => setState(() {
                             _window = _BgmDayWindow.next7;
                             selectedDate = null;
                           }),
                           icon: const Icon(Icons.today_rounded, size: 16),
                           label: Text(context.tr('回到今天', 'Today')),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
+                          size: NouveauControlSize.compact,
                         ),
                       ],
                     ],
@@ -469,7 +467,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                       Row(
                         children: [
                           Expanded(
-                            child: BgmTabs<bool>(
+                            child: NouveauTabs<bool>.segmented(
                               selected: following,
                               options: {
                                 false: context.tr('全部', 'All'),
@@ -499,61 +497,21 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final s = items[i], time = times[s.id];
-                      return Card(
-                        margin: EdgeInsets.zero,
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => openBgmSubject(context, app, s),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Row(
-                              children: [
-                                BgmFace(
-                                  url: s.coverUrl,
-                                  poster: true,
-                                  size: 53,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        bgmTitle(app, s),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleMedium,
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        time == null
-                                            ? context.tr(
-                                                '时刻待定',
-                                                'Time unavailable',
-                                              )
-                                            : bgmBroadcastTime(context, time),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: time == null
-                                                  ? null
-                                                  : Theme.of(
-                                                      context,
-                                                    ).colorScheme.primary,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.chevron_right_rounded),
-                              ],
-                            ),
-                          ),
+                      return NouveauCatalogTile(
+                        onTap: () => openBgmSubject(context, app, s),
+                        leading: BgmFace(
+                          url: s.coverUrl,
+                          poster: true,
+                          size: 53,
                         ),
+                        title: bgmTitle(app, s),
+                        titleLines: 2,
+                        subtitle: time == null
+                            ? context.tr('时刻待定', 'Time unavailable')
+                            : '',
+                        accent: time == null
+                            ? ''
+                            : bgmBroadcastTime(context, time),
                       );
                     },
                   ),
@@ -591,14 +549,15 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     children: [
                       Row(
                         children: [
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('上一时间段', 'Previous period'),
                             onPressed: () => _setPeriod(_period.previous()),
                             icon: const Icon(Icons.chevron_left_rounded),
                           ),
                           Expanded(
                             child: Center(
-                              child: FilledButton.tonalIcon(
+                              child: NouveauButton(
+                                variant: NouveauButtonVariant.tonal,
                                 key: const ValueKey('bgm-period-button'),
                                 onPressed: () => _pickPeriod(now),
                                 icon: const Icon(
@@ -609,7 +568,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                               ),
                             ),
                           ),
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr('下一时间段', 'Next period'),
                             onPressed: () => _setPeriod(_period.next()),
                             icon: const Icon(Icons.chevron_right_rounded),
@@ -649,7 +608,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          BgmTabs<bool>(
+                          NouveauTabs<bool>.segmented(
                             selected: following,
                             options: {
                               false: context.tr('全部', 'All'),

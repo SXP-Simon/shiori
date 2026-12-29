@@ -77,20 +77,9 @@ class BangumiAccountCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                SizedBox.square(
-                  dimension: 48,
-                  child: NouveauNetworkImage(
-                    url: user?.avatarUrl ?? '',
-                    borderRadius: BorderRadius.circular(24),
-                    decodeToDisplaySize: true,
-                    placeholder: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: context.nouveau.accentFill,
-                      ),
-                      child: const Center(child: BangumiIcon(size: 26)),
-                    ),
-                  ),
+                NouveauAvatar(
+                  url: user?.avatarUrl ?? '',
+                  placeholder: const BangumiIcon(size: 26),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -115,7 +104,7 @@ class BangumiAccountCard extends StatelessWidget {
                   ),
                 ),
                 if (user != null && onProfile != null)
-                  IconButton(
+                  NouveauIconButton(
                     tooltip: context.tr('个人主页', 'Profile'),
                     onPressed: onProfile,
                     icon: const Icon(Icons.person_outline_rounded),
@@ -160,11 +149,8 @@ class BangumiAccountCard extends StatelessWidget {
 }
 
 Future<void> showBangumiAccount(BuildContext context, BangumiSession session) =>
-    showModalBottomSheet<void>(
+    showNouveauModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _AccountSheet(session),
     );
 
@@ -240,7 +226,8 @@ class _AccountState extends State<_AccountSheet> {
         const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerLeft,
-          child: TextButton.icon(
+          child: NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: _busy
                 ? null
                 : () => ShioriShare.openWithFeedback(
@@ -255,25 +242,17 @@ class _AccountState extends State<_AccountSheet> {
         NouveauEditorSurface(
           height: null,
           hasError: _error != null,
-          child: TextField(
-            key: const ValueKey('bangumi-token'),
+          child: NouveauTextField(
+            fieldKey: const ValueKey('bangumi-token'),
             controller: _token,
             enabled: !_busy,
-            autocorrect: false,
-            autofillHints: null,
+            sensitive: true,
             keyboardType: TextInputType.text,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _connect(),
             onChanged: (_) => setState(() => _error = null),
-            decoration: InputDecoration(
-              labelText: context.tr('个人令牌', 'Personal token'),
-              isDense: true,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-            ),
+            variant: NouveauFieldStyle.embedded,
+            label: context.tr('个人令牌', 'Personal token'),
           ),
         ),
         const SizedBox(height: 10),
@@ -339,21 +318,18 @@ class _AccountState extends State<_AccountSheet> {
               ),
             ),
             const SizedBox(height: 10),
-            Material(
-              type: MaterialType.transparency,
-              child: CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: forget,
-                onChanged: (v) => update(() => forget = v == true),
-                title: Text(
-                  ctx.tr('同时清除该账号的本机缓存', 'Also clear this account’s cache'),
-                ),
-                subtitle: Text(
-                  ctx.tr(
-                    '会丢弃此账号尚未同步的修改，云端收藏不变。',
-                    'This discards unsynced edits. Your Bangumi collection stays intact.',
-                  ),
+            NouveauCheckboxTile(
+              contentPadding: EdgeInsets.zero,
+              leading: true,
+              value: forget,
+              onChanged: (v) => update(() => forget = v == true),
+              title: Text(
+                ctx.tr('同时清除该账号的本机缓存', 'Also clear this account’s cache'),
+              ),
+              subtitle: Text(
+                ctx.tr(
+                  '会丢弃此账号尚未同步的修改，云端收藏不变。',
+                  'This discards unsynced edits. Your Bangumi collection stays intact.',
                 ),
               ),
             ),
@@ -427,7 +403,7 @@ class _AccountState extends State<_AccountSheet> {
                       style: text.titleSmall,
                     ),
                   ),
-                  Switch.adaptive(
+                  NouveauSwitch(
                     value: session.autoSync,
                     onChanged: _busy
                         ? null
@@ -525,9 +501,7 @@ class _AccountState extends State<_AccountSheet> {
                 Builder(
                   builder: (ctx) {
                     final conflicts = session.conflicts;
-                    final pending = session.entries
-                        .where((v) => session.pending(v.subjectId))
-                        .toList();
+                    final pending = session.pendingEntries;
                     return ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: MediaQuery.sizeOf(ctx).height * .4,
@@ -538,29 +512,26 @@ class _AccountState extends State<_AccountSheet> {
                         itemCount: pending.length,
                         itemBuilder: (ctx, index) {
                           final e = pending[index];
-                          return Material(
-                            type: MaterialType.transparency,
-                            child: ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                e.subject.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                conflicts.contains(e.subjectId)
-                                    ? context.tr(
-                                        '云端有修改，请选择保留哪一份',
-                                        'Review conflicting edits',
-                                      )
-                                    : context.tr('查看修改', 'Review changes'),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: session.syncing || _busy
-                                  ? null
-                                  : () => _do(() => _resolve(e)),
+                          return NouveauListTile(
+                            size: NouveauControlSize.compact,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              e.subject.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
+                            subtitle: Text(
+                              conflicts.contains(e.subjectId)
+                                  ? context.tr(
+                                      '云端有修改，请选择保留哪一份',
+                                      'Review conflicting edits',
+                                    )
+                                  : context.tr('查看修改', 'Review changes'),
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: session.syncing || _busy
+                                ? null
+                                : () => _do(() => _resolve(e)),
                           );
                         },
                       ),
@@ -571,7 +542,8 @@ class _AccountState extends State<_AccountSheet> {
               const SizedBox(height: 18),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy
                       ? null
                       : () => setState(() => _enterToken = true),
@@ -584,20 +556,13 @@ class _AccountState extends State<_AccountSheet> {
             ],
             if (_error case final Object e) ...[
               const SizedBox(height: 10),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _failure(context, e),
-                  style: text.bodySmall?.copyWith(
-                    color: context.nouveau.scheme.error,
-                  ),
-                ),
-              ),
+              NouveauFormMessage.error(_failure(context, e)),
             ],
             if (user != null)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy ? null : _disconnect,
                   icon: const Icon(Icons.logout_rounded),
                   label: Text(context.tr('断开连接', 'Disconnect')),

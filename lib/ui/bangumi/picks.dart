@@ -36,10 +36,14 @@ class _Picks extends StatefulWidget {
 
 class _PicksState extends State<_Picks> {
   AppController get app => widget.app;
+  late final _titles = BgmTitleLookup((index) {
+    if (mounted && app.catalog.index == index) setState(() {});
+  });
   bool showPrivate = false;
   bool get privateAllowed => app.bangumi.viewer == null || showPrivate;
-  List<BangumiEntry> get candidates =>
+  List<BangumiEntry> _eligibleSeeds() =>
       discoverySeeds(widget.entries, includePrivate: privateAllowed);
+  late List<BangumiEntry> candidates = _eligibleSeeds();
   late final selected = candidates.take(3).map((e) => e.subjectId).toSet();
   String query = '';
   Future<BangumiPicks>? pending;
@@ -65,6 +69,7 @@ class _PicksState extends State<_Picks> {
   @override
   void didUpdateWidget(_Picks old) {
     super.didUpdateWidget(old);
+    candidates = _eligibleSeeds();
     final valid = candidates.map((e) => e.subjectId).toSet();
     if (!valid.containsAll(selected)) {
       selected.retainAll(valid);
@@ -76,8 +81,13 @@ class _PicksState extends State<_Picks> {
   Widget build(BuildContext context) {
     final seeds = candidates;
     final chosen = seeds.where((e) => selected.contains(e.subjectId)).toList();
+    final fallback = _titles.fallback(app.catalog.index, query);
     final matches = seeds
-        .where((e) => bgmMatchesTitle(app, e.subject, query))
+        .where(
+          (e) =>
+              bgmMatchesTitle(app, e.subject, query) ||
+              fallback?.call(e.subjectId) == true,
+        )
         .toList();
     final colors = Theme.of(context).colorScheme;
     final offset = bgmInset(context);
@@ -90,7 +100,7 @@ class _PicksState extends State<_Picks> {
         if (app.bangumi.viewer != null &&
             widget.entries.any((v) => v.isPrivate))
           block(
-            SwitchListTile.adaptive(
+            NouveauSwitchTile(
               title: Text(
                 context.tr('本次显示私密收藏', 'Show private titles this time'),
               ),
@@ -104,6 +114,7 @@ class _PicksState extends State<_Picks> {
               value: showPrivate,
               onChanged: (v) => setState(() {
                 showPrivate = v;
+                candidates = _eligibleSeeds();
                 selected.retainAll(candidates.map((e) => e.subjectId).toSet());
                 pending = null;
               }),
@@ -145,7 +156,7 @@ class _PicksState extends State<_Picks> {
                   runSpacing: 4,
                   children: [
                     for (final entry in chosen)
-                      InputChip(
+                      NouveauChip.input(
                         label: Text(
                           bgmTitle(app, entry.subject),
                           maxLines: 1,
@@ -162,7 +173,7 @@ class _PicksState extends State<_Picks> {
                   spacing: 10,
                   runSpacing: 6,
                   children: [
-                    FilledButton.icon(
+                    NouveauButton(
                       onPressed: selected.isEmpty
                           ? null
                           : pending == null
@@ -188,14 +199,9 @@ class _PicksState extends State<_Picks> {
           ),
           if (pending == null) ...[
             block(
-              TextField(
-                decoration: InputDecoration(
-                  hintText: context.tr(
-                    '搜索在看和看过的动画',
-                    'Search watching & completed',
-                  ),
-                  prefixIcon: const Icon(Icons.search_rounded),
-                ),
+              NouveauTextField(
+                hint: context.tr('搜索在看和看过的动画', 'Search watching & completed'),
+                prefixIcon: const Icon(Icons.search_rounded),
                 onChanged: (text) =>
                     setState(() => query = text.trim().toLowerCase()),
               ),
@@ -207,7 +213,7 @@ class _PicksState extends State<_Picks> {
                 itemBuilder: (context, i) {
                   final entry = matches[i];
                   final checked = selected.contains(entry.subjectId);
-                  return ListTile(
+                  return NouveauListTile(
                     contentPadding: EdgeInsets.zero,
                     enabled: checked || selected.length < 3,
                     selected: checked,
@@ -238,7 +244,10 @@ class _PicksState extends State<_Picks> {
               ),
             ),
             if (matches.isEmpty)
-              block(BgmMessage(context.tr('没有匹配的收藏', 'No matching titles'))),
+              block(
+                _titles.loading(context) ??
+                    BgmMessage(context.tr('没有匹配的收藏', 'No matching titles')),
+              ),
           ] else
             FutureBuilder<BangumiPicks>(
               future: pending,
@@ -310,56 +319,25 @@ class _Suggestion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = item.subject;
-    final scheme = Theme.of(context).colorScheme;
     final why = [
       for (final r in item.reasons)
         r.tag.isEmpty
             ? bgmTitle(app, r.from)
             : '${bgmTitle(app, r.from)} · #${r.tag}',
     ].join(context.tr('、', ', '));
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: NouveauCatalogTile(
+        title: bgmTitle(app, s),
+        leading: BgmFace(url: s.coverUrl, poster: true, size: 72),
         onTap: () => openBgmSubject(context, app, s),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              BgmFace(url: s.coverUrl, poster: true, size: 72),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      bgmTitle(app, s),
-                      style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (s.score > 0 || s.year > 0 || s.platform.isNotEmpty)
-                      Text(
-                        [
-                          if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
-                          if (s.year > 0) '${s.year}',
-                          if (s.platform.isNotEmpty) s.platform,
-                        ].join('   ·   '),
-                      ),
-                    const SizedBox(height: 8),
-                    Text(
-                      context.tr('来自 $why', 'Based on $why'),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: scheme.primary),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        subtitle: [
+          if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
+          if (s.year > 0) '${s.year}',
+          if (s.platform.isNotEmpty) s.platform,
+        ].join('   ·   '),
+        accent: context.tr('来自 $why', 'Based on $why'),
+        trailing: null,
       ),
     );
   }
