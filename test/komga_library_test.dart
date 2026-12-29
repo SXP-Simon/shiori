@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -238,6 +239,52 @@ void main() {
       expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
       expect(t.takeException(), isNull);
     },
+  );
+
+  testWidgets(
+    'page keys follow the submitted series and its books',
+    (t) async {
+      final requests = await _launch(t, (request) async {
+        final path = request.url.path;
+        if (path.endsWith('/me')) return komgaAccount();
+        final series = path.endsWith('/series/list');
+        final row = series ? komgaSeries : komgaBook;
+        return komgaRows([
+          for (var i = 1; i <= 20; i++) {...row, 'id': series ? 's$i' : 'b$i'},
+        ]);
+      });
+      await _connect(t);
+      await t.enterText(find.byType(TextField), 'Star chart');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await _settle(t);
+
+      Future<void> page(Finder first) async {
+        final list = Scrollable.of(t.element(first)).position;
+        await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await _settle(t);
+        expect(list.pixels, greaterThan(0));
+        await t.sendKeyEvent(LogicalKeyboardKey.pageUp);
+        await _settle(t);
+        expect(list.pixels, 0);
+      }
+
+      final series = find.text('星见手札').first;
+      await page(series);
+      await _tap(t, series);
+      await page(find.text('第一话').first);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await _settle(t);
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await _settle(t);
+      final viewport = t.getRect(find.byType(CustomScrollView));
+      expect(viewport.contains(primaryFocus!.rect.center), isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(t);
+      expect(find.text('Download?'), findsOneWidget);
+      expect(requests, hasLength(3));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets(
