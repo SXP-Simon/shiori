@@ -303,7 +303,7 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
   late bool _rememberSpeed = widget.rememberSpeed ?? true;
 
   Future<void> _pickCustomMinutes(BuildContext context) async {
-    final picked = await showDialog<int>(
+    final picked = await showNouveauDialog<int>(
       context: context,
       builder: (context) => NouveauCinemaNumberDialog(
         min: 1,

@@ -3845,7 +3845,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       final style = _captionStyle.value;
       final locale = Localizations.localeOf(host);
       final direction = Directionality.of(host);
-      await showDialog<void>(
+      await showNouveauDialog<void>(
         context: host,
         builder: (_) => FrameDialog(
           position: position,

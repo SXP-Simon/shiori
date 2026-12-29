@@ -144,7 +144,7 @@ class _FrameDialogState extends State<FrameDialog> {
           ? null
           : NouveauCinemaFrame(
               size: frame.size,
-              preview: CustomPaint(painter: _PreviewPainter(frame, _captions)),
+              preview: frame.painter(captions: _captions).preview(),
               semanticLabel: _captions
                   ? frame.cue
                   : context.tr('原始画面', 'Original frame'),
@@ -187,19 +187,4 @@ class _FrameDialogState extends State<FrameDialog> {
             ),
     );
   }
-}
-
-class _PreviewPainter extends CustomPainter {
-  const _PreviewPainter(this.frame, this.captions);
-
-  final VideoFrame frame;
-  final bool captions;
-
-  @override
-  void paint(Canvas canvas, Size size) =>
-      frame.paint(canvas, captions: captions);
-
-  @override
-  bool shouldRepaint(_PreviewPainter oldDelegate) =>
-      frame != oldDelegate.frame || captions != oldDelegate.captions;
 }

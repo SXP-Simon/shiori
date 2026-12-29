@@ -12,7 +12,7 @@ Future<void> _showCard(
           QrCode.fromData(data: url, errorCorrectLevel: QrErrorCorrectLevel.M),
         )
       : null;
-  final shared = await showDialog<bool>(
+  final shared = await showNouveauDialog<bool>(
     context: sheet,
     builder: (_) => _CardDialog(content, coverUrl, code),
   );

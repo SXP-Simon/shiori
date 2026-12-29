@@ -145,10 +145,14 @@ class VideoFrame {
     }
   }
 
-  void paint(ui.Canvas canvas, {required bool captions}) {
-    canvas.drawImage(image, ui.Offset.zero, ui.Paint());
-    if (captions) style.paint(canvas, size, cue, direction, locale);
-  }
+  NouveauCinemaFramePainter painter({required bool captions}) =>
+      NouveauCinemaFramePainter(
+        image: image,
+        cue: captions ? cue : '',
+        style: style,
+        direction: direction,
+        locale: locale,
+      );
 
   Future<File> export({required bool captions}) async {
     if (!captions || cue.trim().isEmpty) return original;
@@ -157,7 +161,7 @@ class VideoFrame {
       '${original.path.substring(0, original.path.length - 4)}-cc.png',
     );
     final recorder = ui.PictureRecorder();
-    paint(ui.Canvas(recorder), captions: true);
+    painter(captions: true).render(ui.Canvas(recorder));
     final picture = recorder.endRecording();
     try {
       final output = await picture.toImage(image.width, image.height);
