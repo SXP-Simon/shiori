@@ -12,6 +12,7 @@ import 'package:shiori/data/reading/local_book_picker.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
 import 'package:shiori/data/reading/local_reading_store.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 class CbzReaderScreen extends StatelessWidget {
   const CbzReaderScreen({
@@ -31,9 +32,7 @@ class CbzReaderScreen extends StatelessWidget {
     value: nouveauSystemBars(Brightness.dark),
     child: Theme(
       data: buildNouveauTheme(context.nouveauKind, Brightness.dark),
-      child: ScaffoldMessenger(
-        child: _Reader(key: ObjectKey(session), source: this),
-      ),
+      child: _Reader(key: ObjectKey(session), source: this),
     ),
   );
 }
@@ -226,9 +225,8 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     };
     _saveFailed = page != null && !ok;
     if (message == null) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    if (ModalRoute.isCurrentOf(context) == false) return;
+    showToast(context, message, tone: ok ? ToastTone.success : ToastTone.error);
   }
 
   void _jump(int index) {
@@ -339,7 +337,7 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     );
     if (!mounted || choice == null) return;
     if (choice == _Option.recording) {
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      dismissToast(context);
       setState(() => _paused = !_paused);
       if (_paused) {
         _turnOrigin = null;
