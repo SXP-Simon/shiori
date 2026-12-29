@@ -1,13 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shiori/data/bangumi_airing.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/account.dart';
 import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/detail.dart';
+import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
@@ -203,7 +207,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            BgmUnderlineTabs<int>(
+            NouveauTabs<int>.underlined(
               key: const ValueKey('bgm-shelf-status-tabs'),
               padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
               options: tabOptions,
@@ -213,7 +217,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                 _userPickedTab = true;
               }),
             ),
-            if (session.syncing) const LinearProgressIndicator(minHeight: 2),
+            if (session.syncing) const NouveauProgressBar(height: 2),
             Expanded(
               child: activeTab == _localTab
                   ? _buildLegacyGrid(context, legacy)
@@ -238,12 +242,15 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: NouveauNoticeBanner(
+        compactMessage: context.tr('连接 Bangumi', 'Connect Bangumi'),
+        actionLabel: context.tr('连接', 'Connect'),
+        trailingIcon: Icons.chevron_right_rounded,
+        actionTooltip: context.tr('跨设备同步追番', 'Sync your list across devices'),
         leading: const BangumiIcon(size: 22),
         message: context.tr(
           '连接 Bangumi 同步云端追番（未登录也可本机记录）',
           'Connect Bangumi to sync your list across devices.',
         ),
-        actionLabel: context.tr('连接', 'Connect'),
         onTap: () => showBangumiAccount(context, session),
       ),
     );
@@ -257,103 +264,103 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
     required bool hasMore,
   }) {
     final statusName = bangumiStatusLabel(context, status, type: 2);
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: _load,
       child: LayoutBuilder(
         builder: (context, bounds) {
-          final twoColumns = bounds.maxWidth >= 720;
-          if (entries.isEmpty) {
-            return ListView(
-              key: PageStorageKey('shelf.bgm.${status.code}'),
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
-              children: [
-                if (session.viewer == null) _buildConnectBanner(context),
-                if (session.lastError != null && !session.syncing)
-                  BgmMessage(
-                    bgmError(context, session.lastError),
-                    retry: () => showBangumiAccount(context, session),
-                    action: context.tr('查看', 'Review'),
-                  ),
-                NouveauCrestEmptyState(
-                  title: context.tr(
-                    '「$statusName」暂无番剧',
-                    'No anime in $statusName',
-                  ),
-                  subtitle: session.viewer == null
-                      ? context.tr(
-                          '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
-                          'Save shows from any anime page, or connect Bangumi to sync.',
-                        )
-                      : context.tr(
-                          '在番剧页修改追番状态即可自动同步至 Bangumi',
-                          'Update a show’s status on its page to sync with Bangumi.',
-                        ),
-                  bottomPadding: 16,
-                  actionIcon: hasMore
-                      ? Icons.cloud_download_outlined
-                      : Icons.explore_rounded,
-                  actionLabel: hasMore
-                      ? (session.loadedFor(2)
-                            ? context.tr('载入更多云端收藏', 'Load more')
-                            : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
-                      : (widget.onGoDiscover != null
-                            ? context.tr('去探索', 'Explore')
-                            : null),
-                  onAction: hasMore
-                      ? () => _load(next: session.loadedFor(2))
-                      : widget.onGoDiscover,
+          final columns = bounds.maxWidth >= 720 ? 2 : 1;
+          final rows = (entries.length + columns - 1) ~/ columns;
+          final header = [
+            if (session.viewer == null) _buildConnectBanner(context),
+            if (session.lastError != null && !session.syncing)
+              BgmMessage(
+                bgmError(context, session.lastError),
+                retry: () => showBangumiAccount(context, session),
+                action: context.tr('查看', 'Review'),
+              ),
+            if (entries.isEmpty)
+              NouveauCrestEmptyState(
+                title: context.tr(
+                  '「$statusName」暂无番剧',
+                  'No anime in $statusName',
                 ),
-              ],
-            );
-          }
+                subtitle: session.viewer == null
+                    ? context.tr(
+                        '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
+                        'Save shows from any anime page, or connect Bangumi to sync.',
+                      )
+                    : context.tr(
+                        '在番剧页修改追番状态即可自动同步至 Bangumi',
+                        'Update a show’s status on its page to sync with Bangumi.',
+                      ),
+                bottomPadding: 16,
+                actionIcon: hasMore
+                    ? Icons.cloud_download_outlined
+                    : Icons.explore_rounded,
+                actionLabel: hasMore
+                    ? (session.loadedFor(2)
+                          ? context.tr('载入更多云端收藏', 'Load more')
+                          : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
+                    : (widget.onGoDiscover != null
+                          ? context.tr('去探索', 'Explore')
+                          : null),
+                onAction: hasMore
+                    ? () => _load(next: session.loadedFor(2))
+                    : widget.onGoDiscover,
+              ),
+          ];
 
-          return ListView(
+          Widget card(int index) =>
+              _BangumiTrackingCard(app: app, entry: entries[index]);
+          return ListView.builder(
             key: PageStorageKey('shelf.bgm.${status.code}'),
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
-            children: [
-              if (session.viewer == null) _buildConnectBanner(context),
-              if (session.lastError != null && !session.syncing)
-                BgmMessage(
-                  bgmError(context, session.lastError),
-                  retry: () => showBangumiAccount(context, session),
-                  action: context.tr('查看', 'Review'),
-                ),
-              if (twoColumns)
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final entry in entries)
-                      SizedBox(
-                        width: (bounds.maxWidth - inset * 2 - 12) / 2,
-                        child: _BangumiTrackingCard(app: app, entry: entry),
+            itemCount: header.length + rows + (hasMore && rows > 0 ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (index < header.length) return header[index];
+              final row = index - header.length;
+              if (row == rows) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Center(
+                    child: NouveauButton(
+                      variant: NouveauButtonVariant.text,
+                      icon: const Icon(Icons.cloud_download_outlined),
+                      onPressed: session.syncing
+                          ? null
+                          : () => _load(next: session.loadedFor(2)),
+                      label: Text(
+                        session.loadedFor(2)
+                            ? context.tr('加载更多', 'Load more')
+                            : context.tr('载入云端收藏', 'Load from Bangumi'),
                       ),
-                  ],
-                )
-              else
-                for (final (i, entry) in entries.indexed) ...[
-                  if (i > 0) const SizedBox(height: 10),
-                  _BangumiTrackingCard(app: app, entry: entry),
-                ],
-              if (hasMore) ...[
-                const SizedBox(height: 12),
-                Center(
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.cloud_download_outlined),
-                    onPressed: session.syncing
-                        ? null
-                        : () => _load(next: session.loadedFor(2)),
-                    label: Text(
-                      session.loadedFor(2)
-                          ? context.tr('加载更多', 'Load more')
-                          : context.tr('载入云端收藏', 'Load from Bangumi'),
                     ),
                   ),
-                ),
-              ],
-            ],
+                );
+              }
+
+              // Let long titles and large text determine the height of each
+              // row. A single Wrap would lay out the entire desktop shelf.
+              final first = row * columns;
+              final spacing = columns == 2 ? 12.0 : 10.0;
+              return Padding(
+                padding: EdgeInsets.only(top: row == 0 ? 0 : spacing),
+                child: columns == 1
+                    ? card(first)
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: card(first)),
+                          const SizedBox(width: 12),
+                          if (first + 1 < entries.length)
+                            Expanded(child: card(first + 1))
+                          else
+                            const Spacer(),
+                        ],
+                      ),
+              );
+            },
           );
         },
       ),
@@ -383,14 +390,12 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
               onTap: () {
                 final id = bangumiIdFromSlug(item.slug);
                 if (id != null) {
-                  openBgmSubject(
+                  pushBgm<void>(
                     context,
-                    app,
-                    BangumiSubject(
+                    BangumiDetailScreen(
+                      controller: app,
                       id: id,
-                      name: item.jpTitle,
-                      nameCn: item.enTitle,
-                      coverUrl: item.posterUrl,
+                      initial: bangumiBookmark(id, item),
                     ),
                   );
                 } else {
@@ -413,197 +418,175 @@ class _BangumiTrackingCard extends StatelessWidget {
 
   String _formatEp(int ep) => ep < 10 ? '0$ep' : '$ep';
 
+  // A collection count includes out-of-order watches and specials. Build the
+  // button and its destination together so neither can guess a chapter.
+  ({String label, VoidCallback play})? _playAction(
+    BuildContext context,
+    BangumiRecord? record,
+  ) {
+    final subject = entry.subject;
+    if (entry.status == BangumiStatus.completed ||
+        entry.status == BangumiStatus.dropped) {
+      return null;
+    }
+    final saved = app.progressFor(subject.slug);
+    if (saved != null) {
+      final watch = bangumiWatch(saved.episodeWatchUrl);
+      if (watch == null ||
+          watch.subject != subject.id ||
+          watch.number != saved.episodeNumber ||
+          saved.positionSeconds <= 0) {
+        return null;
+      }
+      if (watch.episode > 0) {
+        if (app.bangumi.episodeState(watch.episode) ==
+            BangumiEpisodeState.dropped) {
+          return null;
+        }
+        if (record != null && record.episodes.isNotEmpty) {
+          final episode = linkedEpisode(
+            subject.id,
+            record.episodes,
+            watch.number,
+            saved.episodeWatchUrl,
+          );
+          if (episode == null) return null;
+        }
+      }
+      // Keep the exact local checkpoint usable without a catalog or network.
+      if (saved.progressRatio < .95) {
+        final ep = _formatEp(watch.number);
+        return (
+          label: context.tr('续看 $ep', 'Resume Ep $ep'),
+          play: () => pushBgm<void>(
+            context,
+            TheaterScreen(
+              controller: app,
+              watchUrl: saved.episodeWatchUrl,
+              infoUrl: subject.siteUrl,
+              initialProgress: saved,
+              initialAudio: saved.audio,
+            ),
+          ),
+        );
+      }
+      if (watch.episode == 0) return null;
+    }
+    if (record == null || entry.status != BangumiStatus.watching) return null;
+    final airing = BangumiAiring(
+      entry: entry,
+      episodes: record.episodes,
+      today: bangumiDay(DateTime.now()).date,
+      hasHistory:
+          app.bangumi.hasEpisodeHistory(subject.id) &&
+          !app.bangumi.conflicts.contains(subject.id),
+      stateOf: app.bangumi.episodeState,
+    );
+    final number = airing.past.firstOrNull;
+    if (number == null || saved != null && number != saved.episodeNumber + 1) {
+      return null;
+    }
+    final ep = _formatEp(number);
+    return (
+      label: context.tr('播放 $ep', 'Watch Ep $ep'),
+      play: () {
+        final detail = record.subject.playback(
+          record.episodes,
+          extraAliases: app.catalog.index.aliasesFor(subject.id),
+        );
+        final item = detail.episodes.firstWhere((e) => e.number == number);
+        playBgmEpisode(context, app, detail, item);
+      },
+    );
+  }
+
+  Widget _actions(BuildContext context) {
+    final subject = entry.subject;
+    final record = app.catalog.memory(subject.id);
+    final action = _playAction(context, record);
+
+    void chooseEpisode() {
+      if (record == null || record.episodes.isEmpty) {
+        openBgmSubject(context, app, subject);
+      } else {
+        pushBgm<void>(
+          context,
+          BgmEpisodeList(
+            controller: app,
+            subject: record.subject,
+            episodes: record.episodes,
+          ),
+        );
+      }
+    }
+
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        if (action != null)
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            size: NouveauControlSize.compact,
+            onPressed: chooseEpisode,
+            label: Text(context.tr('选集', 'Episodes')),
+          ),
+        NouveauButton(
+          variant: NouveauButtonVariant.tonal,
+          size: NouveauControlSize.compact,
+          onPressed: action?.play ?? chooseEpisode,
+          label: Text(action?.label ?? context.tr('选集', 'Episodes')),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
     final subject = entry.subject;
-    final total = subject.episodeCount;
+    final total = entry.status == BangumiStatus.completed && entry.progress == 0
+        ? subject.eps
+        : subject.episodeCount;
     final progress = entry.progress;
     final pending = app.bangumi.pending(subject.id);
-    final localResume = app.progressFor(bangumiSlug(subject.id));
 
     final subtitleParts = <String>[
       if (entry.status == BangumiStatus.completed)
         context.tr('已看完', 'Completed')
       else if (progress > 0)
-        context.tr(
-          '看过 ${_formatEp(progress)}',
-          'Watched ${_formatEp(progress)}',
-        )
+        context.tr('已记录 $progress 话', '$progress marked')
       else
         bangumiStatusLabel(context, entry.status, type: subject.type),
       if (total > 0)
-        context.tr('全 $total 话', '$total eps')
+        context.tr('全 $total 话', total == 1 ? '1 ep' : '$total eps')
       else if (subject.date.isNotEmpty)
         subject.date,
       if (entry.rate > 0) '★ ${entry.rate}',
     ];
 
-    final nextEp = progress > 0
-        ? (total > 0 && progress >= total ? total : progress + 1)
-        : (localResume != null ? localResume.episodeNumber : 0);
-    final ctaLabel = nextEp > 0 && entry.status != BangumiStatus.completed
-        ? context.tr(
-            '继续观看 ${_formatEp(nextEp)}',
-            'Watch Ep ${_formatEp(nextEp)}',
-          )
-        : context.tr('开始观看', 'Watch');
-
-    void openPrimary() {
-      if (localResume != null &&
-          localResume.episodeWatchUrl.isNotEmpty &&
-          entry.status != BangumiStatus.completed) {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => TheaterScreen(
-              controller: app,
-              watchUrl: localResume.episodeWatchUrl,
-              infoUrl: localResume.infoUrl,
-              initialProgress: localResume,
-              initialAudio: localResume.audio,
-            ),
-          ),
-        );
-        return;
-      }
-      openBgmSubject(context, app, subject);
-    }
-
-    return Material(
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: palette.hairline, width: 0.8),
+    final title = bgmTitle(app, subject);
+    return NouveauCollectionCard(
+      artwork: BgmFace(
+        url: subject.coverUrl,
+        size: 76,
+        poster: true,
+        name: title,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openBgmSubject(context, app, subject),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: BgmFace(
-                  url: subject.coverUrl,
-                  size: 76,
-                  poster: true,
-                  name: bgmTitle(app, subject),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 108),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  bgmTitle(app, subject),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 30,
-                                  minHeight: 30,
-                                ),
-                                tooltip: context.tr(
-                                  '编辑追番状态',
-                                  'Edit tracking status',
-                                ),
-                                onPressed: () => showBangumiTracking(
-                                  context,
-                                  app.bangumi,
-                                  subject,
-                                ),
-                                icon: Icon(
-                                  pending
-                                      ? Icons.cloud_upload_outlined
-                                      : Icons.more_vert_rounded,
-                                  size: 19,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            subtitleParts.join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (total > 0 &&
-                              progress > 0 &&
-                              entry.status != BangumiStatus.completed) ...[
-                            const SizedBox(height: 6),
-                            LinearProgressIndicator(
-                              value: (progress / total).clamp(0.0, 1.0),
-                              minHeight: 3,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                            ),
-                            onPressed: () =>
-                                openBgmSubject(context, app, subject),
-                            child: Text(context.tr('选集', 'Episodes')),
-                          ),
-                          FilledButton.tonal(
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                            ),
-                            onPressed: openPrimary,
-                            child: Text(ctaLabel),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      title: title,
+      metadata: subtitleParts.join(' · '),
+      progress:
+          total > 0 && progress > 0 && entry.status != BangumiStatus.completed
+          ? (progress / total).clamp(0.0, 1.0)
+          : null,
+      onOpen: () => openBgmSubject(context, app, subject),
+      onEdit: () => showBangumiTracking(context, app.bangumi, subject),
+      editLabel: context.tr('编辑追番状态', 'Edit tracking status'),
+      editIcon: pending ? Icons.cloud_upload_outlined : Icons.more_vert_rounded,
+      footer: ListenableBuilder(
+        listenable: app.catalog.recordChanges,
+        builder: (context, _) => _actions(context),
       ),
     );
   }

@@ -161,6 +161,7 @@ void main() {
     'index resolves verified IDs, does not guess if the season conflicts',
     () async {
       final index = TitleIndex();
+      expect(index.aniListTitleMatcher('葬送的芙莉莲'), isNull);
       final row = await index.find(aniList: 104459, mal: 38474);
       expect(row!.subject.title, show.title);
       expect(row.id, show.id);
@@ -169,10 +170,52 @@ void main() {
       expect((await index.search('葬送的芙莉莲')).first.id, 400602);
       expect((await index.find(bangumi: 400602))!.aniList, 154587);
       expect(index.englishTitle(400602), startsWith('Frieren'));
+      final matches = index.aniListTitleMatcher('葬送的 芙莉莲')!;
+      expect(matches(154587), isTrue);
+      expect(matches(104459), isFalse);
+      expect(matches(99999999), isFalse);
+      expect(index.aniListTitleMatcher(' ! '), isNull);
       for (final title in ['葬送のフリーレン', '葬送的芙莉蓮', 'Frieren']) {
         expect((await index.search(title)).map((s) => s.id), contains(400602));
       }
       expect(await index.find(bangumi: 99999999), isNull);
+    },
+  );
+
+  test(
+    'Offline regional matches respect whole titles, years and limits',
+    () async {
+      final index = TitleIndex(
+        load: () async =>
+            '1\t\t\t19800101\ttv\t\t\t\t铁臂阿童木\t\t\t原子小金剛\n'
+            '2\t\t\t20030101\ttv\t\t\t\t阿童木\t\t\t原子小金剛\n'
+            '3\t\t\t20040101\ttv\t\t\t\t原子小金刚外传\t\t\t\n'
+            '4\t\t\t19800101\ttv\t\t\t\t万能战士无比敌\t\t\t\n'
+            '5\t\t\t20210101\ttv\t\t\t\t无敌侠\t\t\t萬能戰士無比敵\n'
+            '6\t\t\t20200101\ttv\t\t\t\t龙之信条\t\t\t龍族教義',
+      );
+      Future<List<int>> local(String q, {int? year, int limit = 50}) async =>
+          (await index.search(
+            q,
+            year: year,
+            limit: limit,
+            regional: true,
+          )).map((s) => s.id).toList();
+      const query = '原子小金刚';
+      expect((await index.search(query)).single.id, 3);
+      expect((await index.searchRows(query)).single.id, 3);
+      expect(await local(query), [2, 1, 3]);
+      expect(await local(query, year: 1980), [1]);
+      expect(await local(query, limit: 1), [2]);
+      expect(await local('万能战士无比敌'), [4]);
+      expect(await local('万能战士无比敌', year: 2021), [5]);
+      expect(await local('萬能戰士無比敵'), [5]);
+      expect(await local('萬能戰士無比敵', year: 1980), [4]);
+      expect(await local('龙族'), isEmpty);
+      expect(await local('龙'), contains(6));
+      expect(await local(' ! '), isEmpty);
+      final failed = TitleIndex(load: () async => throw StateError('offline'));
+      expect(await failed.search(query, regional: true), isEmpty);
     },
   );
 
@@ -219,8 +262,35 @@ void main() {
     ]) {
       final invalid = await unpack(broken);
       expect(await invalid.find(aniList: 21), isNull);
+      expect(invalid.englishTitle(7), isNull);
       expect(await invalid.search(''), isEmpty);
     }
+  });
+
+  test('English titles use the same prepared row as Bangumi aliases', () async {
+    var loads = 0;
+    final index = TitleIndex(
+      load: () async {
+        loads++;
+        return '500001\t\t\t20200101\ttv\t\t\t\t旧作\t\tOld Show\t舊作\n'
+            '7\t\t\t20200101\ttv\t\t\t\t旧名\t\tOld Name\t舊名\n'
+            '500001\t\t\t20230101\ttv\t\t\t\t纸飞机\t紙飛行機\t\t紙飛機\n'
+            '7\t\t\t20240101\ttv\t\t\t\t时光列车\t\tTime Train\t時光列車\n'
+            '99\t\t\t20250101\ttv\t\t\t\t夏日';
+      },
+    );
+    expect(index.englishTitle(7), isNull);
+    expect(loads, 0);
+    await index.prepare();
+    expect(index.aliasesFor(500001), ['纸飞机', '紙飛行機', '紙飛機']);
+    expect(index.englishTitle(500001), isNull);
+    expect(index.englishTitle(99), isNull);
+    expect(index.englishTitle(8), isNull);
+    final title = index.englishTitle(7);
+    expect(title, 'Time Train');
+    expect(index.englishTitle(7), same(title));
+    expect(index.aliasesFor(7), ['时光列车', 'Time Train', '時光列車']);
+    expect(loads, 1);
   });
 
   test(

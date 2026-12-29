@@ -30,11 +30,8 @@ Future<void> confirmRemoveDownloads(
   final subset = tasks != null;
   final bytes = targets.fold<int>(0, (n, t) => n + t.bytesDownloaded);
   final size = formatDownloadBytes(bytes);
-  final confirmed = await showModalBottomSheet<bool>(
+  final confirmed = await showNouveauModalSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (sheet) => NouveauGlassBottomSheet(
       title: single
           ? sheet.tr('删除本集缓存？', 'Remove download?')
@@ -81,12 +78,11 @@ Future<void> confirmRemoveDownloads(
             label: sheet.tr('保留缓存', 'Keep downloads'),
           ),
           const SizedBox(height: 6),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: sheet.nouveau.scheme.error,
-            ),
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            destructive: true,
             onPressed: () => Navigator.pop(sheet, true),
-            child: Text(
+            label: Text(
               single || subset
                   ? sheet.tr('确认删除', 'Remove')
                   : sheet.tr('确认清空', 'Remove all'),
@@ -210,12 +206,11 @@ Future<bool?> _confirmCancellation(
             label: sheet.tr('保留任务', single ? 'Keep task' : 'Keep tasks'),
             onPressed: () => Navigator.pop(sheet, false),
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: sheet.nouveau.scheme.error,
-            ),
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            destructive: true,
             onPressed: () => Navigator.pop(sheet, true),
-            child: Text(
+            label: Text(
               sheet.tr('确认取消', single ? 'Cancel download' : 'Cancel downloads'),
             ),
           ),

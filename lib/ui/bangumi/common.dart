@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -39,6 +40,41 @@ bool bgmMatchesTitle(AppController app, BangumiSubject s, String query) {
       matches(s.nameCn) ||
       s.aliases.any(matches) ||
       s.type == 2 && matches(app.catalog.index.englishTitle(s.id) ?? '');
+}
+
+/// Only call the returned lookup on a miss in the current visible list.
+/// English titles are already matched literally by bgmMatchesTitle.
+class BgmTitleLookup {
+  BgmTitleLookup(this._onReady);
+  final ValueChanged<TitleIndex> _onReady;
+  // Three letters can span punctuation, e.g. K-ON! or Yu-Gi-Oh!
+  static final _english = RegExp('[a-z].*[a-z].*[a-z]');
+  TitleIndex? _preparing;
+  bool _waiting = false;
+
+  bool Function(int)? fallback(TitleIndex index, String query, {bool? han}) {
+    _waiting = false;
+    han ??= TitleIndex.hasHanPair(query);
+    if (index.prepared) return han ? index.bangumiTitleMatcher(query) : null;
+    if (!han && !_english.hasMatch(query)) return null;
+    return (_) {
+      if (!_waiting && _preparing != index) unawaited(_prepare(index));
+      _waiting = true;
+      return false;
+    };
+  }
+
+  Widget? loading(BuildContext context) => _waiting
+      ? BgmMessage(context.tr('正在搜索本地译名…', 'Searching local titles…'))
+      : null;
+
+  Future<void> _prepare(TitleIndex index) async {
+    _preparing = index;
+    await index.prepare();
+    if (_preparing != index) return;
+    _preparing = null;
+    _onReady(index);
+  }
 }
 
 String bgmType(BuildContext context, int type) => switch (type) {
@@ -103,14 +139,14 @@ class BgmScaffold extends StatelessWidget {
   final Widget child;
   final String? url;
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+  Widget build(BuildContext context) => NouveauPage(
+    appBar: NouveauAppBar(
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       titleSpacing: Navigator.canPop(context) ? 0 : 16,
       actions: [
         ...actions,
         if (url != null)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('分享', 'Share'),
             onPressed: () => ShioriShare.showShareSheet(
               context,
@@ -129,408 +165,6 @@ class BgmScaffold extends StatelessWidget {
 String bgmWeekday(BuildContext context, int weekday) => (context.isChinese
     ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
     : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])[weekday - 1];
-
-class BgmStrip extends StatefulWidget {
-  const BgmStrip({
-    super.key,
-    required this.children,
-    this.padding = EdgeInsets.zero,
-  });
-  final List<Widget> children;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  State<BgmStrip> createState() => _BgmStripState();
-}
-
-class _BgmStripState extends State<BgmStrip> {
-  final _controller = ScrollController();
-  bool _canScrollLeft = false;
-  bool _canScrollRight = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addListener(_syncEdges);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
-  }
-
-  @override
-  void didUpdateWidget(covariant BgmStrip oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.children.length != widget.children.length) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller
-      ..removeListener(_syncEdges)
-      ..dispose();
-    super.dispose();
-  }
-
-  void _syncEdges() {
-    if (!mounted || !_controller.hasClients) return;
-    final pos = _controller.position;
-    if (!pos.hasContentDimensions) return;
-    final left = pos.pixels > 2;
-    final right = pos.pixels < pos.maxScrollExtent - 2;
-    if (left != _canScrollLeft || right != _canScrollRight) {
-      setState(() {
-        _canScrollLeft = left;
-        _canScrollRight = right;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scroll = NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        _syncEdges();
-        return false;
-      },
-      child: NouveauDragScroll(
-        child: SingleChildScrollView(
-          controller: _controller,
-          scrollDirection: Axis.horizontal,
-          padding: widget.padding,
-          child: Row(
-            children: [
-              for (final (i, v) in widget.children.indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                v,
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!_canScrollLeft && !_canScrollRight) return scroll;
-    return RepaintBoundary(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) {
-          final fade = bounds.width > 0
-              ? (26.0 / bounds.width).clamp(0.0, 0.25)
-              : 0.0;
-          final stops = <double>[
-            0,
-            if (_canScrollLeft) fade,
-            if (_canScrollRight) 1 - fade,
-            1,
-          ];
-          final colors = <Color>[
-            _canScrollLeft ? Colors.transparent : Colors.black,
-            if (_canScrollLeft) Colors.black,
-            if (_canScrollRight) Colors.black,
-            _canScrollRight ? Colors.transparent : Colors.black,
-          ];
-          return LinearGradient(
-            colors: colors,
-            stops: stops,
-          ).createShader(bounds);
-        },
-        child: scroll,
-      ),
-    );
-  }
-}
-
-class BgmTabs<T> extends StatefulWidget {
-  const BgmTabs({
-    super.key,
-    required this.options,
-    required this.selected,
-    required this.onSelect,
-    this.padding = EdgeInsets.zero,
-    this.compact = true,
-  });
-  final Map<T, String> options;
-  final T selected;
-  final ValueChanged<T> onSelect;
-  final EdgeInsetsGeometry padding;
-  final bool compact;
-  @override
-  State<BgmTabs<T>> createState() => _BgmTabsState<T>();
-}
-
-class _BgmTabsState<T> extends State<BgmTabs<T>> {
-  final _key = GlobalKey();
-  @override
-  void initState() {
-    super.initState();
-    _reveal(false);
-  }
-
-  @override
-  void didUpdateWidget(BgmTabs<T> old) {
-    super.didUpdateWidget(old);
-    if (old.selected != widget.selected) _reveal(true);
-  }
-
-  void _reveal(bool animate) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final c = _key.currentContext;
-      final render = c?.findRenderObject();
-      if (!mounted || c == null || render == null || !render.attached) return;
-      Scrollable.maybeOf(c, axis: Axis.horizontal)?.position.ensureVisible(
-        render,
-        alignment: .5,
-        duration: animate && !MediaQuery.disableAnimationsOf(c)
-            ? NouveauMotion.quick
-            : Duration.zero,
-        curve: NouveauMotion.ease,
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => BgmStrip(
-    padding: widget.padding,
-    children: [
-      PrismSegmentedPill<T>(
-        options: [
-          for (final option in widget.options.entries)
-            PillOption<T>(
-              value: option.key,
-              label: option.value,
-              key: option.key == widget.selected ? _key : null,
-            ),
-        ],
-        selected: widget.selected,
-        onChanged: widget.onSelect,
-        compact: widget.compact,
-      ),
-    ],
-  );
-}
-
-/// Slim underline navigation tabs that separate primary section navigation from
-/// filter pills below without adding bulky stacked capsule height on mobile.
-class BgmUnderlineTabs<T> extends StatefulWidget {
-  const BgmUnderlineTabs({
-    super.key,
-    required this.options,
-    required this.selected,
-    required this.onSelect,
-    this.padding = EdgeInsets.zero,
-  });
-
-  final Map<T, String> options;
-  final T selected;
-  final ValueChanged<T> onSelect;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  State<BgmUnderlineTabs<T>> createState() => _BgmUnderlineTabsState<T>();
-}
-
-class _BgmUnderlineTabsState<T> extends State<BgmUnderlineTabs<T>> {
-  final _key = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    _reveal(false);
-  }
-
-  @override
-  void didUpdateWidget(BgmUnderlineTabs<T> old) {
-    super.didUpdateWidget(old);
-    if (old.selected != widget.selected) _reveal(true);
-  }
-
-  void _reveal(bool animate) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final c = _key.currentContext;
-      final render = c?.findRenderObject();
-      if (!mounted || c == null || render == null || !render.attached) return;
-      Scrollable.maybeOf(c, axis: Axis.horizontal)?.position.ensureVisible(
-        render,
-        alignment: .5,
-        duration: animate && !MediaQuery.disableAnimationsOf(c)
-            ? NouveauMotion.quick
-            : Duration.zero,
-        curve: NouveauMotion.ease,
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final disableMotion = MediaQuery.disableAnimationsOf(context);
-    final baseStyle = Theme.of(context).textTheme.labelLarge;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.hairline, width: 0.8)),
-      ),
-      child: NouveauDragScroll(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: widget.padding,
-          child: Row(
-            children: [
-              for (final entry in widget.options.entries)
-                () {
-                  final active = entry.key == widget.selected;
-                  return InkWell(
-                    key: active ? _key : null,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(10),
-                    ),
-                    onTap: () {
-                      if (!active) widget.onSelect(entry.key);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            entry.value,
-                            maxLines: 1,
-                            style: baseStyle?.copyWith(
-                              color: active
-                                  ? scheme.primary
-                                  : scheme.onSurfaceVariant,
-                              fontWeight: active
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          AnimatedContainer(
-                            duration: disableMotion
-                                ? Duration.zero
-                                : const Duration(milliseconds: 200),
-                            curve: NouveauMotion.ease,
-                            height: 2.5,
-                            width: active ? 20 : 0,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? scheme.primary
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Compact pill-shaped dropdown selector used to fold secondary dimensions
-/// (like media type or sort order) into a single toolbar row on mobile.
-class BgmSelectPill<T> extends StatelessWidget {
-  const BgmSelectPill({
-    super.key,
-    required this.options,
-    required this.selected,
-    required this.onSelect,
-    this.highlighted = false,
-    this.tooltip,
-    this.icon,
-  });
-
-  final Map<T, String> options;
-  final T selected;
-  final ValueChanged<T> onSelect;
-  final bool highlighted;
-  final String? tooltip;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final label = options[selected] ?? options.values.firstOrNull ?? '';
-    final fg = highlighted ? scheme.onPrimaryContainer : scheme.onSurface;
-
-    return PopupMenuButton<T>(
-      tooltip: tooltip ?? label,
-      initialValue: selected,
-      position: PopupMenuPosition.under,
-      onSelected: (value) {
-        if (value != selected) onSelect(value);
-      },
-      itemBuilder: (context) => [
-        for (final entry in options.entries)
-          PopupMenuItem<T>(
-            value: entry.key,
-            height: 40,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    entry.value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: entry.key == selected
-                          ? FontWeight.w700
-                          : FontWeight.w400,
-                      color: entry.key == selected ? scheme.primary : null,
-                    ),
-                  ),
-                ),
-                if (entry.key == selected) ...[
-                  const SizedBox(width: 8),
-                  Icon(Icons.check_rounded, size: 17, color: scheme.primary),
-                ],
-              ],
-            ),
-          ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
-        decoration: BoxDecoration(
-          color: highlighted ? palette.accentFill : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: highlighted ? palette.accentStroke : palette.hairline,
-            width: 0.9,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 14, color: fg),
-              const SizedBox(width: 4),
-            ],
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 120),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 1),
-            Icon(Icons.arrow_drop_down_rounded, size: 17, color: fg),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class BgmMessage extends StatelessWidget {
   const BgmMessage(
@@ -591,7 +225,12 @@ class _BgmReadState<T extends Object> extends State<BgmRead<T>>
     if (old.identity != widget.identity) future = Future.sync(widget.load);
   }
 
-  void _retry() => setState(() => future = Future.sync(widget.load));
+  void _retry() {
+    setState(() {
+      future = Future.sync(widget.load);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -715,7 +354,7 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
   Widget build(BuildContext context) {
     Widget wrap(Widget child) => SliverToBoxAdapter(child: child);
     final error = _error;
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: () => _fetch(reset: true),
       child: CustomScrollView(
         controller: _scroll,
@@ -743,15 +382,14 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
                         const NouveauPosterGridSkeleton(shrinkWrap: true)
                   : const Padding(
                       padding: EdgeInsets.all(20),
-                      child: Center(
-                        child: CircularProgressIndicator.adaptive(),
-                      ),
+                      child: Center(child: NouveauSpinner(size: 32)),
                     ),
             )
           else if (_offset != null)
             wrap(
               Center(
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _fetch,
                   icon: const Icon(Icons.expand_more_rounded),
                   label: Text(context.tr('加载更多', 'Load more')),
@@ -779,10 +417,12 @@ class BgmPosterGrid extends StatelessWidget {
     required this.controller,
     required this.items,
     required this.onOpen,
+    this.badgeFor,
   });
   final AppController controller;
   final List<BangumiSubject> items;
   final ValueChanged<BangumiSubject> onOpen;
+  final String Function(BangumiSubject)? badgeFor;
 
   @override
   Widget build(BuildContext context) => SliverLayoutBuilder(
@@ -802,6 +442,7 @@ class BgmPosterGrid extends StatelessWidget {
           itemBuilder: (_, i) => _Poster(
             controller: controller,
             subject: items[i],
+            badge: badgeFor?.call(items[i]),
             tileWidth: tileWidth,
             onTap: () => onOpen(items[i]),
           ),
@@ -834,11 +475,13 @@ class _Poster extends StatelessWidget {
     required this.subject,
     required this.tileWidth,
     required this.onTap,
+    this.badge,
   });
   final AppController controller;
   final BangumiSubject subject;
   final double tileWidth;
   final VoidCallback onTap;
+  final String? badge;
   @override
   Widget build(BuildContext context) => NouveauPosterCard(
     // Leave room for the hover zoom and avoid a second resample near the
@@ -849,11 +492,13 @@ class _Poster extends StatelessWidget {
       tileWidth * math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
     ),
     fallbackUrl: subject.coverUrl,
-    badgeFallback: subject.score > 0
-        ? '★ ${subject.score.toStringAsFixed(1)}'
-        : subject.relation.isNotEmpty
-        ? subject.relation
-        : subject.platform,
+    badgeFallback:
+        badge ??
+        (subject.score > 0
+            ? '★ ${subject.score.toStringAsFixed(1)}'
+            : subject.relation.isNotEmpty
+            ? subject.relation
+            : subject.platform),
     onTap: onTap,
   );
 }
@@ -920,33 +565,14 @@ class BgmFace extends StatelessWidget {
   final bool character;
   final String name;
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: size,
-    height: poster ? size * 1.42 : size,
-    child: NouveauNetworkImage(
-      url: url,
-      // Character portraits are often tall, full-length illustrations.
-      alignment: character ? Alignment.topCenter : Alignment.center,
-      placeholder: name.trim().isEmpty
-          ? null
-          : ExcludeSemantics(
-              child: ColoredBox(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                child: Center(
-                  child: Text(
-                    name.trim().characters.first,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      fontSize: size * .4,
-                    ),
-                    textScaler: TextScaler.noScaling,
-                  ),
-                ),
-              ),
-            ),
-      decodeToDisplaySize: true,
-      borderRadius: BorderRadius.circular(poster ? 11 : size / 2),
-    ),
+  Widget build(BuildContext context) => NouveauAvatar(
+    url: url,
+    name: name,
+    size: size,
+    height: poster ? size * 1.42 : null,
+    radius: poster ? 11 : null,
+    alignment: character ? Alignment.topCenter : Alignment.center,
+    fallbackIcon: poster ? Icons.image_outlined : Icons.person_outline_rounded,
   );
 }
 

@@ -36,9 +36,10 @@ Future<String?> createAniListGroup(
             controller.anilistUser?.id == viewerId &&
             controller.isAniListAuthenticated;
         if (!current()) {
-          return TextButton(
+          return NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () => finishAniListRoute(sheet),
-            child: Text(
+            label: Text(
               sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
             ),
           );
@@ -96,13 +97,11 @@ Future<String?> createAniListGroup(
                           ),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    key: const ValueKey('anilist-group-name'),
+                  NouveauTextField(
+                    fieldKey: const ValueKey('anilist-group-name'),
                     enabled: !busy,
                     autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: form.tr('分组名称', 'List name'),
-                    ),
+                    label: form.tr('分组名称', 'List name'),
                     onChanged: (text) => update(() {
                       input = text;
                       failure = null;
@@ -111,10 +110,7 @@ Future<String?> createAniListGroup(
                   ),
                   if (failure != null) ...[
                     const SizedBox(height: 8),
-                    Text(
-                      aniListError(form, failure!),
-                      style: TextStyle(color: Theme.of(form).colorScheme.error),
-                    ),
+                    NouveauFormMessage.error(aniListError(form, failure!)),
                   ],
                   const SizedBox(height: 18),
                   NouveauVineButton(
@@ -123,9 +119,10 @@ Future<String?> createAniListGroup(
                         : form.tr('创建', 'Create'),
                     onPressed: busy || input.trim().isEmpty ? null : save,
                   ),
-                  TextButton(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: busy ? null : () => Navigator.pop(form),
-                    child: Text(form.tr('取消', 'Cancel')),
+                    label: Text(form.tr('取消', 'Cancel')),
                   ),
                 ],
               ),

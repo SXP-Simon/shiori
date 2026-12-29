@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io' show HttpOverrides, Platform;
 
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -45,16 +44,6 @@ void main(List<String> arguments) {
     ),
   );
 }
-
-const _shioriPageTransitions = PageTransitionsTheme(
-  builders: {
-    TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-    TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
-    TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-  },
-);
 
 Future<void> _configureSystemBars() async {
   try {
@@ -208,13 +197,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     final c = widget.controller;
     if (_palette != c.palette) {
       _palette = c.palette;
-      ThemeData buildTheme(Brightness brightness) {
-        final theme = buildNouveauTheme(c.palette, brightness);
-        return theme.copyWith(
-          pageTransitionsTheme: _shioriPageTransitions,
-          snackBarTheme: shioriSnackBarTheme(theme),
-        );
-      }
+      ThemeData buildTheme(Brightness brightness) =>
+          buildNouveauTheme(c.palette, brightness);
 
       _lightTheme = buildTheme(Brightness.light);
       _darkTheme = buildTheme(Brightness.dark);
@@ -561,8 +545,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
           builder: _page(
             (context) => link != null
                 ? aniListLinkPage(controller, link)
-                : Scaffold(
-                    appBar: AppBar(title: const Text('AniList')),
+                : NouveauPage(
+                    appBar: NouveauAppBar(title: const Text('AniList')),
                     body: NouveauCrestEmptyState(
                       title: context.tr('暂不支持这个链接', 'Unsupported link'),
                       subtitle: context.tr(

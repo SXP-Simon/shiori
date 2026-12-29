@@ -400,9 +400,19 @@ void main() {
     'Favourites are keyed by type and independent of the first page of favourites',
     () async {
       final f = AniListFixture()
-        ..respond = (_, _) => {
-          'ToggleFavourite': {'__typename': 'Favourites'},
-        };
+        ..respond = (query, _) => query.contains('FavouriteState')
+            ? {
+                'target': {
+                  '__typename': 'Character',
+                  'id': _ref.id,
+                  'isFavourite': true,
+                  'isFavouriteBlocked': false,
+                  'favourites': 512,
+                },
+              }
+            : {
+                'ToggleFavourite': {'__typename': 'Favourites'},
+              };
       final session = AniListSession(f.client);
       addTearDown(session.dispose);
       await session.toggleFavourite('fixture', _ref);
@@ -423,12 +433,13 @@ void main() {
       expect(session.isBusy(_ref.key), isFalse);
       f.error = null;
       await session.toggleFavourite('fixture', _ref);
-      expect(session.favourite(_ref), (selected: false, count: 500));
+      expect(f.query, contains('ToggleFavourite(characterId:'));
+      expect(session.favourite(_ref), (selected: false, count: 511));
       await expectLater(
         f.client.toggleFavourite(token: ' ', kind: staff.kind, id: staff.id),
         throwsStateError,
       );
-      expect(f.calls, hasLength(3));
+      expect(f.calls, hasLength(4));
     },
   );
 

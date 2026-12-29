@@ -380,7 +380,6 @@ class _AniListInlineEpisodeCommentsState
     final key = (comment.likeType, comment.id);
     final edited = _changes[key];
     final deleted = edited == null && _changes.containsKey(key);
-    final palette = context.nouveau;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -402,19 +401,8 @@ class _AniListInlineEpisodeCommentsState
                 : () => _replyToThread(root, parent: comment),
           ),
         if (comment.children.isNotEmpty)
-          Container(
-            margin: EdgeInsets.only(left: depth < 2 ? 8 : 0, top: 6),
-            padding: EdgeInsets.only(left: depth < 2 ? 10 : 0),
-            decoration: depth >= 2
-                ? null
-                : BoxDecoration(
-                    border: Border(
-                      left: BorderSide(
-                        color: palette.scheme.primary.withValues(alpha: .22),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
+          NouveauReplyBranch.inline(
+            depth: depth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -431,9 +419,10 @@ class _AniListInlineEpisodeCommentsState
                 if (comment.children.length > 4)
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
+                    child: NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () => _openThread(root.id),
-                      child: Text(
+                      label: Text(
                         context.tr(
                           '在完整讨论串查看其余 ${comment.children.length - 4} 条回复',
                           'View ${comment.children.length - 4} more replies in thread',
@@ -448,84 +437,43 @@ class _AniListInlineEpisodeCommentsState
     );
   }
 
-  Widget _wrapScrollable(BuildContext context, List<Widget> slivers) {
-    final pad = widget.padding ?? EdgeInsets.zero;
-    return CustomScrollView(
-      cacheExtent: 560,
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      slivers: [
-        if (pad.top > 0) SliverToBoxAdapter(child: SizedBox(height: pad.top)),
-        if (widget.header != null)
-          SliverPadding(
-            padding: EdgeInsets.only(left: pad.left, right: pad.right),
-            sliver: SliverToBoxAdapter(child: widget.header),
-          ),
-        ...slivers,
-        if (pad.bottom > 0)
-          SliverToBoxAdapter(child: SizedBox(height: pad.bottom)),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final media = widget.media;
     final ep = widget.currentEpisode;
-    final theme = Theme.of(context);
-    final scheme = context.nouveau.scheme;
-    final pad = widget.padding ?? EdgeInsets.zero;
-    final hPad = EdgeInsets.only(left: pad.left, right: pad.right);
-
+    final header = widget.scrollable ? widget.header : null;
+    final padding = widget.scrollable
+        ? widget.padding ?? EdgeInsets.zero
+        : EdgeInsets.zero;
     if (media == null) {
-      final unlinked = widget.resolving
-          ? const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: AniListSkeleton.post(),
-            )
-          : Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: AniListPanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.tr(
-                        '暂未匹配到 AniList 条目',
-                        'No matching AniList entry yet',
-                      ),
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      context.tr(
-                        '匹配到对应作品后，这里会自动加载 AniList 本集讨论串与回复。',
-                        'Once matched to AniList, episode discussion threads and replies will appear here.',
-                      ),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (widget.onRetry != null) ...[
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: widget.onRetry,
-                        icon: const Icon(Icons.refresh_rounded, size: 17),
-                        label: Text(context.tr('重新匹配', 'Retry match')),
-                      ),
-                    ],
-                  ],
+      return NouveauThreadFeed(
+        scrollable: widget.scrollable,
+        header: header,
+        padding: padding,
+        intro: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: widget.resolving
+              ? const AniListSkeleton.post()
+              : NouveauThreadSummary(
+                  title: context.tr(
+                    '暂未匹配到 AniList 条目',
+                    'No matching AniList entry yet',
+                  ),
+                  body: context.tr(
+                    '匹配到对应作品后，这里会自动加载 AniList 本集讨论串与回复。',
+                    'Once matched to AniList, episode discussion threads and replies will appear here.',
+                  ),
+                  action: widget.onRetry == null
+                      ? null
+                      : NouveauButton(
+                          variant: NouveauButtonVariant.outlined,
+                          onPressed: widget.onRetry,
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: Text(context.tr('重新匹配', 'Retry match')),
+                        ),
                 ),
-              ),
-            );
-      if (!widget.scrollable) return unlinked;
-      return _wrapScrollable(context, [
-        SliverPadding(
-          padding: hPad,
-          sliver: SliverToBoxAdapter(child: unlinked),
         ),
-      ]);
+      );
     }
 
     final bundle = _bundle;
@@ -539,425 +487,148 @@ class _AniListInlineEpisodeCommentsState
         ? const <AniListActivityItem>[]
         : bundle.threads.where((t) => t.id != matched?.id).take(6).toList();
 
-    final topControls = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                ep > 0
-                    ? context.tr(
-                        'AniList · 第 $ep 集讨论',
-                        'AniList · Episode $ep discussion',
-                      )
-                    : context.tr('AniList 讨论', 'AniList discussions'),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+    final topControls = NouveauThreadToolbar(
+      title: ep > 0
+          ? context.tr(
+              'AniList · 第 $ep 集讨论',
+              'AniList · Episode $ep discussion',
+            )
+          : context.tr('AniList 讨论', 'AniList discussions'),
+      actions: [
+        if (matched != null)
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            size: NouveauControlSize.compact,
+            onPressed: () {
+              setState(() => _newest = !_newest);
+              _scheduleLoadIfNeeded();
+            },
+            icon: const Icon(Icons.sort_rounded, size: 17),
+            label: Text(
+              _newest
+                  ? context.tr('最新优先', 'Newest')
+                  : context.tr('最早优先', 'Oldest'),
             ),
-            if (matched != null)
-              TextButton.icon(
-                onPressed: () {
-                  setState(() => _newest = !_newest);
-                  _scheduleLoadIfNeeded();
-                },
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                icon: const Icon(Icons.sort_rounded, size: 17),
-                label: Text(
-                  _newest
-                      ? context.tr('最新优先', 'Newest')
-                      : context.tr('最早优先', 'Oldest'),
-                ),
-              ),
-            IconButton(
-              tooltip: context.tr('刷新评论', 'Refresh comments'),
-              visualDensity: VisualDensity.compact,
-              onPressed: _loading ? null : () => _load(force: true),
-              icon: const Icon(Icons.refresh_rounded, size: 19),
-            ),
-          ],
+          ),
+        NouveauIconButton(
+          tooltip: context.tr('刷新评论', 'Refresh comments'),
+          size: NouveauControlSize.compact,
+          onPressed: _loading ? null : () => _load(force: true),
+          icon: const Icon(Icons.refresh_rounded, size: 19),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            if (matched != null && !matched.isLocked)
-              NouveauTheaterRoutePill(
-                icon: Icons.reply_rounded,
-                highlighted: true,
-                label: context.tr('回复本集', 'Reply'),
-                onTap: () => _replyToThread(matched),
-              ),
-            if (matched != null)
-              NouveauTheaterRoutePill(
-                icon: Icons.open_in_full_rounded,
-                label: context.tr('完整讨论串', 'Full thread'),
-                onTap: () => _openThread(matched.id),
-              ),
-            NouveauTheaterRoutePill(
-              icon: Icons.forum_outlined,
-              label: context.tr('全部讨论', 'All threads'),
-              onTap: () => _openAllThreads(media),
-            ),
-            NouveauTheaterRoutePill(
-              icon: Icons.add_comment_outlined,
-              label: context.tr('发起讨论', 'New thread'),
-              onTap: () => _newThread(media),
-            ),
-          ],
+      ],
+      links: [
+        if (matched != null && !matched.isLocked)
+          NouveauTheaterRoutePill(
+            icon: Icons.reply_rounded,
+            highlighted: true,
+            label: context.tr('回复本集', 'Reply'),
+            onTap: () => _replyToThread(matched),
+          ),
+        if (matched != null)
+          NouveauTheaterRoutePill(
+            icon: Icons.open_in_full_rounded,
+            label: context.tr('完整讨论串', 'Full thread'),
+            onTap: () => _openThread(matched.id),
+          ),
+        NouveauTheaterRoutePill(
+          icon: Icons.forum_outlined,
+          label: context.tr('全部讨论', 'All threads'),
+          onTap: () => _openAllThreads(media),
         ),
-        const SizedBox(height: 12),
+        NouveauTheaterRoutePill(
+          icon: Icons.add_comment_outlined,
+          label: context.tr('发起讨论', 'New thread'),
+          onTap: () => _newThread(media),
+        ),
       ],
     );
 
-    if (widget.scrollable) {
-      final slivers = <Widget>[
-        SliverPadding(
-          padding: hPad,
-          sliver: SliverToBoxAdapter(child: topControls),
+    final unavailable = _error != null || (_loading && bundle == null);
+    final Widget intro;
+    if (_error != null) {
+      intro = NouveauThreadSummary(
+        body: aniListError(context, _error!),
+        action: NouveauButton(
+          variant: NouveauButtonVariant.outlined,
+          onPressed: _load,
+          icon: const Icon(Icons.refresh_rounded, size: 17),
+          label: Text(context.tr('重试', 'Retry')),
         ),
-      ];
-      if (_error != null) {
-        slivers.add(
-          SliverPadding(
-            padding: hPad,
-            sliver: SliverToBoxAdapter(
-              child: AniListPanel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(aniListError(context, _error!)),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _load,
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: Text(context.tr('重试', 'Retry')),
-                    ),
-                  ],
-                ),
+      );
+    } else if (_loading && bundle == null) {
+      intro = const AniListSkeleton.post();
+    } else if (matched != null) {
+      intro = NouveauThreadSummary(
+        highlighted: true,
+        onTap: () => _openThread(matched.id),
+        title: matched.subject,
+        body: context.tr(
+          '${matched.replyCount} 条回复 · ${matched.viewCount} 次浏览 · 点击进入完整讨论串',
+          '${matched.replyCount} replies · ${matched.viewCount} views · Tap for full thread',
+        ),
+      );
+    } else {
+      intro = NouveauThreadSummary(
+        body: ep > 0
+            ? (otherThreads.isEmpty
+                  ? context.tr(
+                      'AniList 上还没有这部作品的讨论串，可以点击上方“发起讨论”。',
+                      'No AniList discussion threads for this title yet. Tap New thread above to start one.',
+                    )
+                  : context.tr(
+                      '未匹配到第 $ep 集专属讨论串，为你展示这部作品的 AniList 讨论：',
+                      'No dedicated Episode $ep thread was found. Showing AniList discussions for this title:',
+                    ))
+            : context.tr(
+                '正在展示这部作品的 AniList 讨论：',
+                'Showing AniList discussions for this title:',
               ),
-            ),
-          ),
-        );
-      } else if (_loading && bundle == null) {
-        slivers.add(
-          SliverPadding(
-            padding: hPad,
-            sliver: const SliverToBoxAdapter(child: AniListSkeleton.post()),
-          ),
-        );
-      } else if (matched != null) {
-        slivers.add(
-          SliverPadding(
-            padding: hPad,
-            sliver: SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: AniListPanel(
-                  highlighted: true,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => _openThread(matched.id),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          matched.subject,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          context.tr(
-                            '${matched.replyCount} 条回复 · ${matched.viewCount} 次浏览 · 点击进入完整讨论串',
-                            '${matched.replyCount} replies · ${matched.viewCount} views · Tap for full thread',
-                          ),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        if (allComments.isEmpty) {
-          slivers.add(
-            SliverPadding(
-              padding: hPad,
-              sliver: SliverToBoxAdapter(
-                child: AniListPanel(
-                  child: Text(
-                    context.tr(
-                      '本集讨论串还没有回复，来做第一个发言的人吧。',
-                      'No replies on this episode thread yet.',
-                    ),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        } else {
-          slivers.add(
-            SliverPadding(
-              padding: hPad,
-              sliver: SliverList.separated(
-                itemCount: allComments.length,
-                addAutomaticKeepAlives: false,
-                addRepaintBoundaries: true,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (_, i) => _buildCommentTree(
-                  matched,
-                  allComments[i],
-                ),
-              ),
-            ),
-          );
-          if (bundle!.hasMoreComments) {
-            slivers.add(
-              SliverPadding(
-                padding: hPad.add(const EdgeInsets.only(top: 10)),
-                sliver: SliverToBoxAdapter(
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _openThread(matched.id),
-                      icon: const Icon(Icons.forum_outlined, size: 17),
-                      label: Text(
-                        context.tr(
-                          '查看全部 ${matched.replyCount} 条回复',
-                          'View all ${matched.replyCount} replies',
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }
-        }
-        if (otherThreads.isNotEmpty) {
-          slivers.add(
-            SliverPadding(
-              padding: hPad.add(const EdgeInsets.only(top: 14, bottom: 8)),
-              sliver: SliverToBoxAdapter(
-                child: Text(
-                  context.tr('其他分集与相关讨论', 'Other episode & anime threads'),
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          );
-          slivers.add(
-            SliverPadding(
-              padding: hPad,
-              sliver: SliverList.separated(
-                itemCount: otherThreads.length,
-                addAutomaticKeepAlives: false,
-                addRepaintBoundaries: true,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (_, i) => _PostCard(
-                  controller: controller,
-                  post: otherThreads[i],
-                ),
-              ),
-            ),
-          );
-        }
-      } else {
-        slivers.add(
-          SliverPadding(
-            padding: hPad,
-            sliver: SliverToBoxAdapter(
-              child: AniListPanel(
-                child: Text(
-                  ep > 0
-                      ? (otherThreads.isEmpty
-                            ? context.tr(
-                                'AniList 上还没有这部作品的讨论串，可以点击上方“发起讨论”。',
-                                'No AniList discussion threads for this title yet. Tap New thread above to start one.',
-                              )
-                            : context.tr(
-                                '未匹配到第 $ep 集专属讨论串，为你展示这部作品的 AniList 讨论：',
-                                'No dedicated Episode $ep thread was found. Showing AniList discussions for this title:',
-                              ))
-                      : context.tr(
-                          '正在展示这部作品的 AniList 讨论：',
-                          'Showing AniList discussions for this title:',
-                        ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        if (otherThreads.isNotEmpty) {
-          slivers.add(
-            SliverPadding(
-              padding: hPad.add(const EdgeInsets.only(top: 10)),
-              sliver: SliverList.separated(
-                itemCount: otherThreads.length,
-                addAutomaticKeepAlives: false,
-                addRepaintBoundaries: true,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (_, i) => _PostCard(
-                  controller: controller,
-                  post: otherThreads[i],
-                ),
-              ),
-            ),
-          );
-        }
-      }
-      return _wrapScrollable(context, slivers);
+      );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        topControls,
-        if (_error != null)
-          AniListPanel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(aniListError(context, _error!)),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _load,
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: Text(context.tr('重试', 'Retry')),
-                ),
-              ],
-            ),
-          )
-        else if (_loading && bundle == null)
-          const AniListSkeleton.post()
-        else if (matched != null) ...[
-          AniListPanel(
-            highlighted: true,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => _openThread(matched.id),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    matched.subject,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    context.tr(
-                      '${matched.replyCount} 条回复 · ${matched.viewCount} 次浏览 · 点击进入完整讨论串',
-                      '${matched.replyCount} replies · ${matched.viewCount} views · Tap for full thread',
-                    ),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+    Widget? footer;
+    if (!unavailable && matched != null) {
+      if (allComments.isEmpty) {
+        footer = NouveauThreadSummary(
+          body: context.tr(
+            '本集讨论串还没有回复，来做第一个发言的人吧。',
+            'No replies on this episode thread yet.',
+          ),
+        );
+      } else if (bundle!.hasMoreComments) {
+        footer = Center(
+          child: NouveauButton(
+            variant: NouveauButtonVariant.outlined,
+            onPressed: () => _openThread(matched.id),
+            icon: const Icon(Icons.forum_outlined, size: 17),
+            label: Text(
+              context.tr(
+                '查看全部 ${matched.replyCount} 条回复',
+                'View all ${matched.replyCount} replies',
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          if (allComments.isEmpty)
-            AniListPanel(
-              child: Text(
-                context.tr(
-                  '本集讨论串还没有回复，来做第一个发言的人吧。',
-                  'No replies on this episode thread yet.',
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            )
-          else ...[
-            for (final comment in allComments)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _buildCommentTree(matched, comment),
-              ),
-            if (bundle!.hasMoreComments)
-              Align(
-                alignment: Alignment.center,
-                child: OutlinedButton.icon(
-                  onPressed: () => _openThread(matched.id),
-                  icon: const Icon(Icons.forum_outlined, size: 17),
-                  label: Text(
-                    context.tr(
-                      '查看全部 ${matched.replyCount} 条回复',
-                      'View all ${matched.replyCount} replies',
-                    ),
-                  ),
-                ),
-              ),
-          ],
-          if (otherThreads.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              context.tr('其他分集与相关讨论', 'Other episode & anime threads'),
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (final thread in otherThreads)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _PostCard(controller: controller, post: thread),
-              ),
-          ],
-        ] else ...[
-          AniListPanel(
-            child: Text(
-              ep > 0
-                  ? (otherThreads.isEmpty
-                        ? context.tr(
-                            'AniList 上还没有这部作品的讨论串，可以点击上方“发起讨论”。',
-                            'No AniList discussion threads for this title yet. Tap New thread above to start one.',
-                          )
-                        : context.tr(
-                            '未匹配到第 $ep 集专属讨论串，为你展示这部作品的 AniList 讨论：',
-                            'No dedicated Episode $ep thread was found. Showing AniList discussions for this title:',
-                          ))
-                  : context.tr(
-                      '正在展示这部作品的 AniList 讨论：',
-                      'Showing AniList discussions for this title:',
-                    ),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          if (otherThreads.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            for (final thread in otherThreads)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _PostCard(controller: controller, post: thread),
-              ),
-          ],
-        ],
-      ],
+        );
+      }
+    }
+    return NouveauThreadFeed(
+      scrollable: widget.scrollable,
+      header: header,
+      padding: padding,
+      controls: topControls,
+      intro: intro,
+      replyCount: unavailable || matched == null ? 0 : allComments.length,
+      replyBuilder: matched == null
+          ? null
+          : (_, i) => _buildCommentTree(matched, allComments[i]),
+      footer: footer,
+      relatedTitle: matched == null
+          ? null
+          : context.tr('其他分集与相关讨论', 'Other episode & anime threads'),
+      relatedCount: unavailable ? 0 : otherThreads.length,
+      relatedBuilder: (_, i) =>
+          _PostCard(controller: controller, post: otherThreads[i]),
     );
   }
 }

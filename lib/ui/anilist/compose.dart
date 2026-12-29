@@ -39,9 +39,10 @@ Future<bool> _confirmActivityChange({
                 onPressed: () => close(true),
               ),
             ],
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => close(false),
-              child: Text(
+              label: Text(
                 current
                     ? sheet.tr('取消', 'Cancel')
                     : sheet.tr('账号已变更，关闭', 'Account changed. Close'),
@@ -338,7 +339,6 @@ class _CommunityEditorState extends State<_CommunityEditor> {
       );
     }
     final theme = Theme.of(context).textTheme;
-    final scheme = context.nouveau.scheme;
     final message = widget.message;
     // A switch can still be toggled back before publishing. Drafts and
     // their local previews stay protected until they are actually posted.
@@ -380,15 +380,15 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                 ] else ...[
                   Wrap(
                     children: [
-                      AniListPicker(
+                      NouveauOptionPicker<String>(
                         title: context.tr('讨论分类', 'Category'),
                         icon: Icons.forum_outlined,
                         selected: _category,
-                        values: {
+                        options: {
                           ..._forumCategories(context),
                           '': context.tr('选择分类', 'Choose a category'),
                         },
-                        onChanged: (v) => setState(() => _category = v),
+                        onSelect: (v) => setState(() => _category = v),
                       ),
                     ],
                   ),
@@ -406,32 +406,28 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                 ],
                 if (message == null) ...[
                   NouveauPillFieldSurface(
-                    child: TextField(
-                      key: const ValueKey('anilist-heading'),
+                    child: NouveauTextField(
+                      fieldKey: const ValueKey('anilist-heading'),
                       controller: _heading,
                       enabled: !_saving,
                       autocorrect: !sensitive,
                       onChanged: (_) => setState(() {}),
                       textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        hintText: _review
-                            ? context.tr(
-                                '一句话概括这篇长评',
-                                'Summarize your review in a sentence',
-                              )
-                            : context.tr('讨论标题', 'Thread title'),
-                        border: InputBorder.none,
-                        isDense: true,
-                        filled: false,
-                      ),
+                      variant: NouveauFieldStyle.embedded,
+                      hint: _review
+                          ? context.tr(
+                              '一句话概括这篇长评',
+                              'Summarize your review in a sentence',
+                            )
+                          : context.tr('讨论标题', 'Thread title'),
                     ),
                   ),
                   const SizedBox(height: 14),
                 ],
                 NouveauEditorSurface(
                   height: (box.maxHeight * .42).clamp(176.0, 420.0),
-                  child: TextField(
-                    key: const ValueKey('anilist-body'),
+                  child: NouveauTextField(
+                    fieldKey: const ValueKey('anilist-body'),
                     controller: _body,
                     focusNode: _focus,
                     enabled: !_saving,
@@ -440,16 +436,10 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
                     onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: context.tr(
-                        '正文，支持 AniList Markdown',
-                        'Write a message using AniList Markdown',
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      filled: false,
+                    variant: NouveauFieldStyle.embedded,
+                    hint: context.tr(
+                      '正文，支持 AniList Markdown',
+                      'Write a message using AniList Markdown',
                     ),
                   ),
                 ),
@@ -477,7 +467,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                         : 'My score · $_score / 100'),
                     style: theme.labelLarge,
                   ),
-                  Slider(
+                  NouveauSlider(
                     value: _score.toDouble(),
                     max: 100,
                     divisions: 100,
@@ -498,7 +488,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                             '这篇长评将公开显示在 AniList',
                             'This review will be public on AniList',
                           ),
-                    trailing: Switch.adaptive(
+                    trailing: NouveauSwitch(
                       value: _private,
                       onChanged: _saving
                           ? null
@@ -506,11 +496,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     ),
                   ),
                 ],
-                if (_error != null)
-                  Text(
-                    _error!,
-                    style: theme.bodySmall?.copyWith(color: scheme.error),
-                  ),
+                if (_error != null) NouveauFormMessage.error(_error!),
                 const SizedBox(height: 14),
                 NouveauVineButton(
                   onPressed: _saving ? null : _save,

@@ -41,11 +41,9 @@ Future<void> showViewingPreferences(
   BuildContext context,
   AppController app,
 ) async {
-  await showModalBottomSheet<void>(
+  await showNouveauModalSheet<void>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
+    surface: NouveauSheetSurface.standard,
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (_) => _ViewingPicker(app: app),
   );
@@ -57,7 +55,7 @@ Future<void> showFirstLaunchModeDialog(
   BuildContext context,
   AppController app,
 ) async {
-  final saved = await showDialog<bool>(
+  final saved = await showNouveauDialog<bool>(
     context: context,
     barrierDismissible: true,
     builder: (_) => _FirstLaunchModeDialog(app: app),
@@ -79,33 +77,9 @@ class ViewingBrand extends StatelessWidget {
   Widget build(BuildContext context) {
     final label =
         '${context.tr('切换追番模式', 'Switch viewing mode')} · ${modeName(context, controller)}';
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        button: true,
-        label: label,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: () => showViewingPreferences(context, controller),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: ShioriWordmark(),
-                ),
-              ),
-              Icon(
-                Icons.expand_more_rounded,
-                size: 20,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ShioriWordmarkButton(
+      label: label,
+      onPressed: () => showViewingPreferences(context, controller),
     );
   }
 }
@@ -151,17 +125,7 @@ class ServicesCard extends StatelessWidget {
             if (app.useBangumi)
               PrismListRow(
                 leading: viewer != null && viewer.avatarUrl.isNotEmpty
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: NouveauNetworkImage(
-                            url: viewer.avatarUrl,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      )
+                    ? NouveauAvatar(url: viewer.avatarUrl, size: 38, radius: 12)
                     : const BangumiGlyphBadge(),
                 title: context.tr('Bangumi 生态', 'Bangumi'),
                 subtitle: app.bangumi.authorizationExpired
@@ -188,17 +152,7 @@ class ServicesCard extends StatelessWidget {
             else
               PrismListRow(
                 leading: user != null && user.avatarUrl.isNotEmpty
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: NouveauNetworkImage(
-                            url: user.avatarUrl,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      )
+                    ? NouveauAvatar(url: user.avatarUrl, size: 38, radius: 12)
                     : const AniListGlyphBadge(),
                 title: context.tr('AniList 生态', 'AniList account'),
                 subtitle: user != null
@@ -329,31 +283,12 @@ class _ViewingPickerState extends State<_ViewingPicker> {
       String name,
       String caption,
     ) {
-      final active = mode == value;
-      return Semantics(
-        selected: active,
-        button: true,
-        child: Material(
-          color: active
-              ? scheme.primaryContainer.withValues(alpha: .58)
-              : scheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: active ? scheme.primary : context.nouveau.hairline,
-            ),
-          ),
-          child: PrismListRow(
-            title: name,
-            subtitle: caption,
-            leading: Icon(icon, color: scheme.primary),
-            trailing: Icon(
-              active ? Icons.check_circle_rounded : Icons.circle_outlined,
-              color: active ? scheme.primary : scheme.outline,
-            ),
-            onTap: saving ? null : () => setState(() => mode = value),
-          ),
-        ),
+      return NouveauChoiceCard(
+        selected: mode == value,
+        leading: Icon(icon),
+        title: name,
+        subtitle: caption,
+        onTap: saving ? null : () => setState(() => mode = value),
       );
     }
 
@@ -401,6 +336,7 @@ class _ViewingPickerState extends State<_ViewingPicker> {
                 children: [
                   for (final v in TrackingService.values)
                     NouveauSelectablePill(
+                      enabled: !saving,
                       label: v == TrackingService.aniList
                           ? 'AniList'
                           : 'Bangumi',
@@ -412,7 +348,8 @@ class _ViewingPickerState extends State<_ViewingPicker> {
             ] else if (widget.app.sources.enabledCount == 0)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   icon: const Icon(Icons.add_rounded),
                   label: Text(context.tr('添加追番动漫源', 'Add playback sources')),
                   onPressed: () async {
@@ -432,14 +369,13 @@ class _ViewingPickerState extends State<_ViewingPicker> {
               ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
             if (failed)
-              Text(
+              NouveauFormMessage.error(
                 context.tr('无法保存设置，请重试。', 'Could not save. Please retry.'),
-                style: TextStyle(color: scheme.error),
               ),
             const SizedBox(height: 18),
-            FilledButton(
+            NouveauButton(
               onPressed: saving ? null : _save,
-              child: Text(context.tr('使用此模式', 'Use this mode')),
+              label: Text(context.tr('使用此模式', 'Use this mode')),
             ),
           ],
         ),
@@ -499,88 +435,30 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
           required String title,
           required String subtitle,
         }) {
-          final active = _mode == value;
-          return Material(
-            color: active
-                ? scheme.primaryContainer.withValues(alpha: .42)
-                : scheme.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: active ? scheme.primary : scheme.outlineVariant,
-                width: active ? 1.5 : 1,
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: _saving ? null : () => setState(() => _mode = value),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: leading,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            subtitle,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (active)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 20,
-                        color: scheme.primary,
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          return NouveauChoiceCard(
+            selected: _mode == value,
+            leading: leading,
+            title: title,
+            subtitle: subtitle,
+            onTap: _saving ? null : () => setState(() => _mode = value),
           );
         }
 
-        return AlertDialog(
+        return NouveauDialog(
           key: const ValueKey('first-launch-mode-dialog'),
-          scrollable: true,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 24,
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 16, 8),
-          contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
           title: Row(
             children: [
               Expanded(
                 child: Text(
                   context.tr('选择追番模式', 'Choose watching mode'),
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: textTheme.sectionHeading,
                 ),
               ),
               const SizedBox(width: 8),
               PrismSegmentedPill<AppLanguage>(
                 key: const ValueKey('first-launch-language-toggle'),
                 compact: true,
+                enabled: !_saving,
                 selected: widget.app.appLanguage,
                 onChanged: (lang) => unawaited(widget.app.setAppLanguage(lang)),
                 options: const [
@@ -644,6 +522,7 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                     children: [
                       for (final v in TrackingService.values)
                         NouveauSelectablePill(
+                          enabled: !_saving,
                           label: v == TrackingService.aniList
                               ? 'AniList'
                               : 'Bangumi',
@@ -655,19 +534,18 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                 ],
                 if (_failed) ...[
                   const SizedBox(height: 10),
-                  Text(
+                  NouveauFormMessage.error(
                     context.tr('无法保存设置，请重试。', 'Could not save. Please retry.'),
-                    style: TextStyle(color: scheme.error),
                   ),
                 ],
               ],
             ),
           ),
           actions: [
-            FilledButton(
+            NouveauButton(
               key: const ValueKey('first-launch-mode-confirm'),
               onPressed: _saving ? null : _confirm,
-              child: Text(context.tr('开始使用', 'Get started')),
+              label: Text(context.tr('开始使用', 'Get started')),
             ),
           ],
         );
@@ -875,34 +753,32 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     required String hint,
     required bool invalid,
     required bool ready,
-  }) => TextField(
+  }) => NouveauTextField(
     controller: controller,
     enabled: ready,
     autocorrect: false,
     keyboardType: TextInputType.url,
     onChanged: (_) => _edit(),
-    decoration: InputDecoration(
-      labelText: label,
-      hintText: hint,
-      errorText: invalid
-          ? context.tr(
-              '请输入公开 HTTPS 地址，不含参数或账号信息',
-              'Enter a public HTTPS URL without query or credentials',
-            )
-          : null,
-      suffixIcon: controller.text.isEmpty
-          ? null
-          : IconButton(
-              tooltip: context.tr('恢复官方地址', 'Reset to official'),
-              onPressed: ready
-                  ? () {
-                      controller.clear();
-                      _edit();
-                    }
-                  : null,
-              icon: const Icon(Icons.clear_rounded),
-            ),
-    ),
+    label: label,
+    hint: hint,
+    error: invalid
+        ? context.tr(
+            '请输入公开 HTTPS 地址，不含参数或账号信息',
+            'Enter a public HTTPS URL without query or credentials',
+          )
+        : null,
+    suffixIcon: controller.text.isEmpty
+        ? null
+        : NouveauIconButton(
+            tooltip: context.tr('恢复官方地址', 'Reset to official'),
+            onPressed: ready
+                ? () {
+                    controller.clear();
+                    _edit();
+                  }
+                : null,
+            icon: const Icon(Icons.clear_rounded),
+          ),
   );
 
   @override
@@ -985,14 +861,15 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       if (draftEndpoints.image.isNotEmpty) Uri.parse(draftEndpoints.image).host,
     ];
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
+    return NouveauPage(
+      appBar: NouveauAppBar(
         title: Text(context.tr('连接与诊断', 'Connections')),
         actions: [
           if (_changed)
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: ready && checkable ? _save : null,
-              child: Text(context.tr('保存', 'Save')),
+              label: Text(context.tr('保存', 'Save')),
             ),
         ],
       ),
@@ -1018,30 +895,26 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                         Flexible(
                           child: Text(
                             context.tr('Bangumi 连接', 'Bangumi connection'),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: theme.textTheme.sectionHeading,
                           ),
                         ),
                       ],
                     ),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: IgnorePointer(
-                        ignoring: !ready,
-                        child: PrismSegmentedPill<BangumiConnection>(
-                          compact: true,
-                          options: [
-                            for (final mode in BangumiConnection.values)
-                              PillOption(value: mode, label: _modeName(mode)),
-                          ],
-                          selected: _mode,
-                          onChanged: (mode) {
-                            if (!ready) return;
-                            _mode = mode;
-                            _edit();
-                          },
-                        ),
+                      child: PrismSegmentedPill<BangumiConnection>(
+                        compact: true,
+                        enabled: ready,
+                        options: [
+                          for (final mode in BangumiConnection.values)
+                            PillOption(value: mode, label: _modeName(mode)),
+                        ],
+                        selected: _mode,
+                        onChanged: (mode) {
+                          if (!ready) return;
+                          _mode = mode;
+                          _edit();
+                        },
                       ),
                     ),
                   ],
@@ -1120,7 +993,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 ),
                 if (_results[WatchProbe.kazumiRules] case final result?
                     when result.state != ProbeState.reachable)
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => openSources(context, widget.controller),
                     icon: const Icon(Icons.chevron_right_rounded),
                     iconAlignment: IconAlignment.end,
@@ -1141,7 +1015,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 ),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton.icon(
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: checkable && ready
                         ? () => _testAll(network)
                         : null,
@@ -1224,7 +1099,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                               const SizedBox(height: 8),
                               Align(
                                 alignment: Alignment.centerRight,
-                                child: TextButton(
+                                child: NouveauButton(
+                                  variant: NouveauButtonVariant.text,
                                   onPressed: ready
                                       ? () {
                                           _bgmApi.clear();
@@ -1233,7 +1109,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                                           _edit();
                                         }
                                       : null,
-                                  child: Text(
+                                  label: Text(
                                     context.tr('恢复官方默认', 'Reset to official'),
                                   ),
                                 ),
@@ -1257,36 +1133,34 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                TextField(
+                NouveauTextField(
                   controller: _address,
                   enabled: ready,
                   autocorrect: false,
                   keyboardType: TextInputType.url,
                   onChanged: (_) => _edit(),
-                  decoration: InputDecoration(
-                    labelText: context.tr('主机和端口', 'Host and port'),
-                    hintText: '127.0.0.1:7890',
-                    errorText: invalid
-                        ? context.tr(
-                            '示例 127.0.0.1:7890，不含密码',
-                            'Use host:port, without a password',
-                          )
+                  label: context.tr('主机和端口', 'Host and port'),
+                  hint: '127.0.0.1:7890',
+                  error: invalid
+                      ? context.tr(
+                          '示例 127.0.0.1:7890，不含密码',
+                          'Use host:port, without a password',
+                        )
+                      : null,
+                  suffixIcon: NouveauIconButton(
+                    tooltip: context.tr('恢复默认', 'Reset'),
+                    onPressed: ready
+                        ? () {
+                            _address.clear();
+                            _edit();
+                          }
                         : null,
-                    suffixIcon: IconButton(
-                      tooltip: context.tr('恢复默认', 'Reset'),
-                      onPressed: ready
-                          ? () {
-                              _address.clear();
-                              _edit();
-                            }
-                          : null,
-                      icon: const Icon(Icons.clear_rounded),
-                    ),
+                    icon: const Icon(Icons.clear_rounded),
                   ),
                 ),
                 if (_address.text.trim().isNotEmpty)
                   for (final service in NetworkService.values)
-                    CheckboxListTile(
+                    NouveauCheckboxTile(
                       contentPadding: EdgeInsets.zero,
                       value: _selected.contains(service),
                       title: Text(switch (service) {
@@ -1329,28 +1203,27 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   style: theme.textTheme.bodySmall,
                 ),
                 if (noServices)
-                  Text(
+                  NouveauFormMessage.error(
                     context.tr(
                       '选择至少一项服务，或清空地址恢复默认连接。',
                       'Select a service or clear the address to restore defaults.',
                     ),
-                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 if (_failed)
-                  Text(
+                  NouveauFormMessage.error(
                     context.tr('保存失败，请重试', 'Could not save. Try again.'),
-                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 const SizedBox(height: 18),
                 if (_changed && checkable)
-                  OutlinedButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.outlined,
                     onPressed: ready ? () => _testAll(network) : null,
                     icon: const Icon(Icons.network_check_rounded),
                     label: Text(context.tr('试用新设置，不保存', 'Test without saving')),
                   ),
-                FilledButton(
+                NouveauButton(
                   onPressed: ready && _changed && checkable ? _save : null,
-                  child: Text(context.tr('保存连接设置', 'Save connection settings')),
+                  label: Text(context.tr('保存连接设置', 'Save connection settings')),
                 ),
               ],
             ),

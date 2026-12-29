@@ -158,6 +158,20 @@ class ShioriShare {
       url: shareUrl,
     );
 
+    final coverUrl = anime?.cover ?? '';
+    final content = anime == null
+        ? null
+        : NouveauShareContent(
+            title: anime.title,
+            subtitle: anime.alternative,
+            metadata: anime.facts,
+            coverMetadata: anime.release,
+            coverBadge: anime.rating.isEmpty ? '' : '★ ${anime.rating}',
+            credits: anime.credits,
+            summary: anime.summary,
+            linkLabel: shareUrl,
+          );
+
     Future<void> copy(BuildContext sheet, String value, String message) async {
       try {
         // Register before writing so an immediate lifecycle/focus hop never
@@ -179,13 +193,9 @@ class ShioriShare {
       }
     }
 
-    await showModalBottomSheet<void>(
+    await showNouveauModalSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      useSafeArea: true,
-      isScrollControlled: true,
       builder: (sheetCtx) {
-        final scheme = Theme.of(sheetCtx).colorScheme;
         Future<void> share() async {
           final anchor = origin(sheetCtx);
           Navigator.of(sheetCtx).pop();
@@ -216,19 +226,55 @@ class ShioriShare {
         return NouveauGlassBottomSheet(
           title: context.tr('分享与链接', 'Share & links'),
           titleIcon: Icons.share_rounded,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (anime != null) ...[
-                _SharePreview(anime: anime, url: shareUrl),
-                _TitleActions(
-                  share: share,
-                  card: () => _showCard(sheetCtx, anime, shareUrl),
-                  copyLink: shareUrl.isNotEmpty ? copyLink : null,
-                  copyDetails: copyDetails,
-                  copyTitle: copyTitle,
+          child: NouveauSharePanel(
+            preview: content == null
+                ? null
+                : NouveauSharePreview(
+                    content: content,
+                    thumbnail: coverUrl.isEmpty
+                        ? null
+                        : NouveauNetworkImage(url: coverUrl),
+                  ),
+            actions: [
+              if (content != null) ...[
+                NouveauShareAction(
+                  label: context.tr('系统分享', 'Share'),
+                  icon: Icons.ios_share_rounded,
+                  onPressed: share,
+                  primary: true,
                 ),
-              ] else ...[
+                NouveauShareAction(
+                  label: context.tr('分享图卡', 'Share card'),
+                  icon: Icons.photo_library_outlined,
+                  onPressed: () => _showCard(sheetCtx, content, coverUrl),
+                  primary: true,
+                ),
+                if (shareUrl.isNotEmpty)
+                  NouveauShareAction(
+                    label: context.tr('复制链接', 'Copy link'),
+                    icon: Icons.link_rounded,
+                    onPressed: copyLink,
+                  ),
+                NouveauShareAction(
+                  label: copyTitle,
+                  icon: Icons.copy_all_rounded,
+                  onPressed: copyDetails,
+                ),
+              ],
+            ],
+            hint: !supportsClipboardJump
+                ? null
+                : anime != null
+                ? sheetCtx.tr(
+                    '复制链接后，可在 Shiori 直达详情',
+                    'Copy the link to open this title in Shiori',
+                  )
+                : sheetCtx.tr(
+                    '复制 Bangumi / AniList 链接后打开 Shiori 可直达对应页面',
+                    'Copy a Bangumi or AniList link and open Shiori to jump right in',
+                  ),
+            children: [
+              if (anime == null) ...[
                 PrismListRow(
                   leading: const PrismGlyphBadge(icon: Icons.ios_share_rounded),
                   title: context.tr('系统分享', 'Share'),
@@ -306,44 +352,6 @@ class ShioriShare {
                     await openWithFeedback(context, malUrl);
                   },
                 ),
-              if (supportsClipboardJump)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Icon(
-                          Icons.content_paste_go_rounded,
-                          size: 14,
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          anime != null
-                              ? sheetCtx.tr(
-                                  '复制链接后，可在 Shiori 直达详情',
-                                  'Copy the link to open this title in Shiori',
-                                )
-                              : sheetCtx.tr(
-                                  '复制 Bangumi / AniList 链接后打开 Shiori 可直达对应页面',
-                                  'Copy a Bangumi or AniList link and open Shiori to jump right in',
-                                ),
-                          style: Theme.of(sheetCtx).textTheme.labelSmall
-                              ?.copyWith(
-                                color: scheme.onSurfaceVariant.withValues(
-                                  alpha: 0.85,
-                                ),
-                                height: 1.35,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
             ],
           ),
         );
@@ -380,99 +388,5 @@ class ShioriShare {
       return 'https://9anime.ms${uri.path}';
     }
     return '';
-  }
-}
-
-class _SharePreview extends StatelessWidget {
-  const _SharePreview({required this.anime, required this.url});
-  final AnimeShare anime;
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.nouveau;
-    final theme = Theme.of(context).textTheme;
-    final secondary = theme.bodySmall?.copyWith(
-      color: colors.scheme.onSurfaceVariant,
-      height: 1.42,
-    );
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: colors.scheme.surfaceContainerHigh.withValues(alpha: .74),
-        border: Border.all(color: colors.glassBorder),
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final showCover =
-                  anime.cover.isNotEmpty &&
-                  constraints.maxWidth >= 234 &&
-                  MediaQuery.textScalerOf(context).scale(14) <= 20;
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (showCover) ...[
-                    SizedBox(
-                      width: 56,
-                      height: 80,
-                      child: NouveauNetworkImage(
-                        url: anime.cover,
-                        // Reuse the same artwork in the optional image export.
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          anime.title,
-                          style: theme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (anime.alternative.isNotEmpty)
-                          Text(anime.alternative, style: secondary),
-                        if (anime.facts.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            anime.facts,
-                            style: theme.labelMedium?.copyWith(
-                              color: colors.accentInk,
-                              fontSize: constraints.maxWidth < 284 ? 11 : null,
-                              letterSpacing: 0,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          if (anime.credits.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(anime.credits, style: secondary),
-          ],
-          if (anime.summary.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(anime.summary, style: theme.bodyMedium?.copyWith(height: 1.5)),
-          ],
-          if (url.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(url, style: secondary?.copyWith(color: colors.accentInk)),
-          ],
-        ],
-      ),
-    );
   }
 }

@@ -216,6 +216,42 @@ void main() {
     },
   );
 
+  test('A partial check cannot authorize an episode edit or reset', () async {
+    final c = _Reader();
+    await c.boot();
+    for (final broken in [
+      {..._row}..remove('progress'),
+      for (final value in ['0', 0.0, -1, false]) {..._row, 'progress': value},
+    ]) {
+      c.online = broken;
+      await expectLater(
+        c.edit({'progress': 1}, initial: {..._row, 'progress': 0}),
+        throwsStateError,
+      );
+      await expectLater(c.edit({'progress': 0}), throwsStateError);
+    }
+    c.online = {..._row, 'progress': null};
+    await expectLater(c.edit({'progress': 0}), throwsStateError);
+    expect(c.written, isEmpty);
+  });
+
+  test(
+    'Empty episode counts can start at null or zero and notes stay independent',
+    () async {
+      final empty = {..._row, 'progress': 0};
+      for (final value in [null, 0]) {
+        final c = _Reader()..online = {..._row, 'progress': value};
+        await c.boot();
+        await c.edit({'progress': 1}, initial: empty);
+        expect(c.written.single, {'entryId': 90, 'progress': 1});
+      }
+      final c = _Reader()..online = ({..._row}..remove('progress'));
+      await c.boot();
+      await c.edit({'notes': 'new'}, initial: empty);
+      expect(c.written.single, {'entryId': 90, 'notes': 'new'});
+    },
+  );
+
   test(
     'A competing edit protects the changed field but leaves independent edits possible',
     () async {
@@ -324,6 +360,33 @@ void main() {
       );
     },
   );
+
+  test('A note receipt cannot erase previously confirmed episodes', () async {
+    final c = _Reader();
+    await c.boot();
+    final revision = c.app.aniListSession.listRevision;
+    final respond = c.f.respond;
+    late AniListJson receipt;
+    c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
+        ? {
+            'SaveMediaListEntry': {...receipt, ...vars},
+          }
+        : respond(query, vars);
+    for (final partial in [
+      {..._row}..remove('progress'),
+      for (final invalid in [null, '0', -1, 0.0])
+        {..._row, 'progress': invalid},
+    ]) {
+      receipt = partial;
+      await expectLater(c.edit({'notes': 'new'}), throwsStateError);
+      expect(c.app.aniListSession.listRevision, revision);
+    }
+    // A confirmed zero from another device is a real edit.
+    receipt = {..._row, 'progress': 0};
+    final saved = await c.edit({'notes': 'new'});
+    expect(c.f.variables, {'entryId': 90, 'notes': 'new'});
+    expect(saved?.progress, 0);
+  });
 
   test(
     'A fresh preflight never joins an earlier suspended entry check',

@@ -316,7 +316,6 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
         ? (_limits[item.id] ?? (depth < 2 ? 4 : 2))
         : nested.length;
     final remaining = nested.length - limit;
-    final palette = context.nouveau;
     return Column(
       key: highlighted ? _focus : ValueKey(item.id),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -346,25 +345,15 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                 : null,
           ),
         if (nested.isNotEmpty)
-          Container(
-            margin: EdgeInsets.only(left: depth < 3 ? 7 : 0, top: 4),
-            padding: EdgeInsets.only(left: depth < 3 ? 9 : 0),
-            decoration: depth >= 3
-                ? null
-                : BoxDecoration(
-                    border: Border(
-                      left: BorderSide(
-                        color: palette.scheme.primary.withValues(alpha: .22),
-                        width: 1.5,
-                      ),
-                    ),
-                  ),
+          NouveauReplyBranch(
+            depth: depth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () => setState(() {
                       if (collapsed) {
                         _collapsed.remove(item.id);
@@ -399,10 +388,11 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
                       ),
                     ),
                   if (remaining > 0)
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () =>
                           setState(() => _limits[item.id] = limit + 10),
-                      child: Text(
+                      label: Text(
                         (context.isChinese
                             ? '还有 $remaining 条回复'
                             : '$remaining more ${remaining == 1 ? 'reply' : 'replies'}'),

@@ -62,8 +62,6 @@ class _InputSettings extends StatefulWidget {
 }
 
 class _InputSettingsState extends State<_InputSettings> {
-  bool _gestures = false;
-
   Future<void> _save(PlayerInputs inputs, String message) async {
     try {
       await widget.store.savePlayerInputs(inputs);
@@ -78,34 +76,18 @@ class _InputSettingsState extends State<_InputSettings> {
   }
 
   Future<void> _reset() async {
-    final confirmed = await showNouveauGlassBottomSheet<bool>(
+    final confirmed = await showNouveauConfirmation(
       context: context,
       title: context.tr('恢复全部默认设置？', 'Restore all defaults?'),
-      titleIcon: Icons.restore_rounded,
-      child: Builder(
-        builder: (sheet) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              sheet.tr(
-                '自定义快捷键和手势都会重置。',
-                'This resets all custom shortcuts and gestures.',
-              ),
-            ),
-            const SizedBox(height: 16),
-            NouveauVineButton(
-              label: sheet.tr('确认恢复', 'Restore defaults'),
-              onPressed: () => Navigator.pop(sheet, true),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(sheet),
-              child: Text(sheet.tr('取消', 'Cancel')),
-            ),
-          ],
-        ),
+      icon: Icons.restore_rounded,
+      message: context.tr(
+        '自定义快捷键和手势都会重置。',
+        'This resets all custom shortcuts and gestures.',
       ),
+      confirmLabel: context.tr('确认恢复', 'Restore defaults'),
+      cancelLabel: context.tr('取消', 'Cancel'),
     );
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       await _save(
         PlayerInputs.defaults,
         context.tr('已恢复默认快捷键和手势', 'Default controls restored'),
@@ -131,13 +113,13 @@ class _InputSettingsState extends State<_InputSettings> {
     }
   }
 
-  Widget _shortcuts(PlayerInputs inputs) {
+  List<Widget> _shortcuts(PlayerInputs inputs) {
     Widget group(String title, IconData icon, List<PlayerCommand> commands) =>
         PrismGroupedCard(
           header: PrismSectionHeader(title: title, icon: icon),
           children: [
             for (final command in commands)
-              PrismListRow(
+              NouveauCinemaInputRow(
                 title: _name(context, command),
                 subtitle: inputs.keys(command).isEmpty
                     ? context.tr('已禁用', 'Disabled')
@@ -145,62 +127,44 @@ class _InputSettingsState extends State<_InputSettings> {
                           .keys(command)
                           .map((k) => k.label(context))
                           .join('  /  '),
-                trailing: const Icon(Icons.edit_outlined, size: 18),
                 onTap: () => _edit(inputs, command),
               ),
           ],
         );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          context.tr(
-            '点选动作，用实体键盘录入快捷键。仅在播放器获得焦点时生效。',
-            'Choose an action and press keys on a hardware keyboard. Shortcuts work while the player has focus.',
-          ),
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 16),
-        group(
-          context.tr('播放与跳转', 'Playback'),
-          Icons.play_circle_outline_rounded,
-          const [
-            PlayerCommand.toggle,
-            PlayerCommand.backward,
-            PlayerCommand.forward,
-            PlayerCommand.skipSection,
-            PlayerCommand.next,
-            PlayerCommand.play,
-            PlayerCommand.pause,
-          ],
-        ),
-        const SizedBox(height: 18),
-        group(
-          context.tr('音量与倍速', 'Volume & speed'),
-          Icons.speed_rounded,
-          const [
-            PlayerCommand.louder,
-            PlayerCommand.quieter,
-            PlayerCommand.mute,
-            PlayerCommand.slower,
-            PlayerCommand.normal,
-            PlayerCommand.faster,
-          ],
-        ),
-        const SizedBox(height: 18),
-        group(
-          context.tr('画面与控制', 'Display & controls'),
-          Icons.fullscreen_rounded,
-          const [
-            PlayerCommand.fullscreen,
-            PlayerCommand.exitFullscreen,
-            PlayerCommand.info,
-            PlayerCommand.lock,
-          ],
-        ),
-      ],
-    );
+    return [
+      group(
+        context.tr('播放与跳转', 'Playback'),
+        Icons.play_circle_outline_rounded,
+        const [
+          PlayerCommand.toggle,
+          PlayerCommand.backward,
+          PlayerCommand.forward,
+          PlayerCommand.skipSection,
+          PlayerCommand.next,
+          PlayerCommand.play,
+          PlayerCommand.pause,
+        ],
+      ),
+      group(context.tr('音量与倍速', 'Volume & speed'), Icons.speed_rounded, const [
+        PlayerCommand.louder,
+        PlayerCommand.quieter,
+        PlayerCommand.mute,
+        PlayerCommand.slower,
+        PlayerCommand.normal,
+        PlayerCommand.faster,
+      ]),
+      group(
+        context.tr('画面与控制', 'Display & controls'),
+        Icons.fullscreen_rounded,
+        const [
+          PlayerCommand.fullscreen,
+          PlayerCommand.exitFullscreen,
+          PlayerCommand.info,
+          PlayerCommand.lock,
+        ],
+      ),
+    ];
   }
 
   Widget _option<T>({
@@ -210,36 +174,20 @@ class _InputSettingsState extends State<_InputSettings> {
     required List<T> values,
     required String Function(T) label,
     required PlayerInputs Function(T) change,
-  }) => PrismListRow(
+  }) => NouveauCinemaInputRow(
     title: title,
-    leading: PrismGlyphBadge(icon: icon),
+    icon: icon,
     subtitle: label(selected),
-    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
     onTap: () async {
-      final picked = await showNouveauGlassBottomSheet<T>(
+      final picked = await showNouveauSelectOptionSheet<T>(
         context: context,
         title: title,
         titleIcon: icon,
-        child: Builder(
-          builder: (sheet) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final value in values)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: NouveauSelectOptionTile<T>(
-                    option: NouveauSelectOption(
-                      value: value,
-                      label: label(value),
-                      icon: icon,
-                    ),
-                    selected: value == selected,
-                    onTap: () => Navigator.pop(sheet, value),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        selectedValue: selected,
+        options: [
+          for (final value in values)
+            NouveauSelectOption(value: value, label: label(value), icon: icon),
+        ],
       );
       if (picked != null && mounted && picked != selected) {
         await _save(change(picked), '$title · ${label(picked)}');
@@ -295,31 +243,17 @@ class _InputSettingsState extends State<_InputSettings> {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: widget.store.playerInputs,
-    builder: (_, inputs, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: PrismSegmentedPill<bool>(
-              selected: _gestures,
-              options: [
-                PillOption(value: false, label: context.tr('快捷键', 'Shortcuts')),
-                PillOption(value: true, label: context.tr('手势', 'Gestures')),
-              ],
-              onChanged: (v) => setState(() => _gestures = v),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        if (_gestures) _gestureOptions(inputs) else _shortcuts(inputs),
-        const SizedBox(height: 8),
-        TextButton.icon(
-          onPressed: _reset,
-          icon: const Icon(Icons.restore_rounded),
-          label: Text(context.tr('全部恢复默认', 'Reset all')),
-        ),
-      ],
+    builder: (_, inputs, _) => NouveauCinemaInputSettings(
+      shortcutsLabel: context.tr('快捷键', 'Shortcuts'),
+      gesturesLabel: context.tr('手势', 'Gestures'),
+      instructions: context.tr(
+        '点选动作，用实体键盘录入快捷键。仅在播放器获得焦点时生效。',
+        'Choose an action and press keys on a hardware keyboard. Shortcuts work while the player has focus.',
+      ),
+      shortcutGroups: _shortcuts(inputs),
+      gestures: _gestureOptions(inputs),
+      resetLabel: context.tr('全部恢复默认', 'Reset all'),
+      onReset: _reset,
     ),
   );
 }
@@ -335,18 +269,6 @@ class _KeyEditor extends StatefulWidget {
 
 class _KeyEditorState extends State<_KeyEditor> {
   late final _keys = widget.inputs.keys(widget.command).toSet();
-  final _focus = FocusNode();
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
-  }
-
-  void _change(VoidCallback edit) {
-    setState(edit);
-    _focus.requestFocus();
-  }
 
   KeyEventResult _record(FocusNode node, KeyEvent event) {
     if (event.logicalKey == LogicalKeyboardKey.tab) {
@@ -374,98 +296,34 @@ class _KeyEditorState extends State<_KeyEditor> {
         ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Focus(
-          focusNode: _focus,
-          autofocus: true,
-          onKeyEvent: _record,
-          child: Builder(
-            builder: (context) {
-              final listening = Focus.of(context).hasPrimaryFocus;
-              final palette = context.nouveau;
-              return InkWell(
-                canRequestFocus: false,
-                onTap: _focus.requestFocus,
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: palette.accentFill,
-                    border: Border.all(
-                      color: listening ? palette.accentInk : palette.hairline,
-                    ),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    listening
-                        ? context.tr(
-                            '按下单键或组合键，可连续添加多个',
-                            'Press a key or combination. Press another to add more.',
-                          )
-                        : context.tr('点此录入快捷键', 'Tap to record keys'),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (_keys.isEmpty)
-          Text(
-            context.tr(
-              '保存后将禁用此动作的快捷键',
-              'Saving will disable shortcuts for this action.',
-            ),
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final key in _keys)
-                InputChip(
-                  label: Text(key.label(context)),
-                  onDeleted: () => _change(() => _keys.remove(key)),
-                ),
-            ],
-          ),
-        Wrap(
-          children: [
-            TextButton(
-              onPressed: () => _change(_keys.clear),
-              child: Text(context.tr('清空', 'Clear')),
-            ),
-            TextButton(
-              onPressed: () => _change(
-                () => _keys
-                  ..clear()
-                  ..addAll(widget.command.defaults),
-              ),
-              child: Text(context.tr('恢复默认', 'Reset action')),
-            ),
-          ],
-        ),
-        if (conflicts.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              conflicts.join('\n'),
-              style: TextStyle(color: context.nouveau.scheme.error),
-            ),
-          ),
-        NouveauVineButton(
-          label: conflicts.isEmpty
-              ? context.tr('保存', 'Save')
-              : context.tr('替换并保存', 'Replace & save'),
-          onPressed: () => Navigator.pop(context, _keys.toList()),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.tr('取消', 'Cancel')),
-        ),
-      ],
+    return NouveauCinemaShortcutEditor<PlayerKey>(
+      bindings: {for (final key in _keys) key: key.label(context)},
+      onKeyEvent: _record,
+      onDelete: (key) => setState(() => _keys.remove(key)),
+      listeningLabel: context.tr(
+        '按下单键或组合键，可连续添加多个',
+        'Press a key or combination. Press another to add more.',
+      ),
+      idleLabel: context.tr('点此录入快捷键', 'Tap to record keys'),
+      emptyLabel: context.tr(
+        '保存后将禁用此动作的快捷键',
+        'Saving will disable shortcuts for this action.',
+      ),
+      clearLabel: context.tr('清空', 'Clear'),
+      onClear: () => setState(_keys.clear),
+      resetLabel: context.tr('恢复默认', 'Reset action'),
+      onReset: () => setState(
+        () => _keys
+          ..clear()
+          ..addAll(widget.command.defaults),
+      ),
+      conflictMessage: conflicts.isEmpty ? null : conflicts.join('\n'),
+      saveLabel: conflicts.isEmpty
+          ? context.tr('保存', 'Save')
+          : context.tr('替换并保存', 'Replace & save'),
+      onSave: () => Navigator.pop(context, _keys.toList()),
+      cancelLabel: context.tr('取消', 'Cancel'),
+      onCancel: () => Navigator.pop(context),
     );
   }
 }

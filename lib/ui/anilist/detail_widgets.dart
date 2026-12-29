@@ -134,96 +134,9 @@ Future<void> shareAniList(
       : null,
 );
 
-class AniListFacts extends StatelessWidget {
-  const AniListFacts(this.facts, {super.key});
-  final Map<String, String> facts;
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = context.nouveau;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final columns =
-            (box.maxWidth /
-                    (148 *
-                        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
-                          1,
-                          2,
-                        )))
-                .floor()
-                .clamp(1, 5);
-        return Wrap(
-          spacing: 12,
-          runSpacing: 14,
-          children: [
-            for (final fact in facts.entries)
-              SizedBox(
-                width: (box.maxWidth - (columns - 1) * 12) / columns,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      fact.key,
-                      style: text.labelSmall?.copyWith(
-                        color: palette.scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    SelectableText(
-                      fact.value,
-                      style: text.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class AniListPicker extends StatelessWidget {
-  const AniListPicker({
-    super.key,
-    required this.title,
-    required this.values,
-    required this.selected,
-    required this.onChanged,
-    this.icon = Icons.sort_rounded,
-  });
-  final String title;
-  final Map<String, String> values;
-  final String selected;
-  final ValueChanged<String> onChanged;
-  final IconData icon;
-  @override
-  Widget build(BuildContext context) => NouveauTheaterRoutePill(
-    label: values[selected] ?? title,
-    icon: icon,
-    iconColor: context.nouveau.scheme.primary,
-    onTap: () async {
-      final choice = await showNouveauSelectOptionSheet<String>(
-        context: context,
-        title: title,
-        titleIcon: icon,
-        selectedValue: selected,
-        options: [
-          for (final entry in values.entries)
-            NouveauSelectOption(
-              value: entry.key,
-              label: entry.value,
-              icon: icon,
-            ),
-        ],
-      );
-      if (context.mounted && choice != null && choice != selected) {
-        onChanged(choice);
-      }
-    },
-  );
+class AniListFacts extends NouveauFactGrid {
+  const AniListFacts(Map<String, String> facts, {super.key})
+    : super(facts: facts);
 }
 
 class AniListLanguagePicker extends StatelessWidget {
@@ -235,15 +148,15 @@ class AniListLanguagePicker extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onChanged;
   @override
-  Widget build(BuildContext context) => AniListPicker(
+  Widget build(BuildContext context) => NouveauOptionPicker<String>(
     title: context.tr('配音语言', 'Voice language'),
-    values: {
+    options: {
       '': context.tr('全部语种', 'All languages'),
       for (final key in aniListVoiceLanguages.keys)
         key: aniListLabel(key, chinese: context.isChinese),
     },
     selected: selected,
-    onChanged: onChanged,
+    onSelect: onChanged,
     icon: Icons.translate_rounded,
   );
 }

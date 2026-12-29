@@ -27,6 +27,13 @@ bool _outage(BangumiError error) =>
     error is _CatalogUnavailable ||
     const {500, 502, 503, 504, 520, 521, 522, 523, 524}.contains(error.status);
 
+// A relation may lead to any medium. Do not use the model's historical
+// anime default for an incomplete card, or truncate fractional type codes.
+bool _hasRelationType(BangumiJson row) {
+  final type = row['type'];
+  return type is int && const {1, 2, 3, 4, 6}.contains(type);
+}
+
 bool _publicCard(BangumiJson row) =>
     row['nsfw'] == false &&
     row['locked'] == false &&
@@ -218,7 +225,7 @@ extension _PublicCatalog on BangumiClient {
     final result = <BangumiSubject>[];
     for (final row in rows) {
       final card = _object(row['subject']);
-      if (!_publicCard(card)) continue;
+      if (!_publicCard(card) || !_hasRelationType(card)) continue;
       final item = BangumiSubject.fromJson({
         ...card,
         'relation': _object(row['relation'])['cn'],

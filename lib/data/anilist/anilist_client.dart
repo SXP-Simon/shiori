@@ -498,6 +498,16 @@ class AniListClient extends _AniListTransport
           value == null ||
           value is List && value.isEmpty ||
           value is Map && value.values.every((item) => item is T);
+      // An empty record may explicitly contain null. Do not let the model's
+      // default zero turn an omitted or malformed check into permission to edit.
+      final count = row['progress'];
+      final unverifiedProgress =
+          draft != null &&
+          draft.progress != verify.progress &&
+          (count == null
+              ? verify.progress != 0 || !row.containsKey('progress')
+              : count is! int || count < 0);
+
       final latest = AniListMediaListEntry.fromGraphQl(row);
       // Never submit a private draft into a record made public elsewhere.
       // Likewise, publishing an entry must not expose a newer unseen note.
@@ -513,6 +523,7 @@ class AniListClient extends _AniListTransport
       if (row['userId'] != userId ||
           latest.id != verify.id ||
           latest.mediaId != verify.mediaId ||
+          unverifiedProgress ||
           draft != null && latest.conflictsWith(verify, draft) ||
           loadSettings &&
               (!row.containsKey('customLists') ||
@@ -673,10 +684,17 @@ class AniListClient extends _AniListTransport
         sent != null &&
         (sent.year, sent.month, sent.day) !=
             (actual.year, actual.month, actual.day);
+    // A successful save replaces the cached entry even when only its notes
+    // changed. Require a real count before overwriting known episode progress.
+    final confirmed = receipt['progress'];
+    final missingProgress =
+        (progress != null || (original?.progress ?? 0) > 0) &&
+        (confirmed is! int || confirmed < 0);
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         status != null && receipt['status'] != status.apiValue ||
-        progress != null && receipt['progress'] != progress ||
+        missingProgress ||
+        progress != null && confirmed != progress ||
         progressVolumes != null &&
             receipt['progressVolumes'] != progressVolumes ||
         repeat != null && receipt['repeat'] != repeat ||
@@ -719,6 +737,43 @@ class AniListClient extends _AniListTransport
     }
   }
 
+  /// Read one authenticated membership directly. The first page of favorites
+  /// cannot tell us whether a title further down the list is already present.
+  Future<({bool selected, int? count})> fetchFavouriteState({
+    required String token,
+    required AniListKind kind,
+    required int id,
+  }) async {
+    if (token.trim().isEmpty) throw AniListAuthorizationError();
+    final entity = kind.isMedia ? 'Media' : _entityName(kind);
+    final type = kind.isMedia ? ',type:${kind.type}' : '';
+    final media = kind.isMedia ? 'type isAdult' : '';
+    final blocked = kind == AniListKind.studio ? '' : 'isFavouriteBlocked';
+    final data = await _query(
+      '''
+      query FavouriteState(\$id:Int!) {
+        target: $entity(id:\$id$type) {
+          __typename id isFavourite favourites $media $blocked
+        }
+      }
+      ''',
+      token: token,
+      variables: {'id': id},
+      fresh: true,
+    );
+    final row = _node(data['target']);
+    final selected = row['isFavourite'];
+    if (row['__typename'] != entity ||
+        row['id'] != id ||
+        selected is! bool ||
+        kind.isMedia && (row['type'] != kind.type || row['isAdult'] == true) ||
+        kind != AniListKind.studio && row['isFavouriteBlocked'] != false) {
+      throw LocalizedStateError('无法核对喜欢状态', 'Could not verify this favorite.');
+    }
+    final count = row['favourites'];
+    return (selected: selected, count: count is int ? count : null);
+  }
+
   Future<void> toggleFavourite({
     required String token,
     required AniListKind kind,
@@ -737,7 +792,10 @@ class AniListClient extends _AniListTransport
       token: token,
       variables: {'id': id},
     );
-    _node(data['ToggleFavourite'], ('未能更新喜欢状态', 'Could not update favorites'));
+    final receipt = data['ToggleFavourite'];
+    if (receipt is! Map || receipt['__typename'] != 'Favourites') {
+      throw LocalizedStateError('未能确认喜欢状态', 'Could not confirm this favorite.');
+    }
   }
 
   Future<AniListPage<AniListRef>> fetchFavourites({
@@ -867,6 +925,7 @@ class AniListClient extends _AniListTransport
           continue;
         }
         final ref = AniListRef.fromGraphQl(kind, _node(media)..['id'] = id);
+        final titles = media['title'];
         final volumes = media['volumes'];
         final total =
             media[kind == AniListKind.manga ? 'chapters' : 'episodes'];
@@ -885,6 +944,13 @@ class AniListClient extends _AniListTransport
           score: record.score,
           viewerScore: record.viewerScore,
           title: ref.name,
+          titleAliases: [
+            if (titles is Map)
+              for (final field in const ['english', 'romaji', 'native'])
+                if (titles[field] case final String name
+                    when name.isNotEmpty && name != ref.name)
+                  name,
+          ],
           coverUrl: ref.imageUrl,
           totalEpisodes: total is int && total > 0 ? total : null,
           siteUrl: media['siteUrl'] as String? ?? ref.siteUrl,

@@ -25,13 +25,14 @@ class AniListProfileScreen extends StatefulWidget {
 class _AniListProfileScreenState extends State<AniListProfileScreen> {
   late AniListCreditType _type;
   late String _sort;
+  bool _animeOnly = false;
   String _language = 'JAPANESE';
   bool _aliases = false;
   bool _selectedType = false;
   AppController get controller => widget.controller;
-  bool get _pairedCredits =>
-      _type == AniListCreditType.appearances ||
-      _type == AniListCreditType.voice;
+  bool get _filterAnime => _type.supportsMediaType && _animeOnly;
+  bool get _showLanguage => _type == AniListCreditType.appearances;
+  bool get _pairedCredits => _showLanguage || _type == AniListCreditType.voice;
 
   @override
   void initState() {
@@ -47,12 +48,20 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
   }
 
   Future<AniListProfile> _load() async {
+    final session = controller.aniListSession;
+    final epoch = session.epoch;
     final profile = await controller.anilist.fetchProfile(
       kind: widget.initial.kind,
       id: widget.initial.id,
       token: controller.anilistToken,
     );
-    if (mounted && !_selectedType && profile.ref.kind == AniListKind.staff) {
+    // AniListResource drops stale results after this method returns. Guard
+    // the profile's choice of credits before it can affect the new session.
+    if (mounted &&
+        session == controller.aniListSession &&
+        epoch == session.epoch &&
+        !_selectedType &&
+        profile.ref.kind == AniListKind.staff) {
       final role = widget.initial.subtitle;
       final fromProduction =
           role.isNotEmpty &&
@@ -113,6 +122,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                   ref.key,
                   _sort,
                   _type,
+                  _filterAnime,
                   _language,
                   controller.aniListSession.epoch,
                 ),
@@ -120,6 +130,10 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                 keepHeaderPosition: true,
                 columns: true,
                 emptyLabel: switch (_type) {
+                  _ when _filterAnime => context.tr(
+                    '暂无动画作品，可取消「仅动画」筛选',
+                    'No anime found. Turn off Anime only to see all credits.',
+                  ),
                   AniListCreditType.voice => context.tr(
                     '暂无配音记录，可切换到「参与制作」',
                     'No voice roles found. Check staff credits.',
@@ -153,8 +167,8 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                       const NouveauWaveDivider(blossom: true),
                       const SizedBox(height: 16),
                       if (ref.kind == AniListKind.staff)
-                        AniListTabs<AniListCreditType>(
-                          values: {
+                        NouveauTabs<AniListCreditType>.segmented(
+                          options: {
                             AniListCreditType.voice: context.tr(
                               '配音角色',
                               'Voice roles',
@@ -164,9 +178,9 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                               'Staff credits',
                             ),
                           },
-                          value: _type,
-                          segmented: true,
-                          onChanged: (type) => setState(() {
+                          selected: _type,
+
+                          onSelect: (type) => setState(() {
                             _selectedType = true;
                             _type = type;
                           }),
@@ -181,14 +195,21 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (_type == AniListCreditType.appearances)
+                          if (_type.supportsMediaType)
+                            NouveauSelectablePill(
+                              label: context.tr('仅动画', 'Anime only'),
+                              selected: _filterAnime,
+                              onTap: () =>
+                                  setState(() => _animeOnly = !_animeOnly),
+                            ),
+                          if (_showLanguage)
                             AniListLanguagePicker(
                               selected: _language,
                               onChanged: (v) => setState(() => _language = v),
                             ),
-                          AniListPicker(
+                          NouveauOptionPicker<String>(
                             title: context.tr('作品排序', 'Sort credits'),
-                            values: {
+                            options: {
                               'POPULARITY_DESC': context.tr(
                                 '人气优先',
                                 'Most popular',
@@ -201,7 +222,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                               'SCORE_DESC': context.tr('评分最高', 'Highest rated'),
                             },
                             selected: _sort,
-                            onChanged: (v) => setState(() => _sort = v),
+                            onSelect: (v) => setState(() => _sort = v),
                           ),
                         ],
                       ),
@@ -211,6 +232,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                 load: (page) => controller.anilist.fetchCredits(
                   person: ref,
                   type: _type,
+                  animeOnly: _filterAnime,
                   sort: _sort,
                   language: _language.isEmpty ? null : _language,
                   page: page,
@@ -247,175 +269,63 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
     AniListProfile profile, {
     bool loading = false,
   }) {
-    final palette = context.nouveau;
-    final text = Theme.of(context).textTheme;
     final ref = profile.ref;
     final studio = ref.kind == AniListKind.studio;
     final names = {...profile.aliases, if (_aliases) ...profile.spoilerAliases}
       ..removeAll([ref.name, ref.nativeName]);
-    return NouveauVineCard(
-      padding: const EdgeInsets.all(18),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final wide = box.maxWidth > 660;
-          final vertical =
-              box.maxWidth < 230 ||
-              (box.maxWidth < 330 &&
-                  MediaQuery.textScalerOf(context).scale(14) > 20);
-          final width = studio
-              ? 70.0
-              : wide
-              ? 148.0
-              : vertical
-              ? 116.0
-              : box.maxWidth < 380
-              ? 88.0
-              : 112.0;
-          final portrait = studio
-              ? PrismGlyphBadge(
-                  icon: Icons.apartment_rounded,
-                  size: width,
-                  iconSize: 32,
-                )
-              : loading && ref.imageUrl.isEmpty
-              ? NouveauStreamingShimmer(
-                  width: width,
-                  height: width * 1.42,
-                  radius: 20,
-                )
-              : Tooltip(
-                  message: ref.imageUrl.isEmpty
-                      ? context.tr('暂无照片', 'No photo')
-                      : context.tr('查看大图', 'View full image'),
-                  child: PrismPress(
-                    onTap: ref.imageUrl.isEmpty
-                        ? null
-                        : () =>
-                              showAniListImage(context, ref.imageUrl, ref.name),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: palette.hairline),
-                        color: palette.glassFill,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(3),
-                        child: AniListPortrait(
-                          ref,
-                          radius: 17,
-                          width: width - 6,
-                          height: width * 1.42 - 6,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-          final identity = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (loading && ref.name.isEmpty)
-                const NouveauSkeletonLine(fraction: .82, height: 22)
-              else
-                SelectableText(
-                  ref.name,
-                  style: (wide ? text.headlineMedium : text.titleLarge)
-                      ?.copyWith(fontWeight: FontWeight.bold, height: 1.17),
-                ),
-              if (ref.nativeName.isNotEmpty && ref.nativeName != ref.name) ...[
-                const SizedBox(height: 5),
-                SelectableText(
-                  ref.nativeName,
-                  style: text.titleMedium?.copyWith(
-                    color: palette.scheme.primary,
-                  ),
-                ),
-              ],
-              if (names.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                SelectableText(
-                  names.join(' · '),
-                  style: text.bodySmall?.copyWith(
-                    color: palette.scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              if (profile.spoilerAliases.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => setState(() => _aliases = !_aliases),
-                  icon: Icon(
-                    _aliases
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _aliases
-                        ? context.tr('隐藏剧透别名', 'Hide spoiler aliases')
-                        : context.tr('显示剧透别名', 'Show spoiler aliases'),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              if (loading)
-                const NouveauStreamingShimmer(
-                  width: 106,
-                  height: 40,
-                  radius: 20,
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    AniListFavouriteButton(controller: controller, ref: ref),
-                    IconButton(
-                      tooltip: context.tr('分享', 'Share'),
-                      onPressed: () => shareAniList(
-                        context,
-                        controller,
-                        title: ref.name,
-                        url: ref.siteUrl,
-                        subject: studio
-                            ? context.tr('公司', 'Studios')
-                            : ref.kind == AniListKind.character
-                            ? context.tr('角色', 'Characters')
-                            : context.tr('人员', 'Staff'),
-                      ),
-                      color: palette.scheme.primary,
-                      icon: const Icon(Icons.share_outlined, size: 20),
-                    ),
-                  ],
-                ),
-              if (wide && profile.facts.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                AniListFacts(profile.factsFor(chinese: context.isChinese)),
-              ],
-            ],
-          );
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (vertical) ...[
-                portrait,
-                const SizedBox(height: 16),
-                identity,
-              ] else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    portrait,
-                    SizedBox(width: wide ? 24 : 14),
-                    Expanded(child: identity),
-                  ],
-                ),
-              if (!wide && profile.facts.isNotEmpty) ...[
-                Divider(height: 30, color: palette.hairline),
-                AniListFacts(profile.factsFor(chinese: context.isChinese)),
-              ],
-            ],
-          );
-        },
-      ),
+    return NouveauProfileHeader(
+      name: ref.name,
+      nativeName: ref.nativeName,
+      aliases: names.join(' · '),
+      emblem: studio ? Icons.apartment_rounded : null,
+      imageUrl: ref.imageUrl,
+      fallbackIcon: aniListPortraitIcon(ref.kind),
+      imageTooltip: ref.imageUrl.isEmpty
+          ? context.tr('暂无照片', 'No photo')
+          : context.tr('查看大图', 'View full image'),
+      onImageTap: ref.imageUrl.isEmpty
+          ? null
+          : () => showAniListImage(context, ref.imageUrl, ref.name),
+      loading: loading,
+      aliasAction: profile.spoilerAliases.isEmpty
+          ? null
+          : NouveauButton(
+              variant: NouveauButtonVariant.text,
+              onPressed: () => setState(() => _aliases = !_aliases),
+              icon: Icon(
+                _aliases
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 16,
+              ),
+              label: Text(
+                _aliases
+                    ? context.tr('隐藏剧透别名', 'Hide spoiler aliases')
+                    : context.tr('显示剧透别名', 'Show spoiler aliases'),
+              ),
+            ),
+      actions: [
+        AniListFavouriteButton(controller: controller, ref: ref),
+        NouveauIconButton(
+          tooltip: context.tr('分享', 'Share'),
+          onPressed: () => shareAniList(
+            context,
+            controller,
+            title: ref.name,
+            url: ref.siteUrl,
+            subject: studio
+                ? context.tr('公司', 'Studios')
+                : ref.kind == AniListKind.character
+                ? context.tr('角色', 'Characters')
+                : context.tr('人员', 'Staff'),
+          ),
+          color: context.nouveau.scheme.primary,
+          icon: const Icon(Icons.share_outlined, size: 20),
+        ),
+      ],
+      facts: profile.facts.isEmpty
+          ? null
+          : AniListFacts(profile.factsFor(chinese: context.isChinese)),
     );
   }
 }

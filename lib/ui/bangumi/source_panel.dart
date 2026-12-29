@@ -79,16 +79,15 @@ class BangumiSourcePanel extends StatelessWidget {
             icon: Icons.auto_stories_rounded,
             trailing: original || detail == null || id == null
                 ? null
-                : IconButton(
+                : NouveauIconButton(
                     tooltip: context.tr('更改关联', 'Change match'),
                     onPressed: match,
                     icon: const Icon(Icons.edit_outlined),
                   ),
           ),
           if (id == null)
-            Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
+            NouveauCard(
+              child: NouveauListTile(
                 leading: const Icon(Icons.link_rounded),
                 title: Text(context.tr('关联 Bangumi 条目', 'Link to Bangumi')),
                 subtitle: Text(
@@ -132,7 +131,7 @@ class BangumiSourcePanel extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ListTile(
+                    NouveauListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: BgmFace(
                         url: subject.coverUrl,
@@ -174,7 +173,8 @@ class BangumiSourcePanel extends StatelessWidget {
                               currentEpisode,
                               watchUrl,
                             )),
-                            builder: (context) => OutlinedButton.icon(
+                            builder: (context) => NouveauButton(
+                              variant: NouveauButtonVariant.outlined,
                               icon: const Icon(Icons.forum_outlined, size: 17),
                               label: Text(
                                 context.tr(
@@ -571,18 +571,14 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
                 comments.isNotEmpty ? '$heading (${comments.length})' : heading,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: theme.textTheme.groupHeading,
               ),
             ),
             if (comments.length >= 2)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: _toggleSort,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
+                size: NouveauControlSize.compact,
                 icon: const Icon(Icons.sort_rounded, size: 17),
                 label: Text(
                   _latest
@@ -590,9 +586,9 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
                       : context.tr('默认顺序', 'Default'),
                 ),
               ),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('刷新评论', 'Refresh comments'),
-              visualDensity: VisualDensity.compact,
+              size: NouveauControlSize.compact,
               onPressed: _loading ? null : () => _load(force: true),
               icon: const Icon(Icons.refresh_rounded, size: 19),
             ),
@@ -619,7 +615,7 @@ class _BgmInlineEpisodeCommentsState extends State<BgmInlineEpisodeComments> {
         if (_loading && data != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: LinearProgressIndicator(minHeight: 2, color: scheme.primary),
+            child: NouveauProgressBar(height: 2, color: scheme.primary),
           ),
       ],
     );
@@ -743,7 +739,7 @@ class BgmRecommendations extends StatelessWidget {
               : Icons.local_offer_outlined,
           trailing: tags.isEmpty
               ? null
-              : IconButton(
+              : NouveauIconButton(
                   icon: const Icon(Icons.chevron_right_rounded),
                   tooltip: context.tr('浏览同类作品', 'Browse related titles'),
                   onPressed: () async {
@@ -792,64 +788,52 @@ Future<bool> _confirm(
   BangumiSubject show,
 ) async {
   final current = app.bangumiSubjectFor(detail.slug);
-  final agree = await showDialog<bool>(
+  final agree = await showNouveauConfirmation(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(ctx.tr('确认同一季', 'Check the season')),
-      scrollable: true,
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(detail.enTitle, style: Theme.of(ctx).textTheme.titleMedium),
-          Text(
-            [
-              detail.year,
-              if (detail.episodes.isNotEmpty)
-                '${detail.episodes.length} ${ctx.tr('集', 'eps')}',
-            ].where((s) => s.isNotEmpty).join(' · '),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Icon(Icons.link_rounded),
-          ),
-          Text(show.title, style: Theme.of(ctx).textTheme.titleMedium),
-          Text(
-            [
-              '#${show.id}',
-              if (show.date.isNotEmpty) show.date,
-              if (show.episodeCount > 0)
-                '${show.episodeCount} ${ctx.tr('集', 'eps')}',
-            ].join(' · '),
-          ),
-          const SizedBox(height: 16),
-          if (current != null && current != show.id)
-            Text(
-              ctx.tr(
-                '会替换此来源原有的关联 #$current。',
-                'Replaces the previous link to #$current.',
-              ),
-            ),
-          Text(
-            ctx.tr(
-              '请核对季度和编号。仅编号一致的正片会记录进度，已登录时还需先加入 Bangumi 收藏。',
-              'Make sure the season and numbering match. Only numbered main episodes are tracked. When signed in, add the show to your collection first.',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: Text(ctx.tr('取消', 'Cancel')),
+    title: context.tr('确认同一季', 'Check the season'),
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(detail.enTitle, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          [
+            detail.year,
+            if (detail.episodes.isNotEmpty)
+              '${detail.episodes.length} ${context.tr('集', 'eps')}',
+          ].where((s) => s.isNotEmpty).join(' · '),
         ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(ctx.tr('确认关联', 'Link season')),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Icon(Icons.link_rounded),
+        ),
+        Text(show.title, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          [
+            '#${show.id}',
+            if (show.date.isNotEmpty) show.date,
+            if (show.episodeCount > 0)
+              '${show.episodeCount} ${context.tr('集', 'eps')}',
+          ].join(' · '),
+        ),
+        const SizedBox(height: 16),
+        if (current != null && current != show.id)
+          Text(
+            context.tr(
+              '会替换此来源原有的关联 #$current。',
+              'Replaces the previous link to #$current.',
+            ),
+          ),
+        Text(
+          context.tr(
+            '请核对季度和编号。仅编号一致的正片会记录进度，已登录时还需先加入 Bangumi 收藏。',
+            'Make sure the season and numbering match. Only numbered main episodes are tracked. When signed in, add the show to your collection first.',
+          ),
         ),
       ],
     ),
+    confirmLabel: context.tr('确认关联', 'Link season'),
   );
-  if (agree != true ||
+  if (!agree ||
       !context.mounted ||
       ModalRoute.of(context)?.isCurrent == false) {
     return false;
@@ -942,53 +926,49 @@ class _FindMatchState extends State<_FindMatch> {
         children: [
           Text(detail.enTitle, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
-          TextField(
+          NouveauTextField(
             controller: text,
             maxLength: 180,
             textInputAction: TextInputAction.search,
             onSubmitted: search,
-            decoration: InputDecoration(
-              labelText: context.tr(
-                '标题、条目 ID 或链接',
-                'Title, subject ID or link',
-              ),
-              counterText: '',
-              suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: text,
-                builder: (context, value, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (value.text.isNotEmpty)
-                      IconButton(
-                        tooltip: context.tr('清空', 'Clear'),
-                        onPressed: () {
-                          text.clear();
-                          setState(() => query = '');
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    IconButton(
-                      tooltip: context.tr('搜索', 'Search'),
-                      onPressed: () => search(text.text),
-                      icon: const Icon(Icons.search_rounded),
+            label: context.tr('标题、条目 ID 或链接', 'Title, subject ID or link'),
+            showCounter: false,
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: text,
+              builder: (context, value, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (value.text.isNotEmpty)
+                    NouveauIconButton(
+                      tooltip: context.tr('清空', 'Clear'),
+                      onPressed: () {
+                        text.clear();
+                        setState(() => query = '');
+                      },
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                  ],
-                ),
+                  NouveauIconButton(
+                    tooltip: context.tr('搜索', 'Search'),
+                    onPressed: () => search(text.text),
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                ],
               ),
             ),
           ),
           if (titles.length > 1)
-            BgmStrip(
+            NouveauScrollStrip(
               children: [
                 for (final title in titles)
-                  ActionChip(
+                  NouveauChip.action(
                     label: Text(title),
                     onPressed: () => search(title),
                   ),
               ],
             ),
           if (app.bangumiSubjectFor(detail.slug) != null)
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: busy
                   ? null
                   : () => bgmAction(context, () async {
@@ -1028,7 +1008,7 @@ class _FindMatchState extends State<_FindMatch> {
                 : Column(
                     children: [
                       for (final item in items)
-                        ListTile(
+                        NouveauListTile(
                           leading: BgmFace(
                             url: item.coverUrl,
                             size: 40,
@@ -1173,7 +1153,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
           if (links.isNotEmpty) ...[
             BgmLabel(context.tr('已关联', 'Linked')),
             for (final url in links)
-              ListTile(
+              NouveauListTile(
                 title: Text(Uri.parse(url).pathSegments.last),
                 leading: const Icon(Icons.link_rounded),
                 trailing: pending == (url: url, index: null)
@@ -1183,39 +1163,40 @@ class _EnglishMatchesState extends State<EnglishMatches> {
               ),
           ],
           const SizedBox(height: 16),
-          TextField(
+          NouveauTextField(
             controller: text,
             textInputAction: TextInputAction.search,
             maxLength: 160,
             onSubmitted: _search,
-            decoration: InputDecoration(
-              labelText: context.tr('英文或日文名称', 'English or Japanese title'),
-              counterText: '',
-              suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: text,
-                builder: (context, value, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (value.text.isNotEmpty)
-                      IconButton(
-                        tooltip: context.tr('清空', 'Clear'),
-                        onPressed: () => _replaceQuery(''),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    IconButton(
-                      onPressed: () => _search(text.text),
-                      tooltip: context.tr('搜索', 'Search'),
-                      icon: const Icon(Icons.search_rounded),
+            label: context.tr('英文或日文名称', 'English or Japanese title'),
+            showCounter: false,
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: text,
+              builder: (context, value, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (value.text.isNotEmpty)
+                    NouveauIconButton(
+                      tooltip: context.tr('清空', 'Clear'),
+                      onPressed: () => _replaceQuery(''),
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                  ],
-                ),
+                  NouveauIconButton(
+                    onPressed: () => _search(text.text),
+                    tooltip: context.tr('搜索', 'Search'),
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                ],
               ),
             ),
           ),
-          BgmStrip(
+          NouveauScrollStrip(
             children: [
               for (final name in names)
-                ActionChip(label: Text(name), onPressed: () => _search(name)),
+                NouveauChip.action(
+                  label: Text(name),
+                  onPressed: () => _search(name),
+                ),
             ],
           ),
           if (query.isNotEmpty) ...[
@@ -1223,7 +1204,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
             BgmRead<List<AnimeCardItem>>(
               identity: generation,
               load: () => app.client.search(query),
-              placeholder: ListTile(
+              placeholder: NouveauListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const NouveauStreamingShimmer(
                   width: 38,
@@ -1247,7 +1228,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
                   : Column(
                       children: [
                         for (final (index, item) in items.indexed)
-                          ListTile(
+                          NouveauListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: BgmFace(
                               url: item.posterUrl,

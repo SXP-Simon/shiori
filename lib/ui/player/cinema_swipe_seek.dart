@@ -47,6 +47,13 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
   // Bars and captions only need to react at entry and exit, never per pixel.
   final visible = ValueNotifier(false);
 
+  // A direct timeline preview leaves playback running, and does not mount
+  // the swipe HUD. Both gestures must suspend automatic section jumps.
+  final _timelinePointers = <int>{};
+  bool get previewing => visible.value || _timelinePointers.isNotEmpty;
+  void beginTimeline(int pointer) => _timelinePointers.add(pointer);
+  void endTimeline(int pointer) => _timelinePointers.remove(pointer);
+
   final Player player;
   final ValueChanged<Duration> seekTo;
   final bool Function() available;
@@ -86,24 +93,25 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
     final state = player.state;
     if (!available() || state.duration <= Duration.zero) return null;
     final origin = from ?? state.position;
-    final target = _bound(origin, Duration(seconds: seconds), state.duration);
+    final target = boundedTarget(
+      origin,
+      origin + Duration(seconds: seconds),
+      state.duration,
+    );
     if (target != origin) _commit(origin, target, state.duration);
     return target;
   }
 
-  Duration _bound(Duration origin, Duration offset, Duration duration) {
+  Duration boundedTarget(Duration origin, Duration target, Duration duration) {
+    if (target.isNegative) return Duration.zero;
+    if (duration <= Duration.zero) return target;
     // A paused seek to EOF can trigger auto-next. Stay on the last frame.
     var end = duration;
-    if (!player.state.playing && offset > Duration.zero) {
+    if (!player.state.playing && target > origin) {
       final lastFrame = end - const Duration(milliseconds: 100);
       end = lastFrame < origin ? origin : lastFrame;
     }
-    final target = origin + offset;
-    return target.isNegative
-        ? Duration.zero
-        : target > end
-        ? end
-        : target;
+    return target > end ? end : target;
   }
 
   void _move(Offset point) {
@@ -117,7 +125,7 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
     );
     value = (
       origin: drag.origin,
-      position: _bound(drag.origin, offset, drag.duration),
+      position: boundedTarget(drag.origin, drag.origin + offset, drag.duration),
       duration: drag.duration,
       cancelling: -delta.dy >= (drag.size.height * .28).clamp(48.0, 112.0),
       committed: false,
@@ -153,6 +161,7 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
 
   void cancel() {
     _generation++;
+    _timelinePointers.clear();
     _drag = null;
     _hide?.cancel();
     _hide = null;

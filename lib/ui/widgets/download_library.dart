@@ -17,8 +17,10 @@ Future<void> showDownloadGroup(
   String? protectedTaskId,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (context) => Scaffold(
-      appBar: AppBar(title: Text(context.tr('离线缓存', 'Offline downloads'))),
+    builder: (context) => NouveauPage(
+      appBar: NouveauAppBar(
+        title: Text(context.tr('离线缓存', 'Offline downloads')),
+      ),
       body: SafeArea(
         top: false,
         child: DownloadLibrary(
@@ -154,11 +156,10 @@ Widget _clearAll(BuildContext context, AppController controller) =>
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
         child: Align(
           alignment: Alignment.centerRight,
-          child: TextButton.icon(
+          child: NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () => confirmRemoveDownloads(context, controller),
-            style: TextButton.styleFrom(
-              foregroundColor: context.nouveau.scheme.error,
-            ),
+            destructive: true,
             icon: const Icon(Icons.delete_sweep_rounded, size: 18),
             label: Text(context.tr('清空全部离线缓存', 'Remove all downloads')),
           ),
@@ -257,8 +258,6 @@ class _ShowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final style = Theme.of(context).textTheme;
     final first = tasks.first;
     final name = first.titleFor(controller.titleLanguage).trim();
     final title = name.isNotEmpty
@@ -273,92 +272,20 @@ class _ShowCard extends StatelessWidget {
         .where((audio) => tasks.any((task) => task.audio == audio))
         .map((audio) => audio.name.toUpperCase())
         .join(' / ');
-    final play = context.tr('离线播放 · $title', 'Play offline · $title');
-    void open() => _play(context, controller, tasks, playable!);
-    final compact =
-        MediaQuery.sizeOf(context).width <
-        164 + MediaQuery.textScalerOf(context).scale(12) * 14;
-    final meta = [
-      Text(
-        context.tr(
-          '$count 集 · $tracks',
-          '$count ${count == 1 ? 'episode' : 'episodes'} · $tracks',
-        ),
-        style: style.labelMedium?.copyWith(color: palette.accentInk),
+    return NouveauDownloadCard(
+      title: title,
+      subtitle: context.tr(
+        '$count 集 · $tracks',
+        '$count ${count == 1 ? 'episode' : 'episodes'} · $tracks',
       ),
-      const SizedBox(height: 3),
-      _summary(context),
-    ];
-    final about = Row(
-      children: [
-        SizedBox(
-          width: 48,
-          height: 72,
-          child: NouveauNetworkImage(
-            url: poster?.posterUrl ?? first.posterUrl,
-            fallbackUrl: first.backdropUrl,
-            decodeToDisplaySize: true,
-            placeholder: const NouveauBotanicalPlaceholder(),
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: style.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              if (!compact) ...[const SizedBox(height: 3), ...meta],
-            ],
-          ),
-        ),
-        if (onOpen != null)
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 16,
-            color: palette.scheme.onSurfaceVariant,
-          ),
-      ],
-    );
-    return PrismGroupedCard(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: onOpen == null
-                        ? about
-                        : PrismPress(onTap: onOpen, child: about),
-                  ),
-                  if (playable != null)
-                    Semantics(
-                      label: play,
-                      button: true,
-                      onTap: open,
-                      excludeSemantics: true,
-                      child: IconButton.filledTonal(
-                        tooltip: play,
-                        onPressed: open,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                      ),
-                    ),
-                ],
-              ),
-              if (compact) ...[const SizedBox(height: 8), ...meta],
-            ],
-          ),
-        ),
-      ],
+      summary: _summary(context),
+      posterUrl: poster?.posterUrl ?? first.posterUrl,
+      backdropUrl: first.backdropUrl,
+      onOpen: onOpen,
+      onPlay: playable == null
+          ? null
+          : () => _play(context, controller, tasks, playable),
+      playTooltip: context.tr('离线播放 · $title', 'Play offline · $title'),
     );
   }
 
@@ -401,10 +328,6 @@ class _ShowCard extends StatelessWidget {
       if (canceled > 0) context.tr('$canceled 已取消', '$canceled canceled'),
     ];
     final label = context.tr('已缓存 $completed 份', '$completed downloaded');
-    final type = Theme.of(context).textTheme.labelMedium?.copyWith(
-      color: context.nouveau.scheme.onSurfaceVariant,
-    );
-
     // Only downloading tasks publish segment ticks. Keep the poster, episode
     // list and all other shows outside this high-frequency update.
     Widget summary() {
@@ -416,30 +339,16 @@ class _ShowCard extends StatelessWidget {
         units += downloadFraction(latest) - downloadFraction(task);
       }
       final total = formatDownloadBytes(size);
-      if (status.isEmpty) return Text('$label · $total', style: type);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$label · $total', style: type),
-          Wrap(
-            spacing: 10,
-            children: [for (final item in status) Text(item, style: type)],
-          ),
-          const SizedBox(height: 6),
-          _bar(units / tasks.length),
-        ],
+      return NouveauDownloadStatus(
+        label: '$label · $total',
+        details: status,
+        progress: status.isEmpty ? null : units / tasks.length,
       );
     }
 
     return _live(context, controller.downloads, live.isNotEmpty, summary);
   }
 }
-
-Widget _bar(double value) => LinearProgressIndicator(
-  value: value.clamp(0.0, 1.0),
-  minHeight: 4,
-  borderRadius: BorderRadius.circular(8),
-);
 
 DownloadTaskRecord _current(
   HlsDownloadManager downloads,
@@ -548,14 +457,15 @@ class _EpisodesState extends State<_Episodes> {
     if (_selecting &&
         MediaQuery.sizeOf(context).width >= 660 &&
         MediaQuery.textScalerOf(context).scale(14) <= 18) {
-      return TextButton.icon(
+      return NouveauButton(
+        variant: NouveauButtonVariant.text,
         onPressed: onPressed,
         icon: Icon(action.icon, size: 20),
         label: Text(label),
-        style: TextButton.styleFrom(foregroundColor: color),
+        color: color,
       );
     }
-    return IconButton(
+    return NouveauIconButton(
       tooltip: label,
       onPressed: onPressed,
       icon: Icon(action.icon, size: 22),
@@ -583,7 +493,7 @@ class _EpisodesState extends State<_Episodes> {
         children: [
           Row(
             children: [
-              IconButton(
+              NouveauIconButton(
                 onPressed: _finish,
                 tooltip: context.tr('退出选择', 'Done'),
                 icon: const Icon(Icons.close_rounded),
@@ -599,7 +509,7 @@ class _EpisodesState extends State<_Episodes> {
               ),
               if (MediaQuery.sizeOf(context).width <
                   60 + MediaQuery.textScalerOf(context).scale(14) * 21)
-                IconButton(
+                NouveauIconButton(
                   tooltip: label,
                   onPressed: _busy ? null : toggleAll,
                   icon: Icon(
@@ -607,9 +517,10 @@ class _EpisodesState extends State<_Episodes> {
                   ),
                 )
               else
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy ? null : toggleAll,
-                  child: Text(label),
+                  label: Text(label),
                 ),
             ],
           ),
@@ -639,7 +550,6 @@ class _EpisodesState extends State<_Episodes> {
         if (number == 0) return a.audio.index.compareTo(b.audio.index);
         return _reverse ? -number : number;
       });
-    final palette = context.nouveau;
     return PopScope(
       canPop: !_selecting || !TickerMode.valuesOf(context).enabled,
       onPopInvokedWithResult: (popped, _) {
@@ -673,7 +583,8 @@ class _EpisodesState extends State<_Episodes> {
                     child: Wrap(
                       alignment: WrapAlignment.spaceBetween,
                       children: [
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => setState(() => _reverse = !_reverse),
                           icon: Icon(
                             _reverse
@@ -688,7 +599,8 @@ class _EpisodesState extends State<_Episodes> {
                           ),
                         ),
                         if (!_selecting && _selectable.isNotEmpty)
-                          TextButton.icon(
+                          NouveauButton(
+                            variant: NouveauButtonVariant.text,
                             onPressed: _busy
                                 ? null
                                 : () => setState(() => _selecting = true),
@@ -706,23 +618,10 @@ class _EpisodesState extends State<_Episodes> {
                     16,
                     widget.inline ? 0 : 32,
                   ),
-                  sliver: DecoratedSliver(
-                    decoration: BoxDecoration(
-                      color: palette.scheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: palette.hairline),
-                    ),
-                    sliver: SliverList.separated(
-                      itemCount: tasks.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        indent: 16,
-                        endIndent: 16,
-                        color: palette.hairline,
-                      ),
-                      itemBuilder: (context, index) =>
-                          _episode(context, tasks[index]),
-                    ),
+                  sliver: PrismGroupedSliverList(
+                    itemCount: tasks.length,
+                    itemBuilder: (context, index) =>
+                        _episode(context, tasks[index]),
                   ),
                 ),
                 if (widget.inline && !_selecting)
@@ -740,7 +639,6 @@ class _EpisodesState extends State<_Episodes> {
   Widget _episode(BuildContext context, DownloadTaskRecord task) {
     final controller = widget.controller;
     final palette = context.nouveau;
-    final text = Theme.of(context).textTheme;
     final selected = _selected.contains(task.id);
     final protected = task.id == widget.protectedTaskId;
     final number = task.episodeNumber;
@@ -748,129 +646,57 @@ class _EpisodesState extends State<_Episodes> {
     final label = context.tr('第 $number 集', 'Episode $number');
     void play() => _play(context, controller, widget.tasks, task);
     void select() => _toggle(task.id);
-    final labels = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            Text(label, style: text.titleSmall),
-            if (protected)
-              Text(
-                context.tr('正在播放', 'Now playing'),
-                style: text.labelMedium?.copyWith(color: palette.accentInk),
-              ),
-            Text(
-              task.audio.name.toUpperCase(),
-              style: text.labelMedium?.copyWith(color: palette.accentInk),
-            ),
-          ],
-        ),
-        if (title.isNotEmpty &&
-            title != label &&
-            title != 'Episode $number' &&
-            title != 'EP $number')
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: text.bodyMedium,
-          ),
-        const SizedBox(height: 3),
-        _live(
-          context,
-          controller.downloads,
-          task.status == DownloadStatus.downloading,
-          () {
-            final item = task.status == DownloadStatus.downloading
-                ? _current(controller.downloads, task)
-                : task;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  downloadStatusLine(context, item),
-                  style: text.bodySmall?.copyWith(
-                    color: item.status == DownloadStatus.failed
-                        ? palette.scheme.error
-                        : palette.scheme.onSurfaceVariant,
-                  ),
-                ),
-                if (item.status == DownloadStatus.downloading ||
-                    item.isPaused) ...[
-                  const SizedBox(height: 6),
-                  _bar(downloadFraction(item)),
-                ],
-              ],
-            );
-          },
-        ),
-      ],
-    );
-    if (protected) {
-      return Padding(
-        key: ValueKey(task.id),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: labels,
-      );
-    }
-    final actions = Wrap(
-      children: [
-        if (task.isCompleted)
-          IconButton(
-            tooltip: context.tr('离线播放', 'Play offline'),
-            onPressed: play,
-            icon: const Icon(Icons.play_circle_filled_rounded),
-            color: palette.accentInk,
-          ),
-        for (final action in DownloadAction.values)
-          if (action.allows(task)) _button(context, action, [task]),
-      ],
-    );
-    return PrismPress(
+    return NouveauDownloadRow(
       key: ValueKey(task.id),
+      episodeLabel: label,
+      trackLabel: task.audio.name.toUpperCase(),
+      playingLabel: protected ? context.tr('正在播放', 'Now playing') : null,
+      title:
+          title.isNotEmpty &&
+              title != label &&
+              title != 'Episode $number' &&
+              title != 'EP $number'
+          ? title
+          : null,
       selected: _selecting ? selected : null,
-      onLongPress: select,
-      onTap: _selecting
-          ? select
+      onLongPress: protected || _busy ? null : select,
+      onTap: protected
+          ? null
+          : _selecting
+          ? (_busy ? null : select)
           : task.isCompleted
           ? play
           : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            if (_selecting) {
-              return Row(
-                children: [
-                  Checkbox(
-                    value: selected,
-                    onChanged: _busy ? null : (_) => select(),
-                  ),
-                  Expanded(child: labels),
-                ],
-              );
-            }
-            if (bounds.maxWidth <
-                148 + MediaQuery.textScalerOf(context).scale(14) * 9) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  labels,
-                  Align(alignment: Alignment.centerRight, child: actions),
-                ],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(child: labels),
-                actions,
-              ],
-            );
-          },
-        ),
+      status: _live(
+        context,
+        controller.downloads,
+        task.status == DownloadStatus.downloading,
+        () {
+          final item = task.status == DownloadStatus.downloading
+              ? _current(controller.downloads, task)
+              : task;
+          return NouveauDownloadStatus(
+            label: downloadStatusLine(context, item),
+            failed: item.status == DownloadStatus.failed,
+            progress: item.status == DownloadStatus.downloading || item.isPaused
+                ? downloadFraction(item)
+                : null,
+          );
+        },
       ),
+      actions: [
+        if (!protected && !_selecting) ...[
+          if (task.isCompleted)
+            NouveauIconButton(
+              tooltip: context.tr('离线播放', 'Play offline'),
+              onPressed: play,
+              icon: const Icon(Icons.play_circle_filled_rounded),
+              color: palette.accentInk,
+            ),
+          for (final action in DownloadAction.values)
+            if (action.allows(task)) _button(context, action, [task]),
+        ],
+      ],
     );
   }
 }

@@ -172,8 +172,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (routeContext) => Scaffold(
-          backgroundColor: Theme.of(routeContext).colorScheme.surface,
+        builder: (routeContext) => NouveauPage(
           body: SafeArea(
             bottom: false,
             child: DiscoverScreen(

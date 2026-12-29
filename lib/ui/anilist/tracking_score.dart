@@ -89,14 +89,14 @@ class AniListTrackingScore extends StatelessWidget {
             alignment: WrapAlignment.center,
             children: [
               for (var i = 1; i <= scale.max.toInt(); i++)
-                IconButton(
+                NouveauIconButton(
                   tooltip: stars
                       ? (context.isChinese
                             ? '$i 星'
                             : '$i ${i == 1 ? "star" : "stars"}')
                       : scale.label(context, i.toDouble()),
-                  isSelected: rating == i,
-                  visualDensity: VisualDensity.compact,
+                  selected: rating == i,
+                  size: NouveauControlSize.compact,
                   color: (stars ? rating >= i : rating == i)
                       ? scheme.primary
                       : scheme.outline,
@@ -109,9 +109,9 @@ class AniListTrackingScore extends StatelessWidget {
                   ),
                   onPressed: () => onChanged(i.toDouble()),
                 ),
-              IconButton(
+              NouveauIconButton(
                 tooltip: context.tr('清除评分', 'Clear score'),
-                visualDensity: VisualDensity.compact,
+                size: NouveauControlSize.compact,
                 icon: const Icon(Icons.close_rounded, size: 17),
                 onPressed: rating > 0 ? () => onChanged(0) : null,
               ),
@@ -120,7 +120,7 @@ class AniListTrackingScore extends StatelessWidget {
         else
           Semantics(
             label: title,
-            child: Slider(
+            child: NouveauSlider(
               value: rating,
               max: scale.max,
               divisions: scale.fractional ? 100 : scale.max.toInt(),

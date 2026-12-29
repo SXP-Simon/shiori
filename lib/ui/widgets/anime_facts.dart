@@ -1,6 +1,3 @@
-import 'package:flutter/material.dart';
-import 'package:shiori_ui/shiori_ui.dart';
-
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -115,70 +112,5 @@ extension SourceFactLabels on AnimeDetail {
         : (language.isChinese
               ? '${media!.episodes} 集'
               : '${media!.episodes} ${media.episodes == 1 ? 'episode' : 'episodes'}');
-  }
-}
-
-class AnimeFactHighlights extends StatelessWidget {
-  const AnimeFactHighlights(this.facts, {super.key});
-
-  final List<({String label, String value})> facts;
-
-  @override
-  Widget build(BuildContext context) {
-    if (facts.isEmpty) return const SizedBox.shrink();
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    final type = Theme.of(context).textTheme;
-    final minWidth = MediaQuery.textScalerOf(context).scale(15) * 5.8 + 20;
-    return LayoutBuilder(
-      builder: (context, box) {
-        const gap = 10.0;
-        final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(
-          1,
-          facts.length,
-        );
-        final width = (box.maxWidth - gap * (columns - 1)) / columns;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (var i = 0; i < facts.length; i++)
-              Container(
-                width: i == facts.length - 1 && i % columns == 0
-                    ? box.maxWidth
-                    : width,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: palette.accentStroke, width: .7),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      facts[i].label,
-                      style: type.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      facts[i].value,
-                      style: type.titleSmall?.copyWith(
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
   }
 }

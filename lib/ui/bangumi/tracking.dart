@@ -72,11 +72,8 @@ Future<void> showBangumiTracking(
   BangumiSubject subject,
 ) async {
   final epoch = session.epoch;
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showNouveauModalSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     enableDrag: false,
     builder: (_) => ListenableBuilder(
       listenable: session,
@@ -221,7 +218,7 @@ class _TrackingState extends State<_TrackingSheet> {
   }) {
     return NouveauEditorSurface(
       height: null,
-      child: TextField(
+      child: NouveauTextField(
         controller: controller,
         enabled: !_busy,
         minLines: lines == 1 ? 1 : 3,
@@ -231,17 +228,10 @@ class _TrackingState extends State<_TrackingSheet> {
             : TextInputAction.newline,
         maxLength: lines == 1 ? null : 380,
         style: Theme.of(context).textTheme.bodyMedium,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          floatingLabelBehavior: FloatingLabelBehavior.always,
-          isDense: true,
-          filled: false,
-          contentPadding: EdgeInsets.zero,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-        ),
+        variant: NouveauFieldStyle.embedded,
+        label: label,
+        hint: hint,
+        floatLabel: true,
       ),
     );
   }
@@ -299,11 +289,12 @@ class _TrackingState extends State<_TrackingSheet> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(context.tr('我的评分', 'My rating'), style: text.titleSmall),
-                TextButton(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   onPressed: _busy || _rate == 0
                       ? null
                       : () => setState(() => _rate = 0),
-                  child: Text(
+                  label: Text(
                     _rate == 0
                         ? context.tr('未评分', 'Unrated')
                         : context.tr('清除评分', 'Clear rating'),
@@ -354,7 +345,7 @@ class _TrackingState extends State<_TrackingSheet> {
                     style: text.titleSmall,
                   ),
                 ),
-                Switch.adaptive(
+                NouveauSwitch(
                   value: _private,
                   onChanged: _busy ? null : (v) => setState(() => _private = v),
                 ),
@@ -383,15 +374,9 @@ class _TrackingState extends State<_TrackingSheet> {
           ),
           if (_error case final Object e) ...[
             const SizedBox(height: 10),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                localizedErrorMessage(e, chinese: context.isChinese) ??
-                    context.tr('无法保存，请重试', 'Could not save. Try again.'),
-                style: text.bodySmall?.copyWith(
-                  color: context.nouveau.scheme.error,
-                ),
-              ),
+            NouveauFormMessage.error(
+              localizedErrorMessage(e, chinese: context.isChinese) ??
+                  context.tr('无法保存，请重试', 'Could not save. Try again.'),
             ),
           ],
           const SizedBox(height: 16),
@@ -415,7 +400,8 @@ class _TrackingState extends State<_TrackingSheet> {
           if (subject.type == 1)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.menu_book_outlined, size: 18),
                 label: Text(
                   context.tr(
@@ -430,7 +416,8 @@ class _TrackingState extends State<_TrackingSheet> {
           if (entry != null)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: Icon(
                   account == null
                       ? Icons.delete_outline_rounded

@@ -14,12 +14,9 @@ Widget aniListPrivateOverlay(AniListSession session, int epoch, Widget child) =>
           ? child!
           : Center(
               heightFactor: 1,
-              child: Material(
-                type: MaterialType.transparency,
-                child: NouveauVineButton(
-                  label: context.tr('账号已变更，关闭', 'Account changed. Close'),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
+              child: NouveauVineButton(
+                label: context.tr('账号已变更，关闭', 'Account changed. Close'),
+                onPressed: () => Navigator.of(context).maybePop(),
               ),
             ),
     );

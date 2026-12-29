@@ -136,34 +136,13 @@ extension on _ProfileFormState {
     bool value,
     ValueChanged<bool> onChanged, {
     String? description,
-  }) => MergeSemantics(
-    child: InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(15, 7, 10, 7),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                  if (description != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Switch.adaptive(value: value, onChanged: onChanged),
-          ],
-        ),
-      ),
-    ),
+  }) => NouveauSwitchTile(
+    title: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+    subtitle: description == null
+        ? null
+        : Text(description, style: Theme.of(context).textTheme.bodySmall),
+    value: value,
+    onChanged: onChanged,
   );
 
   Widget _switch(_Field key, {String? description}) => _toggle(
@@ -193,22 +172,19 @@ extension on _ProfileFormState {
                   sheet.tr('账号已变更，请关闭', 'Account changed. Close this sheet.'),
                 );
               }
-              return Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final option in {...options, value})
-                      ListTile(
-                        title: Text(_describe(sheet, key, option)),
-                        selected: option == value,
-                        trailing: option == value
-                            ? const Icon(Icons.check_rounded)
-                            : null,
-                        onTap: () => Navigator.pop(sheet, option),
-                      ),
-                  ],
-                ),
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in {...options, value})
+                    NouveauListTile(
+                      title: Text(_describe(sheet, key, option)),
+                      selected: option == value,
+                      trailing: option == value
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () => Navigator.pop(sheet, option),
+                    ),
+                ],
               );
             },
           ),

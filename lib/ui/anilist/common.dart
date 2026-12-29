@@ -92,9 +92,9 @@ class AniListPageScaffold extends StatelessWidget {
   final Widget child;
   final List<Widget> actions;
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: context.nouveau.scheme.surface,
-    appBar: AppBar(
+  Widget build(BuildContext context) => NouveauPage(
+    appBar: NouveauAppBar(
+      solid: true,
       titleSpacing: 0,
       title: Text(
         title,
@@ -102,9 +102,8 @@ class AniListPageScaffold extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      scrolledUnderElevation: 0,
-      backgroundColor: context.nouveau.scheme.surface,
-      leading: IconButton(
+
+      leading: NouveauIconButton(
         tooltip: context.tr('返回', 'Back'),
         icon: const Icon(Icons.arrow_back_rounded),
         onPressed: () => Navigator.of(context).maybePop(),
@@ -131,123 +130,6 @@ class AniListFailure extends StatelessWidget {
   );
 }
 
-class AniListTabs<T> extends StatefulWidget {
-  const AniListTabs({
-    super.key,
-    required this.values,
-    required this.value,
-    required this.onChanged,
-    this.padding = EdgeInsets.zero,
-    this.segmented = false,
-  });
-  final Map<T, String> values;
-  final T value;
-  final ValueChanged<T> onChanged;
-  final EdgeInsetsGeometry padding;
-  final bool segmented;
-
-  @override
-  State<AniListTabs<T>> createState() => _AniListTabsState<T>();
-}
-
-class _AniListTabsState<T> extends State<AniListTabs<T>> {
-  final _scroll = ScrollController(keepScrollOffset: false);
-  final _anchors = <T, GlobalKey>{};
-
-  @override
-  void didUpdateWidget(AniListTabs<T> oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _anchors.removeWhere((key, _) => !widget.values.containsKey(key));
-    if (oldWidget.value != widget.value) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _reveal(animate: true),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  /// Direct links can open the last tab on a narrow screen. Only scroll the
-  /// horizontal strip, preserving the reader's position in the enclosing page.
-  void _reveal({bool animate = false}) {
-    if (!mounted ||
-        !_scroll.hasClients ||
-        _scroll.position.maxScrollExtent == 0) {
-      return;
-    }
-    final target = _anchors[widget.value]?.currentContext?.findRenderObject();
-    final viewport = context.findRenderObject();
-    if (target is! RenderBox || viewport is! RenderBox || !target.attached) {
-      return;
-    }
-    final left = target.localToGlobal(Offset.zero, ancestor: viewport).dx;
-    if (left >= 0 && left + target.size.width <= viewport.size.width) return;
-    _scroll.position.ensureVisible(
-      target,
-      alignment: .5,
-      duration: animate && !MediaQuery.disableAnimationsOf(context)
-          ? NouveauMotion.quick
-          : Duration.zero,
-      curve: NouveauMotion.curve,
-    );
-  }
-
-  Key _anchor(T value) => _anchors.putIfAbsent(value, () => GlobalKey());
-
-  @override
-  Widget build(BuildContext context) =>
-      NotificationListener<ScrollMetricsNotification>(
-        onNotification: (notice) {
-          if (notice.depth == 0) _reveal();
-          return false;
-        },
-        child: NouveauDragScroll(
-          child: SingleChildScrollView(
-            controller: _scroll,
-            padding: widget.padding,
-            scrollDirection: Axis.horizontal,
-            child: widget.segmented
-                ? PrismSegmentedPill<T>(
-                    compact: true,
-                    selected: widget.value,
-                    onChanged: widget.onChanged,
-                    options: [
-                      for (final entry in widget.values.entries)
-                        PillOption(
-                          key: _anchor(entry.key),
-                          value: entry.key,
-                          label: entry.value,
-                        ),
-                    ],
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final entry in widget.values.entries)
-                        Padding(
-                          key: _anchor(entry.key),
-                          padding: const EdgeInsets.only(right: 8),
-                          child: NouveauSelectablePill(
-                            label: entry.value,
-                            selected: entry.key == widget.value,
-                            onTap: () {
-                              if (entry.key != widget.value) {
-                                widget.onChanged(entry.key);
-                              }
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-          ),
-        ),
-      );
-}
-
 class AniListFavouriteButton extends StatelessWidget {
   const AniListFavouriteButton({
     super.key,
@@ -266,36 +148,28 @@ class AniListFavouriteButton extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        final epoch = session.epoch;
         final value = session.favourite(ref);
         final busy = session.isBusy(ref.key);
         final selected = value.selected && controller.isAniListAuthenticated;
-        final scheme = context.nouveau.scheme;
         final label = selected
             ? context.tr('取消喜欢', 'Remove from favorites')
             : context.tr('喜欢', 'Add to favorites');
         final count = value.count == null
             ? ''
             : ' · ${aniListCount(context, value.count!)}';
-        final color = selected ? scheme.error : scheme.primary;
-        final icon = busy
-            ? SizedBox.square(
-                dimension: 17,
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
-              )
-            : Icon(
-                selected
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                size: compact ? 22 : 18,
-                color: color,
-              );
         Future<void> toggle() async {
-          if (!await requireAniListAccount(context, controller) ||
-              !context.mounted) {
+          // A second tap can still reach the painted label before a pending
+          // write, a confirmed result or a new viewer has been rendered.
+          if (epoch != session.epoch ||
+              !await requireAniListAccount(context, controller) ||
+              !context.mounted ||
+              epoch != session.epoch ||
+              session.isBusy(ref.key) ||
+              session.favourite(ref).selected != selected) {
             return;
           }
           try {
-            final epoch = session.epoch;
             await session.toggleFavourite(controller.anilistToken, ref);
             if (!context.mounted || epoch != session.epoch) return;
             final saved = session.favourite(ref).selected;
@@ -309,62 +183,27 @@ class AniListFavouriteButton extends StatelessWidget {
                   : Icons.favorite_border_rounded,
             );
           } catch (e) {
-            if (context.mounted) {
-              showErrorToast(context, aniListError(context, e));
-            }
+            if (!context.mounted || epoch != session.epoch) return;
+            showErrorToast(
+              context,
+              session.needsFavouriteCheck(ref.key)
+                  ? context.tr(
+                      '喜欢状态未确认，再点一次会先核对。',
+                      'Favorite not confirmed. Tap again to check first.',
+                    )
+                  : aniListError(context, e),
+            );
           }
         }
 
-        final tooltip = '$label · ${ref.name}';
-        if (compact) {
-          return IconButton(
-            tooltip: tooltip,
-            onPressed: busy ? null : toggle,
-            icon: icon,
-          );
-        }
-        return Tooltip(
-          message: tooltip,
-          child: PrismPress(
-            onTap: busy ? null : toggle,
-            selected: selected,
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: selected
-                    ? Color.alphaBlend(
-                        color.withValues(alpha: .12),
-                        scheme.surface,
-                      )
-                    : scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: selected
-                      ? color.withValues(alpha: .32)
-                      : context.nouveau.goldStroke,
-                  width: .9,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  icon,
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      '${selected ? context.tr('已喜欢', 'Favorited') : context.tr('喜欢', 'Favorite')}$count',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: selected ? color : scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        return NouveauFavoriteButton(
+          selected: selected,
+          busy: busy,
+          compact: compact,
+          tooltip: '$label · ${ref.name}',
+          label:
+              '${selected ? context.tr('已喜欢', 'Favorited') : context.tr('喜欢', 'Favorite')}$count',
+          onPressed: toggle,
         );
       },
     );
@@ -379,6 +218,7 @@ class AniListPagedView<T> extends StatefulWidget {
     required this.requestKey,
     required this.load,
     required this.itemBuilder,
+    this.initialItems,
     this.header,
     this.emptyLabel,
     this.posters = false,
@@ -390,6 +230,9 @@ class AniListPagedView<T> extends StatefulWidget {
     this.inset,
   });
   final Object requestKey;
+  // A complete list, used only on first mount. Refresh and filter changes
+  // always start at page one with the current viewer.
+  final List<T>? initialItems;
   final Future<AniListPage<T>> Function(int page) load;
   final Widget Function(BuildContext context, T item) itemBuilder;
   final Widget? header;
@@ -420,7 +263,12 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
   @override
   void initState() {
     super.initState();
-    _load(reset: true);
+    if (widget.initialItems case final items?) {
+      _items.addAll(items);
+      _more = false;
+    } else {
+      _load(reset: true);
+    }
     _scroll.addListener(_onScroll);
   }
 
@@ -518,7 +366,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
         return widget.skeleton;
       }
 
-      return RefreshIndicator(
+      return NouveauRefreshIndicator(
         onRefresh: () async {
           await widget.onRefresh?.call();
           if (mounted) await _load(reset: true);
@@ -623,41 +471,12 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
   );
 }
 
-class AniListPanel extends StatelessWidget {
+class AniListPanel extends NouveauContentPanel {
   const AniListPanel({
     super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(14),
-    this.highlighted = false,
-    this.onTap,
+    required super.child,
+    super.padding,
+    super.highlighted,
+    super.onTap,
   });
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final bool highlighted;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final card = Container(
-      width: double.infinity,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: highlighted
-            ? Color.alphaBlend(
-                palette.scheme.primary.withValues(alpha: .065),
-                palette.scheme.surfaceContainerLow,
-              )
-            : palette.scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: highlighted
-              ? palette.scheme.primary.withValues(alpha: .4)
-              : palette.hairline,
-        ),
-      ),
-      child: child,
-    );
-    return onTap == null ? card : PrismPress(onTap: onTap, child: card);
-  }
 }

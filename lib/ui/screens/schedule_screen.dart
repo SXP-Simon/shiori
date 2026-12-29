@@ -391,24 +391,21 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   title: context.tr('每日放送表', 'Airing schedule'),
                   large: true,
                   trailing: _tab == _ScheduleTab.recent
-                      ? Wrap(
-                          children: [
-                            PrismSegmentedPill<bool>(
-                              compact: true,
-                              selected: _useLocalClock,
-                              onChanged: (value) {
-                                setState(() => _useLocalClock = value);
-                              },
-                              options: [
-                                PillOption(
-                                  value: false,
-                                  label: context.tr('东京 JST', 'Tokyo (JST)'),
-                                ),
-                                PillOption(
-                                  value: true,
-                                  label: context.tr('本地', 'Local'),
-                                ),
-                              ],
+                      ? PrismSegmentedPill<bool>(
+                          adaptToWidth: true,
+                          compact: true,
+                          selected: _useLocalClock,
+                          onChanged: (value) {
+                            setState(() => _useLocalClock = value);
+                          },
+                          options: [
+                            PillOption(
+                              value: false,
+                              label: context.tr('东京 JST', 'Tokyo (JST)'),
+                            ),
+                            PillOption(
+                              value: true,
+                              label: context.tr('本地', 'Local'),
                             ),
                           ],
                         )
@@ -456,14 +453,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       ),
                       if (!isTodaySelected) ...[
                         const SizedBox(width: 6),
-                        TextButton.icon(
+                        NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: _jumpToToday,
                           icon: const Icon(Icons.today_rounded, size: 16),
                           label: Text(context.tr('回到今日', 'Today')),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
+                          size: NouveauControlSize.compact,
                         ),
                       ],
                     ],
@@ -510,14 +505,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                   child: Row(
                     children: [
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: context.tr('上一季', 'Previous season'),
                         onPressed: () => _setPeriod(_period.previous()),
                         icon: const Icon(Icons.chevron_left_rounded),
                       ),
                       Expanded(
                         child: Center(
-                          child: FilledButton.tonalIcon(
+                          child: NouveauButton(
+                            variant: NouveauButtonVariant.tonal,
                             key: const ValueKey('schedule-period-button'),
                             onPressed: _pickPeriod,
                             icon: const Icon(
@@ -528,7 +524,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           ),
                         ),
                       ),
-                      IconButton(
+                      NouveauIconButton(
                         tooltip: context.tr('下一季', 'Next season'),
                         onPressed: () => _setPeriod(_period.next()),
                         icon: const Icon(Icons.chevron_right_rounded),
@@ -570,9 +566,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 960),
               child: LayoutBuilder(
-                builder: (context, bounds) => RefreshIndicator(
-                  color: scheme.primary,
-                  backgroundColor: scheme.surfaceContainerLow,
+                builder: (context, bounds) => NouveauRefreshIndicator(
                   onRefresh: _tab == _ScheduleTab.recent
                       ? () => _loadForDay(selectedDate, forceRefresh: true)
                       : () => _loadSeason(forceRefresh: true),

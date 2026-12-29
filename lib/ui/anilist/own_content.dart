@@ -98,9 +98,10 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
                 ),
               ],
               const SizedBox(height: 6),
-              TextButton(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: close,
-                child: Text(
+                label: Text(
                   current
                       ? context.tr('取消', 'Cancel')
                       : context.tr('关闭', 'Close'),
@@ -210,15 +211,11 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => NouveauIconButton(
     tooltip: (context.isChinese ? '管理$_label' : 'Manage $_label'),
     onPressed: _busy ? null : _manage,
-    icon: _loading
-        ? const SizedBox.square(
-            dimension: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : const Icon(Icons.more_horiz_rounded, size: 20),
+    loading: _loading,
+    icon: const Icon(Icons.more_horiz_rounded, size: 20),
   );
 }
 
@@ -318,19 +315,15 @@ class _PinActivityButtonState extends State<_PinActivityButton> {
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
+  Widget build(BuildContext context) => NouveauIconButton(
     tooltip: pinned
         ? context.tr('取消置顶', 'Unpin')
         : context.tr('置顶动态', 'Pin post'),
     onPressed: _busy ? null : _change,
-    icon: _loading
-        ? const SizedBox.square(
-            dimension: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : Icon(
-            pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-            size: 18,
-          ),
+    loading: _loading,
+    icon: Icon(
+      pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+      size: 18,
+    ),
   );
 }

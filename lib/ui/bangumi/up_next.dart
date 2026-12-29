@@ -19,25 +19,14 @@ class BgmUpNextPage extends StatelessWidget {
   final DateTime Function() now;
 
   void _explain(BuildContext context) {
-    showDialog<void>(
+    showNouveauMessage(
       context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(context.tr('排期与隐私', 'Schedule and privacy')),
-        content: Text(
-          context.tr(
-            '待看只计算已过日本播出日、还未标记的正片。今天排期和下次排期来自 Bangumi 的分集日期，实际上架时间以片源为准。\n\n'
-                '这里只列出本机已载入的在看。点击更新才会逐部向 Bangumi 官网查询本页的分集和账号标记，不向片源或其他第三方发送收藏。私密收藏需主动纳入，待同步的修改以本机为准。',
-            'Catch up only counts unmarked regular episodes past their air date in Japan. Dates come from Bangumi. Streaming availability may vary.\n\n'
-                'This page lists shows loaded on this device. When you check for updates, Shiori requests episodes and watch marks directly from Bangumi for each show on this page. It never shares your list with streaming sources or other third parties. Private account entries require your opt-in. Pending edits stay local.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('知道了', 'Got it')),
-          ),
-        ],
+      title: context.tr('排期与隐私', 'Schedule and privacy'),
+      message: context.tr(
+        '待看只计算已过日本播出日、还未标记的正片。今天排期和下次排期来自 Bangumi 的分集日期，实际上架时间以片源为准。\n\n'
+            '这里只列出本机已载入的在看。点击更新才会逐部向 Bangumi 官网查询本页的分集和账号标记，不向片源或其他第三方发送收藏。私密收藏需主动纳入，待同步的修改以本机为准。',
+        'Catch up only counts unmarked regular episodes past their air date in Japan. Dates come from Bangumi. Streaming availability may vary.\n\n'
+            'This page lists shows loaded on this device. When you check for updates, Shiori requests episodes and watch marks directly from Bangumi for each show on this page. It never shares your list with streaming sources or other third parties. Private account entries require your opt-in. Pending edits stay local.',
       ),
     );
   }
@@ -46,7 +35,7 @@ class BgmUpNextPage extends StatelessWidget {
   Widget build(BuildContext context) => BgmScaffold(
     title: context.tr('追番更新', 'Up next'),
     actions: [
-      IconButton(
+      NouveauIconButton(
         tooltip: context.tr('更新说明', 'About updates'),
         onPressed: () => _explain(context),
         icon: const Icon(Icons.info_outline_rounded),
@@ -278,7 +267,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
       padding: bgmPadding(context, top: 6),
       children: [
         if (session.viewer != null && widget.entries.any((e) => e.isPrivate))
-          SwitchListTile.adaptive(
+          NouveauSwitchTile(
             contentPadding: EdgeInsets.zero,
             title: Text(
               context.tr('本次包含私密在看', 'Include private shows this time'),
@@ -316,7 +305,8 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
                 style: theme.textTheme.titleMedium,
               ),
               if (_running)
-                TextButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.text,
                   icon: const Icon(Icons.stop_circle_outlined),
                   label: Text(
                     _stop
@@ -329,7 +319,8 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
                   onPressed: _stop ? null : () => setState(() => _stop = true),
                 )
               else
-                FilledButton.tonalIcon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.tonal,
                   icon: const Icon(Icons.refresh_rounded),
                   label: Text(
                     context.tr(
@@ -369,7 +360,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
           if (_running)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: LinearProgressIndicator(value: _checked / _total),
+              child: NouveauProgressBar(value: _checked / _total),
             ),
           if (_pages > 1)
             Row(
@@ -377,7 +368,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
               children: [
                 for (final step in [-1, 1]) ...[
                   if (step == 1) Text('${_page + 1} / $_pages'),
-                  IconButton(
+                  NouveauIconButton(
                     tooltip: step < 0
                         ? context.tr('上一页', 'Previous page')
                         : context.tr('下一页', 'Next page'),
@@ -464,7 +455,6 @@ class _Show extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final palette = context.nouveau;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -479,30 +469,10 @@ class _Show extends StatelessWidget {
     String date(DateTime day) => day.year == today.year
         ? dates.formatShortMonthDay(day)
         : dates.formatShortDate(day);
-    Widget line(IconData icon, String text, {bool primary = false}) {
-      final color = primary
-          ? palette.accentInk
-          : theme.colorScheme.onSurfaceVariant;
-      return Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: color,
-                  fontWeight: primary ? FontWeight.w700 : null,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    Widget line(IconData icon, String text, {bool primary = false}) => Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: NouveauMetadataLine(icon: icon, label: text, highlighted: primary),
+    );
 
     final count = airing.past.length;
     final time = airing.scheduled.isEmpty
@@ -521,26 +491,15 @@ class _Show extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            InkWell(
+            PrismListRow(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              leading: entry.isPrivate && app.bangumi.viewer != null
+                  ? const Icon(Icons.lock_outline_rounded, size: 16)
+                  : null,
+              title: bgmTitle(app, subject),
+              titleMaxLines: null,
+              trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => openBgmSubject(context, app, subject),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Row(
-                  children: [
-                    if (entry.isPrivate && app.bangumi.viewer != null) ...[
-                      const Icon(Icons.lock_outline_rounded, size: 16),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
-                      child: Text(
-                        bgmTitle(app, subject),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded),
-                  ],
-                ),
-              ),
             ),
             if (failed)
               Text(
@@ -617,7 +576,8 @@ class _Show extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (airing.play case final int number)
-                      FilledButton.tonalIcon(
+                      NouveauButton(
+                        variant: NouveauButtonVariant.tonal,
                         icon: const Icon(Icons.play_arrow_rounded),
                         onPressed: () => _play(context, number),
                         label: Text(
@@ -626,7 +586,8 @@ class _Show extends StatelessWidget {
                               : context.tr('看第 $number 集', 'Play EP $number'),
                         ),
                       ),
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       onPressed: () => pushBgm<void>(
                         context,
                         BgmEpisodeList(
@@ -635,7 +596,7 @@ class _Show extends StatelessWidget {
                           episodes: episodes,
                         ),
                       ),
-                      child: Text(context.tr('分集', 'Episodes')),
+                      label: Text(context.tr('分集', 'Episodes')),
                     ),
                   ],
                 ),

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi/bangumi_shelf.dart';
 import 'package:shiori/data/bangumi/bangumi_store.dart';
 import 'package:shiori/state/bangumi_session.dart';
 
@@ -21,6 +22,16 @@ const _special = BangumiEpisode(id: 201, subjectId: 15, sort: 1, type: 1);
 const _book = BangumiSubject(id: 99, type: 1, name: 'Novel');
 const _read = BangumiEntry(subject: _book, rate: 7);
 const _watched = BangumiEpisodeState.watched;
+
+class _TypedSubject extends BangumiSubject {
+  _TypedSubject() : super(id: 88, name: 'Night train');
+  int reads = 0;
+  @override
+  int get type {
+    reads++;
+    return 2;
+  }
+}
 
 class _Server extends BangumiClient {
   BangumiUser? owner;
@@ -217,6 +228,68 @@ void main() {
       expect(api.writes, isEmpty);
     },
   );
+
+  test(
+    'Pending changes follow shelf order across types and accounts',
+    () async {
+      const synced = BangumiEntry(
+        subject: BangumiSubject(id: 42, name: 'Other'),
+      );
+      final shelf = BangumiShelf()
+        ..put(_watch, enqueue: false)
+        ..put(synced, enqueue: false)
+        ..put(_read, enqueue: false)
+        ..put(_read.copyWith(rate: 9), enqueue: true)
+        ..put(_watch.copyWith(rate: 8), enqueue: true);
+      await BangumiStore().save(_alice.id, shelf.toJson());
+      final api = _Server();
+      final session = await _session(api);
+      expect(session.hasEntries, isFalse);
+      await session.save(_read);
+      expect(session.hasEntries, isTrue);
+      expect(session.pendingEntries, isEmpty);
+      await session.login(_a);
+      expect(session.pendingEntries.map((e) => e.subjectId), [15, 99]);
+      session.pendingEntries.clear();
+      expect(session.pendingCount, 2);
+      await session.resolve(15, keepLocal: false);
+      expect(session.pendingEntries.single.subjectId, 99);
+      await session.logout();
+      expect(session.pendingEntries, isEmpty);
+      await session.removeLocal(99);
+      expect(session.hasEntries, isFalse);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test('Collection filters reuse order only within one shelf', () async {
+    final session = await _session(_Server());
+    final subject = _TypedSubject();
+    final row = BangumiEntry(subject: subject, rate: 9);
+    await session.save(_read);
+    await session.save(row);
+    final filtered = session.entriesFor(2);
+    expect(filtered.single.subjectId, subject.id);
+    filtered.clear();
+    final initial = subject.reads;
+    expect(session.entriesFor(2).single.rate, 9);
+    expect(subject.reads, initial);
+    expect(session.entriesFor(1).single.subjectId, _book.id);
+
+    await session.save(row.copyWith(rate: 6));
+    expect(session.entriesFor(2).single.rate, 6);
+    await session.login(_a);
+    expect(session.entriesFor(2), isEmpty);
+    expect(session.entriesFor(1), isEmpty);
+    await session.save(_watch);
+    expect(session.entriesFor(2).single.subjectId, _series.id);
+    await session.login(_b);
+    expect(session.entriesFor(2), isEmpty);
+    await session.logout();
+    expect(session.entriesFor(2).single.rate, 6);
+    await session.removeLocal(subject.id);
+    expect(session.entriesFor(2), isEmpty);
+  });
 
   test(
     'Account verification, device protection and storage binding isolate data',
@@ -731,6 +804,31 @@ void main() {
       expect(api.writes.single.$1, 1);
     },
   );
+
+  test('A new wish and later pages keep same-second anime in order', () async {
+    final api = _Server()..perPage = 33;
+    final ids = [for (var i = 0; i < 66; i++) 200 - i];
+    for (final (i, id) in ids.indexed) {
+      api.records(1)[id] = BangumiEntry(
+        subject: BangumiSubject(id: id, name: 'Show $id'),
+        updatedAt: 1700000000 - (i < 2 ? 0 : i),
+      );
+    }
+    final session = await _session(api);
+    await session.login(_a);
+    await session.loadCollection(2);
+    List<int> watching() => [
+      for (final e in session.entriesFor(2))
+        if (e.status == BangumiStatus.watching) e.subjectId,
+    ];
+    expect(watching(), ids.take(33));
+    await session.save(_plan);
+    expect(session.entries.first.subjectId, _plan.subjectId);
+    expect(watching(), ids.take(33));
+    await session.loadMore();
+    expect(watching(), ids);
+    expect(api.writes, isEmpty);
+  });
 
   test(
     'Per-type pagination does not prune other types or unpublished edits',
