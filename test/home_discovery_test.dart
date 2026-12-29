@@ -39,9 +39,14 @@ class _TodayBangumi extends HomeBangumi {
 }
 
 class _Fixture {
-  _Fixture(this.mainland, {this.mixed = false, this.watching = false});
+  _Fixture(
+    this.mainland, {
+    this.mixed = false,
+    this.watching = false,
+    DateTime? today,
+  }) : today = today ?? bangumiDay(DateTime.now()).date;
   final bool mainland, mixed, watching;
-  final today = bangumiDay(DateTime.now()).date;
+  final DateTime today;
   late final bgm = _TodayBangumi(today.weekday);
   final source = HomeSource();
   final api = AniListFixture();
@@ -585,7 +590,8 @@ void main() {
     testWidgets(
       'Short ${zh ? 'Chinese' : 'English'} Bangumi tabs keep full names for screen readers',
       (t) async {
-        final f = _Fixture(true);
+        // Pin Wednesday (widest English weekday label: "Wed · JST").
+        final f = _Fixture(true, today: DateTime(2026, 12, 30));
         await f.launch(t, size: const Size(320, 844), zh: zh);
         final menu = find.byTooltip(zh ? 'Bangumi 快捷入口' : 'Bangumi shortcuts');
         final labels = zh

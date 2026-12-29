@@ -608,7 +608,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(padding, 8, padding, 6),
+          padding: EdgeInsets.fromLTRB(
+            screenWidth <= 340 && padding > 12 ? 12 : padding,
+            8,
+            screenWidth <= 340 && padding > 12 ? 12 : padding,
+            6,
+          ),
           child: _shelfHeading(categories, active, loading),
         ),
         if (isFresh)
