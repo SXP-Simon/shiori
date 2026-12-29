@@ -1195,6 +1195,95 @@ void main() {
     expect(firstShows(), ['Show 0', 'Show 1', 'Show 2']);
   });
 
+  testWidgets('Stats apply hidden edits on return and visible edits at once', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final route = ValueNotifier(0);
+    addTearDown(route.dispose);
+    Future<void> rate(int value) async {
+      await t.runAsync(
+        () => f.app.bangumi.save(BangumiEntry(subject: _sample, rate: value)),
+      );
+      await _frames(t);
+    }
+
+    await rate(7);
+    await t.pumpWidget(
+      f.host(
+        ValueListenableBuilder<int>(
+          valueListenable: route,
+          child: BangumiHub(controller: f.app, embedded: true),
+          builder: (_, index, hub) => IndexedStack(
+            index: index,
+            children: [hub!, const SizedBox.shrink()],
+          ),
+        ),
+      ),
+    );
+    await _tap(t, find.text('Stats'));
+    expect(find.text('7.00'), findsOneWidget);
+    await _tap(t, find.text('Library'));
+    await rate(8);
+    expect(find.text('8.00', skipOffstage: false), findsNothing);
+    await _tap(t, find.text('Stats'));
+    expect(find.text('8.00'), findsOneWidget);
+    route.value = 1;
+    await _frames(t);
+    await rate(9);
+    expect(find.text('9.00', skipOffstage: false), findsNothing);
+    route.value = 0;
+    await _frames(t);
+    expect(find.text('9.00'), findsOneWidget);
+    await rate(6);
+    expect(find.text('6.00'), findsOneWidget);
+  });
+
+  testWidgets('Stats count marks for anime and labels once per title', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t, size: const Size(440, 1260));
+    await t.pumpWidget(f.host(BangumiHub(controller: f.app)));
+    await _tap(t, find.text('On-device stats'));
+    expect(find.text('—'), findsOneWidget);
+    expect(find.byType(BgmScoreBars), findsNothing);
+
+    await t.runAsync(() async {
+      for (final entry in const [
+        BangumiEntry(
+          subject: _sample,
+          progress: 8,
+          rate: 7,
+          tags: ['Music', 'Music', 'School'],
+        ),
+        BangumiEntry(
+          subject: BangumiSubject(id: 91, name: 'Book', type: 1),
+          progress: 110,
+          rate: 8,
+          tags: ['Music'],
+        ),
+        BangumiEntry(
+          subject: BangumiSubject(id: 92, name: 'Show'),
+          progress: 21,
+          status: BangumiStatus.onHold,
+        ),
+      ]) {
+        await f.app.bangumi.save(entry);
+      }
+    });
+    await _frames(t);
+    expect(find.text('29'), findsOneWidget);
+    expect(find.text('7.50'), findsOneWidget);
+    expect(t.widget<BgmScoreBars>(find.byType(BgmScoreBars)).ratings, {
+      7: 1,
+      8: 1,
+    });
+    expect(find.text('Music · 2'), findsOneWidget);
+    expect(find.text('School · 1'), findsOneWidget);
+  });
+
   testWidgets('Play controls are available before the remote episode list', (
     t,
   ) async {
