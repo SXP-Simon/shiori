@@ -457,6 +457,45 @@ void main() {
     },
   );
 
+  test('latest release tracks survive a sparse featured tile', () async {
+    const tile = AnimeCardItem(
+      slug: 'show-1',
+      enTitle: 'Spotlight',
+      jpTitle: '',
+      infoUrl: 'https://9anime.ms/info/show-1',
+      posterUrl: '',
+      dubCount: 4,
+      directWatchUrl: 'https://9anime.ms/watch/show-1/1',
+    );
+    source.feed = HomeFeed(
+      featured: [tile, homeCard(2)],
+      fresh: [
+        homeCard(2, title: '', dub: 7),
+        homeCard(1),
+        homeCard(2, dub: 3),
+        homeCard(2, dub: 3),
+      ],
+      topWeek: [homeCard(1)],
+      topAll: const [],
+    );
+    final app = AppController(
+      store: store,
+      client: source,
+      anilist: api.client,
+    );
+    addTearDown(app.dispose);
+    await app.refreshHome(includeSeason: false);
+    final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+      ..start();
+    expect(list.spotlight.first.card, same(tile));
+    expect(list.trending.single.card, same(tile));
+    expect(list.updates.map((r) => (r.id, r.card.subCount, r.card.dubCount)), [
+      ('show-2', 2, 3),
+      ('show-1', 2, 4),
+    ]);
+    expect(list.updates.last.card.directWatchUrl, tile.directWatchUrl);
+  });
+
   test(
     'a late source cannot delay the main feed and can be disposed safely',
     () async {
