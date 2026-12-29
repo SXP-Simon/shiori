@@ -416,29 +416,30 @@ class _RecommendationRowState extends State<_RecommendationRow> {
       .recommendation(widget.mediaId, widget.item);
   bool _busy = false;
 
-  Future<void> _vote(String rating) async {
+  Future<void> _vote(int epoch, String rating, bool selected) async {
     final controller = widget.controller;
-    if (_busy ||
-        !await requireAniListAccount(context, controller) ||
-        !mounted) {
+    final session = controller.aniListSession;
+    if (!await requireAniListAccount(context, controller) ||
+        !mounted ||
+        _busy ||
+        epoch != session.epoch ||
+        widget.blocked ||
+        (_item.userRating == rating) != selected) {
       return;
     }
-    final epoch = controller.aniListSession.epoch;
     setState(() => _busy = true);
     try {
       final result = await controller.anilist.rateRecommendation(
         token: controller.anilistToken,
         mediaId: widget.mediaId,
-        relatedId: _item.id,
-        rating: _item.userRating == rating ? 'NO_RATING' : rating,
+        relatedId: widget.item.id,
+        rating: selected ? 'NO_RATING' : rating,
       );
-      controller.aniListSession.recordRecommendation(
-        widget.mediaId,
-        result,
-        epoch,
-      );
+      session.recordRecommendation(widget.mediaId, result, epoch);
     } catch (e) {
-      if (mounted) showErrorToast(context, aniListError(context, e));
+      if (mounted && epoch == session.epoch) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -447,25 +448,26 @@ class _RecommendationRowState extends State<_RecommendationRow> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.nouveau.scheme;
-    final score = _item.rating ?? 0;
-    Widget button(String value, IconData icon, String label) =>
-        NouveauIconButton(
-          tooltip: _item.userRating == value
-              ? context.tr('取消投票', 'Remove vote')
-              : label,
-          onPressed: _busy ? null : () => _vote(value),
-          color: _item.userRating == value
-              ? scheme.primary
-              : scheme.onSurfaceVariant,
-          icon: Icon(icon, size: 20),
-          selected: _item.userRating == value,
-          selectedIcon: Icon(
-            value == 'RATE_UP'
-                ? Icons.thumb_up_rounded
-                : Icons.thumb_down_rounded,
-            size: 20,
-          ),
-        );
+    final epoch = widget.controller.aniListSession.epoch;
+    final item = _item;
+    final score = item.rating ?? 0;
+    Widget button(String value, IconData icon, String label) {
+      final selected = item.userRating == value;
+      return NouveauIconButton(
+        tooltip: selected ? context.tr('取消投票', 'Remove vote') : label,
+        onPressed: _busy ? null : () => _vote(epoch, value, selected),
+        color: selected ? scheme.primary : scheme.onSurfaceVariant,
+        icon: Icon(icon, size: 20),
+        selected: selected,
+        selectedIcon: Icon(
+          value == 'RATE_UP'
+              ? Icons.thumb_up_rounded
+              : Icons.thumb_down_rounded,
+          size: 20,
+        ),
+      );
+    }
+
     final source = widget.source;
     return AniListPanel(
       child: Column(
@@ -502,8 +504,8 @@ class _RecommendationRowState extends State<_RecommendationRow> {
             children: [
               PrismPress(
                 onTap: () =>
-                    openAniListRef(context, widget.controller, _item.ref),
-                child: AniListPortrait(_item.ref, width: 66, height: 96),
+                    openAniListRef(context, widget.controller, item.ref),
+                child: AniListPortrait(item.ref, width: 66, height: 96),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -512,9 +514,9 @@ class _RecommendationRowState extends State<_RecommendationRow> {
                   children: [
                     PrismPress(
                       onTap: () =>
-                          openAniListRef(context, widget.controller, _item.ref),
+                          openAniListRef(context, widget.controller, item.ref),
                       child: Text(
-                        _item.title,
+                        item.title,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleSmall,
@@ -523,9 +525,9 @@ class _RecommendationRowState extends State<_RecommendationRow> {
                     const SizedBox(height: 4),
                     Text(
                       [
-                        aniListLabel(_item.format, chinese: context.isChinese),
-                        if (_item.averageScore != null)
-                          '★ ${_item.averageScore}%',
+                        aniListLabel(item.format, chinese: context.isChinese),
+                        if (item.averageScore != null)
+                          '★ ${item.averageScore}%',
                       ].join(' · '),
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
