@@ -341,170 +341,42 @@ class _OrderPageState extends State<_OrderPage> {
         ),
       );
     }
-    final theme = Theme.of(context).textTheme;
-    return ReorderableListView.builder(
-      scrollController: _scroll,
+    return NouveauReorderableList(
+      controller: _scroll,
       padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
-      header: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('$kind · ${_items.length}', style: theme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              _submitted && !_saving && !_conflict
-                  ? context.tr(
-                      '请核对服务器上的顺序。核对时只会读取，不会重复提交。',
-                      'Check the order on AniList. This only reads your favorites and won’t submit them again.',
-                    )
-                  : context.tr(
-                      '拖动右侧手柄或点箭头调整，保存后同步到 AniList。',
-                      'Drag the handles or use the arrows. Save to sync with AniList.',
-                    ),
-              style: theme.bodySmall?.copyWith(
-                color: context.nouveau.scheme.onSurfaceVariant,
-              ),
+      title: '$kind · ${_items.length}',
+      description: _submitted && !_saving && !_conflict
+          ? context.tr(
+              '请核对服务器上的顺序。核对时只会读取，不会重复提交。',
+              'Check the order on AniList. This only reads your favorites and won’t submit them again.',
+            )
+          : context.tr(
+              '拖动右侧手柄或点箭头调整，保存后同步到 AniList。',
+              'Drag the handles or use the arrows. Save to sync with AniList.',
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                aniListError(context, _error!),
-                style: theme.bodySmall?.copyWith(
-                  color: context.nouveau.scheme.error,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      buildDefaultDragHandles: false,
-      onReorderItem: _move,
+      errorText: _error == null ? null : aniListError(context, _error!),
+      onMove: _editable ? _move : null,
       itemCount: _items.length,
-      itemBuilder: (context, i) => _OrderRow(
-        key: ValueKey(_items[i].id),
-        item: _items[i],
-        index: i,
-        count: _items.length,
-        changed: _items[i].id != _original!.edges[i].item.id,
-        onMove: _editable ? _move : null,
-      ),
-    );
-  }
-}
-
-class _OrderRow extends StatelessWidget {
-  const _OrderRow({
-    super.key,
-    required this.item,
-    required this.index,
-    required this.count,
-    required this.changed,
-    required this.onMove,
-  });
-
-  final AniListRef item;
-  final int index;
-  final int count;
-  final bool changed;
-  final ReorderCallback? onMove;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context).textTheme;
-    final scheme = context.nouveau.scheme;
-    final enabled = onMove != null;
-    final arrows = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        NouveauIconButton(
-          tooltip: context.isChinese
-              ? '上移 ${item.name}'
-              : 'Move ${item.name} up',
-
-          icon: const Icon(Icons.keyboard_arrow_up_rounded),
-          onPressed: enabled && index > 0
-              ? () => onMove!(index, index - 1)
-              : null,
-        ),
-        NouveauIconButton(
-          tooltip: context.isChinese
-              ? '下移 ${item.name}'
-              : 'Move ${item.name} down',
-
-          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-          onPressed: enabled && index + 1 < count
-              ? () => onMove!(index, index + 1)
-              : null,
-        ),
-      ],
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: AniListPanel(
-        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-        highlighted: changed,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final compact =
-                box.maxWidth < 305 ||
-                MediaQuery.textScalerOf(context).scale(14) > 20;
-            return Row(
-              children: [
-                AniListPortrait(
-                  item,
-                  width: 42,
-                  height: item.kind.isMedia ? 58 : 46,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '#${index + 1}${item.subtitle.isEmpty ? '' : ' · ${item.subtitle}'}',
-                        style: theme.labelSmall?.copyWith(
-                          color: scheme.primary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        item.name,
-                        style: theme.titleSmall,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (compact) arrows,
-                    ],
-                  ),
-                ),
-                if (!compact) arrows,
-                ReorderableDragStartListener(
-                  index: index,
-                  enabled: enabled,
-                  child: MouseRegion(
-                    cursor: enabled
-                        ? SystemMouseCursors.grab
-                        : SystemMouseCursors.basic,
-                    child: NouveauTooltip(
-                      message: context.tr('拖动排序', 'Drag to reorder'),
-                      child: SizedBox(
-                        width: kMinInteractiveDimension,
-                        height: 56,
-                        child: Icon(
-                          Icons.drag_indicator_rounded,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+      itemBuilder: (context, i) {
+        final item = _items[i];
+        return NouveauReorderableRow(
+          key: ValueKey(item.id),
+          title: item.name,
+          subtitle: item.subtitle,
+          highlighted: item.id != _original!.edges[i].item.id,
+          leading: AniListPortrait(
+            item,
+            width: 42,
+            height: item.kind.isMedia ? 58 : 46,
+          ),
+          moveUpLabel: context.tr('上移 ${item.name}', 'Move ${item.name} up'),
+          moveDownLabel: context.tr(
+            '下移 ${item.name}',
+            'Move ${item.name} down',
+          ),
+          dragLabel: context.tr('拖动排序', 'Drag to reorder'),
+        );
+      },
     );
   }
 }
