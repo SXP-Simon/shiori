@@ -28,6 +28,7 @@ class AnimeDetailScreen extends StatefulWidget {
     required this.infoUrl,
     this.initialItem,
     this.initialDetail,
+    this.initialAniList,
     this.aniListOrigin,
   });
 
@@ -35,6 +36,7 @@ class AnimeDetailScreen extends StatefulWidget {
   final String infoUrl;
   final AnimeCardItem? initialItem;
   final AnimeDetail? initialDetail;
+  final ({int epoch, AniListMediaInfo media})? initialAniList;
   final AniListOrigin? aniListOrigin;
 
   @override
@@ -94,7 +96,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         _detail = fetched;
         _loading = false;
       });
-      _loadAniListInfo(fetched);
+      final initial = widget.initialAniList;
+      if (!_bangumi &&
+          initial != null &&
+          initial.epoch == _accountEpoch &&
+          initial.media.id == widget.aniListOrigin?.id &&
+          widget.initialDetail == fetched) {
+        _anilistMedia = initial.media;
+      } else {
+        _loadAniListInfo(fetched);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
