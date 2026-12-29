@@ -503,6 +503,41 @@ void main() {
     expect(merged.withReleaseTracks(homeCard(2, dub: 30)), same(merged));
   });
 
+  test('weekly and all-time charts keep distinct ranks and complete cards', () {
+    final app = AppController();
+    addTearDown(app.dispose);
+    const tile = AnimeCardItem(
+      slug: 'show-1',
+      infoUrl: 'https://9anime.ms/info/show-1',
+      enTitle: 'Featured',
+      jpTitle: '',
+      posterUrl: '',
+      directWatchUrl: 'https://9anime.ms/watch/show-1/1',
+    );
+    final ranked = homeCard(2, dub: 8);
+    app.seedForTest(
+      feed: HomeFeed(
+        featured: [tile],
+        fresh: [homeCard(2), homeCard(3)],
+        topWeek: [homeCard(2), homeCard(1, dub: 3), homeCard(2)],
+        topAll: [
+          homeCard(3, title: ''),
+          ranked,
+          ranked,
+          homeCard(4, title: ''),
+        ],
+      ),
+    );
+    final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+      ..start();
+    expect(list.trending.map((row) => row.id), ['show-2', 'show-1']);
+    expect(list.trending.last.card.dubCount, 3);
+    expect(list.trending.last.card.directWatchUrl, tile.directWatchUrl);
+    expect(list.allTime.map((row) => row.id), ['show-3', 'show-2']);
+    expect(list.allTime.first.card.enTitle, 'Show 3');
+    expect(list.allTime.last.card, same(ranked));
+  });
+
   test(
     'a late source cannot delay the main feed and can be disposed safely',
     () async {

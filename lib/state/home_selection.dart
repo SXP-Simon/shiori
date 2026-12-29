@@ -34,6 +34,7 @@ class HomeSelection {
         app.preferredAudio == AudioTrack.dub,
   );
   final trending = <HomeCandidate>[];
+  final allTime = <HomeCandidate>[];
   final updates = <HomeCandidate>[];
   List<HomeCandidate> spotlight = const [], season = const [];
   List<HomeCandidate> picks = [];
@@ -198,29 +199,37 @@ class HomeSelection {
         );
       }
     }
-    void fill(List<HomeCandidate> dest, Iterable<AnimeCardItem> items) {
-      final seen = <String>{};
+    // Keep each strip in source order. Resolve duplicate or incomplete
+    // cards once per selection.
+    void fill(
+      List<HomeCandidate> dest,
+      List<AnimeCardItem>? items, [
+      HomeCandidate Function(HomeCandidate, AnimeCardItem)? resolve,
+    ]) {
+      if (items == null || items.isEmpty) return;
+      final rows = <String, HomeCandidate>{};
       for (final item in items) {
-        final row = _items[item.slug];
-        if (row != null && seen.add(row.id)) dest.add(row);
+        final row = rows[item.slug] ?? _items[item.slug];
+        if (row != null) rows[item.slug] = resolve?.call(row, item) ?? row;
       }
+      dest.addAll(rows.values);
     }
 
-    // A tile with no title can still point to a complete release card.
     fill(_fallback, tiles);
-    fill(trending, [...?feed?.topWeek, ...?feed?.topAll]);
-
-    final releases = <String, HomeCandidate>{};
-    for (final item in feed?.fresh ?? const <AnimeCardItem>[]) {
-      final row = releases[item.slug] ?? _items[item.slug];
-      if (row != null) {
-        releases[item.slug] = HomeCatalog.validCard(item)
-            ? row.withReleaseTracks(item)
-            : row;
-      }
-    }
-    updates.addAll(releases.values);
+    fill(trending, feed?.topWeek, _withTracks);
+    // Use the first complete chart entry for each ID. A later occurrence
+    // may add counts, but mustn't change a rank or drop playable metadata.
+    final ranked = <String>{};
+    fill(allTime, feed?.topAll, (row, item) {
+      if (!HomeCatalog.validCard(item)) return row;
+      if (!ranked.add(item.slug)) return row.withReleaseTracks(item);
+      return row.withChartCard(item);
+    });
+    fill(updates, feed?.fresh, _withTracks);
   }
+
+  static HomeCandidate _withTracks(HomeCandidate row, AnimeCardItem item) =>
+      HomeCatalog.validCard(item) ? row.withReleaseTracks(item) : row;
 
   void _profile() {
     _taste.seen.addAll(app.hiddenRecommendations);

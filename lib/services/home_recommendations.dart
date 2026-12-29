@@ -132,6 +132,13 @@ class HomeCandidate {
       topics = row.topics,
       family = row.family;
 
+  /// Prefer the individual chart's artwork and ranking for the same source
+  /// ID while retaining resolved titles and recommendation features.
+  HomeCandidate withChartCard(AnimeCardItem item) =>
+      item.slug != id || identical(item, card)
+      ? this
+      : HomeCandidate._withCard(this, item);
+
   /// Merge track counts for one source title. Release rows may lag each other
   /// or omit one track. Preserve the featured artwork, routing and ranking.
   HomeCandidate withReleaseTracks(AnimeCardItem item) {
