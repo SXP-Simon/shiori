@@ -490,13 +490,14 @@ class _HomeScreenState extends State<HomeScreen> {
         _Tray.allTime: context.tr('总榜', 'All time'),
     };
     if (categories.isEmpty) return const SizedBox.shrink();
-    // Keep all four shortcuts visible on phones at the normal text size.
+    // Even three full labels can hide the last shortcut on a narrow phone.
     // BgmStrip still scrolls for larger accessibility text.
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final compactLabels =
         !context.isChinese &&
         !mainland &&
-        categories.length == 4 &&
-        MediaQuery.sizeOf(context).width < 520;
+        categories.length >= 3 &&
+        screenWidth < (categories.length == 3 ? 410 : 520);
     String shortLabel(_Tray tab) => switch (tab) {
       _Tray.season => 'Season',
       _Tray.trending => 'Weekly',
@@ -531,7 +532,7 @@ class _HomeScreenState extends State<HomeScreen> {
             )
             .toList(),
     };
-    final width = MediaQuery.sizeOf(context).width >= 780 ? 152.0 : 112.0;
+    final width = screenWidth >= 780 ? 152.0 : 112.0;
     final accent = context.nouveau.accentInk;
     return Column(
       children: [
@@ -601,9 +602,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               if (active == _Tray.updates && mainland)
                 ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * .36,
-                  ),
+                  constraints: BoxConstraints(maxWidth: screenWidth * .36),
                   child: Text(
                     '${bgmWeekday(context, day.weekday)} · JST',
                     style: Theme.of(context).textTheme.labelSmall,
