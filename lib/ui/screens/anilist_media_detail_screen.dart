@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/core/share/anime_share.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
@@ -584,7 +585,10 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                         title: title,
                         url: media.siteUrl,
                         subject: media.isManga
-                            ? context.tr('漫画', 'Manga')
+                            ? AnimeShare.bookSubjectLabel(
+                                chinese: context.isChinese,
+                                aniList: media,
+                              )
                             : context.tr('番剧', 'anime'),
                         media: media,
                         malUrl: media.idMal == null

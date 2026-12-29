@@ -715,7 +715,14 @@ class _Actions extends StatelessWidget {
             context,
             title: bgmTitle(app, subject),
             primaryUrl: subject.siteUrl,
-            subject: subject.type == 2 ? null : context.tr('条目', 'title'),
+            subject: subject.type == 2
+                ? null
+                : subject.type == 1
+                ? AnimeShare.bookSubjectLabel(
+                    chinese: context.isChinese,
+                    bangumi: subject,
+                  )
+                : context.tr('条目', 'title'),
             anime: AnimeShare(
               title: bgmTitle(app, subject),
               chinese: context.isChinese,
