@@ -18,10 +18,12 @@ class BangumiSpotlight extends StatefulWidget {
     required this.app,
     required this.items,
     required this.fromChart,
+    this.seasonLabel,
   });
   final AppController app;
   final List<BangumiSubject> items;
   final bool fromChart;
+  final String? seasonLabel;
 
   @override
   State<BangumiSpotlight> createState() => _BangumiSpotlightState();
@@ -76,7 +78,7 @@ class _BangumiSpotlightState extends State<BangumiSpotlight> {
         final enlarged = scaler.scale(14) > 18;
         final headline = wide ? 35.0 : 24.0;
         final height = math.max(
-          wide ? 318.0 : 244.0,
+          wide ? 318.0 : 224.0,
           (wide ? 106 : 92) +
               scaler.scale(headline) * 2.45 +
               scaler.scale(15) * (wide ? 5.4 : 3.8),
@@ -161,6 +163,7 @@ class _BangumiSpotlightState extends State<BangumiSpotlight> {
                                 app: widget.app,
                                 subject: item,
                                 chart: widget.fromChart,
+                                seasonLabel: widget.seasonLabel,
                                 headline: headline,
                                 wide: wide,
                               ),
@@ -235,12 +238,14 @@ class _FeatureInfo extends StatelessWidget {
     required this.app,
     required this.subject,
     required this.chart,
+    required this.seasonLabel,
     required this.headline,
     required this.wide,
   });
   final AppController app;
   final BangumiSubject subject;
   final bool chart, wide;
+  final String? seasonLabel;
   final double headline;
 
   @override
@@ -273,7 +278,9 @@ class _FeatureInfo extends StatelessWidget {
         Row(
           children: [
             Icon(
-              chart
+              seasonLabel != null
+                  ? Icons.local_florist_rounded
+                  : chart
                   ? Icons.local_fire_department_rounded
                   : Icons.event_available_rounded,
               size: 17,
@@ -282,9 +289,10 @@ class _FeatureInfo extends StatelessWidget {
             const SizedBox(width: 5),
             Flexible(
               child: Text(
-                chart
-                    ? context.tr('人气精选', 'TRENDING')
-                    : context.tr('今日放送', 'TODAY'),
+                seasonLabel ??
+                    (chart
+                        ? context.tr('人气精选', 'TRENDING')
+                        : context.tr('今日放送', 'TODAY')),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: type.labelLarge?.copyWith(
@@ -422,7 +430,8 @@ class _FeatureInfo extends StatelessWidget {
                   ),
                 const SizedBox(width: 8),
                 IconButton.outlined(
-                  onPressed: () => toggleBangumiBookmark(app, subject),
+                  onPressed: () =>
+                      toggleBangumiBookmark(app, subject, context: context),
                   tooltip: bookmarked
                       ? context.tr('移除 Shiori 书签', 'Remove Shiori bookmark')
                       : context.tr('加入 Shiori 书签', 'Bookmark in Shiori'),

@@ -29,7 +29,7 @@ To recheck without network access, use a recent downloaded schema and a fresh fi
 "$python" tool/anilist/verify.py --schema "$work/anilist.json" "$SHIORI_ANILIST_CONTRACTS"
 ```
 
-Run `dart run tool/anilist/public.dart` to exercise the production read path. It checks a title and credits, the public schedule, the title’s reviews, a public author profile and aggregate statistics. The command caps traffic at five spaced requests and does not accept credentials. Public availability can change. Check the status, account visibility and [rate limits](https://docs.anilist.co/guide/rate-limiting) before diagnosing a schema failure.
+Run `dart run tool/anilist/public.dart` to exercise the production read path. It checks a title and credits, the current season shown to guests, the public schedule, the title’s reviews, a public author profile and aggregate statistics. The command caps traffic at six spaced requests and does not accept credentials. Public availability can change. Check the status, account visibility and [rate limits](https://docs.anilist.co/guide/rate-limiting) before diagnosing a schema failure.
 
 ## Write safety
 

@@ -8,6 +8,7 @@ import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
 import 'common.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'private_content.dart';
 
 Future<void> openAniListFavouriteOrder(
@@ -36,7 +37,7 @@ Future<void> openAniListFavouriteOrder(
   if (saved != true || session.epoch != epoch) return;
   session.favouritesReordered(epoch);
   if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
-    aniListToast(context, context.tr('已保存喜欢顺序', 'Favorites reordered'));
+    showSuccessToast(context, context.tr('已保存喜欢顺序', 'Favorites reordered'));
   }
 }
 
@@ -217,7 +218,7 @@ class _OrderPageState extends State<_OrderPage> {
       }
       if (checkOnly) _submitted = false;
       if (ModalRoute.isCurrentOf(context) != true) return;
-      aniListToast(
+      showErrorToast(
         context,
         _submitted
             ? context.tr('顺序还未更新，请再次核对', 'Order not updated yet. Check again.')

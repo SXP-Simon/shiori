@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -5,6 +6,8 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate,
   UIDocumentPickerDelegate
 {
+  private var cinema: FlutterMethodChannel?
+  private var ownsAudioSession = false
   private var exportResult: FlutterResult?
   private var originalBrightness: CGFloat?
   private var appliedBrightness: CGFloat?
@@ -16,13 +19,24 @@ import UIKit
     NotificationCenter.default.addObserver(
       self, selector: #selector(playerWillDeactivate(_:)),
       name: UIApplication.willResignActiveNotification, object: nil)
-    FlutterMethodChannel(name: "io.shiori.nouveau.shiori/cinema", binaryMessenger: messenger)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(audioInterrupted(_:)),
+      name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+    let cinema = FlutterMethodChannel(name: "io.shiori.nouveau.shiori/cinema", binaryMessenger: messenger)
+    self.cinema = cinema
+    cinema
       .setMethodCallHandler { [weak self] call, result in
         guard let self else {
           result(FlutterError(code: "cinema_unavailable", message: "Player action unavailable", details: nil))
           return
         }
         switch call.method {
+        case "supported":
+          result(false)
+        case "playback":
+          let playing = (call.arguments as? [String: Any])?["playing"] as? Bool ?? false
+          self.updateAudioSession(playing)
+          result(true)
         case "save":
           self.exportFile(call.arguments, type: "png", result: result)
         case "getBrightness":
@@ -94,6 +108,32 @@ import UIKit
           result(token)
         }
       }
+  }
+
+  private func updateAudioSession(_ playing: Bool) {
+    guard playing != ownsAudioSession else { return }
+    let session = AVAudioSession.sharedInstance()
+    if playing {
+      do {
+        try session.setCategory(.playback, mode: .moviePlayback)
+        try session.setActive(true)
+        ownsAudioSession = true
+      } catch {
+        cinema?.invokeMethod("interrupt", arguments: nil)
+      }
+    } else {
+      ownsAudioSession = false
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+  }
+
+  @objc private func audioInterrupted(_ notification: Notification) {
+    guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+      type == AVAudioSession.InterruptionType.began.rawValue, ownsAudioSession
+    else { return }
+    // The system already deactivated the session. Only an explicit play can reacquire it.
+    ownsAudioSession = false
+    cinema?.invokeMethod("interrupt", arguments: nil)
   }
 
   @objc private func playerWillDeactivate(_ notification: Notification) {

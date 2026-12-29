@@ -3,6 +3,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/state/app_controller.dart';
 
 String formatDownloadBytes(int bytes) => bytes >= 1 << 30
@@ -113,8 +114,10 @@ Future<void> confirmRemoveDownloads(
         : subset
         ? context.tr('已移除选中缓存', 'Selected downloads removed')
         : context.tr('已清空离线缓存', 'All downloads removed');
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(result), behavior: SnackBarBehavior.floating),
+    showToast(
+      context,
+      result,
+      tone: failed ? ToastTone.error : ToastTone.success,
     );
   }
 }
@@ -256,17 +259,30 @@ Future<void> applyDownloadAction(
         'Removal requires confirmation',
       ),
     };
+    if (!context.mounted) return;
+    final many = snapshot.length > 1;
+    final result = switch (action) {
+      DownloadAction.pause => context.tr(
+        '已暂停缓存',
+        many ? 'Downloads paused' : 'Download paused',
+      ),
+      DownloadAction.resume => context.tr(
+        '已继续缓存',
+        many ? 'Downloads resumed' : 'Download resumed',
+      ),
+      DownloadAction.retry => context.tr('已重新加入缓存队列', 'Queued for retry'),
+      DownloadAction.cancel => context.tr(
+        '已取消缓存',
+        many ? 'Downloads canceled' : 'Download canceled',
+      ),
+      DownloadAction.remove => null,
+    };
+    if (result != null) showSuccessToast(context, result);
   } catch (_) {
     if (!context.mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          context.tr(
-            '部分任务操作失败，请重试',
-            'Could not update every download. Try again.',
-          ),
-        ),
-      ),
+    showErrorToast(
+      context,
+      context.tr('部分任务操作失败，请重试', 'Could not update every download. Try again.'),
     );
   }
 }

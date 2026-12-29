@@ -20,6 +20,7 @@ import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/download_library.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({
@@ -151,25 +152,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   child: PrismSectionHeader(
                     title: context.tr('书签匣', 'Library'),
                     large: true,
-                    trailing: PrismSegmentedPill<int>(
-                      compact: compact,
-                      selected: _pane,
-                      onChanged: _setPane,
-                      options: [
-                        PillOption(
-                          value: 0,
-                          icon: Icons.bookmark_rounded,
-                          label: context.tr('我的追番', 'Saved'),
-                        ),
-                        PillOption(
-                          value: 1,
-                          icon: Icons.history_rounded,
-                          label: context.tr('观看历史', 'History'),
-                        ),
-                        PillOption(
-                          value: 2,
-                          icon: Icons.download_done_rounded,
-                          label: context.tr('离线缓存', 'Offline'),
+                    trailing: Wrap(
+                      children: [
+                        PrismSegmentedPill<int>(
+                          compact: compact,
+                          selected: _pane,
+                          onChanged: _setPane,
+                          options: [
+                            PillOption(
+                              value: 0,
+                              icon: Icons.bookmark_rounded,
+                              label: context.tr('我的追番', 'Saved'),
+                            ),
+                            PillOption(
+                              value: 1,
+                              icon: Icons.history_rounded,
+                              label: context.tr('观看历史', 'History'),
+                            ),
+                            PillOption(
+                              value: 2,
+                              icon: Icons.download_done_rounded,
+                              label: context.tr('离线缓存', 'Offline'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -248,6 +253,70 @@ class _ShelfScreenState extends State<ShelfScreen> {
     );
   }
 
+  Future<void> _setClipboard(bool enabled) => reportAction(
+    context,
+    () => widget.controller.setClipboardLinkDetect(enabled),
+    isRelevant: () => widget.controller.clipboardLinkDetect == enabled,
+    success: enabled
+        ? context.tr('已开启剪贴板链接直达', 'Clipboard quick jump enabled')
+        : context.tr('已关闭剪贴板链接直达', 'Clipboard quick jump disabled'),
+    failure: context.tr(
+      '剪贴板设置仅本次有效',
+      'Clipboard settings apply to this session only.',
+    ),
+    icon: Icons.content_paste_go_rounded,
+  );
+
+  Future<void> _deleteHistory(WatchProgress progress) async {
+    final app = widget.controller;
+    try {
+      await app.removeProgress(progress.slug);
+      if (!mounted) return;
+      showSuccessToast(
+        context,
+        context.tr('已删除一条观看记录', 'History entry removed'),
+        icon: Icons.history_rounded,
+        action: (
+          label: context.tr('撤销', 'Undo'),
+          onTap: () async {
+            if (!mounted || app != widget.controller) return;
+            try {
+              final restored = await app.restoreProgress(progress);
+              if (!mounted) return;
+              showToast(
+                context,
+                restored
+                    ? context.tr('已恢复观看记录', 'History entry restored')
+                    : context.tr('已保留更新的观看进度', 'Kept the newer watch progress'),
+                tone: restored ? ToastTone.success : ToastTone.info,
+              );
+            } catch (_) {
+              if (mounted) {
+                showErrorToast(
+                  context,
+                  context.tr(
+                    '无法恢复观看记录',
+                    'Could not restore the history entry.',
+                  ),
+                );
+              }
+            }
+          },
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        showErrorToast(
+          context,
+          context.tr(
+            '未能删除观看记录，请重试',
+            'Could not remove the history entry. Try again.',
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _confirmClearHistory(ViewingMode? mode) async {
     final label = switch (mode) {
       ViewingMode.mainland => context.tr('大陆追番观看历史', 'Mainland watch history'),
@@ -277,7 +346,19 @@ class _ShelfScreenState extends State<ShelfScreen> {
       ),
     );
     if (ok == true && mounted) {
-      await widget.controller.clearProgress(mode: mode);
+      try {
+        await widget.controller.clearProgress(mode: mode);
+        if (mounted) {
+          showSuccessToast(context, context.tr('已清空$label', 'Cleared $label'));
+        }
+      } catch (_) {
+        if (mounted) {
+          showErrorToast(
+            context,
+            context.tr('未能清空观看历史，请重试', 'Could not clear history. Try again.'),
+          );
+        }
+      }
     }
   }
 
@@ -502,8 +583,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           onOpenDetail: progress.infoUrl.isNotEmpty
                               ? () => _openHistoryDetail(progress)
                               : null,
-                          onDelete: () =>
-                              controller.removeProgress(progress.slug),
+                          onDelete: () => _deleteHistory(progress),
                         );
                       }, childCount: items.length),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -652,12 +732,10 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     '打开时自动识别 Bangumi / AniList 链接并跳转',
                     'Detect copied Bangumi or AniList links on open',
                   ),
-                  onTap: () => controller.setClipboardLinkDetect(
-                    !controller.clipboardLinkDetect,
-                  ),
+                  onTap: () => _setClipboard(!controller.clipboardLinkDetect),
                   trailing: Switch(
                     value: controller.clipboardLinkDetect,
-                    onChanged: controller.setClipboardLinkDetect,
+                    onChanged: _setClipboard,
                   ),
                 ),
                 ListenableBuilder(
@@ -879,9 +957,19 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
       setState(() => _parseError = true);
       return;
     }
-    await widget.controller.addCustomRule(rule);
-    if (!mounted) return;
-    Navigator.of(context).pop();
+    try {
+      await widget.controller.addCustomRule(rule);
+      if (!mounted) return;
+      showSuccessToast(context, context.tr('已保存规则源', 'Source rule saved'));
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        showErrorToast(
+          context,
+          context.tr('未能保存规则源，请重试', 'Could not save this source. Try again.'),
+        );
+      }
+    }
   }
 
   @override

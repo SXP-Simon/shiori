@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
@@ -88,6 +89,13 @@ class _FrameDialogState extends State<FrameDialog> {
         }
       } else if (await widget.save(file)) {
         _saved.add(_captions);
+        if (mounted) {
+          showSuccessToast(
+            context,
+            context.tr('截图已保存', 'Frame saved'),
+            icon: Icons.photo_library_outlined,
+          );
+        }
       }
     } catch (_) {
       if (mounted) {

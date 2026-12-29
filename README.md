@@ -4,11 +4,11 @@
 
 Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
-![Shiori on desktop in the default Coral Rose theme with featured anime, recent episodes and the navigation rail](docs/preview/desktop-rose-en.png)
+![Shiori on desktop in the default Coral Rose theme with seasonal anime, recommendations and the navigation rail](docs/preview/desktop-rose-en.png)
 
 | Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
-| ![Featured anime and the latest episodes in Coral Rose](docs/preview/home-rose-en.png) | ![Browse trending anime, manga, characters, staff and studios in Coral Rose](docs/preview/anilist-discovery-rose-en.png) | ![Coral Rose default theme, language and appearance controls](docs/preview/settings-rose-en.png) |
+| ![This season and For you in Coral Rose](docs/preview/home-rose-en.png) | ![Browse trending anime, manga, characters, staff and studios in Coral Rose](docs/preview/anilist-discovery-rose-en.png) | ![Coral Rose default theme, language and appearance controls](docs/preview/settings-rose-en.png) |
 
 <details>
 <summary>Loading placeholder, profile editor and personal statistics</summary>
@@ -44,11 +44,11 @@ Shiori starts in English with Coral Rose as its default pink theme. Upgrades pre
 <details>
 <summary>Desktop and mobile views in the optional Azure theme</summary>
 
-![Shiori on Windows with featured anime, recent episodes and the navigation rail](docs/preview/desktop-azure-en.png)
+![Shiori on Windows with seasonal anime, recommendations and the navigation rail](docs/preview/desktop-azure-en.png)
 
 | Home | AniList discovery | Settings |
 | :---: | :---: | :---: |
-| ![Featured anime and the latest episodes](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
+| ![This season and For you](docs/preview/home-azure-en.png) | ![Browse trending anime, manga, characters, staff and studios](docs/preview/anilist-discovery-azure-en.png) | ![Azure theme, language and appearance controls](docs/preview/settings-azure-en.png) |
 
 </details>
 
@@ -60,6 +60,8 @@ Shiori asks you to pick a viewing mode on first launch. Switch anytime by tappin
 | --- | --- | --- |
 | English catalog | Browse 9anime and choose original or dubbed audio, including Chinese/Japanese title search | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
 | Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
+
+Home opens with this season's shows. Tap **Explore** for Bangumi trends or the current AniList season. Pull to refresh, tap **Shuffle**, or scroll for more picks. Long-press or right-click a recommended poster to choose **Not interested**. Use **Recommendation preferences** to restore hidden titles or turn off personalization. Tap the history icon to continue watching in **Library**.
 
 For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
 
@@ -88,9 +90,18 @@ These sample lineups illustrate the layout. Today's schedule and recommendations
 - **Search by image.** Tap the image icon in the search bar and choose a screenshot or paste a public image link. Shiori sends the processed image to [trace.moe](https://trace.moe/) only when you tap **Find matches**. Tap a frame to compare it with your screenshot, or open a match in Bangumi or AniList.
 - **Keep your place.** Save shows to your library and resume from your mode-separated watch history (with watch timestamps and duration). Tap the pin beside an available source to prefer it for that series.
 - **Episode comments & offline viewing.** Expand inline Bangumi or AniList episode comments right in the player. Choose **Download episodes** on a show’s page to queue several episodes, or **Download** in the player for the current episode; open **Library → Offline** to play, pause, resume and retry downloads by show.
-- **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touchscreens, swipe to see how far you will move and where you will land. Use a short swipe for fine adjustments. Release to seek or slide up to cancel. Double-tap either side to jump 10 seconds or hold to play at 2×. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
-- **Capture or float the video.** Use the camera button in the native player to preview, save or share a PNG, with optional visible captions. On Android 8 or later, the **Picture-in-picture** button is available when the system supports and allows it.
+- **Control playback.** Choose a route under **Playback sources**. The native player handles direct HLS streams and supported offline downloads. It has a seek bar, speed settings from 0.5× to 2×, fullscreen, next episode and subtitle track and style controls. On touchscreens, swipe to see how far you will move and where you will land. Use a short swipe for fine adjustments. Release to seek or slide up to cancel. Tap anywhere on the video to show or hide controls. Double-tap the center to pause or resume, double-tap either side to jump 10 seconds, or hold to speed up temporarily. Controls reflow for narrow windows. Artwork and page sections shimmer while they load.
+- **Skip intros and endings.** Long-press the 85-second button to change its step, choose Off, Ask or Auto-skip, and manage optional community timings and HLS ad filtering for subscription streams.
+- **Capture or float the video.** Use the camera button to preview, save or share a PNG with optional captions. In the inline mobile player, look under **More & playback**. On Android 8 or later with picture-in-picture allowed, going Home while playing opens a floating window. Turn off **Automatic picture-in-picture** in the player to pause instead.
 - **Make it yours.** Choose from four color themes in light, dark or system mode. You can also import and test compatible `KazumiRules` sources.
+
+## Share a title and undo history changes
+
+Choose **Share** on a title page or in the player to preview the message. Depending on the available metadata, it includes the original title, premiere, format, episode count, public rating, genres, credits and a short synopsis. Personal scores, playback progress and stream addresses stay out of the message.
+
+- **Share** sends text and the public catalog link when available. **Copy link** and **Copy details** let you paste either into a conversation.
+- **Share card** creates a PNG preview on your device. The QR code opens the catalog page printed on the card. Cards without a public link omit the code. On Linux, choose a location to save the image.
+- Brief messages in your current theme confirm actions like adding a bookmark, updating progress or copying a link. When you remove a history entry, tap **Undo** to restore it. Resuming playback takes priority over restoring an older position.
 
 ## AniList in Shiori
 
