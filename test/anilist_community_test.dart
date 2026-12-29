@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_link.dart';
@@ -274,8 +275,11 @@ class _Community {
     Widget child, {
     Size size = const Size(650, 1050),
     double scale = 1,
+    AppLanguage language = AppLanguage.zh,
   }) async {
-    SharedPreferences.setMockInitialValues({'shiori_app_language_v1': 'zh'});
+    SharedPreferences.setMockInitialValues({
+      'shiori_app_language_v1': language.name,
+    });
     server.respond = _respond;
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -286,7 +290,7 @@ class _Community {
     });
     await tester.pumpWidget(
       MaterialApp(
-        locale: AppLanguage.zh.locale,
+        locale: language.locale,
         supportedLocales: AppLanguage.supportedLocales,
         localizationsDelegates: AppLanguage.localizationsDelegates,
         theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
@@ -390,6 +394,30 @@ void main() {
       expect(c.server.calls, hasLength(calls));
     },
   );
+
+  testWidgets('The English favorite retry hint fits enlarged phone text', (
+    t,
+  ) async {
+    final c = _Community();
+    await c.open(
+      t,
+      AniListFavouriteButton(controller: c.controller, ref: book),
+      language: AppLanguage.en,
+      size: const Size(390, 844),
+      scale: 1.3,
+    );
+    c.server.respond = (_, _) => {'ToggleFavourite': null};
+    await _tap(t, find.byType(AniListFavouriteButton));
+    final hint = find.textContaining('Tap again');
+    final end = t.widget<Text>(hint).data!.length;
+    final text = t.renderObject<RenderParagraph>(hint);
+    expect(
+      text.getBoxesForSelection(
+        TextSelection(baseOffset: end - 1, extentOffset: end),
+      ),
+      isNotEmpty,
+    );
+  });
 
   testWidgets('An incomplete favorite receipt explains how to retry safely', (
     t,

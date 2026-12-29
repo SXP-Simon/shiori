@@ -466,6 +466,131 @@ void main() {
     },
   );
 
+  test('A lost like receipt is checked only on an explicit retry', () async {
+    final f = AniListFixture();
+    final session = AniListSession(f.client);
+    addTearDown(session.dispose);
+    for (final (kind, field) in const [
+      ('text', 'Activity'),
+      ('reply', 'ActivityReply'),
+      ('thread', 'Thread'),
+      ('comment', 'ThreadComment'),
+    ]) {
+      final liked = kind == 'reply' || kind == 'comment';
+      final post = AniListActivityItem(
+        id: 42,
+        kind: kind,
+        summary: '',
+        isLiked: liked,
+      );
+      final target = {'id': 42, 'isLiked': !liked, 'likeCount': 19};
+      int writes = 0;
+      int checks = 0;
+      f.respond = (q, vars) {
+        if (q.contains('ToggleLikeV2')) {
+          writes++;
+          return {'ToggleLikeV2': null};
+        }
+        checks++;
+        expect(q, contains('$field(id:'));
+        expect(vars, {'id': 42});
+        return {
+          field: kind == 'comment'
+              ? [
+                  {
+                    'id': 7,
+                    'threadId': 12,
+                    'isLiked': liked,
+                    'likeCount': 0,
+                    'childComments': [
+                      {...target, 'threadId': 12},
+                    ],
+                  },
+                ]
+              : target,
+        };
+      };
+      await expectLater(session.toggleLike('fixture', post), throwsStateError);
+      expect((writes, checks), (1, 0));
+      await session.toggleLike('fixture', post);
+      expect((writes, checks), (1, 1));
+      expect(session.reaction(post), (isLiked: !liked, likeCount: 19));
+    }
+  });
+
+  test('An ambiguous thread comment cannot authorize a new toggle', () async {
+    const post = AniListActivityItem(id: 7, kind: 'comment', summary: '');
+    const row = {'id': 7, 'threadId': 2, 'isLiked': false, 'likeCount': 4};
+    final f = AniListFixture();
+    final session = AniListSession(f.client);
+    addTearDown(session.dispose);
+    Future<void> tap() => session.toggleLike('fixture', post);
+    int writes = 0;
+    Object? rows;
+    f.respond = (query, _) {
+      if (query.contains('ToggleLikeV2')) {
+        writes++;
+        return {
+          'ToggleLikeV2': writes == 1
+              ? null
+              : {'id': 7, 'isLiked': true, 'likeCount': 5},
+        };
+      }
+      return {'ThreadComment': rows};
+    };
+    await expectLater(tap(), throwsStateError);
+    for (rows in [
+      null,
+      [
+        {...row, 'id': 8, 'childComments': 'unavailable'},
+      ],
+      [
+        {...row, 'isLiked': null},
+      ],
+      [
+        {...row, 'likeCount': -1},
+      ],
+      [row, row],
+    ]) {
+      await expectLater(tap(), throwsStateError);
+      expect(writes, 1);
+    }
+    rows = [row];
+    await tap();
+    expect(writes, 2);
+    expect(session.reaction(post), (isLiked: true, likeCount: 5));
+  });
+
+  test('A pending like check stops at an account change', () async {
+    const post = AniListActivityItem(id: 7, kind: 'text', summary: '');
+    final check = Completer<AniListJson>();
+    final started = Completer<void>();
+    final f = AniListFixture();
+    final session = AniListSession(f.client);
+    addTearDown(session.dispose);
+    f.respond = (_, _) {
+      if (f.calls.length == 1) return {'ToggleLikeV2': null};
+      started.complete();
+      return check.future;
+    };
+    await expectLater(session.toggleLike('first', post), throwsStateError);
+    final retry = session.toggleLike('first', post);
+    await started.future;
+    await session.toggleLike('first', post);
+    session.reset();
+    check.complete({
+      'Activity': {'id': 7, 'isLiked': false, 'likeCount': 7},
+    });
+    await retry;
+    expect(f.calls, hasLength(2));
+    f.respond = (_, _) => {
+      'ToggleLikeV2': {'id': 7, 'isLiked': true, 'likeCount': 8},
+    };
+    await session.toggleLike('second', post);
+    expect(f.calls, hasLength(3));
+    expect(f.query, contains('ToggleLikeV2'));
+  });
+
   test(
     'A stale fetch never undoes a like and a newer web edit reaches all routes',
     () async {

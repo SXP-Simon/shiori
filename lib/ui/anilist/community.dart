@@ -710,7 +710,7 @@ class _Reaction extends StatelessWidget {
       }
     } catch (e) {
       if (context.mounted && epoch == session.epoch) {
-        showErrorToast(context, aniListError(context, e));
+        showAniListToggleError(context, e);
       }
     }
   }

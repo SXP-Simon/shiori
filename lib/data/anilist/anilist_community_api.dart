@@ -1065,6 +1065,64 @@ mixin _CommunityQueries on _AniListTransport {
     }
   });
 
+  AniListLike _confirmedLike(Object? row, {int? id}) {
+    if (row is AniListJson &&
+        (id == null || row['id'] is int && row['id'] == id)) {
+      final liked = row['isLiked'];
+      final count = row['likeCount'];
+      if (liked is bool && count is int && count >= 0) {
+        return (isLiked: liked, likeCount: count);
+      }
+    }
+    throw LocalizedStateError('点赞状态未确认', 'Like not confirmed.');
+  }
+
+  Future<AniListLike> fetchLikeState({
+    required String token,
+    required AniListLikeKey key,
+  }) async {
+    if (token.trim().isEmpty) throw AniListAuthorizationError();
+    final (type, id) = key;
+    const fields = 'id isLiked likeCount';
+    final (entity, selection) = switch (type) {
+      AniListLikeType.activity => (
+        'Activity',
+        '... on ListActivity { $fields } ... on TextActivity { $fields } '
+            '... on MessageActivity { $fields }',
+      ),
+      AniListLikeType.reply => ('ActivityReply', fields),
+      AniListLikeType.thread => ('Thread', fields),
+      AniListLikeType.comment => (
+        'ThreadComment',
+        '$fields threadId childComments',
+      ),
+    };
+    final data = await _query(
+      'query LikeState(\$id:Int!) { $entity(id:\$id) { $selection } }',
+      token: token,
+      variables: {'id': id},
+      fresh: true,
+    );
+    final target = data[entity];
+    if (type != AniListLikeType.comment) return _confirmedLike(target, id: id);
+
+    // ThreadComment can return the whole branch. Never use a parent's
+    // state for a child, or infer "unliked" from incomplete JSON.
+    Iterable<AniListJson> matches(Object? rows, int depth, int? thread) sync* {
+      if (rows is! List || depth > 8) return;
+      for (final row in rows.whereType<AniListJson>()) {
+        final root = row['threadId'];
+        if (root is! int || root <= 0 || thread != null && root != thread) {
+          continue;
+        }
+        if (row['id'] is int && row['id'] == id) yield row;
+        yield* matches(row['childComments'], depth + 1, root);
+      }
+    }
+
+    return _confirmedLike(matches(target, 0, null).singleOrNull);
+  }
+
   Future<AniListLike> toggleLike({
     required String token,
     required AniListLikeType type,
@@ -1087,20 +1145,7 @@ mixin _CommunityQueries on _AniListTransport {
       token: token,
       variables: {'id': id, 'type': type.apiValue},
     );
-    final result = _node(data['ToggleLikeV2'], (
-      '点赞未生效',
-      'Could not update this like',
-    ));
-    if (result['isLiked'] is! bool || result['likeCount'] is! int) {
-      throw LocalizedStateError(
-        '无法确认点赞状态',
-        'Could not confirm the like status',
-      );
-    }
-    return (
-      isLiked: result['isLiked'] as bool,
-      likeCount: result['likeCount'] as int,
-    );
+    return _confirmedLike(data['ToggleLikeV2']);
   }
 
   Future<AniListPage<AniListRef>> fetchLikes({

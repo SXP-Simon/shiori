@@ -29,7 +29,7 @@ class AniListSession extends ChangeNotifier {
   int get threadRevision => _threadRevision;
 
   final _favourites = <AniListKey, AniListFavourite>{};
-  final _uncertainFavourites = <AniListKey>{};
+  final _uncertainToggles = <(Enum, int)>{};
   final _likes = <AniListLikeKey, AniListLike>{};
   final _entries = <int, AniListMediaListEntry>{};
   final _deletedEntries = <int, int>{};
@@ -46,7 +46,7 @@ class AniListSession extends ChangeNotifier {
   void reset() {
     _epoch++;
     _favourites.clear();
-    _uncertainFavourites.clear();
+    _uncertainToggles.clear();
     _entries.clear();
     _deletedEntries.clear();
     _pendingEdits.clear();
@@ -312,11 +312,10 @@ class AniListSession extends ChangeNotifier {
     }
   }
 
-  bool needsFavouriteCheck(AniListKey key) =>
-      _uncertainFavourites.contains(key);
+  bool needsFavouriteCheck(AniListKey key) => _uncertainToggles.contains(key);
 
   void _recordFavourite(AniListKey key, AniListFavourite value) {
-    _uncertainFavourites.remove(key);
+    _uncertainToggles.remove(key);
     _changedAt[key] = ++_clock;
     _favourites[key] = value;
     _favouritesRevision++;
@@ -353,7 +352,7 @@ class AniListSession extends ChangeNotifier {
     try {
       await _client.toggleFavourite(token: token, kind: ref.kind, id: ref.id);
     } catch (_) {
-      if (current == _epoch) _uncertainFavourites.add(ref.key);
+      if (current == _epoch) _uncertainToggles.add(ref.key);
       rethrow;
     }
     if (current != _epoch) return;
@@ -374,19 +373,30 @@ class AniListSession extends ChangeNotifier {
 
   Future<void> toggleLike(String token, AniListActivityItem post) =>
       _once((post.likeType, post.id), (current) async {
-        if (token.isEmpty || post.id <= 0) {
+        if (token.trim().isEmpty || post.id <= 0) {
           throw LocalizedStateError(
             '请先授权 AniList',
             'Connect your AniList account first',
           );
         }
-        final result = await _client.toggleLike(
-          token: token,
-          type: post.likeType,
-          id: post.id,
-        );
+        final key = (post.likeType, post.id);
+        AniListLike? result;
+        if (_uncertainToggles.contains(key)) {
+          final latest = await _client.fetchLikeState(token: token, key: key);
+          if (current != _epoch) return;
+          if (latest.isLiked != reaction(post).isLiked) result = latest;
+        }
+        if (result == null) {
+          // Until a receipt arrives the server may already have toggled it.
+          _uncertainToggles.add(key);
+          result = await _client.toggleLike(
+            token: token,
+            type: post.likeType,
+            id: post.id,
+          );
+        }
         if (current == _epoch) {
-          final key = (post.likeType, post.id);
+          _uncertainToggles.remove(key);
           _changedAt[key] = ++_clock;
           _likes[key] = result;
         }
