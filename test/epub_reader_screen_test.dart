@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
@@ -192,6 +193,94 @@ void main() {
       expect(saved, isEmpty);
     },
   );
+
+  final letter = '🚢${'潮水卷走了时刻表。' * 200}';
+  final letters = EpubBook(
+    title: 'Sea post',
+    author: 'Lin',
+    sections: [
+      EpubSection(title: 'Opening', paragraphs: [letter]),
+      EpubSection(title: 'Later', paragraphs: ['Later', letter, 'End']),
+    ],
+  );
+
+  double lineTop(WidgetTester tester, int character) {
+    final body = tester.renderObject<RenderParagraph>(find.text(letter));
+    final caret = body.getOffsetForCaret(
+      TextPosition(offset: character),
+      Rect.zero,
+    );
+    return body.localToGlobal(caret).dy -
+        tester.getTopLeft(find.byType(CustomScrollView)).dy;
+  }
+
+  testWidgets(
+    'resume inside the opening paragraph through width and text changes',
+    (tester) async {
+      await mount(tester, book: letters);
+      await scroll(tester, 560);
+      await scroll(tester, 560);
+      final position = saved.single;
+      expect(position.offset, 0);
+      expect(position.character, greaterThan(0));
+      expect(lineTop(tester, position.character), inInclusiveRange(-40, 1));
+
+      await mount(tester, book: letters, initial: position);
+      expect(lineTop(tester, position.character), closeTo(0, 1));
+      await tap(tester, find.byTooltip('Reading settings'));
+      await tap(tester, find.text('26'));
+      expect(lineTop(tester, position.character), closeTo(0, 1));
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      await tester.pumpAndSettle();
+      expect(lineTop(tester, position.character), closeTo(0, 1));
+      expect(saved, isEmpty);
+      await tap(tester, find.byTooltip('Next section'));
+      expect(saved.single.character, 0);
+    },
+  );
+
+  testWidgets('a backward scroll anchors the preceding long paragraph', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      book: letters,
+      initial: const LocalReadingPosition(section: 1, offset: 2),
+    );
+    await scroll(tester, -780);
+    final position = saved.single;
+    expect(position.offset, 1);
+    expect(position.character, greaterThan(0));
+    await mount(tester, book: letters, initial: position);
+    expect(lineTop(tester, position.character), closeTo(0, 1));
+
+    // A truncated paragraph or an offset inside the opening surrogate pair.
+    for (final bad in [letter.length, 1]) {
+      await mount(
+        tester,
+        book: letters,
+        initial: LocalReadingPosition(section: 1, offset: 1, character: bad),
+      );
+      expect(lineTop(tester, 0), closeTo(0, 1));
+      expect(saved, isEmpty);
+    }
+  });
+
+  testWidgets('a fling inside one paragraph writes only on interruption', (
+    tester,
+  ) async {
+    await mount(tester, book: letters, pushed: true);
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, -420),
+      2400,
+    );
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(saved, isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(saved.single.character, greaterThan(0));
+  });
 
   int firstVisible(WidgetTester tester) {
     final viewport = tester.getRect(find.byType(CustomScrollView));

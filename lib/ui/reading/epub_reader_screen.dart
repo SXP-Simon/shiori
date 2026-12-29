@@ -25,6 +25,7 @@ class EpubReaderScreen extends StatefulWidget {
 class _EpubReaderScreenState extends State<EpubReaderScreen> {
   int _section = 0;
   int _offset = 0;
+  int _character = 0;
   int _revision = 0;
   int _fontSize = 18;
   bool _remember = true;
@@ -50,6 +51,13 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     _section = saved.section;
     if (saved.offset >= 0 && saved.offset < _current.paragraphs.length) {
       _offset = saved.offset;
+      final text = _current.paragraphs[_offset];
+      final character = saved.character;
+      if (character > 0 &&
+          character < text.length &&
+          (text.codeUnitAt(character) & 0xfc00) != 0xdc00) {
+        _character = character;
+      }
     }
   }
 
@@ -67,14 +75,16 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     setState(() {
       _section = section;
       _offset = 0;
+      _character = 0;
       _revision++;
     });
     _save();
   }
 
-  void _stopped(int index) {
-    if (_offset == index) return;
+  void _stopped(int index, int character) {
+    if (_offset == index && _character == character) return;
     _offset = index;
+    _character = character;
     _save();
   }
 
@@ -94,6 +104,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         final position = LocalReadingPosition(
           section: _section,
           offset: _offset,
+          character: _character,
         );
         var ok = false;
         try {
@@ -276,6 +287,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               builder: (context, bounds) => _AnchoredList(
                 key: ValueKey((_revision, _fontSize, bounds.maxWidth, scaler)),
                 start: _offset,
+                character: _character,
                 count: _current.paragraphs.length,
                 row: _paragraph,
                 onStopped: _stopped,
@@ -403,6 +415,7 @@ class _AnchoredList extends StatefulWidget {
     required this.start,
     required this.count,
     required this.row,
+    this.character = 0,
     this.onStopped,
     this.anchor = 0,
   });
@@ -410,7 +423,8 @@ class _AnchoredList extends StatefulWidget {
   final int start;
   final int count;
   final Widget Function(int) row;
-  final ValueChanged<int>? onStopped;
+  final int character;
+  final void Function(int index, int character)? onStopped;
   final double anchor;
 
   @override
@@ -425,11 +439,15 @@ class _AnchoredListState extends State<_AnchoredList>
   final _scroll = ScrollController(keepScrollOffset: false);
   late final _start = widget.start;
   bool _exiting = false;
+  bool _restoring = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.onStopped != null) WidgetsBinding.instance.addObserver(this);
+    if (widget.character > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLine());
+    }
   }
 
   @override
@@ -459,11 +477,49 @@ class _AnchoredListState extends State<_AnchoredList>
     }
   }
 
+  // The body follows the optional author and heading. Use the laid-out text
+  // for this one row so changes in line wrapping do not change the anchor.
+  RenderParagraph? _body(RenderBox row) {
+    RenderParagraph? body;
+    void visit(RenderObject node) {
+      if (node is RenderParagraph) {
+        body = node;
+      } else {
+        node.visitChildren(visit);
+      }
+    }
+
+    visit(row);
+    return body;
+  }
+
+  void _restoreLine() {
+    if (!mounted || _exiting || !_scroll.hasClients) return;
+    final list = _after.currentContext?.findRenderObject();
+    if (list is! RenderSliverList || list.firstChild == null) return;
+    final body = _body(list.firstChild!);
+    if (body == null) return;
+    final caret = body.getOffsetForCaret(
+      TextPosition(offset: widget.character),
+      Rect.zero,
+    );
+    final top = body.localToGlobal(caret, ancestor: list.firstChild).dy;
+    // A programmatic jump also dispatches ScrollEndNotification. Reopening
+    // alone must not overwrite a position or move this book up in history.
+    _restoring = true;
+    try {
+      _scroll.jumpTo(top.clamp(0.0, _scroll.position.maxScrollExtent));
+    } finally {
+      _restoring = false;
+    }
+  }
+
   void _measure() {
     if (!mounted || _exiting) return;
     final viewport = _viewport.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
     int? first;
+    RenderBox? row;
     var best = viewport.size.height;
     for (final key in [_before, _after]) {
       final list = key.currentContext?.findRenderObject();
@@ -476,12 +532,27 @@ class _AnchoredListState extends State<_AnchoredList>
         final top = child.localToGlobal(Offset.zero, ancestor: viewport).dy;
         if (top < best && top + child.size.height > 16) {
           best = top;
+          row = child;
           final index = list.indexOf(child);
           first = key == _before ? _start - index - 1 : _start + index;
         }
       }
     }
-    if (first != null) widget.onStopped?.call(first);
+    if (first == null || row == null) return;
+    var character = 0;
+    if (best < 0 && row.size.height > viewport.size.height) {
+      final body = _body(row);
+      if (body != null && body.size.height > viewport.size.height) {
+        final top = body.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        final x = body.textDirection == TextDirection.rtl
+            ? body.size.width
+            : 0.0;
+        if (top < 0) {
+          character = body.getPositionForOffset(Offset(x, 1 - top)).offset;
+        }
+      }
+    }
+    widget.onStopped?.call(first, character);
   }
 
   @override
@@ -502,7 +573,7 @@ class _AnchoredListState extends State<_AnchoredList>
     key: _viewport,
     child: NotificationListener<ScrollEndNotification>(
       onNotification: (event) {
-        if (widget.onStopped != null && event.depth == 0) {
+        if (!_restoring && widget.onStopped != null && event.depth == 0) {
           WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
         }
         return false;

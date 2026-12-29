@@ -83,9 +83,18 @@ class LocalReadingStore {
             if (!_validId.hasMatch(entry.key)) continue;
             if (entry.value case [int section, int offset]) {
               if (!_valid(section) || !_valid(offset)) continue;
+              var character = 0;
+              if (decoded['${entry.key}:line'] case [int s, int p, int c]
+                  when entry.key.startsWith('epub:') &&
+                      s == section &&
+                      p == offset &&
+                      _valid(c)) {
+                character = c;
+              }
               values[entry.key] = LocalReadingPosition(
                 section: section,
                 offset: offset,
+                character: character,
               );
               if (values.length > _limit) values.remove(values.keys.first);
             }
@@ -104,7 +113,10 @@ class LocalReadingStore {
         // book or clearing all history. It no longer owns this position.
         if (_active[id] != token) return false;
         if (value != null &&
-            (!_valid(value.section) || !_valid(value.offset))) {
+            (!_valid(value.section) ||
+                !_valid(value.offset) ||
+                !_valid(value.character) ||
+                (value.character != 0 && !id.startsWith('epub:')))) {
           return false;
         }
         final current = await _read();
@@ -127,15 +139,19 @@ class LocalReadingStore {
   Future<bool> _write(_Positions next) async {
     try {
       final prefs = await _preferences();
+      // Old readers still see [section, paragraph]. Rewrite any matching line
+      // hint with that pair, in the same preference and the same write.
+      final data = <String, List<int>>{};
+      for (final MapEntry(key: id, :value) in next.entries) {
+        final position = [value.section, value.offset];
+        data[id] = position;
+        if (value.character != 0) {
+          data['$id:line'] = [...position, value.character];
+        }
+      }
       final ok = next.isEmpty
           ? await prefs.remove(_key)
-          : await prefs.setString(
-              _key,
-              jsonEncode({
-                for (final entry in next.entries)
-                  entry.key: [entry.value.section, entry.value.offset],
-              }),
-            );
+          : await prefs.setString(_key, jsonEncode(data));
       if (ok) _confirmed = next;
       return ok;
     } catch (_) {
