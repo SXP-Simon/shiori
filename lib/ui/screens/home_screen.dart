@@ -216,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (item.aniList case final media?) {
       pushAniListPage(
         context,
-        Scaffold(
+        NouveauPage(
           body: SafeArea(
             bottom: false,
             child: DiscoverScreen(
@@ -300,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
+        builder: (_) => NouveauPage(
           body: SafeArea(
             bottom: false,
             child: DiscoverScreen(
