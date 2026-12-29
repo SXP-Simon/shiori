@@ -776,7 +776,7 @@ class AniListClient extends _AniListTransport
     );
     final receipt = data['ToggleFavourite'];
     if (receipt is! Map || receipt['__typename'] != 'Favourites') {
-      throw LocalizedStateError('未能确认喜欢状态', 'Could not confirm this favorite.');
+      throw LocalizedStateError('喜欢状态未确认', 'Favorite not confirmed.');
     }
   }
 

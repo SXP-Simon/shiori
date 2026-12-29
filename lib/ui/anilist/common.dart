@@ -317,7 +317,7 @@ class AniListFavouriteButton extends StatelessWidget {
             if (!context.mounted || epoch != session.epoch) return;
             final hint = context.tr(
               '再点一次会先核对，避免重复操作。',
-              'Tap again to check first and avoid undoing your change.',
+              'Tap again to check first.',
             );
             showErrorToast(context, '${aniListError(context, e)}\n$hint');
           }
