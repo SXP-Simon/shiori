@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -300,11 +301,11 @@ class _LibraryState extends State<_Library> {
           v.tags.any((s) => s.toLowerCase().contains(filter));
     }).toList();
     if (highScore) {
-      items.sort(
-        (a, b) => a.rate == b.rate
-            ? b.updatedAt.compareTo(a.updatedAt)
-            : b.rate.compareTo(a.rate),
-      );
+      final firstRate = items.firstOrNull?.rate;
+      if (items.any((item) => item.rate != firstRate)) {
+        // Keep the shelf's update order for equal ratings.
+        mergeSort(items, compare: (a, b) => b.rate.compareTo(a.rate));
+      }
     }
     final x = bgmInset(context);
     final more = session.hasMoreFor(type);
