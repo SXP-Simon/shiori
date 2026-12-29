@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
@@ -218,6 +219,9 @@ void main() {
   testWidgets('failed Home refresh leaves cached posters and a retry', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 800);
+    addTearDown(tester.view.reset);
     controller.seedForTest(
       feed: HomeFeed(
         featured: const [],
@@ -231,9 +235,20 @@ void main() {
     source.home.single.completeError(StateError('offline'));
     await tester.pumpAndSettle();
     expect(find.text('Cached card'), findsOneWidget);
-    await tester.tap(
-      find.text('Could not refresh Home. Showing previous content.'),
+    final message = find.text(
+      'Could not refresh Home. Showing previous content.',
     );
+    expect(
+      tester.renderObject<RenderParagraph>(message).didExceedMaxLines,
+      isFalse,
+    );
+    final retry = find.byTooltip('Retry');
+    expect(retry.hitTestable(), findsOneWidget);
+    final node = tester.getSemantics(message);
+    expect(tester.getSemantics(retry).id, node.id);
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
+    await tester.tap(message);
     await tester.pump();
     expect(source.home, hasLength(2));
     source.home.last.completeError(StateError('offline'));

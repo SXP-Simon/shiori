@@ -789,13 +789,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 block(widget.offlineNotice!),
               if (!mainland && app.homeError != null && !_selection.empty)
                 block(
-                  PrismListRow(
-                    title: context.tr(
-                      '无法刷新首页，正在显示上次内容',
-                      'Could not refresh Home. Showing previous content.',
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Semantics(
+                      button: true,
+                      child: NouveauNoticeBanner(
+                        leading: const SizedBox.shrink(),
+                        message: context.tr(
+                          '无法刷新首页，正在显示上次内容',
+                          'Could not refresh Home. Showing previous content.',
+                        ),
+                        actionTooltip: context.tr('重试', 'Retry'),
+                        onTap: app.refreshHome,
+                      ),
                     ),
-                    trailing: const Icon(Icons.refresh_rounded),
-                    onTap: app.refreshHome,
                   ),
                 ),
               if (loading || _selection.spotlight.isNotEmpty)
