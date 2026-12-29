@@ -13,6 +13,7 @@ import 'common.dart';
 import 'community.dart';
 import 'detail_widgets.dart';
 import 'discover.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'navigation.dart';
 
 part 'media_recommendations.dart';
@@ -489,7 +490,7 @@ class _RecommendationRowState extends State<_RecommendationRow> {
         epoch,
       );
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(context, e));
+      if (mounted) showErrorToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

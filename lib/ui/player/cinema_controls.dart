@@ -11,6 +11,9 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/player_inputs.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/services/player/section_skip.dart';
+import 'package:shiori/ui/player/skip_controls.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/video_frame.dart';
 import 'package:shiori/ui/player/cinema_swipe_seek.dart';
@@ -42,6 +45,11 @@ class CinemaControls extends StatefulWidget {
     this.onNext,
     this.onSpeedStep,
     required this.seek,
+    this.skipSettings,
+    this.onForward,
+    this.onSkipSettings,
+    this.skips,
+    this.onSection,
     required this.capture,
     required this.float,
     this.sources,
@@ -72,6 +80,11 @@ class CinemaControls extends StatefulWidget {
   final VoidCallback? onNext;
   final ValueChanged<int>? onSpeedStep;
   final ValueChanged<int> seek;
+  final ValueListenable<SkipSettings>? skipSettings;
+  final ValueChanged<int>? onForward;
+  final ValueChanged<BuildContext>? onSkipSettings;
+  final SectionSkip? skips;
+  final VoidCallback? onSection;
   final ValueChanged<BuildContext> capture;
   final ValueChanged<BuildContext> float;
   final ValueChanged<BuildContext>? sources;
@@ -246,6 +259,11 @@ class _CinemaControlsState extends State<CinemaControls> {
       PlayerCommand.backward => () => widget.seek(-widget.inputs.seekSeconds),
       PlayerCommand.forward => () => widget.seek(widget.inputs.seekSeconds),
       PlayerCommand.next => widget.onNext,
+      PlayerCommand.skipSection => switch (widget.skips?.value?.notice) {
+        SkipNotice.offer || SkipNotice.undo => widget.onSection,
+        SkipNotice.countdown => widget.skips?.dismiss,
+        _ => null,
+      },
       PlayerCommand.louder => () => _setVolume(player, player.state.volume + 5),
       PlayerCommand.quieter => () => _setVolume(
         player,
@@ -496,15 +514,20 @@ class _CinemaControlsState extends State<CinemaControls> {
         final seekHeight = desktop
             ? math.min(20.0, height * .13)
             : math.min(compact ? 26.0 : 36.0, height * .14);
-        final captionTop = safe.top + barHeight;
-        final captionBottom = safe.bottom + barHeight + seekHeight + 2;
-        final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
         final inline = cinemaMobileInline(context);
+        final captionTop = safe.top + barHeight;
+        // The mobile track is near the bottom of its touch target. Let the
+        // non-interactive subtitle plate use a little of the space above it.
+        final captionBottom =
+            safe.bottom +
+            barHeight +
+            seekHeight +
+            (inline ? -math.min(4.0, seekHeight * .16) : 2);
+        final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
         final showEpisodes = !inline && widget.onEpisodes != null;
-        final showSeekButtons = !inline && width >= (desktop ? 720 : 560);
+        final showSeekButtons = desktop && width >= 720;
         final iconOnlyEpisodes = width < (desktop ? 560 : 450);
         final moveVolume = desktop && width < 490;
-        final skip = NouveauCinemaSkipButton(onTap: () => widget.seek(85));
         final moreButton = widget.onMore == null
             ? null
             : widget.moreActive == null
@@ -516,9 +539,30 @@ class _CinemaControlsState extends State<CinemaControls> {
                   onTap: () => widget.onMore!(host),
                 ),
               );
+        Widget forward(int seconds) => GestureDetector(
+          onLongPress: widget.onSkipSettings == null
+              ? null
+              : () => widget.onSkipSettings!(context),
+          child: TooltipTheme(
+            data: const TooltipThemeData(
+              triggerMode: TooltipTriggerMode.manual,
+            ),
+            child: NouveauCinemaSkipButton(
+              seconds: seconds,
+              tooltip: context.tr('前进 $seconds 秒', 'Skip $seconds seconds'),
+              onTap: () => (widget.onForward ?? widget.seek)(seconds),
+            ),
+          ),
+        );
         final actions = <Widget>[
           if (moveVolume) _DesktopVolume(widget.player, width: 40),
-          if (!inline) skip,
+          if (widget.skipSettings case final settings?)
+            ValueListenableBuilder(
+              valueListenable: settings,
+              builder: (_, value, _) => forward(value.forwardSeconds),
+            )
+          else
+            forward(85),
           if (widget.sources != null && isFullscreen(context))
             IconButton(
               tooltip: context.tr('播放线路', 'Playback sources'),
@@ -738,10 +782,13 @@ class _CinemaControlsState extends State<CinemaControls> {
                                 child: top,
                               ),
                               const Spacer(),
-                              if (desktop)
-                                const MaterialDesktopSeekBar()
-                              else
-                                const MaterialSeekBar(),
+                              Listener(
+                                onPointerDown: (_) =>
+                                    widget.skips?.manualSeek(),
+                                child: desktop
+                                    ? const MaterialDesktopSeekBar()
+                                    : const MaterialSeekBar(),
+                              ),
                               Container(
                                 height: barHeight,
                                 margin: margin,
@@ -914,6 +961,50 @@ class _CinemaControlsState extends State<CinemaControls> {
                 previewTop: box.maxHeight * .68,
               ),
             ),
+            if (!pip && !locked && widget.skips != null)
+              Positioned(
+                top: safe.top + 5,
+                left: safe.left + 10,
+                right: safe.right + 10,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    widget.skips,
+                    _visibleBars,
+                    swipe?.visible,
+                    widget.showInfo,
+                  ]),
+                  builder: (host, _) {
+                    final hint = widget.skips!.value;
+                    final bars = _visibleBars.value;
+                    if (hint == null ||
+                        hint.controlsOnly && !bars ||
+                        swipe?.visible.value == true ||
+                        widget.showInfo?.value == true) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        top: bars ? barHeight : 0,
+                        right: bars && !inline ? sideButtonSize + 12 : 0,
+                      ),
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Listener(
+                            onPointerDown: (_) => _cancelTap(),
+                            child: CinemaSkipHint(
+                              prompt: hint,
+                              onActivate: widget.onSection ?? () {},
+                              onDismiss: widget.skips!.dismiss,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             if (!pip && widget.showInfo != null)
               ValueListenableBuilder<bool>(
                 valueListenable: widget.showInfo!,
