@@ -22,7 +22,13 @@ class TitleIndex {
 
   /// Never perform I/O from a tile build. Load the index in the background
   /// only for local search, cross-references and Bangumi title localization.
-  String? englishTitle(int id) => _ready?.english[id];
+  String? englishTitle(int id) {
+    final rows = _ready;
+    final i = rows?.byBangumi[id];
+    if (rows == null || i == null || !rows._columns[10].has(i)) return null;
+    return rows.englishByRow[i] ??= rows._columns[10][i];
+  }
+
   List<String> aliasesFor(int id) {
     final rows = _ready;
     final i = rows?.byBangumi[id];
@@ -275,7 +281,6 @@ class _Rows {
         if (!column.has(i)) continue;
         if (int.tryParse(column[i]) case final int id) {
           ids[j][id] = i;
-          if (j == 0 && _columns[10].has(i)) english[id] = _columns[10][i];
         }
       }
     }
@@ -295,7 +300,8 @@ class _Rows {
   static const _width = 12;
   final _columns = <_Column>[];
   final normalized = <String>[];
-  final english = <int, String>{};
+  // Reuse Bangumi row numbers and cache English names as they are used.
+  late final englishByRow = List<String?>.filled(normalized.length, null);
   final byBangumi = <int, int>{},
       byAniList = <int, int>{},
       byMal = <int, int>{};
