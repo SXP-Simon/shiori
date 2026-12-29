@@ -410,12 +410,54 @@ class _LibraryState extends State<_Library> {
     late final hints = _titleHints(items);
     final x = bgmInset(context);
     final more = session.hasMoreFor(type);
-    return NouveauRefreshIndicator(
-      onRefresh: _load,
-      child: ListView.builder(
-        padding: EdgeInsets.fromLTRB(x, 8, x, 132),
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: items.length + 2,
+    final empty = items.isEmpty && loading == null && !session.syncing;
+    Widget footer() {
+      if (loading != null) return loading;
+      return Column(
+        children: [
+          if (items.isEmpty && !session.syncing)
+            BgmMessage(
+              more
+                  ? context.tr(
+                      '当前已加载部分没有匹配项',
+                      'No matching entries loaded yet.',
+                    )
+                  : context.tr('这里还没有匹配的收藏', 'No matching titles.'),
+            ),
+          if (more)
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
+              icon: const Icon(Icons.cloud_download_outlined),
+              onPressed: session.syncing
+                  ? null
+                  : () => _load(next: session.loadedFor(type)),
+              label: Text(
+                session.loadedFor(type)
+                    ? context.tr('加载更多', 'Load more')
+                    : context.tr('载入云端收藏', 'Load from Bangumi'),
+              ),
+            ),
+          if (items.isEmpty && !more)
+            NouveauButton(
+              variant: NouveauButtonVariant.outlined,
+              icon: const Icon(Icons.search_rounded),
+              onPressed: () => openBangumiSearch(context, app, type: type),
+              label: Text(context.tr('查找作品', 'Find titles')),
+            ),
+        ],
+      );
+    }
+
+    // Keep the filter field mounted as the last result disappears.
+    final rows = SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        x,
+        8,
+        x,
+        empty ? 0 : NouveauAdaptiveShell.scrollPaddingOf(context),
+      ),
+      sliver: SliverList.builder(
+        itemCount: items.length + (empty ? 1 : 2),
         itemBuilder: (context, i) {
           if (i == 0) {
             final hasUpNext =
@@ -551,43 +593,7 @@ class _LibraryState extends State<_Library> {
               ],
             );
           }
-          if (i > items.length) {
-            if (loading != null) return loading;
-            return Column(
-              children: [
-                if (items.isEmpty && !session.syncing)
-                  BgmMessage(
-                    more
-                        ? context.tr(
-                            '当前已加载部分没有匹配项',
-                            'No matching entries loaded yet.',
-                          )
-                        : context.tr('这里还没有匹配的收藏', 'No matching titles.'),
-                  ),
-                if (more)
-                  NouveauButton(
-                    variant: NouveauButtonVariant.text,
-                    icon: const Icon(Icons.cloud_download_outlined),
-                    onPressed: session.syncing
-                        ? null
-                        : () => _load(next: session.loadedFor(type)),
-                    label: Text(
-                      session.loadedFor(type)
-                          ? context.tr('加载更多', 'Load more')
-                          : context.tr('载入云端收藏', 'Load from Bangumi'),
-                    ),
-                  ),
-                if (items.isEmpty && !more)
-                  NouveauButton(
-                    variant: NouveauButtonVariant.outlined,
-                    icon: const Icon(Icons.search_rounded),
-                    onPressed: () =>
-                        openBangumiSearch(context, app, type: type),
-                    label: Text(context.tr('查找作品', 'Find titles')),
-                  ),
-              ],
-            );
-          }
+          if (i > items.length) return footer();
           final entry = items[i - 1], subject = entry.subject;
           final progress = entry.progress;
           // total_episodes can include specials. A series-level completion
@@ -637,6 +643,21 @@ class _LibraryState extends State<_Library> {
             ),
           );
         },
+      ),
+    );
+    return NouveauRefreshIndicator(
+      onRefresh: _load,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          rows,
+          if (empty)
+            NouveauSliverRemainingSpace(
+              horizontalPadding: x,
+              bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+              child: footer(),
+            ),
+        ],
       ),
     );
   }

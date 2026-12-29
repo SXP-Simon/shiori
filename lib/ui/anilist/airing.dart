@@ -191,40 +191,75 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
             aniListInset(box.maxWidth),
             (box.maxWidth - 800) / 2,
           );
+          final empty = rows.isEmpty && !_busy && (_error != null || !_more);
           return NouveauRefreshIndicator(
             onRefresh: _load,
-            child: ListView.builder(
+            child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(inset, 6, inset, 32),
-              itemCount: rows.length + 2,
-              itemBuilder: (context, index) {
-                if (index == 0) return _header(context, now);
-                if (index > rows.length) return _footer(context, rows.isEmpty);
-                final (item, entry) = rows[index - 1];
-                final time = item.localTime;
-                final first =
-                    index == 1 ||
-                    !DateUtils.isSameDay(rows[index - 2].$1.localTime, time);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (first)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 22, bottom: 10),
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            _day(context, time, now),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 10),
-                    _episode(context, item, entry, time, now),
-                  ],
-                );
-              },
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(inset, 6, inset, empty ? 0 : 32),
+                  sliver: SliverList.builder(
+                    itemCount: rows.length + (empty ? 1 : 2),
+                    itemBuilder: (context, index) {
+                      if (index == 0) return _header(context, now);
+                      if (index > rows.length) {
+                        return _footer(context, rows.isEmpty);
+                      }
+                      final (item, entry) = rows[index - 1];
+                      final time = item.localTime;
+                      final first =
+                          index == 1 ||
+                          !DateUtils.isSameDay(
+                            rows[index - 2].$1.localTime,
+                            time,
+                          );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (first)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 22,
+                                bottom: 10,
+                              ),
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  _day(context, time, now),
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                              ),
+                            )
+                          else
+                            const SizedBox(height: 10),
+                          _episode(context, item, entry, time, now),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (empty)
+                  if (_error != null)
+                    AniListFailure.sliver(
+                      _error!,
+                      retry: () => _load(reset: _reset),
+                    )
+                  else
+                    NouveauCrestEmptyState.sliver(
+                      title: context.tr(
+                        '暂无已公布的播出时间',
+                        'No upcoming airings announced',
+                      ),
+                      subtitle: context.tr(
+                        'AniList 公布具体时间后，刷新即可查看。',
+                        'Refresh after AniList publishes the air dates.',
+                      ),
+                      crestSize: 56,
+                    ),
+              ],
             ),
           );
         },
@@ -310,16 +345,7 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
         ),
       );
     }
-    if (!empty) return const SizedBox.shrink();
-    return NouveauCrestEmptyState(
-      title: context.tr('暂无已公布的播出时间', 'No upcoming airings announced'),
-      subtitle: context.tr(
-        'AniList 公布具体时间后，刷新即可查看。',
-        'Refresh after AniList publishes the air dates.',
-      ),
-      bottomPadding: 0,
-      crestSize: 56,
-    );
+    return const SizedBox.shrink();
   }
 
   Widget _episode(

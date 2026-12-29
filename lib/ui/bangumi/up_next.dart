@@ -263,8 +263,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
       }
       return _order[a.id]!.compareTo(_order[b.id]!);
     });
-    return ListView(
-      padding: bgmPadding(context, top: 6),
+    final content = SliverList.list(
       children: [
         if (session.viewer != null && widget.entries.any((e) => e.isPrivate))
           NouveauSwitchTile(
@@ -281,16 +280,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
                     _selectPage();
                   }),
           ),
-        if (rows.isEmpty)
-          BgmMessage(
-            widget.entries.isEmpty
-                ? context.tr(
-                    '本机还没有「在看」的动画。',
-                    'No shows marked Watching on this device.',
-                  )
-                : context.tr('私密在看已隐藏。', 'Private shows are hidden.'),
-          )
-        else ...[
+        if (rows.isNotEmpty) ...[
           Wrap(
             spacing: 12,
             runSpacing: 8,
@@ -402,6 +392,32 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
             },
           ),
         ],
+      ],
+    );
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: bgmPadding(
+            context,
+            top: 6,
+            bottom: rows.isEmpty
+                ? 0
+                : NouveauAdaptiveShell.scrollPaddingOf(context),
+          ),
+          sliver: content,
+        ),
+        if (rows.isEmpty)
+          NouveauSliverRemainingSpace(
+            horizontalPadding: bgmInset(context),
+            child: BgmMessage(
+              widget.entries.isEmpty
+                  ? context.tr(
+                      '本机还没有「在看」的动画。',
+                      'No shows marked Watching on this device.',
+                    )
+                  : context.tr('私密在看已隐藏。', 'Private shows are hidden.'),
+            ),
+          ),
       ],
     );
   }

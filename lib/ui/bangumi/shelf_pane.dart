@@ -278,45 +278,68 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
                 retry: () => showBangumiAccount(context, session),
                 action: context.tr('查看', 'Review'),
               ),
-            if (entries.isEmpty)
-              NouveauCrestEmptyState(
-                title: context.tr(
-                  '「$statusName」暂无番剧',
-                  'No anime in $statusName',
-                ),
-                subtitle: session.viewer == null
-                    ? context.tr(
-                        '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
-                        'Save shows from any anime page, or connect Bangumi to sync.',
-                      )
-                    : context.tr(
-                        '在番剧页修改追番状态即可自动同步至 Bangumi',
-                        'Update a show’s status on its page to sync with Bangumi.',
-                      ),
-                bottomPadding: 16,
-                actionIcon: hasMore
-                    ? Icons.cloud_download_outlined
-                    : Icons.explore_rounded,
-                actionLabel: hasMore
-                    ? (session.loadedFor(2)
-                          ? context.tr('载入更多云端收藏', 'Load more')
-                          : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
-                    : (widget.onGoDiscover != null
-                          ? context.tr('去探索', 'Explore')
-                          : null),
-                onAction: hasMore
-                    ? () => _load(next: session.loadedFor(2))
-                    : widget.onGoDiscover,
-              ),
           ];
+          final key = PageStorageKey('shelf.bgm.${status.code}');
+          if (entries.isEmpty) {
+            return CustomScrollView(
+              key: key,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                if (header.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(inset, 12, inset, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: header,
+                      ),
+                    ),
+                  ),
+                NouveauCrestEmptyState.sliver(
+                  title: context.tr(
+                    '「$statusName」暂无番剧',
+                    'No anime in $statusName',
+                  ),
+                  subtitle: session.viewer == null
+                      ? context.tr(
+                          '在番剧页点「加入收藏」可按想看/在看/看过管理，连接 Bangumi 自动同步云端',
+                          'Save shows from any anime page, or connect Bangumi to sync.',
+                        )
+                      : context.tr(
+                          '在番剧页修改追番状态即可自动同步至 Bangumi',
+                          'Update a show’s status on its page to sync with Bangumi.',
+                        ),
+                  bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                  actionIcon: hasMore
+                      ? Icons.cloud_download_outlined
+                      : Icons.explore_rounded,
+                  actionLabel: hasMore
+                      ? (session.loadedFor(2)
+                            ? context.tr('载入更多云端收藏', 'Load more')
+                            : context.tr('载入 Bangumi 收藏', 'Load from Bangumi'))
+                      : (widget.onGoDiscover != null
+                            ? context.tr('去探索', 'Explore')
+                            : null),
+                  onAction: hasMore
+                      ? () => _load(next: session.loadedFor(2))
+                      : widget.onGoDiscover,
+                ),
+              ],
+            );
+          }
 
           Widget card(int index) =>
               _BangumiTrackingCard(app: app, entry: entries[index]);
           return ListView.builder(
-            key: PageStorageKey('shelf.bgm.${status.code}'),
+            key: key,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(inset, 12, inset, 112),
-            itemCount: header.length + rows + (hasMore && rows > 0 ? 1 : 0),
+            padding: EdgeInsets.fromLTRB(
+              inset,
+              12,
+              inset,
+              NouveauAdaptiveShell.scrollPaddingOf(context),
+            ),
+            itemCount: header.length + rows + (hasMore ? 1 : 0),
             itemBuilder: (context, index) {
               if (index < header.length) return header[index];
               final row = index - header.length;
@@ -375,7 +398,12 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         return GridView.builder(
           key: const PageStorageKey('shelf.saved.legacy'),
           physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(layout.padding, 10, layout.padding, 112),
+          padding: EdgeInsets.fromLTRB(
+            layout.padding,
+            10,
+            layout.padding,
+            NouveauAdaptiveShell.scrollPaddingOf(context),
+          ),
           itemCount: items.length,
           gridDelegate: layout.grid,
           itemBuilder: (context, index) {

@@ -645,43 +645,42 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _empty() => Column(
-    children: [
-      const SizedBox(height: 24),
-      NouveauCrestEmptyState(
-        title: mainland
-            ? context.tr('现在可以查离线番库', 'Explore the offline catalog')
-            : context.tr('暂时无法加载首页内容', 'Could not load the home feed'),
-        actionIcon: mainland
-            ? Icons.manage_search_rounded
-            : Icons.refresh_rounded,
-        actionLabel: mainland
-            ? context.tr('查找动画', 'Browse anime')
-            : context.tr('重新加载', 'Retry'),
-        onAction: mainland
-            ? () => openBangumiSearch(context, app, offline: true)
-            : app.refreshHome,
-        bottomPadding: 12,
-      ),
-      if (!mainland)
-        Wrap(
-          alignment: WrapAlignment.center,
-          children: [
-            NouveauButton(
-              variant: NouveauButtonVariant.text,
-              onPressed: () => showViewingPreferences(context, app),
-              icon: const Icon(Icons.swap_horiz_rounded),
-              label: Text(context.tr('切换追番模式', 'Switch viewing mode')),
-            ),
-            NouveauButton(
-              variant: NouveauButtonVariant.text,
-              onPressed: () => openConnections(context, app),
-              icon: const Icon(Icons.network_check_rounded),
-              label: Text(context.tr('连接与诊断', 'Connections')),
-            ),
-          ],
-        ),
-    ],
+  Widget _empty(double padding) => NouveauCrestEmptyState.sliver(
+    title: mainland
+        ? context.tr('现在可以查离线番库', 'Explore the offline catalog')
+        : context.tr('暂时无法加载首页内容', 'Could not load the home feed'),
+    actionIcon: mainland ? Icons.manage_search_rounded : Icons.refresh_rounded,
+    actionLabel: mainland
+        ? context.tr('查找动画', 'Browse anime')
+        : context.tr('重新加载', 'Retry'),
+    onAction: mainland
+        ? () => openBangumiSearch(context, app, offline: true)
+        : app.refreshHome,
+    bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+    horizontalPadding: padding,
+    footer: mainland
+        ? NouveauActionButtons<_BangumiShortcut>(
+            alignment: WrapAlignment.center,
+            items: _shortcuts(),
+            onSelect: _openShortcut,
+          )
+        : Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
+                onPressed: () => showViewingPreferences(context, app),
+                icon: const Icon(Icons.swap_horiz_rounded),
+                label: Text(context.tr('切换追番模式', 'Switch viewing mode')),
+              ),
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
+                onPressed: () => openConnections(context, app),
+                icon: const Icon(Icons.network_check_rounded),
+                label: Text(context.tr('连接与诊断', 'Connections')),
+              ),
+            ],
+          ),
   );
 
   @override
@@ -704,6 +703,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ((mainland ? app.catalog.loading : app.homeLoading) ||
                 extra.loading);
         final rows = _selection.picks;
+        final empty = !loading && _selection.empty;
         Widget block(Widget child, {bool inset = true}) => SliverToBoxAdapter(
           child: inset
               ? Padding(
@@ -743,17 +743,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               if (loading || _selection.spotlight.isNotEmpty)
                 block(RepaintBoundary(child: _hero(width))),
-              if (!loading && _selection.empty) block(_empty()),
-              if (loading || !_selection.empty)
+              if (empty)
+                _empty(padding)
+              else
                 block(_shelf(padding, loading), inset: false),
-              if (mainland && !loading && _selection.empty)
-                block(
-                  NouveauActionButtons<_BangumiShortcut>(
-                    alignment: WrapAlignment.center,
-                    items: _shortcuts(),
-                    onSelect: _openShortcut,
-                  ),
-                ),
               if (rows.isNotEmpty ||
                   !_selection.empty &&
                       (extra.hasMore ||
@@ -834,7 +827,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 116)),
+              if (!empty)
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: NouveauAdaptiveShell.scrollPaddingOf(context),
+                  ),
+                ),
             ],
           ),
         );

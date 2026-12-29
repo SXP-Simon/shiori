@@ -373,7 +373,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
           '播放过的番剧会自动记录进度与观看时间，随时续播',
           'Start an episode to record your progress and watch time here.',
         ),
-        bottomPadding: 112,
+        bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
       );
     }
 
@@ -502,21 +502,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
               ),
             ),
             if (history.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: NouveauCrestEmptyState(
-                  title: mode == ViewingMode.mainland
-                      ? context.tr('暂无大陆追番记录', 'No Mainland history yet')
-                      : context.tr(
-                          '暂无英配动漫记录',
-                          'No English catalog history yet',
-                        ),
-                  subtitle: context.tr(
-                    '切换上方筛选可查看另一模式的观看记录',
-                    'Switch the filter above to inspect records from the other mode.',
-                  ),
-                  bottomPadding: 112,
+              NouveauCrestEmptyState.sliver(
+                title: mode == ViewingMode.mainland
+                    ? context.tr('暂无大陆追番记录', 'No Mainland history yet')
+                    : context.tr('暂无英配动漫记录', 'No English catalog history yet'),
+                subtitle: context.tr(
+                  '切换上方筛选可查看另一模式的观看记录',
+                  'Switch the filter above to inspect records from the other mode.',
                 ),
+                bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
               )
             else ...[
               for (final bucket in bucketOrder)
@@ -562,7 +556,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     ),
                   ),
                 ],
-              const SliverToBoxAdapter(child: SizedBox(height: 108)),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: NouveauAdaptiveShell.scrollPaddingOf(context),
+                ),
+              ),
             ],
           ],
         );
@@ -579,7 +577,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
         constraints: const BoxConstraints(maxWidth: 760),
         child: ListView(
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8,
+            16,
+            NouveauAdaptiveShell.scrollPaddingOf(context),
+          ),
           children: [
             PrismSectionHeader(
               title: context.tr('偏好设置', 'Preferences'),
@@ -1213,7 +1216,7 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
                 layout.padding,
                 6,
                 layout.padding,
-                112,
+                NouveauAdaptiveShell.scrollPaddingOf(context),
               ),
               sliver: SliverGrid(
                 gridDelegate: layout.grid,
@@ -1272,7 +1275,7 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
                     controller: app,
                     userId: viewer.id,
                     initialStatus: AniListMediaStatus.current,
-                    bottom: 112,
+                    bottom: NouveauAdaptiveShell.scrollPaddingOf(context),
                   ),
                 ),
                 if (_showLocal) _buildLocalGrid(context, bookmarks),
@@ -1287,18 +1290,17 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
       return LayoutBuilder(
         builder: (context, constraints) {
           final inset = NouveauPosterLayout.inset(constraints.maxWidth);
-          return ListView(
+          return CustomScrollView(
             key: const PageStorageKey('shelf.saved.empty'),
-            padding: const EdgeInsets.only(bottom: 112),
-            children: [
-              _buildConnectBanner(context, inset),
-              NouveauCrestEmptyState(
+            slivers: [
+              SliverToBoxAdapter(child: _buildConnectBanner(context, inset)),
+              NouveauCrestEmptyState.sliver(
                 title: context.tr('暂无追番收藏', 'No anime tracked yet'),
                 subtitle: context.tr(
-                  '连接 AniList 即可直接同步追番列表，或在番剧页加入本机书签',
-                  'Connect AniList to sync your list, or bookmark a show locally.',
+                  '在番剧详情页添加书签，就能在这里找到。',
+                  'Bookmark a show on its details page to see it here.',
                 ),
-                bottomPadding: 24,
+                bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
                 actionIcon: Icons.explore_rounded,
                 actionLabel: widget.onGoDiscover != null
                     ? context.tr('去探索', 'Explore')

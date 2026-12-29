@@ -734,16 +734,19 @@ class _BgmBrowseState extends State<BgmBrowse> {
             ),
           )
         : query.isEmpty || type == _user
-        ? ListView(
-            children: [
-              ...controls,
+        ? CustomScrollView(
+            slivers: [
+              for (final child in controls) SliverToBoxAdapter(child: child),
               if (type == _user)
-                Padding(
-                  padding: gap,
-                  child: BgmGroupsTile(controller: app),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: gap,
+                    child: BgmGroupsTile(controller: app),
+                  ),
                 ),
-              Padding(
-                padding: bgmPadding(context),
+              NouveauSliverRemainingSpace(
+                horizontalPadding: x,
+                bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
                 child: BgmMessage(
                   type == _user
                       ? context.tr(

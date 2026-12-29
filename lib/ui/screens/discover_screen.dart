@@ -843,9 +843,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   Widget _buildGridArea(BuildContext context, TitleLanguage lang) {
+    final bottom = NouveauAdaptiveShell.bottomInsetOf(context);
     if (_input.keyword == null &&
         BangumiLink.fromText(_queryController.text) != null) {
       return NouveauCrestEmptyState(
+        bottomPadding: bottom,
         title: context.tr('已识别 Bangumi 链接', 'Bangumi link detected'),
         actionIcon: Icons.open_in_new_rounded,
         actionLabel: context.tr('在 Shiori 中打开', 'Open in Shiori'),
@@ -857,6 +859,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     }
     if (_input.link != null) {
       return NouveauCrestEmptyState(
+        bottomPadding: bottom,
         title: context.tr('已识别 AniList 链接', 'AniList link detected'),
         actionIcon: Icons.open_in_new_rounded,
         actionLabel: context.tr('在 Shiori 中打开', 'Open in Shiori'),
@@ -870,6 +873,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
     if (_failure != null && _results.isEmpty) {
       return NouveauCrestEmptyState(
+        bottomPadding: bottom,
         title: context.tr('暂时无法加载番剧', 'Could not load anime'),
         actionIcon: Icons.refresh_rounded,
         actionLabel: context.tr('重新加载', 'Retry'),
@@ -880,8 +884,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       final hasConstraints =
           _filter.hasActiveFilters || _queryController.text.trim().isNotEmpty;
       return NouveauCrestEmptyState(
+        bottomPadding: bottom,
         title: context.tr('未找到匹配番剧', 'No matching anime'),
-        bottomPadding: 112,
         actionIcon: Icons.restart_alt_rounded,
         actionLabel: hasConstraints
             ? context.tr('重置筛选', 'Reset filters')
@@ -949,7 +953,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     reset: false,
                   ),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 112)),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: NouveauAdaptiveShell.scrollPaddingOf(context),
+                ),
+              ),
             ],
           ),
         );

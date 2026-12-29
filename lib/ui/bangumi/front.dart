@@ -328,6 +328,10 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   .toList();
       }
 
+      final loading = isRecent
+          ? data.weekLoading && data.calendar.isEmpty
+          : _seasonLoading;
+      final hasItems = isRecent ? items.isNotEmpty : seasonItems.isNotEmpty;
       return NouveauRefreshIndicator(
         onRefresh: _mode == _BgmCalendarMode.recent
             ? app.refreshHome
@@ -522,22 +526,21 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   items: items,
                   onOpen: (s) => openBgmSubject(context, app, s),
                 )
-              else if (data.weekLoading && data.calendar.isEmpty)
+              else if (loading)
                 const SliverToBoxAdapter(
                   child: NouveauPosterGridSkeleton(shrinkWrap: true),
                 )
               else
-                SliverToBoxAdapter(
-                  child: NouveauCrestEmptyState(
-                    title: following
-                        ? context.tr(
-                            '这天没有追看的作品',
-                            'Nothing on your list this day.',
-                          )
-                        : context.tr('这天还没有排期', 'No shows scheduled this day.'),
-                    actionLabel: context.tr('查找动画', 'Find anime'),
-                    onAction: () => openBangumiSearch(context, app),
-                  ),
+                NouveauCrestEmptyState.sliver(
+                  bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                  title: following
+                      ? context.tr(
+                          '这天没有追看的作品',
+                          'Nothing on your list this day.',
+                        )
+                      : context.tr('这天还没有排期', 'No shows scheduled this day.'),
+                  actionLabel: context.tr('查找动画', 'Find anime'),
+                  onAction: () => openBangumiSearch(context, app),
                 ),
             ] else ...[
               // Kazumi-style Year / Season / Custom Date Range controls.
@@ -646,7 +649,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   ),
                 ),
               ),
-              if (_seasonLoading && seasonItems.isEmpty)
+              if (loading && seasonItems.isEmpty)
                 const SliverToBoxAdapter(
                   child: NouveauPosterGridSkeleton(shrinkWrap: true),
                 )
@@ -657,18 +660,22 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   onOpen: (s) => openBgmSubject(context, app, s),
                 )
               else
-                SliverToBoxAdapter(
-                  child: NouveauCrestEmptyState(
-                    title: context.tr(
-                      '该时间段暂无符合条件的番剧',
-                      'No anime found in this period.',
-                    ),
-                    actionLabel: context.tr('选择其他时间段', 'Pick another period'),
-                    onAction: () => _pickPeriod(now),
+                NouveauCrestEmptyState.sliver(
+                  bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                  title: context.tr(
+                    '该时间段暂无符合条件的番剧',
+                    'No anime found in this period.',
                   ),
+                  actionLabel: context.tr('选择其他时间段', 'Pick another period'),
+                  onAction: () => _pickPeriod(now),
                 ),
             ],
-            const SliverToBoxAdapter(child: SizedBox(height: 124)),
+            if (loading || hasItems)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: NouveauAdaptiveShell.scrollPaddingOf(context),
+                ),
+              ),
           ],
         ),
       );

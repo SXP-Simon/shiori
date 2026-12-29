@@ -82,7 +82,7 @@ class DownloadLibrary extends StatelessWidget {
           '在详情页点「选集缓存」，或在播放器里点「缓存本集」。',
           'Download episodes from a show’s page or the player.',
         ),
-        bottomPadding: slug == null ? 112 : 24,
+        bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
       );
     }
 
@@ -153,7 +153,12 @@ class DownloadLibrary extends StatelessWidget {
 Widget _clearAll(BuildContext context, AppController controller) =>
     SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          NouveauAdaptiveShell.scrollPaddingOf(context),
+        ),
         child: Align(
           alignment: Alignment.centerRight,
           child: NouveauButton(
@@ -627,7 +632,11 @@ class _EpisodesState extends State<_Episodes> {
                 if (widget.inline && !_selecting)
                   _clearAll(context, widget.controller)
                 else if (widget.inline)
-                  const SliverToBoxAdapter(child: SizedBox(height: 112)),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: NouveauAdaptiveShell.scrollPaddingOf(context),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -194,6 +194,24 @@ class BgmMessage extends StatelessWidget {
   }
 }
 
+/// A failed full-page request in a [BgmScaffold]. Inline failures keep
+/// their place next to the content using [BgmMessage] directly.
+class BgmPageError extends StatelessWidget {
+  const BgmPageError(this.error, this.retry, {super.key});
+  final Object error;
+  final VoidCallback retry;
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+    slivers: [
+      NouveauSliverRemainingSpace(
+        horizontalPadding: bgmInset(context),
+        child: BgmMessage(bgmError(context, error), retry: retry),
+      ),
+    ],
+  );
+}
+
 /// Built on first appearance; rebuilding the theme or an unrelated
 /// progress indicator does not reissue requests or shuffle the shelf.
 class BgmRead<T extends Object> extends StatefulWidget {
@@ -263,7 +281,7 @@ class BgmPaged<T> extends StatefulWidget {
     this.empty,
     this.failure,
     this.loading,
-    this.bottom = 112,
+    this.bottom,
   });
   final Future<BangumiPage<T>> Function(int offset) request;
   final Object Function(T item) itemKey;
@@ -272,7 +290,7 @@ class BgmPaged<T> extends StatefulWidget {
   final List<Widget> before;
   final Widget? empty, loading;
   final Widget Function(Object error, VoidCallback retry)? failure;
-  final double bottom;
+  final double? bottom;
   @override
   State<BgmPaged<T>> createState() => _BgmPagedState<T>();
 }
@@ -354,6 +372,23 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
   Widget build(BuildContext context) {
     Widget wrap(Widget child) => SliverToBoxAdapter(child: child);
     final error = _error;
+    Widget emptyState() {
+      final custom = error == null
+          ? widget.empty
+          : widget.failure?.call(error, _fetch) ??
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: bgmInset(context)),
+                  child: BgmMessage(bgmError(context, error), retry: _fetch),
+                );
+      final bottom = NouveauAdaptiveShell.bottomInsetOf(context);
+      return custom == null
+          ? NouveauCrestEmptyState.sliver(
+              title: context.tr('暂无结果', 'No results'),
+              bottomPadding: bottom,
+            )
+          : NouveauSliverRemainingSpace(bottomPadding: bottom, child: custom);
+    }
+
     return NouveauRefreshIndicator(
       onRefresh: () => _fetch(reset: true),
       child: CustomScrollView(
@@ -362,49 +397,46 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           for (final child in widget.before) wrap(child),
-          if (_items.isNotEmpty) widget.sliver(_items),
-          if (error != null)
-            wrap(
-              _items.isEmpty && widget.failure != null
-                  ? widget.failure!(error, _fetch)
-                  : Padding(
-                      padding: bgmPadding(context, bottom: 12),
-                      child: BgmMessage(
-                        bgmError(context, error),
-                        retry: _fetch,
+          if (_items.isEmpty && !_loading && (error != null || _offset == null))
+            emptyState()
+          else ...[
+            if (_items.isNotEmpty) widget.sliver(_items),
+            if (error != null)
+              wrap(
+                Padding(
+                  padding: bgmPadding(context, bottom: 12),
+                  child: BgmMessage(bgmError(context, error), retry: _fetch),
+                ),
+              )
+            else if (_loading)
+              wrap(
+                _items.isEmpty
+                    ? widget.loading ??
+                          const NouveauPosterGridSkeleton(shrinkWrap: true)
+                    : const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Center(child: NouveauSpinner(size: 32)),
                       ),
-                    ),
-            )
-          else if (_loading)
-            wrap(
-              _items.isEmpty
-                  ? widget.loading ??
-                        const NouveauPosterGridSkeleton(shrinkWrap: true)
-                  : const Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Center(child: NouveauSpinner(size: 32)),
-                    ),
-            )
-          else if (_offset != null)
-            wrap(
-              Center(
-                child: NouveauButton(
-                  variant: NouveauButtonVariant.text,
-                  onPressed: _fetch,
-                  icon: const Icon(Icons.expand_more_rounded),
-                  label: Text(context.tr('加载更多', 'Load more')),
+              )
+            else if (_offset != null)
+              wrap(
+                Center(
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
+                    onPressed: _fetch,
+                    icon: const Icon(Icons.expand_more_rounded),
+                    label: Text(context.tr('加载更多', 'Load more')),
+                  ),
                 ),
               ),
-            )
-          else if (_items.isEmpty)
             wrap(
-              widget.empty ??
-                  NouveauCrestEmptyState(
-                    title: context.tr('暂无结果', 'No results'),
-                    bottomPadding: 28,
-                  ),
+              SizedBox(
+                height:
+                    widget.bottom ??
+                    NouveauAdaptiveShell.scrollPaddingOf(context),
+              ),
             ),
-          wrap(SizedBox(height: widget.bottom)),
+          ],
         ],
       ),
     );

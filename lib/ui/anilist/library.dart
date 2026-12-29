@@ -374,10 +374,10 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     inset: inset,
                     item: const AniListSkeleton.library(),
                   ),
-                  errorBuilder: (context, error, retry) => ListView(
-                    children: [
-                      if (compact) controls,
-                      AniListFailure(error, retry: retry),
+                  errorBuilder: (context, error, retry) => CustomScrollView(
+                    slivers: [
+                      if (compact) SliverToBoxAdapter(child: controls),
+                      AniListFailure.sliver(error, retry: retry),
                     ],
                   ),
                   load: () {
@@ -434,17 +434,14 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     if (_sort != 'updated' || changed) results.sort(_compare);
                     return NouveauRefreshIndicator(
                       onRefresh: reload,
-                      child: ListView.separated(
+                      child: CustomScrollView(
                         key: ValueKey((_sort, query)),
-                        padding: EdgeInsets.only(bottom: widget.bottom),
                         physics: const AlwaysScrollableScrollPhysics(),
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
-                        itemCount: results.length + 1,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) {
-                          if (i == 0) {
-                            return Column(
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 if (compact) controls,
@@ -486,37 +483,47 @@ class _AniListLibraryState extends State<AniListLibrary> {
                                     widget.onStatusChanged?.call(v);
                                   },
                                 ),
-                                if (results.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 28),
-                                    child: NouveauCrestEmptyState(
-                                      title: switch (query) {
-                                        '' => context.tr(
-                                          '该分类下暂无作品',
-                                          'No titles in this list',
-                                        ),
-                                        _ when loadingTitles => context.tr(
-                                          '正在搜索本地译名…',
-                                          'Searching local titles…',
-                                        ),
-                                        _ => context.tr(
-                                          '没有匹配的作品',
-                                          'No matching titles',
-                                        ),
-                                      },
-                                      crestSize: 60,
-                                      bottomPadding: 0,
-                                    ),
-                                  ),
                               ],
-                            );
-                          }
-                          final item = results[i - 1];
-                          return Padding(
-                            padding: EdgeInsets.symmetric(horizontal: inset),
-                            child: _row(context, item),
-                          );
-                        },
+                            ),
+                          ),
+                          if (results.isEmpty)
+                            NouveauCrestEmptyState.sliver(
+                              title: switch (query) {
+                                '' => context.tr(
+                                  '该分类下暂无作品',
+                                  'No titles in this list',
+                                ),
+                                _ when loadingTitles => context.tr(
+                                  '正在搜索本地译名…',
+                                  'Searching local titles…',
+                                ),
+                                _ => context.tr(
+                                  '没有匹配的作品',
+                                  'No matching titles',
+                                ),
+                              },
+                              crestSize: 60,
+                              bottomPadding: NouveauAdaptiveShell.bottomInsetOf(
+                                context,
+                              ),
+                            )
+                          else
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                inset,
+                                10,
+                                inset,
+                                widget.bottom,
+                              ),
+                              sliver: SliverList.separated(
+                                itemCount: results.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (context, i) =>
+                                    _row(context, results[i]),
+                              ),
+                            ),
+                        ],
                       ),
                     );
                   },

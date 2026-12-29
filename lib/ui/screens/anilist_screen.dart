@@ -183,9 +183,8 @@ class _AniListScreenState extends State<AniListScreen> {
               box.maxHeight < 440 ||
               MediaQuery.viewInsetsOf(context).bottom > 0;
           final inset = NouveauPosterLayout.inset(box.maxWidth);
-          final clearance =
-              widget.embedded && MediaQuery.sizeOf(context).width < 840
-              ? 116.0
+          final clearance = widget.embedded
+              ? NouveauAdaptiveShell.scrollPaddingOf(context)
               : 32.0;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,7 +231,7 @@ class _AniListScreenState extends State<AniListScreen> {
                             tab == _Pane.discover ? 0 : _epoch,
                           )),
                           enabled: tab == _tab,
-                          child: _page(tab, user, inset, clearance),
+                          child: _page(context, tab, user, inset, clearance),
                         )
                       else
                         const SizedBox.shrink(),
@@ -257,7 +256,13 @@ class _AniListScreenState extends State<AniListScreen> {
     },
   );
 
-  Widget _page(_Pane tab, AniListUser? user, double inset, double bottom) {
+  Widget _page(
+    BuildContext context,
+    _Pane tab,
+    AniListUser? user,
+    double inset,
+    double bottom,
+  ) {
     final refresh = _refresh[tab] ?? 0;
     if (user == null && (tab == _Pane.library || tab == _Pane.favourites)) {
       return NouveauCrestEmptyState(
@@ -271,7 +276,7 @@ class _AniListScreenState extends State<AniListScreen> {
         actionLabel: context.tr('连接 AniList', 'Connect AniList'),
         actionIcon: Icons.link_rounded,
         onAction: () => showAniListConnectSheet(context, controller),
-        bottomPadding: bottom,
+        bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
         crestSize: 68,
       );
     }

@@ -94,10 +94,7 @@ class _UserPageState extends State<BgmUserPage> {
         identity: (username, _indexVersion),
         load: () => app.bangumi.client.profile(username),
         placeholder: const _ProfileLoading(),
-        onError: (e, retry) => SingleChildScrollView(
-          padding: bgmPadding(context),
-          child: BgmMessage(bgmError(context, e), retry: retry),
-        ),
+        onError: BgmPageError.new,
         builder: _content,
       ),
     );
@@ -608,10 +605,7 @@ class _IndexState extends State<BgmIndexPage> {
         load: () =>
             _verified?.id == id ? Future.value(_verified!) : client.index(id),
         placeholder: const _ProfileLoading(),
-        onError: (e, retry) => SingleChildScrollView(
-          padding: bgmPadding(context),
-          child: BgmMessage(bgmError(context, e), retry: retry),
-        ),
+        onError: BgmPageError.new,
         builder: (index) => BgmPaged<BangumiIndexItem>(
           identity: (id, _type, _revision),
           before: [

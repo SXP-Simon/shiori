@@ -336,17 +336,26 @@ class _DiscussionState extends State<_Discussion> {
           cacheExtent: 600,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            if (_error != null)
-              SliverToBoxAdapter(
+            if (_error != null && data == null)
+              NouveauSliverRemainingSpace(
                 child: widget.publicOnly
                     ? _webFallback(context, url, _error!, _load)
                     : Padding(
-                        padding: bgmPadding(context, bottom: 0),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: bgmInset(context),
+                        ),
                         child: BgmMessage(
                           bgmError(context, _error),
                           retry: _load,
                         ),
                       ),
+              )
+            else if (_error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: bgmPadding(context, bottom: 0),
+                  child: BgmMessage(bgmError(context, _error), retry: _load),
+                ),
               ),
             if (data == null && _busy)
               const SliverToBoxAdapter(child: BgmDiscussionSkeleton())

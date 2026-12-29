@@ -220,6 +220,22 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
               ),
               builder: (context, data, refresh) => LayoutBuilder(
                 builder: (context, box) {
+                  if (data.statuses.isEmpty && data.scores.isEmpty) {
+                    return NouveauRefreshIndicator(
+                      onRefresh: refresh,
+                      child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [
+                          NouveauCrestEmptyState.sliver(
+                            title: context.tr(
+                              '暂无统计数据',
+                              'No statistics available',
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
                   final inset = aniListInset(box.maxWidth);
                   return NouveauRefreshIndicator(
                     onRefresh: refresh,
@@ -255,13 +271,6 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                             },
                           ),
                         ],
-                        if (data.statuses.isEmpty && data.scores.isEmpty)
-                          NouveauCrestEmptyState(
-                            title: context.tr(
-                              '暂无统计数据',
-                              'No statistics available',
-                            ),
-                          ),
                       ],
                     ),
                   );

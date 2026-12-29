@@ -82,14 +82,11 @@ class BgmCreditsPage extends StatelessWidget {
       child: child,
     );
     Widget roster(List<BangumiPerson> items) => items.isEmpty
-        ? ListView(
-            children: [
-              NouveauCrestEmptyState(
-                title: characters
-                    ? context.tr('暂无角色', 'No characters')
-                    : context.tr('暂无制作人员', 'No staff credits'),
-              ),
-            ],
+        ? NouveauCrestEmptyState(
+            bottomPadding: 0,
+            title: characters
+                ? context.tr('暂无角色', 'No characters')
+                : context.tr('暂无制作人员', 'No staff credits'),
           )
         : BgmCreditsList(
             controller: controller,
@@ -105,18 +102,14 @@ class BgmCreditsPage extends StatelessWidget {
       identity: (client, subjectId),
       load: () => client.subject(subjectId),
       placeholder: frame(const NouveauParagraphSkeleton()),
-      onError: (error, retry) => frame(
-        ListView(
-          padding: bgmPadding(context),
-          children: [BgmMessage(bgmError(context, error), retry: retry)],
-        ),
-      ),
+      onError: (error, retry) => frame(BgmPageError(error, retry)),
       builder: (subject) => frame(
         BgmRead<List<BangumiPerson>>(
           identity: (client, subjectId, characters),
           load: () => characters
               ? client.characters(subjectId)
               : client.persons(subjectId),
+          onError: BgmPageError.new,
           builder: roster,
         ),
         name: bgmTitle(controller, subject),
@@ -186,14 +179,17 @@ class _BgmCreditsListState extends State<BgmCreditsList> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             slivers: [
               if (items.isEmpty)
-                SliverToBoxAdapter(
-                  child: NouveauCrestEmptyState(
-                    title: context.tr('没有匹配的人员', 'No matching credits'),
-                  ),
+                NouveauCrestEmptyState.sliver(
+                  title: context.tr('没有匹配的人员', 'No matching credits'),
                 )
-              else
+              else ...[
                 BgmPeopleList(controller: widget.controller, items: items),
-              const SliverToBoxAdapter(child: SizedBox(height: 48)),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: NouveauAdaptiveShell.scrollPaddingOf(context),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -329,13 +325,18 @@ class BgmPersonPage extends StatelessWidget {
             NouveauPosterGridSkeleton(shrinkWrap: true),
           ],
         ),
-        onError: (e, retry) => ListView(
-          padding: bgmPadding(context),
-          children: [
-            if (initial.title.isNotEmpty) BgmPersonRowFallback(person: initial),
-            BgmMessage(bgmError(context, e), retry: retry),
-          ],
-        ),
+        onError: (e, retry) => initial.title.isEmpty
+            ? BgmPageError(e, retry)
+            : ListView(
+                padding: bgmPadding(
+                  context,
+                  bottom: NouveauAdaptiveShell.scrollPaddingOf(context),
+                ),
+                children: [
+                  BgmPersonRowFallback(person: initial),
+                  BgmMessage(bgmError(context, e), retry: retry),
+                ],
+              ),
         builder: (p) => _Profile(app: controller, person: p),
       ),
     );

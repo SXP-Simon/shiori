@@ -639,22 +639,24 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       );
     }
     if (items.isEmpty) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: NouveauCrestEmptyState(
-          title: _seasonError
-              ? context.tr('暂时无法加载季度番表', 'Could not load seasonal schedule')
-              : context.tr('该季度暂无收录番剧', 'No anime found for this season'),
-          bottomPadding: 112,
-          actionIcon: Icons.refresh_rounded,
-          actionLabel: _seasonError ? context.tr('重新加载', 'Retry') : null,
-          onAction: _seasonError ? () => _loadSeason(forceRefresh: true) : null,
-        ),
+      return NouveauCrestEmptyState.sliver(
+        title: _seasonError
+            ? context.tr('暂时无法加载季度番表', 'Could not load seasonal schedule')
+            : context.tr('该季度暂无收录番剧', 'No anime found for this season'),
+        bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+        actionIcon: Icons.refresh_rounded,
+        actionLabel: _seasonError ? context.tr('重新加载', 'Retry') : null,
+        onAction: _seasonError ? () => _loadSeason(forceRefresh: true) : null,
       );
     }
     final layout = NouveauPosterLayout.of(context, maxWidth);
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(layout.padding, 10, layout.padding, 112),
+      padding: EdgeInsets.fromLTRB(
+        layout.padding,
+        10,
+        layout.padding,
+        NouveauAdaptiveShell.scrollPaddingOf(context),
+      ),
       sliver: SliverGrid(
         gridDelegate: layout.grid,
         delegate: SliverChildBuilderDelegate((context, index) {
@@ -691,28 +693,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       );
     }
     if (entries.isEmpty) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: NouveauCrestEmptyState(
-          title: _hasError
-              ? context.tr('暂时无法加载放送表', 'Could not load the schedule')
-              : context.tr('当日暂无排期番剧', 'No shows scheduled for this day'),
-          bottomPadding: 112,
-          actionIcon: Icons.refresh_rounded,
-          actionLabel: _hasError ? context.tr('重新加载', 'Retry') : null,
-          onAction: _hasError
-              ? () => _loadForDay(
-                  _activeDays[_selectedDayIndex],
-                  forceRefresh: true,
-                )
-              : null,
-        ),
+      return NouveauCrestEmptyState.sliver(
+        title: _hasError
+            ? context.tr('暂时无法加载放送表', 'Could not load the schedule')
+            : context.tr('当日暂无排期番剧', 'No shows scheduled for this day'),
+        bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+        actionIcon: Icons.refresh_rounded,
+        actionLabel: _hasError ? context.tr('重新加载', 'Retry') : null,
+        onAction: _hasError
+            ? () => _loadForDay(
+                _activeDays[_selectedDayIndex],
+                forceRefresh: true,
+              )
+            : null,
       );
     }
 
     final nowUtc = DateTime.now().toUtc();
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        NouveauAdaptiveShell.scrollPaddingOf(context),
+      ),
       sliver: SliverList.builder(
         itemCount: entries.length,
         itemBuilder: (context, index) {

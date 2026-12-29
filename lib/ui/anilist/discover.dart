@@ -72,7 +72,7 @@ class AniListSearchNotice extends StatelessWidget {
     return NouveauCrestEmptyState(
       title: title,
       subtitle: subtitle,
-      bottomPadding: 24,
+      bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
       crestSize: 56,
       actionLabel: issue == AniListSearchIssue.authorization
           ? context.tr('返回搜索', 'Back to search')

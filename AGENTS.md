@@ -9,6 +9,7 @@ Before changing UI, read the [development guide](docs/ui.zh-CN.md). All reusable
 - 先查现有组件、变体和主题。缺能力时在 `shiori-ui` 扩展或实现，补上示例、测试和公共导出，再在这里接入。不要在页面私有类里复制组件、手写视觉样式、直接调用其他控件库，或用别名隐藏违规调用。
 - 应用负责页面组合、领域状态、路由、权限、账号隔离、媒体生命周期、资源路径和本地化文案。Flutter 的布局、文本、图标、焦点、语义及原生平台视图可以作为基础设施使用。可复用的按钮、表单、卡片、控制条、绘制、浮层、交互反馈及它们的尺寸、颜色和动效归组件库。
 - 新界面要验证中英文、浅深主题、窄屏和大字号。交互要覆盖键盘、返回、禁用、忙碌、错误和减弱动效。用户主动操作的提示走应用的反馈入口，避免重复、过期或泄露私密内容。
+- [全页空状态和错误提示](docs/ui.zh-CN.md#空状态和错误提示)要在页头、筛选或同步卡与导航之间留出均衡空白。在滚动列表末尾使用 `NouveauCrestEmptyState.sliver` 或 `NouveauSliverRemainingSpace`，读取 `NouveauAdaptiveShell.bottomInsetOf(context)`。短屏、横屏和大字号须能滚动到所有操作。
 - 提交前核对组件库的主题文字角色、主次操作、禁用语义和所有输入方式。令牌用 `NouveauTextField(sensitive: true)`。控件忙碌时传 `enabled: false` 或空回调，避免仅拦截指针。切换账号后旧页面不能继续写入。
 - 联调可用未跟踪的 `pubspec_overrides.yaml` 指向相邻组件库。提交应用前恢复远程依赖，`pubspec.yaml` 和 `pubspec.lock` 锁定同一已推送的完整提交哈希。不要提交本机路径或浮动分支。
 

@@ -15,6 +15,7 @@ class StartupScreen extends StatelessWidget {
     failure: onRetry == null
         ? null
         : NouveauCrestEmptyState(
+            bottomPadding: 0,
             title: context.tr('暂时无法读取本地数据', 'Could not open your library'),
             subtitle: context.tr(
               '请解锁设备后重试。',

@@ -33,7 +33,7 @@
 | 文本样式和选择 | `Theme.of(context).textTheme.sectionHeading`、`groupHeading`、`itemTitle`、`metadataLabel`、`metadataValue`、`inlineAction`、`helpParagraph`。单个字符串用 `NouveauSelectableText`，跨段选择用 `NouveauSelectionArea` |
 | 行、开关、标签与排序 | `NouveauListTile`、`PrismListRow`、`NouveauSwitchTile`、`NouveauCheckboxTile`、`NouveauChip`、`NouveauReorderableList` |
 | 菜单与浮层 | `NouveauMenu`、`showNouveauDialog`、`showNouveauConfirmation`、`showNouveauModalSheet` |
-| 空状态、离线和重试 | `NouveauCrestEmptyState`、`NouveauNoticeBanner`、`NouveauSpinner`、`NouveauProgressBar` |
+| 空状态、离线和重试 | `NouveauCrestEmptyState`、`NouveauCrestEmptyState.sliver`、`NouveauSliverRemainingSpace`、`NouveauNoticeBanner`、`NouveauSpinner`、`NouveauProgressBar` |
 | 番剧、分享和播放 | `NouveauPosterCard`、`NouveauShareCard`、`ShioriWordmark`、`NouveauCinemaTransport`、`NouveauCinemaSeekBar` |
 
 例如，保存按钮向父级请求保存。调用方持有忙碌状态，直到写入结束。父级执行权限检查，决定当前账号和路由能否显示结果。
@@ -50,6 +50,13 @@ Widget saveAction(BuildContext context, bool saving, VoidCallback save) {
   );
 }
 ```
+
+## 空状态和错误提示
+
+1. 先区分整页与局部。整页为空或首次请求失败时，用剩余的可视区域安排徽记、标题、说明和操作。栏目里暂无内容、分页末尾失败或已有缓存可用时，在原位置保留简短提示和重试，避免把有效内容挤到下一屏。
+2. 页头、同步卡、筛选器、海报等先按内容自然排版。纵向 `CustomScrollView` 末尾直接放 `NouveauCrestEmptyState.sliver`，自定义内容放进 `NouveauSliverRemainingSpace`。次要操作通过 `footer` 随整组内容定位。独立面板用普通构造，外层已留边距时指定 `bottomPadding: 0`。避免固定屏高百分比、硬塞空白、用两层滚动容器或让空状态紧贴前一张卡。
+3. 在导航壳内的页面读取 `NouveauAdaptiveShell.bottomInsetOf(context)` 传给空态的 `bottomPadding`。普通列表和网格末尾用 `NouveauAdaptiveShell.scrollPaddingOf(context)`，它已含常规留白。避免再叠加底部占位。切换侧栏、系统安全区或键盘时，由组件库重新计算。
+4. 用实际字体测量上一块内容到徽记、末项操作到底栏的间距。正常屏幕下上下留白应大致均衡，不需要拖动才能看到主要按钮。320 宽、大字号、短横屏要能从同一列表滚到最后一个操作，验证下拉刷新、重试、返回和点击可用。示例见 [首页与书签匣布局测试](../test/library_empty_geometry_test.dart)。
 
 ## 反馈、播放与隐私
 

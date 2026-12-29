@@ -115,19 +115,29 @@ class AniListPageScaffold extends StatelessWidget {
 }
 
 class AniListFailure extends StatelessWidget {
-  const AniListFailure(this.error, {super.key, required this.retry});
+  const AniListFailure(this.error, {super.key, required this.retry})
+    : _sliver = false;
+  const AniListFailure.sliver(this.error, {super.key, required this.retry})
+    : _sliver = true;
+
+  final bool _sliver;
   final Object error;
   final VoidCallback retry;
   @override
-  Widget build(BuildContext context) => NouveauCrestEmptyState(
-    title: context.tr('加载失败', 'Could not load'),
-    subtitle: aniListError(context, error),
-    actionLabel: context.tr('重试', 'Retry'),
-    actionIcon: Icons.refresh_rounded,
-    onAction: retry,
-    bottomPadding: 28,
-    crestSize: 56,
-  );
+  Widget build(BuildContext context) {
+    final state = _sliver
+        ? NouveauCrestEmptyState.sliver
+        : NouveauCrestEmptyState.new;
+    return state(
+      title: context.tr('加载失败', 'Could not load'),
+      subtitle: aniListError(context, error),
+      actionLabel: context.tr('重试', 'Retry'),
+      actionIcon: Icons.refresh_rounded,
+      onAction: retry,
+      bottomPadding: _sliver ? NouveauAdaptiveShell.bottomInsetOf(context) : 28,
+      crestSize: 56,
+    );
+  }
 }
 
 class AniListFavouriteButton extends StatelessWidget {
@@ -360,6 +370,8 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
           ? columns
           : 0;
       final count = _items.length + pending;
+      final failed = _items.isEmpty && _error != null;
+      final empty = count == 0 && !_more && widget.emptyLabel != '';
       Widget row(int i) {
         if (i < _items.length) return widget.itemBuilder(context, _items[i]);
         if (widget.posters) return NouveauPosterSkeleton(index: i);
@@ -380,28 +392,14 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
           ),
           slivers: [
             if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-            if (_items.isEmpty && _error != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 22),
-                  child: AniListFailure(
-                    _error!,
-                    retry: () => _load(reset: true),
-                  ),
-                ),
-              )
-            else if (count == 0 && !_more && widget.emptyLabel != '')
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 24),
-                  child: NouveauCrestEmptyState(
-                    title:
-                        widget.emptyLabel ??
-                        context.tr('暂无内容', 'Nothing here yet'),
-                    bottomPadding: 0,
-                    crestSize: 56,
-                  ),
-                ),
+            if (failed)
+              AniListFailure.sliver(_error!, retry: () => _load(reset: true))
+            else if (empty)
+              NouveauCrestEmptyState.sliver(
+                title:
+                    widget.emptyLabel ?? context.tr('暂无内容', 'Nothing here yet'),
+                bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                crestSize: 56,
               )
             else
               SliverPadding(
@@ -463,7 +461,8 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
                   ),
                 ),
               ),
-            SliverToBoxAdapter(child: SizedBox(height: widget.bottom)),
+            if (!failed && !empty)
+              SliverToBoxAdapter(child: SizedBox(height: widget.bottom)),
           ],
         ),
       );
