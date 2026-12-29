@@ -632,21 +632,22 @@ class _Statistics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entries = session.entries;
-    final rated = entries.where((e) => e.rate > 0).toList();
-    final mean = rated.isEmpty
-        ? '—'
-        : (rated.fold<int>(0, (n, e) => n + e.rate) / rated.length)
-              .toStringAsFixed(2);
-    final episodes = entries
-        .where((v) => v.subject.type == 2)
-        .fold<int>(0, (n, e) => n + e.progress);
+    var rated = 0, sum = 0, episodes = 0;
+    final statuses = List<int>.filled(BangumiStatus.values.length, 0);
     final scores = <int, int>{}, tags = <String, int>{};
     for (final e in entries) {
-      if (e.rate > 0) scores.update(e.rate, (n) => n + 1, ifAbsent: () => 1);
-      for (final tag in e.tags.toSet()) {
-        tags.update(tag, (n) => n + 1, ifAbsent: () => 1);
+      statuses[e.status.index]++;
+      if (e.subject.type == 2) episodes += e.progress;
+      if (e.rate > 0) {
+        rated++;
+        sum += e.rate;
+        scores[e.rate] = (scores[e.rate] ?? 0) + 1;
+      }
+      for (final tag in e.tags.length < 2 ? e.tags : e.tags.toSet()) {
+        tags[tag] = (tags[tag] ?? 0) + 1;
       }
     }
+    final mean = rated == 0 ? '—' : (sum / rated).toStringAsFixed(2);
     final labels = tags.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return ListView(
@@ -682,11 +683,11 @@ class _Statistics extends StatelessWidget {
         for (final s in BangumiStatus.values)
           _CountBar(
             label: bangumiStatusLabel(context, s),
-            value: entries.where((e) => e.status == s).length,
+            value: statuses[s.index],
             total: entries.length,
           ),
-        if (rated.isNotEmpty) ...[
-          BgmLabel(context.tr('我的评分', 'My ratings'), count: rated.length),
+        if (rated > 0) ...[
+          BgmLabel(context.tr('我的评分', 'My ratings'), count: rated),
           BgmScoreBars(ratings: scores),
         ],
         if (labels.isNotEmpty) ...[
