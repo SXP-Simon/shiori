@@ -233,6 +233,15 @@ jobs:
             # aligned file. The universal APK already compresses native libs.
             if [[ "$abi" != universal ]]; then
               gzip -n -9 -c "$apk" > "$apk.gz"
+              # Keep ordinary gzip as a fallback if the runner lacks 7-Zip
+              # or its single-member gzip stream is not a smaller exact copy.
+              candidate="$RUNNER_TEMP/transfer.gz"
+              if command -v 7z >/dev/null &&
+                 7z a -tgzip -mx=7 -mtm=off -an -si -so -bd < "$apk" > "$candidate" &&
+                 [[ $(stat -c %s "$candidate") -lt $(stat -c %s "$apk.gz") ]] &&
+                 gzip -dc "$candidate" | cmp -s - "$apk"; then
+                mv "$candidate" "$apk.gz"
+              fi
               gzip -dc "$apk.gz" | cmp - "$apk"
             fi
             echo "Verified $apk with certificate $digest"
