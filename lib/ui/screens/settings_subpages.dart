@@ -322,8 +322,12 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
           AppUpdateCard(controller: controller.updates),
           NouveauButton(
             variant: NouveauButtonVariant.text,
-            onPressed: () =>
-                showLicensePage(context: context, applicationName: 'Shiori'),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    const NouveauLicensePage(applicationName: 'Shiori'),
+              ),
+            ),
             icon: const Icon(Icons.description_outlined),
             label: Text(context.tr('开源许可', 'Open-source licenses')),
           ),
