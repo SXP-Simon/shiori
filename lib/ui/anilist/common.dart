@@ -148,6 +148,7 @@ class AniListFavouriteButton extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        final epoch = session.epoch;
         final value = session.favourite(ref);
         final busy = session.isBusy(ref.key);
         final selected = value.selected && controller.isAniListAuthenticated;
@@ -158,10 +159,14 @@ class AniListFavouriteButton extends StatelessWidget {
             ? ''
             : ' · ${aniListCount(context, value.count!)}';
         Future<void> toggle() async {
-          final epoch = session.epoch;
-          if (!await requireAniListAccount(context, controller) ||
+          // A second tap can still reach the painted label before a pending
+          // write, a confirmed result or a new viewer has been rendered.
+          if (epoch != session.epoch ||
+              !await requireAniListAccount(context, controller) ||
               !context.mounted ||
-              epoch != session.epoch) {
+              epoch != session.epoch ||
+              session.isBusy(ref.key) ||
+              session.favourite(ref).selected != selected) {
             return;
           }
           try {

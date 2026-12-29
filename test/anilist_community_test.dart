@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -315,17 +317,84 @@ Future<void> _back(WidgetTester tester) async {
 
 void main() {
   setUp(mockCredentials);
+  const showRef = AniListRef(
+    kind: AniListKind.anime,
+    id: 11,
+    name: 'The paper garden',
+    favourites: 31,
+  );
+
+  Future<_Community> openFavorite(WidgetTester t) async {
+    final c = _Community();
+    await c.open(
+      t,
+      AniListFavouriteButton(controller: c.controller, ref: showRef),
+    );
+    return c;
+  }
+
+  testWidgets('A favorite tap uses the state of the displayed button', (
+    t,
+  ) async {
+    final c = await openFavorite(t);
+    final pending = Completer<AniListJson>();
+    const saved = {
+      'ToggleFavourite': {'__typename': 'Favourites'},
+    };
+    var writes = 0;
+    c.server.respond = (query, _) {
+      expect(query, contains('ToggleFavourite('));
+      writes++;
+      return writes == 1 ? pending.future : saved;
+    };
+    Future<void> tapBeforeFrame() async {
+      await t.tap(find.byType(AniListFavouriteButton));
+      await t.idle();
+    }
+
+    await tapBeforeFrame();
+    await tapBeforeFrame();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 220));
+    final premature = find.text('已取消喜欢').evaluate().isNotEmpty;
+    pending.complete(saved);
+    await t.pumpAndSettle();
+    expect(writes, 1);
+    expect(find.text('已喜欢 · 32'), findsOneWidget);
+
+    // The removal finishes before another frame paints the empty heart.
+    await tapBeforeFrame();
+    expect(c.controller.aniListSession.favourite(showRef).selected, isFalse);
+    await tapBeforeFrame();
+    await t.pumpAndSettle();
+    expect(writes, 2);
+    expect(find.text('喜欢 · 31'), findsOneWidget);
+    expect(find.text('已取消喜欢'), findsOneWidget);
+    expect(premature, isFalse);
+  });
+
+  testWidgets(
+    'A previous viewer’s favorite button cannot write after sign-in',
+    (t) async {
+      final c = await openFavorite(t);
+      c.server.respond = (_, _) => {
+        'Viewer': {..._viewer, 'id': 456},
+      };
+      final login = c.controller.connectAniListWithToken('other');
+      await t.idle();
+      expect(c.controller.anilistUser?.id, 456);
+      final calls = c.server.calls.length;
+      await t.tap(find.text('喜欢 · 31'));
+      await t.pumpAndSettle();
+      await login;
+      expect(c.server.calls, hasLength(calls));
+    },
+  );
+
   testWidgets('An incomplete favorite receipt explains how to retry safely', (
     t,
   ) async {
-    final c = _Community();
-    const ref = AniListRef(
-      kind: AniListKind.anime,
-      id: 11,
-      name: 'The paper garden',
-      favourites: 31,
-    );
-    await c.open(t, AniListFavouriteButton(controller: c.controller, ref: ref));
+    final c = await openFavorite(t);
     var writes = 0;
     c.server.respond = (query, _) {
       if (query.contains('ToggleFavourite(')) {
@@ -350,6 +419,7 @@ void main() {
     expect(writes, 1);
     expect(find.text('已喜欢 · 32'), findsOneWidget);
     expect(find.textContaining('再点一次会先核对'), findsNothing);
+    expect(find.text('已加入 AniList 喜欢'), findsOneWidget);
   });
 
   testWidgets(
