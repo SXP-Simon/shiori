@@ -385,14 +385,16 @@ class AniListClient extends _AniListTransport
   Future<AniListMediaInfo> fetchProgressTarget({
     required String token,
     required int mediaId,
+    int? expectedUserId,
+    bool checkVolumes = false,
   }) async {
     if (token.trim().isEmpty) throw AniListAuthorizationError();
     final data = await _query(
       '''
       query ProgressTarget(\$id:Int!) {
         Media(id:\$id) {
-          id type isAdult episodes chapters
-          mediaListEntry { $_entryFields }
+          id type isAdult episodes chapters volumes
+          mediaListEntry { userId $_entryFields }
         }
       }
       ''',
@@ -402,15 +404,21 @@ class AniListClient extends _AniListTransport
     );
     final row = _node(data['Media']);
     final entry = row['mediaListEntry'];
+    final volumes = row['volumes'];
     if (row['id'] != mediaId ||
         row['isAdult'] == true ||
         !row.containsKey('mediaListEntry') ||
+        checkVolumes &&
+            (!row.containsKey('volumes') ||
+                volumes != null && (volumes is! int || volumes < 0)) ||
         entry != null &&
             (entry is! Map ||
                 entry['id'] is! int ||
                 (entry['id'] as int) <= 0 ||
                 entry['mediaId'] != mediaId ||
+                expectedUserId != null && entry['userId'] != expectedUserId ||
                 entry['progress'] is! int ||
+                checkVolumes && entry['progressVolumes'] is! int ||
                 entry['private'] is! bool ||
                 AniListMediaStatus.fromApi(entry['status']?.toString()) ==
                     null)) {

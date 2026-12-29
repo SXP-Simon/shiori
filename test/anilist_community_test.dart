@@ -227,7 +227,11 @@ class _Community {
     if (q.contains('Review(')) return {'Review': myReview ?? _review};
     if (q.contains('ProgressTarget')) {
       return {
-        'Media': {..._anime, 'episodes': 12, 'mediaListEntry': _entry},
+        'Media': {
+          ..._anime,
+          'episodes': 12,
+          'mediaListEntry': {..._entry, 'userId': _viewer['id']},
+        },
       };
     }
     if (q.contains('Media(')) {

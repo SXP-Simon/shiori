@@ -120,13 +120,18 @@ class _Library {
             'lists': [
               {
                 'name': 'Reading',
-                'entries': [_row, _other],
+                'entries': singleEntryList
+                    ? [
+                        {...?entry, 'media': series},
+                      ]
+                    : [_row, _other],
               },
-              {
-                'isCustomList': true,
-                'name': 'Book club',
-                'entries': [_row],
-              },
+              if (!singleEntryList)
+                {
+                  'isCustomList': true,
+                  'name': 'Book club',
+                  'entries': [_row],
+                },
             ],
           },
         };
@@ -149,6 +154,7 @@ class _Library {
   final AniListMediaInfo media;
   late AniListJson viewer;
   int reads = 0;
+  bool singleEntryList = false;
   Completer<AniListJson>? settings;
   Completer<AniListJson>? response;
   Completer<AniListJson>? mediaRequest;
@@ -336,10 +342,8 @@ void main() {
         original: original,
         draft: AniListMediaListEntry.fromGraphQl({..._record, 'notes': 'new'}),
       );
-      final quick = app.syncAniListProgress(
-        mediaId: 11,
-        episodeNumber: 15,
-        incrementFrom: const AniListListItem(
+      final quick = app.incrementAniListProgress(
+        const AniListListItem(
           entryId: 101,
           mediaId: 11,
           progress: 14,
@@ -347,6 +351,7 @@ void main() {
           title: 'Late tap',
           updatedAt: 100,
         ),
+        AniListProgressUnit.episode,
       );
       expect(writes.single['progress'], 18);
       expect(writes.single['private'], isTrue);
@@ -398,6 +403,125 @@ void main() {
       expect(api.variables, {'entryId': 101, 'priority': 0});
     },
   );
+
+  for (final chapters in [0, 14]) {
+    testWidgets(
+      'Book details keep recorded volumes alongside $chapters chapters',
+      (t) async {
+        final c = _Library(
+          series: {
+            ..._series,
+            if (chapters == 0) ...{'format': 'NOVEL', 'chapters': null},
+          },
+          entry: {..._record, 'progress': chapters},
+        )..singleEntryList = true;
+        await c.open(t, fromList: true);
+        expect(find.textContaining('2 / 3 vol'), findsOneWidget);
+        expect(find.textContaining('0 ch'), findsNothing);
+        final bar = t.widget<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        expect(bar.value, chapters == 0 ? 2 / 3 : 14 / 18);
+        await _tap(t, find.text('The paper garden'));
+        expect(
+          find.text(
+            chapters == 0 ? 'Reading · 2 vol' : 'Reading · 14 ch · 2 vol',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Reading · 0 ch'), findsNothing);
+        expect(c.saved, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('Book +1 waits for a unit and increments only volumes', (
+    t,
+  ) async {
+    final c = _Library(
+      series: {..._series, 'format': 'NOVEL', 'chapters': null},
+      entry: {..._record, 'userId': 41, 'progress': 0},
+    )..singleEntryList = true;
+    await c.open(t, fromList: true);
+    final before = c.api.calls.length;
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(c.saved, isEmpty);
+    expect(find.text('Add 1 chapter'), findsOneWidget);
+    expect(find.text('Add 1 volume'), findsOneWidget);
+    expect(find.text('2 → 3 / 3'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(c.api.calls, hasLength(before));
+    await _tap(t, find.byTooltip('Progress +1'));
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    final saved = c.app.aniListSession.entry(c.media)!;
+    expect((saved.progress, saved.progressVolumes), (0, 3));
+    expect(saved.status, AniListMediaStatus.current);
+    expect(find.textContaining('3 / 3 vol'), findsOneWidget);
+    expect(find.textContaining('0 ch'), findsNothing);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(find.text('Add 1 chapter'), findsOneWidget);
+    expect(find.text('Add 1 volume'), findsNothing);
+    expect(c.saved, hasLength(1));
+  });
+
+  testWidgets('Book +1 still offers volumes at the chapter limit', (t) async {
+    final c = _Library(entry: {..._record, 'userId': 41, 'progress': 18})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(c.saved, isEmpty);
+    expect(find.text('Add 1 chapter'), findsNothing);
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    expect(find.textContaining('18 / 18 ch'), findsOneWidget);
+    expect(find.textContaining('3 / 3 vol'), findsOneWidget);
+    expect(find.byTooltip('Progress +1'), findsNothing);
+  });
+
+  testWidgets('Book +1 keeps chapter progress during a reread at large text', (
+    t,
+  ) async {
+    final c = _Library(entry: {..._record, 'userId': 41, 'status': 'REPEATING'})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true, size: const Size(320, 680), scale: 1.6);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(find.text('14 → 15 / 18'), findsOneWidget);
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    expect(
+      find.textContaining('Rereading · 14 / 18 ch · 3 / 3 vol'),
+      findsOneWidget,
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Changing sessions cancels an open book +1 choice', (t) async {
+    final c = _Library(entry: {..._record, 'userId': 41})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true);
+    await _tap(t, find.byTooltip('Progress +1'));
+    await c.app.disconnectAniList();
+    await t.pumpAndSettle();
+    final login = c.app.connectAniListWithToken('another');
+    await t.pumpAndSettle();
+    await login;
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved, isEmpty);
+  });
 
   testWidgets(
     'An owner opens a list row directly and updates only the manga volume',

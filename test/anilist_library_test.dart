@@ -582,7 +582,11 @@ void main() {
       final api = AniListFixture();
       final old = Completer<AniListJson>();
       final writes = <AniListJson>[];
-      final row = {..._entry(5, 'Manga', status: 'REPEATING'), 'private': true};
+      final row = {
+        ..._entry(5, 'Manga', status: 'REPEATING'),
+        'userId': 42,
+        'private': true,
+      };
       api.respond = (query, vars) {
         if (query.contains('Viewer')) return {'Viewer': _reader};
         if (query.contains('ProgressTarget')) {
@@ -619,6 +623,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('进度 +1'));
+      expect(writes, isEmpty);
+      await _tap(tester, find.text('增加 1 话'));
       await _tap(tester, find.byTooltip('进度 +1'));
       expect(writes, hasLength(1));
       expect(find.byType(AniListLibrary), findsOneWidget);
@@ -627,6 +633,7 @@ void main() {
       expect(find.byTooltip('进度 +1'), findsNothing);
       await _reconnect(tester, controller);
       await _tap(tester, find.byTooltip('进度 +1'));
+      await _tap(tester, find.text('增加 1 话'));
       expect(writes, hasLength(2));
       expect(writes.last, {
         'entryId': 105,
