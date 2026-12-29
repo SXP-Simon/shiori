@@ -173,6 +173,51 @@ void main() {
   setUp(mockCredentials);
   const entry = ValueKey('bgm-bookshelf');
 
+  testWidgets('Completed anime show totals without inventing episode marks', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.mount(t, hub: true);
+    final bars = find.byType(LinearProgressIndicator);
+    final done = _anime.copyWith(status: BangumiStatus.completed, rate: 8);
+    Future<void> save(BangumiEntry row) async {
+      await f.session.save(row);
+      await t.pumpAndSettle();
+    }
+
+    await save(done);
+    expect(find.text('Completed · 3 / 12 · ★ 8'), findsOneWidget);
+    expect(t.widget<LinearProgressIndicator>(bars).value, 3 / 12);
+
+    await f.session.removeLocal(done.subjectId);
+    final unmarked = done.copyWith(progress: 0);
+    await save(unmarked);
+    expect(find.text('Completed · 12 eps · ★ 8'), findsOneWidget);
+    expect(bars, findsNothing);
+    expect(f.session.entry(done.subjectId)!.progress, 0);
+
+    await save(unmarked.copyWith(status: BangumiStatus.watching));
+    expect(find.text('Watching · 0 / 12 · ★ 8'), findsOneWidget);
+    expect(t.widget<LinearProgressIndicator>(bars).value, 0);
+
+    for (final (eps, total, label) in [
+      (1, 3, 'Completed · 1 ep · ★ 8'),
+      (0, 17, 'Completed · ★ 8'),
+      (0, 0, 'Completed · ★ 8'),
+    ]) {
+      final subject = BangumiSubject(
+        id: done.subjectId,
+        name: 'Other show',
+        eps: eps,
+        totalEpisodes: total,
+      );
+      await save(unmarked.copyWith(subject: subject));
+      expect(find.text(label), findsOneWidget);
+      expect(bars, findsNothing);
+    }
+    expect(f.api.loads, isEmpty);
+  });
+
   testWidgets('a book progress bar always uses a matching unit and total', (
     t,
   ) async {
