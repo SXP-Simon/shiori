@@ -3,6 +3,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -16,6 +17,7 @@ import 'package:shiori/ui/anilist/detail_widgets.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/rich_text.dart';
+import 'package:shiori/ui/reading/book_finder.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
@@ -449,6 +451,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     highlighted: entry != null,
                     onTap: () => _tracking(media),
                   ),
+                if (ReadingTitle.fromAniList(media, title) case final book?)
+                  BookFinderButton(controller: controller, title: book),
                 AniListFavouriteButton(controller: controller, ref: media.ref),
                 if (!media.isManga && !media.isAdult)
                   NouveauTheaterRoutePill(
