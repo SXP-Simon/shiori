@@ -11,6 +11,7 @@ import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
+import 'package:shiori/ui/widgets/entry_number_input.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -551,6 +552,7 @@ class _IndexState extends State<BgmIndexPage> {
   int? _type;
   int _revision = 0;
   BangumiIndex? _verified;
+  bool _editing = false;
 
   Future<void> _change(
     BangumiIndex index,
@@ -560,14 +562,22 @@ class _IndexState extends State<BgmIndexPage> {
     final session = widget.controller.bangumi;
     final epoch = session.epoch;
     final version = session.indexVersion;
-    if (!session.authenticated || !index.ownedBy(session.viewer)) return;
-    final result = await _editIndex(
-      context,
-      widget.controller,
-      action,
-      index: index,
-      item: item,
-    );
+    if (_editing || !session.authenticated || !index.ownedBy(session.viewer)) {
+      return;
+    }
+    _editing = true;
+    final BangumiIndex? result;
+    try {
+      result = await _editIndex(
+        context,
+        widget.controller,
+        action,
+        index: index,
+        item: item,
+      );
+    } finally {
+      _editing = false;
+    }
     if (!mounted ||
         epoch != session.epoch ||
         result == null && version == session.indexVersion) {

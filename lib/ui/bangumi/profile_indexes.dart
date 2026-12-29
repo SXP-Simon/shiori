@@ -101,7 +101,7 @@ class _CreateIndex extends StatelessWidget {
   }
 }
 
-class _IndexActions extends StatelessWidget {
+class _IndexActions extends StatefulWidget {
   const _IndexActions({
     required this.app,
     required this.index,
@@ -111,11 +111,34 @@ class _IndexActions extends StatelessWidget {
   final AppController app;
   final BangumiIndex index;
   final int? savedBy;
-  final ValueChanged<BangumiIndexAction> onEdit;
+  final Future<void> Function(BangumiIndexAction) onEdit;
+
+  @override
+  State<_IndexActions> createState() => _IndexActionsState();
+}
+
+class _IndexActionsState extends State<_IndexActions> {
+  bool _opening = false;
+
+  Future<void> _run(
+    BuildContext ctx,
+    BangumiSession session,
+    Future<void> Function(int epoch) action,
+  ) async {
+    if (_opening) return;
+    final epoch = session.epoch;
+    setState(() => _opening = true);
+    try {
+      if (!ctx.mounted || epoch != session.epoch) return;
+      await action(epoch);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final session = app.bangumi;
+    final session = widget.app.bangumi;
     return ListenableBuilder(
       listenable: session,
       builder: (ctx, _) {
@@ -126,15 +149,25 @@ class _IndexActions extends StatelessWidget {
               variant: NouveauButtonVariant.text,
               icon: const Icon(Icons.account_circle_outlined),
               label: Text(ctx.tr('连接 Bangumi', 'Connect Bangumi')),
-              onPressed: () => showBangumiAccount(ctx, session),
+              onPressed: _opening
+                  ? null
+                  : () => _run(
+                      ctx,
+                      session,
+                      (_) => showBangumiAccount(ctx, session),
+                    ),
             ),
           );
         }
         final owner = session.viewer!;
         // v0 has no "is collected" route for indexes. Only show Remove
         // after an explicit save or when opened from this user's saved list.
-        final saved = session.indexSaved(index.id) ?? (owner.id == savedBy);
-        final mine = index.ownedBy(owner);
+        final saved =
+            session.indexSaved(widget.index.id) ?? (owner.id == widget.savedBy);
+        final mine = widget.index.ownedBy(owner);
+        final saveAction = saved
+            ? BangumiIndexAction.remove
+            : BangumiIndexAction.save;
         return Padding(
           padding: const EdgeInsets.only(top: 12),
           child: Wrap(
@@ -145,13 +178,33 @@ class _IndexActions extends StatelessWidget {
                 NouveauVineButton(
                   label: ctx.tr('添加条目', 'Add a title'),
                   icon: Icons.add_rounded,
-                  onPressed: () => onEdit(BangumiIndexAction.add),
+                  onPressed: _opening
+                      ? null
+                      : () => _run(ctx, session, (epoch) async {
+                          if (!ctx.mounted ||
+                              epoch != session.epoch ||
+                              !session.authenticated ||
+                              !widget.index.ownedBy(session.viewer)) {
+                            return;
+                          }
+                          await widget.onEdit(BangumiIndexAction.add);
+                        }),
                 ),
                 NouveauVineButton(
                   label: ctx.tr('编辑目录', 'Edit index'),
                   icon: Icons.edit_outlined,
                   secondary: true,
-                  onPressed: () => onEdit(BangumiIndexAction.update),
+                  onPressed: _opening
+                      ? null
+                      : () => _run(ctx, session, (epoch) async {
+                          if (!ctx.mounted ||
+                              epoch != session.epoch ||
+                              !session.authenticated ||
+                              !widget.index.ownedBy(session.viewer)) {
+                            return;
+                          }
+                          await widget.onEdit(BangumiIndexAction.update);
+                        }),
                 ),
               ],
               if (!mine || saved)
@@ -163,12 +216,21 @@ class _IndexActions extends StatelessWidget {
                       ? Icons.bookmark_remove_outlined
                       : Icons.bookmark_add_outlined,
                   secondary: saved,
-                  onPressed: () => _editIndex(
-                    ctx,
-                    app,
-                    saved ? BangumiIndexAction.remove : BangumiIndexAction.save,
-                    index: index,
-                  ),
+                  onPressed: _opening
+                      ? null
+                      : () => _run(ctx, session, (epoch) async {
+                          if (!ctx.mounted ||
+                              epoch != session.epoch ||
+                              !session.authenticated) {
+                            return;
+                          }
+                          await _editIndex(
+                            ctx,
+                            widget.app,
+                            saveAction,
+                            index: widget.index,
+                          );
+                        }),
                 ),
             ],
           ),
@@ -364,12 +426,8 @@ class _IndexEditorState extends State<_IndexEditor> {
       if (_add && _subject == null) {
         final raw = _title.text.trim();
         final link = BangumiLink.parse(raw);
-        final id = link?.page == 'subject'
-            ? link!.id
-            : RegExp(r'^[1-9]\d{0,8}$').hasMatch(raw)
-            ? int.parse(raw)
-            : 0;
-        if (id <= 0) {
+        final id = link?.page == 'subject' ? link!.id : _title.wholeNumber ?? 0;
+        if (id <= 0 || id > 999999999) {
           throw LocalizedArgumentError(
             '请输入 Bangumi 条目 ID 或链接',
             'Enter a Bangumi subject ID or URL.',
@@ -380,6 +438,24 @@ class _IndexEditorState extends State<_IndexEditor> {
         return;
       }
       final order = _order.text.trim();
+      final int sort;
+      if (_preview != null) {
+        sort = 0;
+      } else if (_add) {
+        sort = order.isEmpty ? 0 : (_order.wholeNumber ?? -1);
+      } else if (_editItem) {
+        sort = _order.wholeNumber ?? -1;
+      } else {
+        sort = 0;
+      }
+      if (_preview == null &&
+          (_add || _editItem) &&
+          (sort < 0 || sort > 0xffffff)) {
+        throw LocalizedArgumentError(
+          '请检查条目，排序值应在 0 至 16777215 之间',
+          'Check the title and enter an order from 0 to 16777215.',
+        );
+      }
       final edit =
           _preview ??
           switch (widget.action) {
@@ -391,7 +467,7 @@ class _IndexEditorState extends State<_IndexEditor> {
               widget.index!,
               _subject!,
               comment: _description.text,
-              sort: order.isEmpty ? 0 : int.tryParse(order, radix: 10) ?? -1,
+              sort: sort,
             ),
             BangumiIndexAction.update => BangumiIndexEdit.update(
               widget.index!,
@@ -401,7 +477,7 @@ class _IndexEditorState extends State<_IndexEditor> {
             BangumiIndexAction.editItem => BangumiIndexEdit.editItem(
               widget.index!,
               widget.row!,
-              sort: int.tryParse(order, radix: 10) ?? -1,
+              sort: sort,
               comment: _description.text,
             ),
             BangumiIndexAction.removeItem => BangumiIndexEdit.removeItem(
@@ -424,7 +500,9 @@ class _IndexEditorState extends State<_IndexEditor> {
           edit,
           expectedEpoch: widget.epoch,
           active: active,
-          onSending: () => setState(() => _sending = true),
+          onSending: () {
+            if (mounted) setState(() => _sending = true);
+          },
         );
         if (mounted && active()) {
           final status = switch (widget.action) {
@@ -469,6 +547,7 @@ class _IndexEditorState extends State<_IndexEditor> {
     String label, {
     int lines = 1,
     bool numeric = false,
+    bool preserveLines = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: NouveauEditorSurface(
@@ -481,8 +560,10 @@ class _IndexEditorState extends State<_IndexEditor> {
             : lines > 1
             ? TextInputType.multiline
             : TextInputType.text,
+        // Flutter's single-line formatter joins digits on pasted lines.
         minLines: lines == 1 ? 1 : 2,
-        maxLines: lines,
+        maxLines: numeric || preserveLines ? 2 : lines,
+        textInputAction: numeric || preserveLines ? TextInputAction.done : null,
         variant: NouveauFieldStyle.embedded,
         label: label,
       ),
@@ -626,129 +707,150 @@ class _IndexEditorState extends State<_IndexEditor> {
                   '${bgmTitle(widget.app, subject)} · #${subject.id}',
                   style: text.titleSmall,
                 ),
-              if (!checking) ...[
-                if (_create || picking || _update && !reviewing)
-                  _field(
-                    _title,
-                    _create || _update
-                        ? ctx.tr('目录名称', 'Index title')
-                        : ctx.tr('条目 ID 或链接', 'Subject ID or URL'),
-                  ),
-                if (subject != null) ...[
-                  Row(
+              if (!checking)
+                ExcludeFocus(
+                  excluding: _busy,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      BgmFace(url: subject.coverUrl, poster: true, size: 42),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          _add
-                              ? bgmTitle(widget.app, subject)
-                              : '${bgmTitle(widget.app, subject)} · #${subject.id}',
-                          style: text.titleSmall,
+                      if (_create || picking || _update && !reviewing)
+                        _field(
+                          _title,
+                          _create || _update
+                              ? ctx.tr('目录名称', 'Index title')
+                              : ctx.tr('条目 ID 或链接', 'Subject ID or URL'),
+                          preserveLines: picking,
                         ),
-                      ),
-                      if (_add && widget.subject == null)
-                        NouveauIconButton(
-                          tooltip: ctx.tr('更换条目', 'Change title'),
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() => _subject = null),
-                          icon: const Icon(Icons.edit_outlined),
+                      if (subject != null) ...[
+                        Row(
+                          children: [
+                            BgmFace(
+                              url: subject.coverUrl,
+                              poster: true,
+                              size: 42,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _add
+                                    ? bgmTitle(widget.app, subject)
+                                    : '${bgmTitle(widget.app, subject)} · #${subject.id}',
+                                style: text.titleSmall,
+                              ),
+                            ),
+                            if (_add && widget.subject == null)
+                              NouveauIconButton(
+                                tooltip: ctx.tr('更换条目', 'Change title'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => setState(() => _subject = null),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                          ],
                         ),
+                        const SizedBox(height: 14),
+                        if (!reviewing)
+                          _field(
+                            _order,
+                            ctx.tr('排序（较小的值靠前）', 'Order (lower first)'),
+                            numeric: true,
+                          ),
+                      ],
+                      if (!reviewing &&
+                          (_create || _add && !picking || _update || _editItem))
+                        _field(
+                          _description,
+                          _create || _update
+                              ? ctx.tr('简介（选填）', 'Description (optional)')
+                              : ctx.tr('评语（选填）', 'Note (optional)'),
+                          lines: 5,
+                        ),
+                      if (_preview case final preview?)
+                        ..._changes(ctx, preview),
+                      if (_removeItem) ...[
+                        _value(
+                          ctx,
+                          ctx.tr('当前排序', 'Current order'),
+                          widget.row!.sort.toString(),
+                        ),
+                        _value(
+                          ctx,
+                          ctx.tr('当前评语', 'Current note'),
+                          widget.row!.item.comment,
+                        ),
+                        if (widget.row!.award.isNotEmpty)
+                          _value(
+                            ctx,
+                            ctx.tr('当前奖项', 'Current award'),
+                            widget.row!.award,
+                          ),
+                      ],
+                      if (!picking)
+                        Text(switch (widget.action) {
+                          BangumiIndexAction.create => ctx.tr(
+                            '名称和简介将在 Bangumi 公开，需要 write:indices 权限。',
+                            'The name and description will be public on Bangumi. Requires write:indices.',
+                          ),
+                          BangumiIndexAction.add => ctx.tr(
+                            '条目和评语将在 Bangumi 公开。提交时请勿在其他设备同时修改此目录。需要 write:indices 权限。',
+                            'The title and note will be public. Avoid editing this index elsewhere at the same time. Requires write:indices.',
+                          ),
+                          BangumiIndexAction.update ||
+                          BangumiIndexAction.editItem => ctx.tr(
+                            '修改将公开显示。请勿同时在其他设备编辑此目录。需要 write:indices 权限。',
+                            'Changes will be public. Avoid editing this index elsewhere at the same time. Requires write:indices.',
+                          ),
+                          BangumiIndexAction.removeItem => ctx.tr(
+                            '仅从此公开目录移除该条目及其评语，无法撤销。目录、个人收藏与观看记录都会保留。请勿同时在其他设备编辑。需要 write:indices 权限。',
+                            'This permanently removes this title and its note from this public index. Your index, collection and watch history stay intact. Avoid simultaneous edits. Requires write:indices.',
+                          ),
+                          BangumiIndexAction.save => ctx.tr(
+                            '将保存到你的 Bangumi 目录收藏，需要 write:collection 权限。',
+                            'Save to your Bangumi indexes. Requires write:collection.',
+                          ),
+                          BangumiIndexAction.remove => ctx.tr(
+                            '仅从你的目录收藏移除，原目录和条目不变。需要 write:collection 权限。',
+                            'Remove from your saved indexes. The original index and titles stay intact. Requires write:collection.',
+                          ),
+                        }, style: text.bodySmall),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  if (!reviewing)
-                    _field(
-                      _order,
-                      ctx.tr('排序（较小的值靠前）', 'Order (lower first)'),
-                      numeric: true,
-                    ),
-                ],
-                if (!reviewing &&
-                    (_create || _add && !picking || _update || _editItem))
-                  _field(
-                    _description,
-                    _create || _update
-                        ? ctx.tr('简介（选填）', 'Description (optional)')
-                        : ctx.tr('评语（选填）', 'Note (optional)'),
-                    lines: 5,
-                  ),
-                if (_preview case final preview?) ..._changes(ctx, preview),
-                if (_removeItem) ...[
-                  _value(
-                    ctx,
-                    ctx.tr('当前排序', 'Current order'),
-                    widget.row!.sort.toString(),
-                  ),
-                  _value(
-                    ctx,
-                    ctx.tr('当前评语', 'Current note'),
-                    widget.row!.item.comment,
-                  ),
-                  if (widget.row!.award.isNotEmpty)
-                    _value(
-                      ctx,
-                      ctx.tr('当前奖项', 'Current award'),
-                      widget.row!.award,
-                    ),
-                ],
-                if (!picking)
-                  Text(switch (widget.action) {
-                    BangumiIndexAction.create => ctx.tr(
-                      '名称和简介将在 Bangumi 公开，需要 write:indices 权限。',
-                      'The name and description will be public on Bangumi. Requires write:indices.',
-                    ),
-                    BangumiIndexAction.add => ctx.tr(
-                      '条目和评语将在 Bangumi 公开。提交时请勿在其他设备同时修改此目录。需要 write:indices 权限。',
-                      'The title and note will be public. Avoid editing this index elsewhere at the same time. Requires write:indices.',
-                    ),
-                    BangumiIndexAction.update ||
-                    BangumiIndexAction.editItem => ctx.tr(
-                      '修改将公开显示。请勿同时在其他设备编辑此目录。需要 write:indices 权限。',
-                      'Changes will be public. Avoid editing this index elsewhere at the same time. Requires write:indices.',
-                    ),
-                    BangumiIndexAction.removeItem => ctx.tr(
-                      '仅从此公开目录移除该条目及其评语，无法撤销。目录、个人收藏与观看记录都会保留。请勿同时在其他设备编辑。需要 write:indices 权限。',
-                      'This permanently removes this title and its note from this public index. Your index, collection and watch history stay intact. Avoid simultaneous edits. Requires write:indices.',
-                    ),
-                    BangumiIndexAction.save => ctx.tr(
-                      '将保存到你的 Bangumi 目录收藏，需要 write:collection 权限。',
-                      'Save to your Bangumi indexes. Requires write:collection.',
-                    ),
-                    BangumiIndexAction.remove => ctx.tr(
-                      '仅从你的目录收藏移除，原目录和条目不变。需要 write:collection 权限。',
-                      'Remove from your saved indexes. The original index and titles stay intact. Requires write:collection.',
-                    ),
-                  }, style: text.bodySmall),
-              ],
+                ),
               if (_error case final error?)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: NouveauFormMessage.error(bgmError(ctx, error)),
                 ),
               if (checking || _error != null && index != null && !picking)
-                NouveauButton(
-                  variant: NouveauButtonVariant.text,
-                  onPressed: () => ShioriShare.openWithFeedback(
-                    ctx,
-                    index?.siteUrl ?? user.siteUrl,
+                ExcludeFocus(
+                  excluding: _busy,
+                  child: NouveauButton(
+                    variant: NouveauButtonVariant.text,
+                    onPressed: _busy
+                        ? null
+                        : () => ShioriShare.openWithFeedback(
+                            ctx,
+                            index?.siteUrl ?? user.siteUrl,
+                          ),
+                    icon: const Icon(Icons.open_in_new_rounded),
+                    label: Text(ctx.tr('在 Bangumi 核对', 'Check on Bangumi')),
                   ),
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: Text(ctx.tr('在 Bangumi 核对', 'Check on Bangumi')),
                 ),
               if (checking)
-                NouveauCheckboxTile(
-                  value: _reviewed,
-                  onChanged: _busy
-                      ? null
-                      : (v) => setState(() => _reviewed = v == true),
-                  contentPadding: EdgeInsets.zero,
-                  leading: true,
-                  title: Text(
-                    ctx.tr(
-                      '我已核对。仅解除防重保护，不重新提交。',
-                      'I checked. Clear the safeguard without resubmitting.',
+                ExcludeFocus(
+                  excluding: _busy,
+                  child: NouveauCheckboxTile(
+                    value: _reviewed,
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() => _reviewed = v == true),
+                    contentPadding: EdgeInsets.zero,
+                    leading: true,
+                    title: Text(
+                      ctx.tr(
+                        '我已核对。仅解除防重保护，不重新提交。',
+                        'I checked. Clear the safeguard without resubmitting.',
+                      ),
                     ),
                   ),
                 ),
@@ -758,26 +860,37 @@ class _IndexEditorState extends State<_IndexEditor> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  NouveauVineButton(
-                    key: const ValueKey('bangumi-index-submit'),
-                    label: submit,
-                    onPressed: _busy || checking && !_reviewed ? null : _submit,
+                  ExcludeFocus(
+                    excluding: _busy,
+                    child: NouveauVineButton(
+                      key: const ValueKey('bangumi-index-submit'),
+                      label: submit,
+                      onPressed: _busy || checking && !_reviewed
+                          ? null
+                          : _submit,
+                    ),
                   ),
                   if (_preview != null && !checking)
-                    NouveauVineButton(
-                      label: ctx.tr('返回编辑', 'Back to edit'),
-                      secondary: true,
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() {
-                              _preview = null;
-                              _error = null;
-                            }),
+                    ExcludeFocus(
+                      excluding: _busy,
+                      child: NouveauVineButton(
+                        label: ctx.tr('返回编辑', 'Back to edit'),
+                        secondary: true,
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                _preview = null;
+                                _error = null;
+                              }),
+                      ),
                     ),
-                  NouveauVineButton(
-                    label: ctx.tr('取消', 'Cancel'),
-                    secondary: true,
-                    onPressed: _sending ? null : () => Navigator.pop(ctx),
+                  ExcludeFocus(
+                    excluding: _sending,
+                    child: NouveauVineButton(
+                      label: ctx.tr('取消', 'Cancel'),
+                      secondary: true,
+                      onPressed: _sending ? null : () => Navigator.pop(ctx),
+                    ),
                   ),
                 ],
               ),
