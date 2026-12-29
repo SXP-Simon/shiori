@@ -336,6 +336,7 @@ class _ViewingPickerState extends State<_ViewingPicker> {
                 children: [
                   for (final v in TrackingService.values)
                     NouveauSelectablePill(
+                      enabled: !saving,
                       label: v == TrackingService.aniList
                           ? 'AniList'
                           : 'Bangumi',
@@ -450,15 +451,14 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
               Expanded(
                 child: Text(
                   context.tr('选择追番模式', 'Choose watching mode'),
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: textTheme.sectionHeading,
                 ),
               ),
               const SizedBox(width: 8),
               PrismSegmentedPill<AppLanguage>(
                 key: const ValueKey('first-launch-language-toggle'),
                 compact: true,
+                enabled: !_saving,
                 selected: widget.app.appLanguage,
                 onChanged: (lang) => unawaited(widget.app.setAppLanguage(lang)),
                 options: const [
@@ -522,6 +522,7 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                     children: [
                       for (final v in TrackingService.values)
                         NouveauSelectablePill(
+                          enabled: !_saving,
                           label: v == TrackingService.aniList
                               ? 'AniList'
                               : 'Bangumi',
@@ -894,30 +895,26 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                         Flexible(
                           child: Text(
                             context.tr('Bangumi 连接', 'Bangumi connection'),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: theme.textTheme.sectionHeading,
                           ),
                         ),
                       ],
                     ),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: IgnorePointer(
-                        ignoring: !ready,
-                        child: PrismSegmentedPill<BangumiConnection>(
-                          compact: true,
-                          options: [
-                            for (final mode in BangumiConnection.values)
-                              PillOption(value: mode, label: _modeName(mode)),
-                          ],
-                          selected: _mode,
-                          onChanged: (mode) {
-                            if (!ready) return;
-                            _mode = mode;
-                            _edit();
-                          },
-                        ),
+                      child: PrismSegmentedPill<BangumiConnection>(
+                        compact: true,
+                        enabled: ready,
+                        options: [
+                          for (final mode in BangumiConnection.values)
+                            PillOption(value: mode, label: _modeName(mode)),
+                        ],
+                        selected: _mode,
+                        onChanged: (mode) {
+                          if (!ready) return;
+                          _mode = mode;
+                          _edit();
+                        },
                       ),
                     ),
                   ],

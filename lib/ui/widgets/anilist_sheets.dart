@@ -272,13 +272,10 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             fieldKey: const ValueKey('anilist-token'),
             controller: _tokenCtrl,
             enabled: !_busy,
-            autofillHints: null,
+            sensitive: true,
             keyboardType: TextInputType.text,
-            autocorrect: false,
             onSubmitted: (_) => _submit(),
             monospace: true,
-            enableSuggestions: false,
-            enableIMEPersonalizedLearning: false,
             style: textTheme.labelSmall,
             variant: NouveauFieldStyle.embedded,
             hint: stacked
@@ -310,6 +307,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
               scrollDirection: Axis.horizontal,
               child: PrismSegmentedPill<int>(
                 compact: true,
+                enabled: !_busy,
                 selected: _mode,
                 onChanged: (v) => setState(() {
                   if (_busy) return;
@@ -333,9 +331,8 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                 '可直接粘贴 Access Token 或授权返回地址。首次授权请在 AniList 创建应用，填入下方 Redirect URL，再用 Client ID 获取 Token。',
                 'Paste an access token or redirect URL. First time? Create an app on AniList with the redirect URL below, then enter its client ID to get a token.',
               ),
-              style: textTheme.bodySmall?.copyWith(
+              style: textTheme.helpParagraph?.copyWith(
                 color: scheme.onSurfaceVariant,
-                height: 1.45,
               ),
             ),
             const SizedBox(height: 8),
@@ -377,9 +374,8 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                       '输入公开用户名即可查看列表、喜欢和动态。同步与点赞需要授权。',
                       'Enter a public username to browse lists, favorites and activity. Sign in to sync or like posts.',
                     ),
-              style: textTheme.bodySmall?.copyWith(
+              style: textTheme.helpParagraph?.copyWith(
                 color: scheme.onSurfaceVariant,
-                height: 1.45,
               ),
             ),
             const SizedBox(height: 10),
@@ -396,10 +392,7 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           ],
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(
-              _error!,
-              style: textTheme.labelSmall?.copyWith(color: scheme.error),
-            ),
+            NouveauFormMessage.error(_error!),
           ],
           const SizedBox(height: 14),
           SizedBox(
@@ -929,7 +922,6 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   Widget build(BuildContext context) {
     final media = widget.media;
     final text = Theme.of(context).textTheme;
-    final scheme = context.nouveau.scheme;
     final local = widget.localEpisodeProgress;
     return PopScope<AniListMediaInfo?>(
       canPop: !_saving && !_dirty,
@@ -972,6 +964,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 children: [
                   for (final st in AniListMediaStatus.values)
                     NouveauSelectablePill(
+                      enabled: !_saving,
                       label: st.labelFor(
                         media.kind,
                         chinese: context.isChinese,
@@ -1094,10 +1087,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    _error!,
-                    style: text.bodySmall?.copyWith(color: scheme.error),
-                  ),
+                  child: NouveauFormMessage.error(_error!),
                 ),
               SizedBox(
                 width: double.infinity,
@@ -1259,7 +1249,6 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return PopScope<bool?>(
@@ -1315,10 +1304,7 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 6),
-              Text(
-                _error!,
-                style: textTheme.labelSmall?.copyWith(color: scheme.error),
-              ),
+              NouveauFormMessage.error(_error!),
             ],
             const SizedBox(height: 8),
             SizedBox(

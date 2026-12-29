@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -131,11 +132,20 @@ void main() {
       final token = find.byKey(const ValueKey('anilist-token'));
       final field = t.widget<TextField>(token);
       expect(field.obscureText, isFalse);
-      expect(field.enableSuggestions, isTrue);
+      expect(field.autocorrect, isFalse);
+      expect(field.autofillHints, isNull);
+      expect(field.enableIMEPersonalizedLearning, isFalse);
+      expect(
+        field.enableSuggestions,
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+      );
       expect(field.keyboardType, TextInputType.text);
+      final mode = find.byType(PrismSegmentedPill<int>);
+      expect(t.widget<PrismSegmentedPill<int>>(mode).enabled, isTrue);
       await t.enterText(token, 'sensitive-fixture');
       await _tap(t, 'Connect');
       expect(flow.started.isCompleted, isTrue);
+      expect(t.widget<PrismSegmentedPill<int>>(mode).enabled, isFalse);
       await flow.app.disconnectAniList();
       await t.pump();
       expect(t.widget<TextField>(token).controller!.text, isEmpty);
@@ -146,6 +156,10 @@ void main() {
       await t.pumpAndSettle();
       await result;
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   testWidgets(

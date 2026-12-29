@@ -246,8 +246,7 @@ class _AccountState extends State<_AccountSheet> {
             fieldKey: const ValueKey('bangumi-token'),
             controller: _token,
             enabled: !_busy,
-            autocorrect: false,
-            autofillHints: null,
+            sensitive: true,
             keyboardType: TextInputType.text,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _connect(),
@@ -557,15 +556,7 @@ class _AccountState extends State<_AccountSheet> {
             ],
             if (_error case final Object e) ...[
               const SizedBox(height: 10),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  _failure(context, e),
-                  style: text.bodySmall?.copyWith(
-                    color: context.nouveau.scheme.error,
-                  ),
-                ),
-              ),
+              NouveauFormMessage.error(_failure(context, e)),
             ],
             if (user != null)
               Align(
