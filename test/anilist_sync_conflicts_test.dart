@@ -375,31 +375,60 @@ void main() {
     },
   );
 
-  test('A note receipt cannot erase previously confirmed episodes', () async {
-    final c = _Reader();
+  for (final (title, field, change) in [
+    (_series, 'progress', {'notes': 'new'}),
+    (_book, 'progress', {'progressVolumes': 3}),
+    (_book, 'progressVolumes', {'progress': 7}),
+    (_book, 'progressVolumes', {'notes': 'new'}),
+  ]) {
+    test('Editing ${change.keys.single} cannot erase $field', () async {
+      final initial = {..._row, if (title == _book) 'progressVolumes': 2};
+      final c = _Reader()..online = initial;
+      await c.boot();
+      final revision = c.app.aniListSession.listRevision;
+      final respond = c.f.respond;
+      late AniListJson receipt;
+      c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
+          ? {
+              'SaveMediaListEntry': {...receipt, ...vars},
+            }
+          : respond(query, vars);
+      for (final partial in [
+        {...initial}..remove(field),
+        for (final invalid in [null, '0', -1, 0.0, false])
+          {...initial, field: invalid},
+      ]) {
+        receipt = partial;
+        await expectLater(
+          c.edit(change, initial: initial, title: title),
+          throwsStateError,
+        );
+        expect(c.app.aniListSession.listRevision, revision);
+      }
+      // A confirmed zero from another device is a real edit.
+      receipt = {...initial, field: 0};
+      final saved = await c.edit(change, initial: initial, title: title);
+      expect(c.f.variables, {'entryId': 90, ...change});
+      expect(field == 'progress' ? saved?.progress : saved?.progressVolumes, 0);
+    });
+  }
+
+  test('A decimal volume receipt cannot confirm an integer reset', () async {
+    const initial = {..._row, 'progressVolumes': 2};
+    final c = _Reader()..online = initial;
     await c.boot();
     final revision = c.app.aniListSession.listRevision;
     final respond = c.f.respond;
-    late AniListJson receipt;
     c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
         ? {
-            'SaveMediaListEntry': {...receipt, ...vars},
+            'SaveMediaListEntry': {...initial, 'progressVolumes': 0.0},
           }
         : respond(query, vars);
-    for (final partial in [
-      {..._row}..remove('progress'),
-      for (final invalid in [null, '0', -1, 0.0])
-        {..._row, 'progress': invalid},
-    ]) {
-      receipt = partial;
-      await expectLater(c.edit({'notes': 'new'}), throwsStateError);
-      expect(c.app.aniListSession.listRevision, revision);
-    }
-    // A confirmed zero from another device is a real edit.
-    receipt = {..._row, 'progress': 0};
-    final saved = await c.edit({'notes': 'new'});
-    expect(c.f.variables, {'entryId': 90, 'notes': 'new'});
-    expect(saved?.progress, 0);
+    await expectLater(
+      c.edit({'progressVolumes': 0}, initial: initial, title: _book),
+      throwsStateError,
+    );
+    expect(c.app.aniListSession.listRevision, revision);
   });
 
   test(

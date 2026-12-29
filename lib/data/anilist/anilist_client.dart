@@ -690,19 +690,23 @@ class AniListClient extends _AniListTransport
         sent != null &&
         (sent.year, sent.month, sent.day) !=
             (actual.year, actual.month, actual.day);
-    // A successful save replaces the cached entry even when only its notes
-    // changed. Require a real count before overwriting known episode progress.
-    final confirmed = receipt['progress'];
-    final missingProgress =
-        (progress != null || (original?.progress ?? 0) > 0) &&
-        (confirmed is! int || confirmed < 0);
+    // The receipt replaces the whole entry, even on a notes-only edit.
+    // Missing counts cannot confirm a reset or erase a known reading position.
+    bool unconfirmed(String key, int? before, int? sent) {
+      if (sent == null && (before ?? 0) <= 0) return false;
+      final value = receipt[key];
+      return value is! int || value < 0 || sent != null && value != sent;
+    }
+
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         status != null && receipt['status'] != status.apiValue ||
-        missingProgress ||
-        progress != null && confirmed != progress ||
-        progressVolumes != null &&
-            receipt['progressVolumes'] != progressVolumes ||
+        unconfirmed('progress', original?.progress, progress) ||
+        unconfirmed(
+          'progressVolumes',
+          original?.progressVolumes,
+          progressVolumes,
+        ) ||
         repeat != null && receipt['repeat'] != repeat ||
         priority != null && receipt['priority'] != priority ||
         notes != null && saved.notes != notes ||
