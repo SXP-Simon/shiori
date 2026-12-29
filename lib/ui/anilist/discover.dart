@@ -11,6 +11,7 @@ import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
 import 'common.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'navigation.dart';
 
 Map<AniListKind, String> aniListCategories(BuildContext context) => {
@@ -366,18 +367,18 @@ class _AniListDiscoverState extends State<AniListDiscover> {
           media.id != link.id ||
           media.kind.name != link.page ||
           media.isAdult) {
-        aniListToast(
+        showErrorToast(
           context,
           context.tr('未找到对应作品，请检查链接', 'Title not found. Check the link.'),
         );
         return;
       }
       if (widget.previewAnimeOnly && media.isManga) {
-        aniListToast(context, context.tr('请选择动画作品', 'Choose an anime'));
+        showToast(context, context.tr('请选择动画作品', 'Choose an anime'));
         return;
       }
       if (!widget.previewAnimeOnly && media.details.recommendationBlocked) {
-        aniListToast(
+        showToast(
           context,
           context.tr(
             '这部作品暂不接受推荐',
@@ -391,7 +392,7 @@ class _AniListDiscoverState extends State<AniListDiscover> {
       if (mounted &&
           request == _request &&
           epoch == controller.aniListSession.epoch) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted && request == _request) setState(() => _selecting = false);

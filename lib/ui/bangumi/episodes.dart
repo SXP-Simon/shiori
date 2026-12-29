@@ -13,6 +13,7 @@ import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 /// Opening the source manager is explicit. Returning without enabling any
 /// sources leaves the viewer on the same episode, with local downloads usable.
@@ -167,7 +168,25 @@ Future<void> _mark(
     );
     if (accepted != true || !context.mounted || epoch != session.epoch) return;
   }
-  await bgmAction(context, () => session.setEpisodes(subject, episodes, state));
+  await bgmAction(context, () async {
+    await session.setEpisodes(subject, episodes, state);
+    if (!context.mounted || epoch != session.epoch) return;
+    final count = episodes.length;
+    final target = count == 1
+        ? _spoken(context, episodes.single)
+        : context.tr('$count 集正片', '$count episodes');
+    final label = _stateName(context, state);
+    final pending = session.pending(subject.id);
+    showSuccessToast(
+      context,
+      [
+        state == BangumiEpisodeState.none
+            ? context.tr('$target 已取消标记', '$target unmarked')
+            : context.tr('$target 已标为$label', '$target · $label'),
+        if (pending) context.tr('等待同步', 'Sync pending'),
+      ].join(' · '),
+    );
+  });
 }
 
 class BgmEpisodeList extends StatefulWidget {
@@ -426,9 +445,13 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                                         );
                                       }
                                     } else {
-                                      _mark(context, app, subject, [
-                                        e,
-                                      ], BangumiEpisodeState.values[choice]);
+                                      _mark(
+                                        context,
+                                        app,
+                                        subject,
+                                        [e],
+                                        BangumiEpisodeState.values[choice],
+                                      );
                                     }
                                   },
                                   itemBuilder: (context) => [

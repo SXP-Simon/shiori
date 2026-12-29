@@ -19,6 +19,7 @@ import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/anime_facts.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
@@ -149,7 +150,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   Future<void> _openAniListAction(WatchProgress? progress) async {
     final detail = _detail;
     if (detail == null) {
-      aniListToast(
+      showToast(
         context,
         _loading
             ? context.tr('正在加载片源详情', 'Loading source details')
@@ -162,7 +163,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       origin: widget.aniListOrigin,
     );
     if (query.conflict) {
-      aniListToast(
+      showErrorToast(
         context,
         context.tr(
           '片源与所选 AniList 作品不一致，已停用进度同步',
@@ -212,13 +213,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         );
         return;
       }
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr('暂未在 AniList 匹配到该作品', 'No match on AniList'),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
+      showToast(
+        context,
+        context.tr('暂未在 AniList 匹配到该作品', 'No match on AniList'),
       );
       return;
     }
@@ -247,8 +244,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         context,
         title: title,
         primaryUrl: id == null ? widget.infoUrl : 'https://bgm.tv/subject/$id',
-        score: detail?.score,
-        season: detail?.season,
+        anime: AnimeShare(
+          title: title,
+          chinese: context.isChinese,
+          bangumi: id == null
+              ? null
+              : widget.controller.catalog.memory(id)?.subject ??
+                    widget.controller.bangumi.entry(id)?.subject,
+          source: detail,
+          card: widget.initialItem,
+        ),
       );
       return;
     }
@@ -260,33 +265,29 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       context,
       title: title,
       primaryUrl: detail?.infoUrl ?? widget.infoUrl,
-      score: detail?.score,
-      season: detail?.season,
+      anime: AnimeShare(
+        title: title,
+        chinese: context.isChinese,
+        aniList: _anilistMedia,
+        source: detail,
+        card: widget.initialItem,
+      ),
       anilistUrl: alUrl.isNotEmpty ? alUrl : null,
       onOpenAniList: alUrl.isEmpty
           ? null
           : () => openAniListUrl(context, widget.controller, alUrl),
       malUrl: malUrl.isNotEmpty ? malUrl : null,
       onPostToAniList: widget.controller.isAniListAuthenticated
-          ? () async {
+          ? (text) async {
               final posted = await showAniListPostActivitySheet(
                 context,
                 widget.controller,
-                defaultText: alUrl.isNotEmpty
-                    ? 'Watching [$title]($alUrl)'
-                    : 'Watching $title',
+                defaultText: text,
               );
               if (posted == true && mounted) {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      context.tr(
-                        '已发布到 AniList 公开动态',
-                        'Posted publicly on AniList',
-                      ),
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                  ),
+                showSuccessToast(
+                  context,
+                  context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
                 );
               }
             }
@@ -400,43 +401,68 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         posterUrl: posterUrl,
                         horizontalPadding: hPad,
                         backdropHeight: viewportWidth < 620 ? 228 : 306,
-                      factChips: _buildFactChips(detail, initial),
-                      primaryActionLabel:
-                          pending && primaryAction.watchUrl.isEmpty
-                          ? null
-                          : primaryAction.label,
-                      onPrimaryAction: primaryAction.watchUrl.isEmpty
-                          ? null
-                          : () => _openTheater(
-                              watchUrl: primaryAction.watchUrl,
-                              initialProgress: progress,
-                              initialAudio:
-                                  progress?.audio ??
-                                  widget.controller.preferredAudio,
+                        factChips: _buildFactChips(detail, initial),
+                        primaryActionLabel:
+                            pending && primaryAction.watchUrl.isEmpty
+                            ? null
+                            : primaryAction.label,
+                        onPrimaryAction: primaryAction.watchUrl.isEmpty
+                            ? null
+                            : () => _openTheater(
+                                watchUrl: primaryAction.watchUrl,
+                                initialProgress: progress,
+                                initialAudio:
+                                    progress?.audio ??
+                                    widget.controller.preferredAudio,
+                              ),
+                        actionTrailing: PrismSegmentedPill<TitleLanguage>(
+                          compact: true,
+                          selected: widget.controller.titleLanguage,
+                          onChanged: widget.controller.setTitleLanguage,
+                          options: [
+                            const PillOption(
+                              value: TitleLanguage.en,
+                              label: 'EN',
                             ),
-                      actionTrailing: PrismSegmentedPill<TitleLanguage>(
-                        compact: true,
-                        selected: widget.controller.titleLanguage,
-                        onChanged: widget.controller.setTitleLanguage,
-                        options: [
-                          const PillOption(
-                            value: TitleLanguage.en,
-                            label: 'EN',
-                          ),
-                          PillOption(
-                            value: TitleLanguage.jp,
-                            label: context.tr('日本語', 'Romaji'),
-                          ),
-                        ],
-                      ),
-                      onBack: () => Navigator.of(context).maybePop(),
-                      isBookmarked: isBookmarked,
-                      onToggleBookmark: () {
-                        final payload = _bookmarkPayload();
-                        if (payload != null) {
-                          widget.controller.toggleBookmark(payload);
-                        }
-                      },
+                            PillOption(
+                              value: TitleLanguage.jp,
+                              label: context.tr('日本語', 'Romaji'),
+                            ),
+                          ],
+                        ),
+                        onBack: () => Navigator.of(context).maybePop(),
+                        isBookmarked: isBookmarked,
+                        onToggleBookmark: () async {
+                          final payload = _bookmarkPayload();
+                          if (payload == null) return;
+                          try {
+                            await widget.controller.toggleBookmark(payload);
+                            if (!context.mounted ||
+                                widget.controller.isBookmarked(payload.slug) ==
+                                    isBookmarked) {
+                              return;
+                            }
+                            showSuccessToast(
+                              context,
+                              isBookmarked
+                                  ? context.tr('已移除书签', 'Bookmark removed')
+                                  : context.tr('已加入书签匣', 'Bookmark added'),
+                              icon: isBookmarked
+                                  ? Icons.bookmark_remove_rounded
+                                  : Icons.bookmark_added_rounded,
+                            );
+                          } catch (_) {
+                            if (context.mounted) {
+                              showErrorToast(
+                                context,
+                                context.tr(
+                                  '未能保存书签更改，请重试',
+                                  'Could not update bookmarks. Try again.',
+                                ),
+                              );
+                            }
+                          }
+                        },
                       ),
                     ),
                   ),

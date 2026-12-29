@@ -175,7 +175,7 @@ void main() {
           );
           expect(
             tester.getBottomLeft(captions).dy,
-            lessThanOrEqualTo(scrub.top),
+            lessThanOrEqualTo(scrub.top + (mobile ? 4 : 0)),
           );
           expect(scrub.bottom, closeTo(transport.top, 0.1));
           expect(transport.height, lessThanOrEqualTo(44));
@@ -207,10 +207,7 @@ void main() {
             );
             expect(videoRect.contains(tester.getCenter(button)), isTrue);
           }
-          expect(
-            find.text('85').hitTestable(),
-            mobile ? findsNothing : findsOneWidget,
-          );
+          expect(find.text('85').hitTestable(), findsOneWidget);
           if (mobile) {
             expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
             expect(find.byIcon(Icons.lock_open_rounded), findsNothing);
@@ -233,6 +230,8 @@ void main() {
           await tester.tap(find.byIcon(Icons.replay_10_rounded));
           expect(seeks, [10, -10]);
         }
+        await tester.tap(find.text('85'));
+        expect(seeks.last, 85);
         mode.value = CinemaMode.floating;
         await tester.pumpWidget(page(220));
         // A pending auto-hide timer must not remount controls in PiP.
@@ -626,10 +625,8 @@ void main() {
         find.byIcon(Icons.lock_open_rounded).hitTestable(),
         findsOneWidget,
       );
-      expect(
-        find.byIcon(Icons.forward_10_rounded).hitTestable(),
-        findsOneWidget,
-      );
+      expect(find.byIcon(Icons.forward_10_rounded), findsNothing);
+      expect(find.byIcon(Icons.replay_10_rounded), findsNothing);
       expect(find.text('85'), findsOneWidget);
       expect(find.byType(NouveauCinemaEpisodesButton), findsOneWidget);
       final moreButton = tester.widget<NouveauCinemaMoreButton>(

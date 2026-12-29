@@ -14,6 +14,7 @@ import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 Future<void> openBangumiMatch(
@@ -854,6 +855,13 @@ Future<bool> _confirm(
     return false;
   }
   await app.linkBangumi(detail.slug, show.id);
+  if (context.mounted) {
+    showSuccessToast(
+      context,
+      context.tr('已关联 Bangumi 条目', 'Linked to Bangumi'),
+      icon: Icons.link_rounded,
+    );
+  }
   return true;
 }
 
@@ -987,6 +995,13 @@ class _FindMatchState extends State<_FindMatch> {
                       await app.linkBangumi(detail.slug, null);
                       if (mounted &&
                           ModalRoute.of(this.context)?.isCurrent != false) {
+                        showSuccessToast(
+                          this.context,
+                          this.context.tr(
+                            '已解除关联，进度保留',
+                            'Unlinked. Progress kept.',
+                          ),
+                        );
                         Navigator.pop(this.context);
                       }
                     }),
@@ -1112,7 +1127,9 @@ class _EnglishMatchesState extends State<EnglishMatches> {
         );
       }
     } catch (error) {
-      if (mounted && current()) bgmNotice(context, bgmError(context, error));
+      if (mounted && current()) {
+        showErrorToast(context, bgmError(context, error));
+      }
     } finally {
       if (mounted && ticket == generation) setState(() => pending = null);
     }

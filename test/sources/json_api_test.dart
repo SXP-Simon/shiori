@@ -106,14 +106,28 @@ void main() {
   });
 
   test('an exact channel beats an earlier case-insensitive match', () async {
-    const exact = {'channel': 'North', 'url': 'https://cdn.example/exact.m3u8'};
+    const exact = {
+      'channel': 'North',
+      'url': 'https://cdn.example/exact.m3u8',
+      'intro': {'start': 15, 'end': 104},
+    };
     final reader = _site({
-      'candidates': [right, exact],
+      'outro': {'start': 1380, 'end': 1470},
+      'candidates': [
+        {
+          ...right,
+          'intro': {'start': 0, 'end': 89},
+        },
+        exact,
+      ],
     });
     final library = await installed(reader, _rule());
     addTearDown(library.dispose);
     final road = (await library.search([testName]).single).roads.single;
-    expect((await library.resolve(road, 1)).m3u8Url, exact['url']);
+    final result = await library.resolve(road, 1);
+    expect(result.m3u8Url, exact['url']);
+    expect(result.sections.single.start, const Duration(seconds: 15));
+    expect(result.sections.single.end, const Duration(seconds: 104));
     expect(reader.played.single.toString(), exact['url']);
   });
 

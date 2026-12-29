@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -240,8 +241,19 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
                           },
                           onDelete: controller.rules[i].builtIn
                               ? null
-                              : () => controller.removeCustomRule(
-                                  controller.rules[i].name,
+                              : () => reportAction(
+                                  context,
+                                  () => controller.removeCustomRule(
+                                    controller.rules[i].name,
+                                  ),
+                                  success: context.tr(
+                                    '已移除规则源',
+                                    'Source rule removed',
+                                  ),
+                                  failure: context.tr(
+                                    '未能移除规则源',
+                                    'Could not remove this source.',
+                                  ),
                                 ),
                         ),
                     ],

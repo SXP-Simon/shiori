@@ -428,7 +428,28 @@ class _IndexEditorState extends State<_IndexEditor> {
           active: active,
           onSending: () => setState(() => _sending = true),
         );
-        if (mounted && active()) Navigator.pop(context, result);
+        if (mounted && active()) {
+          final status = switch (widget.action) {
+            BangumiIndexAction.create => context.tr(
+              '已创建公开目录',
+              'Public index created',
+            ),
+            BangumiIndexAction.add => context.tr('已添加到目录', 'Added to index'),
+            BangumiIndexAction.removeItem => context.tr(
+              '已从目录移除',
+              'Removed from index',
+            ),
+            BangumiIndexAction.update || BangumiIndexAction.editItem =>
+              context.tr('已保存目录修改', 'Index changes saved'),
+            BangumiIndexAction.save => context.tr('已收藏目录', 'Index saved'),
+            BangumiIndexAction.remove => context.tr(
+              '已取消收藏目录',
+              'Index removed from favorites',
+            ),
+          };
+          showSuccessToast(context, status);
+          Navigator.pop(context, result);
+        }
       } on BangumiIndexUnconfirmed {
         _uncertain = edit;
         rethrow;
