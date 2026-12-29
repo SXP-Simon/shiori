@@ -5,8 +5,11 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/reading/cbz_book.dart';
+import 'package:shiori/data/reading/local_book_picker.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
+import 'package:shiori/data/reading/local_reading_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -31,6 +34,9 @@ class _Book implements CbzBook {
   final damaged = <int>{};
 
   @override
+  late final LocalBookFingerprint fingerprint;
+
+  @override
   Future<int> open(Uint8List bytes) async {
     if (failure != null) throw failure!;
     return count;
@@ -49,6 +55,19 @@ class _Book implements CbzBook {
   void close() {
     closed = true;
     onClose?.call();
+  }
+}
+
+class _IndexingBook extends _Book {
+  final indexing = Completer<int>.sync();
+
+  @override
+  Future<int> open(Uint8List bytes) => indexing.future;
+
+  @override
+  void close() {
+    super.close();
+    if (!indexing.isCompleted) indexing.completeError(CbzFailure.closed);
   }
 }
 
@@ -125,6 +144,90 @@ Future<void> _key(WidgetTester tester, LogicalKeyboardKey key) async {
 }
 
 void main() {
+  testWidgets('closing an in-flight index can cancel synchronously', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.show(tester);
+    final book = _IndexingBook();
+    final screen = CbzReaderScreen(bytes: Uint8List(1), createBook: () => book);
+    unawaited(
+      app.nav.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => screen),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(book.closed, isTrue);
+    expect(book.requested, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'an index arriving during exit cannot replace the active session',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final app = _Harness();
+      await app.show(tester);
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final book = _IndexingBook()..fingerprint = LocalBookFingerprint(bytes);
+      final previous = await LocalReadingStore.instance.openIdentified(
+        LocalBookFormat.cbz,
+        book.fingerprint,
+        active: () => true,
+      );
+      final screen = CbzReaderScreen(bytes: bytes, createBook: () => book);
+      unawaited(
+        app.nav.currentState!.push<void>(
+          MaterialPageRoute(builder: (_) => screen),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      app.nav.currentState!.pop();
+      book.indexing.complete(2);
+      await tester.pump();
+      expect(book.closed, isFalse);
+      await tester.pumpAndSettle();
+      expect(book.closed, isTrue);
+      expect(book.requested, isEmpty);
+      expect(await previous!.forget(), isTrue);
+    },
+  );
+
+  testWidgets('a remounted screen opens the current reading session', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final app = _Harness();
+    await app.show(tester);
+    final bytes = Uint8List.fromList([4, 5, 6]);
+    final fingerprint = LocalBookFingerprint(bytes);
+    late _Book book;
+    final screen = CbzReaderScreen(
+      bytes: bytes,
+      createBook: () => book = _Book()..fingerprint = fingerprint,
+    );
+    for (final page in [1, 3]) {
+      final previous = await LocalReadingStore.instance.openIdentified(
+        LocalBookFormat.cbz,
+        fingerprint,
+        active: () => true,
+      );
+      expect(await previous!.save(LocalReadingPosition(section: page)), isTrue);
+      unawaited(
+        app.nav.currentState!.push<void>(
+          MaterialPageRoute(builder: (_) => screen),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(book.requested, [page]);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(book.closed, isTrue);
+    }
+  });
+
   testWidgets(
     'resumes a displayed page and releases old images on navigation',
     (tester) async {

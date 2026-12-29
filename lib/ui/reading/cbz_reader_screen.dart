@@ -8,19 +8,21 @@ import 'package:flutter/services.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/reading/cbz_book.dart';
+import 'package:shiori/data/reading/local_book_picker.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
+import 'package:shiori/data/reading/local_reading_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 
 class CbzReaderScreen extends StatelessWidget {
   const CbzReaderScreen({
     super.key,
     required this.bytes,
-    required this.session,
+    this.session,
     this.createBook = CbzBook.new,
   });
 
   final Uint8List bytes;
-  final LocalReadingSession session;
+  final LocalReadingSession? session;
   final CbzBook Function() createBook;
 
   @override
@@ -53,6 +55,7 @@ const _stripUnits = 1000000;
 
 class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
   late final _book = widget.source.createBook();
+  LocalReadingSession? _session;
   final _transform = TransformationController();
   final _page = GlobalKey<_PageViewState>();
   int _count = 0, _index = 0, _offset = 0;
@@ -111,7 +114,16 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     try {
       final count = await _book.open(widget.source.bytes);
       if (!_active) return;
-      final saved = widget.source.session.initial;
+      final session =
+          widget.source.session ??
+          await LocalReadingStore.instance.openIdentified(
+            LocalBookFormat.cbz,
+            _book.fingerprint,
+            active: () => _active,
+          );
+      if (session == null || !_active) return;
+      _session = session;
+      final saved = session.initial;
       setState(() {
         _count = count;
         if (saved != null && saved.section >= 0 && saved.section < count) {
@@ -176,7 +188,8 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
   // The last displayed page wins. A clear must follow any write already in
   // flight, even if the reader closes before that write finishes.
   void _remember(int? page) {
-    final session = widget.source.session;
+    final session = _session;
+    if (session == null) return;
     final offset = _offset;
     final revision = ++_revision;
     _writes = _writes.then((_) async {

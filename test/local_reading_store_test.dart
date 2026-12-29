@@ -157,6 +157,40 @@ void main() {
     },
   );
 
+  test('a queued open cannot take over after its reader closes', () async {
+    final current = await store.open(_cbz, _file);
+    final gate = prefs.writing = Completer<bool>();
+    final write = current.save(_position);
+    var active = true;
+    final pending = store.openIdentified(
+      _cbz,
+      LocalBookFingerprint(_file),
+      active: () => active,
+    );
+    await Future<void>.delayed(Duration.zero);
+    active = false;
+    gate.complete(true);
+    expect(await write, isTrue);
+    expect(await pending, isNull);
+    expect(await current.forget(), isTrue);
+  });
+
+  test('closing during the initial preference read cancels the open', () async {
+    final gate = Completer<SharedPreferences>();
+    final delayed = LocalReadingStore(preferences: () => gate.future);
+    var active = true;
+    final pending = delayed.openIdentified(
+      _cbz,
+      LocalBookFingerprint(_file),
+      active: () => active,
+    );
+    await Future<void>.delayed(Duration.zero);
+    active = false;
+    gate.complete(prefs);
+    expect(await pending, isNull);
+    expect(prefs.writes, isEmpty);
+  });
+
   test(
     'clearing follows a slow write and invalidates pending sessions',
     () async {
