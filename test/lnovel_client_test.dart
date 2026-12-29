@@ -59,6 +59,43 @@ void main() {
     },
   );
 
+  test('Han variants match titles, aliases and only the credited authors', () {
+    final catalog = LNovelCatalog.decode(
+      _payload([
+        _book(1, '星海物语 外传'),
+        _book(2, '星海物語 外傳'),
+        _book(3, '星海物语'),
+        {
+          ..._book(4, '北风'),
+          'authors': [
+            {'position': 'author', 'name': '長月'},
+            {'position': 'illustrator', 'name': '星海'},
+          ],
+        },
+      ]),
+    );
+    expect(catalog.suggestedQuery(['Night sky', '星海', '星海物語']), '星海物語');
+    expect(catalog.search('星海物語').map((b) => b.id), [3, 2, 1]);
+    expect(catalog.search('星海物语').map((b) => b.id), [3, 1, 2]);
+    expect(catalog.search('星海物語　外傳').first.name, '星海物語 外傳');
+    expect(catalog.search('长月').single.authors, ['長月']);
+    expect(catalog.search('星海').map((b) => b.id), [1, 2, 3]);
+  });
+
+  test(
+    'an exact spelling ranks first but a folded collision is never unique',
+    () {
+      final catalog = LNovelCatalog.decode(
+        _payload([_book(1, '發'), _book(2, '髮'), _book(3, '发')]),
+      );
+      for (final name in ['發', '髮', '发']) {
+        expect(catalog.search(name), hasLength(3));
+        expect(catalog.search(name).first.name, name);
+        expect(catalog.hasUniqueTitle(name), isFalse);
+      }
+    },
+  );
+
   test(
     'skips hidden, deleted, unsafe and duplicate rows without promoting an alias to an ID',
     () {

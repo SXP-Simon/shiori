@@ -346,6 +346,22 @@ void main() {
   });
 
   testWidgets(
+    'a Traditional title stays editable and searches only the local catalog',
+    (tester) async {
+      await mount(tester);
+      directory.requests.single.complete(_catalog);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '星空物語');
+      await tester.pumpAndSettle();
+      expect(query(tester), '星空物語');
+      expect(row('星空物语'), findsOneWidget);
+      expect(directory.refreshes, [false]);
+      expect(directory.books, isEmpty);
+      expect(opened, isEmpty);
+    },
+  );
+
+  testWidgets(
     'an explicit anime relation offers a local search without picking a book',
     (tester) async {
       var loads = 0;
