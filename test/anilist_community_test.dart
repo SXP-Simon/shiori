@@ -349,7 +349,8 @@ void main() {
     await _tap(t, find.text('喜欢 · 31'));
     expect(writes, 1);
     expect(find.text('已喜欢 · 32'), findsOneWidget);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.textContaining('再点一次会先核对'), findsNothing);
+    expect(find.text('已加入 AniList 喜欢'), findsOneWidget);
   });
 
   testWidgets(
