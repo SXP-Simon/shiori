@@ -494,7 +494,7 @@ class _AccountState extends State<_AccountSheet> {
                               subtitle: Text(
                                 conflicts.contains(e.subjectId)
                                     ? context.tr(
-                                        '云端有修改，请选择保留哪一份',
+                                        '云端有修改，请核对差异',
                                         'Review conflicting edits',
                                       )
                                     : context.tr('查看修改', 'Review changes'),

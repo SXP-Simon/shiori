@@ -10,6 +10,7 @@ export 'package:shiori/data/bangumi/bangumi_client.dart';
 
 typedef BangumiComparison = ({
   BangumiEntry? remote,
+  BangumiEntry? mergedBook,
   Map<int, BangumiEpisodeState> localStates,
   Map<int, BangumiEpisodeState> remoteStates,
 });
@@ -850,8 +851,12 @@ class BangumiSession extends ChangeNotifier {
         ? await client.episodeStates(id)
         : const <int, BangumiEpisodeState>{};
     if (!fresh()) throw _entryChanged();
+    final draft = entry(id)!;
     return (
       remote: remote,
+      mergedBook: draft.subject.type == 1 && remote?.subject.type == 1
+          ? job.merge(draft, remote)
+          : null,
       localStates: {for (final ep in job.episodes.keys) ep: episodeState(ep)},
       remoteStates: {
         for (final ep in job.episodes.keys)
