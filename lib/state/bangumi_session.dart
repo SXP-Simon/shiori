@@ -90,8 +90,18 @@ class BangumiSession extends ChangeNotifier {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(_shelf.syncedAt * 1000);
   List<BangumiEntry> get entries => _newestFirst(_shelf.entries.values);
-  List<BangumiEntry> _newestFirst(Iterable<BangumiEntry> rows) =>
-      rows.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+  List<BangumiEntry> _newestFirst(Iterable<BangumiEntry> rows) {
+    final result = rows.toList();
+    // Keep shelf order within a second. Skip the merge buffer for ordered pages.
+    for (var i = 1; i < result.length; i++) {
+      if (result[i].updatedAt <= result[i - 1].updatedAt) continue;
+      mergeSort(result, compare: (a, b) => b.updatedAt.compareTo(a.updatedAt));
+      break;
+    }
+    return result;
+  }
+
   BangumiEntry? entry(int id) => _shelf.entries[id];
   bool pending(int id) => _shelf.pending.containsKey(id);
 
