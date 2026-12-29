@@ -291,6 +291,21 @@ https://9anime.ms/info/s''');
       final art = find.byKey(const ValueKey('shiori-share-artwork'));
       expect(art, findsOneWidget);
       expect(
+        find.descendant(of: art, matching: find.byType(ShioriWordmark)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: art, matching: find.text('栞')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: art,
+          matching: find.byIcon(Icons.expand_more_rounded),
+        ),
+        findsNothing,
+      );
+      expect(
         find.descendant(of: art, matching: find.text(_show.siteUrl)),
         findsOneWidget,
       );

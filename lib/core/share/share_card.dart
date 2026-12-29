@@ -444,15 +444,7 @@ class _Artwork extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Shiori',
-                            style: theme.titleLarge?.copyWith(
-                              fontFamily: kNouveauDisplayFont,
-                              fontSize: 21,
-                              color: palette.accentInk,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                          const SizedBox(height: 31, child: ShioriWordmark()),
                           if (url.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
