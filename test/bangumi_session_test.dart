@@ -22,6 +22,16 @@ const _book = BangumiSubject(id: 99, type: 1, name: 'Novel');
 const _read = BangumiEntry(subject: _book, rate: 7);
 const _watched = BangumiEpisodeState.watched;
 
+class _TypedSubject extends BangumiSubject {
+  _TypedSubject() : super(id: 88, name: 'Night train');
+  int reads = 0;
+  @override
+  int get type {
+    reads++;
+    return 2;
+  }
+}
+
 class _Server extends BangumiClient {
   BangumiUser? owner;
   final shelves = <int, Map<int, BangumiEntry>>{};
@@ -217,6 +227,35 @@ void main() {
       expect(api.writes, isEmpty);
     },
   );
+
+  test('Collection filters reuse order only within one shelf', () async {
+    final session = await _session(_Server());
+    final subject = _TypedSubject();
+    final row = BangumiEntry(subject: subject, rate: 9);
+    await session.save(_read);
+    await session.save(row);
+    final filtered = session.entriesFor(2);
+    expect(filtered.single.subjectId, subject.id);
+    filtered.clear();
+    final initial = subject.reads;
+    expect(session.entriesFor(2).single.rate, 9);
+    expect(subject.reads, initial);
+    expect(session.entriesFor(1).single.subjectId, _book.id);
+
+    await session.save(row.copyWith(rate: 6));
+    expect(session.entriesFor(2).single.rate, 6);
+    await session.login(_a);
+    expect(session.entriesFor(2), isEmpty);
+    expect(session.entriesFor(1), isEmpty);
+    await session.save(_watch);
+    expect(session.entriesFor(2).single.subjectId, _series.id);
+    await session.login(_b);
+    expect(session.entriesFor(2), isEmpty);
+    await session.logout();
+    expect(session.entriesFor(2).single.rate, 6);
+    await session.removeLocal(subject.id);
+    expect(session.entriesFor(2), isEmpty);
+  });
 
   test(
     'Account verification, device protection and storage binding isolate data',

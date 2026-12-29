@@ -40,6 +40,7 @@ class BangumiSession extends ChangeNotifier {
   final BangumiStore _store;
   BangumiAccount? _account;
   BangumiShelf _shelf = BangumiShelf();
+  final _entriesByType = <int, List<BangumiEntry>>{};
   int _collectionRevision = 0;
   int get collectionRevision => _collectionRevision;
   Future<void>? _tail;
@@ -76,18 +77,21 @@ class BangumiSession extends ChangeNotifier {
       authenticated &&
       (!_pages.containsKey(type) || _pages[type]!.next != null);
   bool loadedFor(int type) => viewer == null || _pages.containsKey(type);
-  List<BangumiEntry> entriesFor(int type) =>
-      _shelf.entries.values.where((item) => item.subject.type == type).toList()
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  // Reuse this shelf's sort order but give callers an independent list.
+  List<BangumiEntry> entriesFor(int type) => List.of(
+    _entriesByType[type] ??= _newestFirst(
+      _shelf.entries.values.where((item) => item.subject.type == type),
+    ),
+  );
   int get pendingCount => _shelf.pending.length;
   Set<int> get conflicts => Set.unmodifiable(_conflicts);
   LocalizedStateError? get lastError => _error;
   DateTime? get lastSyncedAt => _shelf.syncedAt == 0
       ? null
       : DateTime.fromMillisecondsSinceEpoch(_shelf.syncedAt * 1000);
-  List<BangumiEntry> get entries =>
-      _shelf.entries.values.toList()
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  List<BangumiEntry> get entries => _newestFirst(_shelf.entries.values);
+  List<BangumiEntry> _newestFirst(Iterable<BangumiEntry> rows) =>
+      rows.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   BangumiEntry? entry(int id) => _shelf.entries[id];
   bool pending(int id) => _shelf.pending.containsKey(id);
 
@@ -141,9 +145,7 @@ class BangumiSession extends ChangeNotifier {
         if (!edit(next)) return;
         await _store.save(viewer?.id, next.toJson());
         if (!_current(ticket)) return;
-        _shelf = next;
-        _collectionRevision++;
-        _episodeLookup = null;
+        _replaceShelf(next);
         _changed();
       });
 
@@ -156,6 +158,13 @@ class BangumiSession extends ChangeNotifier {
     _changed();
   }
 
+  void _replaceShelf(BangumiShelf next) {
+    _shelf = next;
+    _collectionRevision++;
+    _entriesByType.clear();
+    _episodeLookup = null;
+  }
+
   void _activate(
     BangumiAccount? account,
     BangumiShelf shelf, {
@@ -164,8 +173,7 @@ class BangumiSession extends ChangeNotifier {
   }) {
     _epoch++;
     _account = account;
-    _shelf = shelf;
-    _collectionRevision++;
+    _replaceShelf(shelf);
     client.bind(account?.user, account?.token ?? '');
     _retry?.cancel();
     _attempt = 0;
@@ -183,7 +191,6 @@ class BangumiSession extends ChangeNotifier {
     _favorites.clear();
     _savedIndexes.clear();
     _pages.clear();
-    _episodeLookup = null;
     _error = null;
     _changed();
   }
