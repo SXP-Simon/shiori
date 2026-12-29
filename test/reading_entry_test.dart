@@ -218,6 +218,50 @@ void main() {
     }
   });
 
+  test(
+    'Shogakukan needs a consistent ISBN and never overrides a web edition',
+    () {
+      String? page(Map<String, String> fields, {String platform = '小说'}) {
+        final subject = BangumiSubject(
+          id: 338011,
+          type: 1,
+          platform: platform,
+          name: '負けヒロインが多すぎる!',
+          info: {'出版社': '小学館', 'ISBN': '9784094530179', ...fields},
+        );
+        return ReadingTitle.fromBangumi(subject, subject.name)?.edition?.url;
+      }
+
+      const books = 'https://www.shogakukan.co.jp/books/';
+      expect(page({'ISBN-10': '4094530177'}), '${books}09453017');
+      expect(page({'ISBN': '9784094532760'}), '${books}09453276');
+      expect(
+        page({'ISBN': '9784091573490'}, platform: '漫画'),
+        '${books}09157349',
+      );
+      expect(page({}, platform: '画集'), isNull);
+      for (final bad in [
+        {'出版社': '小学館、其他'},
+        {'ISBN': '9784048664875'},
+        {'ISBN': '9784094530178'},
+        {'ISBN': '9784094530179、9784094532760'},
+        {'ISBN': '9784094530179?x'},
+        {'ISBN-13': '9784094532760'},
+        {'ISBN-10': '4094532765'},
+      ]) {
+        expect(page(bad), isNull, reason: bad.toString());
+      }
+      const novel = 'https://ncode.syosetu.com/n2267be/';
+      const manga = 'https://manga.bilibili.com/m/detail/mc26769';
+      expect(page({'连载地址': novel}), novel);
+      expect(page({'链接': manga}, platform: '漫画'), manga);
+      expect(
+        page({'连载网站': '${novel}、https://ncode.syosetu.com/n1234a/'}),
+        isNull,
+      );
+    },
+  );
+
   testWidgets('Linked editions survive alias changes', (t) async {
     const comic = 'https://manga.bilibili.com/m/detail/mc26769';
     const narou = 'http://ncode.syosetu.com/n2267be/';
@@ -244,6 +288,13 @@ void main() {
         'https://ncode.syosetu.com/n2267be/',
       ),
       ('小说', '连载地址', kakuyomu, 'Kakuyomu', kakuyomu),
+      (
+        '小说',
+        'ISBN',
+        '9784094530179',
+        'Shogakukan',
+        'https://www.shogakukan.co.jp/books/09453017',
+      ),
     ]) {
       final subject = BangumiSubject.fromJson({
         'id': 42,
@@ -252,6 +303,7 @@ void main() {
         'name': '夜の駅',
         'name_cn': '夜间车站',
         'infobox': [
+          if (key == 'ISBN') {'key': '出版社', 'value': '小学館'},
           {'key': key, 'value': value},
         ],
       });

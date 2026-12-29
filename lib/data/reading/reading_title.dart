@@ -94,7 +94,37 @@ class ReadingTitle {
         }
       }
     }
-    return works.singleOrNull;
+    if (works.isNotEmpty) return works.singleOrNull;
+    return _shogakukan(subject.info);
+  }
+
+  // Shogakukan uses the publisher and item digits of 978-4-09-xxxxxx-x.
+  // Link the publisher's book page. A preview may not exist for this ISBN.
+  static ({String name, String url})? _shogakukan(Map<String, String> info) {
+    final isbn = info['ISBN'] ?? info['ISBN-13'];
+    if (info['出版社'] != '小学館' ||
+        isbn == null ||
+        (info['ISBN-13'] ?? isbn) != isbn ||
+        !RegExp(r'^978409[0-9]{7}$').hasMatch(isbn)) {
+      return null;
+    }
+    var sum = 0, legacy = 0;
+    for (var i = 0; i < 13; i++) {
+      final digit = isbn.codeUnitAt(i) - 48;
+      sum += digit * (i.isEven ? 1 : 3);
+      if (i >= 3 && i < 12) legacy += digit * (i - 2);
+    }
+    if (sum % 10 != 0) return null;
+    if (info['ISBN-10'] case final old?) {
+      final check = legacy % 11;
+      if (old != '${isbn.substring(3, 12)}${check == 10 ? 'X' : check}') {
+        return null;
+      }
+    }
+    return (
+      name: '小学館',
+      url: 'https://www.shogakukan.co.jp/books/${isbn.substring(4, 12)}',
+    );
   }
 
   static ReadingTitle? fromBangumi(BangumiSubject subject, String display) {
