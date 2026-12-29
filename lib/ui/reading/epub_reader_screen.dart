@@ -131,6 +131,16 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   Future<void> _contents() async {
+    // Even a few long titles can scroll off screen in landscape or large type.
+    final current = GlobalKey();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = current.currentContext;
+      if (row == null) return;
+      Scrollable.ensureVisible(
+        row,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
     final section = await showNouveauGlassBottomSheet<int>(
       context: context,
       title: context.tr('目录', 'Contents'),
@@ -138,6 +148,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
       child: Builder(
         builder: (sheet) {
           Widget option(int index) => Padding(
+            key: index == _section ? current : null,
             padding: const EdgeInsets.only(bottom: 8),
             child: NouveauSelectOptionTile<int>(
               option: NouveauSelectOption(
@@ -150,20 +161,24 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               onTap: () => Navigator.of(sheet).pop(index),
             ),
           );
-          if (_sectionCount <= 8) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(_sectionCount, option),
-            );
-          }
-          return SizedBox(
-            height: MediaQuery.sizeOf(sheet).height * .6,
-            child: _AnchoredList(
-              start: _section,
-              anchor: _section == 0 ? 0 : .35,
-              count: _sectionCount,
-              row: option,
-            ),
+          final height =
+              MediaQuery.sizeOf(sheet).height -
+              MediaQuery.viewInsetsOf(sheet).bottom;
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: height * .6),
+            child: _sectionCount <= 8
+                ? SingleChildScrollView(
+                    primary: false,
+                    child: Column(
+                      children: List.generate(_sectionCount, option),
+                    ),
+                  )
+                : _AnchoredList(
+                    start: _section,
+                    anchor: _section == 0 ? 0 : .35,
+                    count: _sectionCount,
+                    row: option,
+                  ),
           );
         },
       ),
