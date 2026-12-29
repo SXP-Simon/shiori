@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
+import 'package:shiori/data/sources/source_matching.dart'
+    show sourceEpisodeNumber;
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -204,13 +206,16 @@ class BgmEpisodeList extends StatefulWidget {
 }
 
 class _BgmEpisodeListState extends State<BgmEpisodeList> {
+  // Keep bare digits and phrases such as "第12话 桥" as substring searches.
+  static final _numbered = RegExp(r'^(?:[第#＃]|ep|ｅｐ)[^话話集回]*$|[话話集回]$');
   int tab = 0;
   bool reverse = false;
   final _queryController = TextEditingController();
-  String query = '';
+  final _filter = ValueNotifier('');
 
   @override
   void dispose() {
+    _filter.dispose();
     _queryController.dispose();
     super.dispose();
   }
@@ -223,16 +228,24 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
     final all = widget.episodes;
     final kinds = all.map((v) => v.type).toSet();
     final main = playbackEpisodes(subject.id, all);
-    final detail = subject.playback(
-      all,
-      extraAliases: app.catalog.index.aliasesFor(subject.id),
-    );
+    final aliases = app.catalog.index.aliasesFor(subject.id);
+    final detail = subject.playback(all, extraAliases: aliases);
     final byId = {
       for (final item in detail.episodes)
         bangumiWatch(item.watchUrl)!.episode: item,
     };
     final record = (subject: subject, episodes: all);
     final validTab = kinds.contains(tab) ? tab : kinds.firstOrNull ?? 0;
+
+    void filter(String value) {
+      _filter.value = value.trim().toLowerCase();
+      // An index loaded since the last page build can add playback aliases.
+      if (aliases.isEmpty &&
+          app.catalog.index.aliasesFor(subject.id).isNotEmpty) {
+        setState(() {});
+      }
+    }
+
     return BgmScaffold(
       title: bgmTitle(app, subject),
       actions: [
@@ -247,24 +260,29 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
         ),
       ],
       child: ListenableBuilder(
-        listenable: session,
+        listenable: Listenable.merge([session, _filter]),
         builder: (context, _) {
+          final query = _filter.value;
+          final number =
+              validTab == 0 && query.isNotEmpty && _numbered.hasMatch(query)
+              ? sourceEpisodeNumber(query)
+              : null;
           final rows =
-              all
-                  .where(
-                    (v) =>
-                        v.type == validTab &&
-                        (query.isEmpty ||
-                            [v.nameCn, v.name, _label(v)].any(
-                              (name) => name.toLowerCase().contains(query),
-                            )),
-                  )
-                  .toList()
-                ..sort(
-                  (a, b) => reverse
-                      ? b.sort.compareTo(a.sort)
-                      : a.sort.compareTo(b.sort),
-                );
+              all.where((e) {
+                if (e.type != validTab) return false;
+                if (query.isEmpty ||
+                    e.nameCn.toLowerCase().contains(query) ||
+                    e.name.toLowerCase().contains(query)) {
+                  return true;
+                }
+                return number == null
+                    ? _label(e).toLowerCase().contains(query)
+                    : e.number == number;
+              }).toList()..sort(
+                (a, b) => reverse
+                    ? b.sort.compareTo(a.sort)
+                    : a.sort.compareTo(b.sort),
+              );
           final x = bgmInset(context);
           return Column(
             children: [
@@ -311,14 +329,12 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                                         icon: const Icon(Icons.close_rounded),
                                         onPressed: () {
                                           _queryController.clear();
-                                          setState(() => query = '');
+                                          filter('');
                                         },
                                       )
                                     : null,
                               ),
-                              onChanged: (v) => setState(
-                                () => query = v.trim().toLowerCase(),
-                              ),
+                              onChanged: filter,
                             ),
                           BgmLabel(
                             context.tr('分集进度', 'Episodes'),
