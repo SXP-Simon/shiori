@@ -81,12 +81,13 @@ class MangaDexTitle {
     return id == null ? null : 'https://bookwalker.jp/series/$id/list/';
   }
 
-  // Only outbound series pages. The catalogue can supply the final ID or
-  // slug, never an arbitrary host, chapter, reader, query or fragment.
+  // Allow only series pages on fixed hosts. WEBTOON identifies a series
+  // by one decimal title_no. Reject all other queries and fragments.
   static MangaDexPublisher? _publisher(Object? link) {
     if (link is! String || link.length > 200) return null;
     const number = r'^[1-9][0-9]{0,8}$';
-    const slug = r'^[a-z0-9]+(?:-[a-z0-9]+)*';
+    const segment = r'[a-z0-9]+(?:-[a-z0-9]+)*';
+    const slug = '^$segment';
     // Publishers use both slash conventions for their series landing pages.
     const series = '$slug/?\$';
     for (final (name, prefix, pattern) in const [
@@ -97,6 +98,13 @@ class MangaDexTitle {
       ('Kodansha', 'https://kodansha.us/series/', series),
       ('J-Novel Club', 'https://j-novel.club/series/', series),
       ('Seven Seas', 'https://sevenseasentertainment.com/series/', series),
+      ('Tapas', 'https://tapas.io/series/', '$slug/info\$'),
+      (
+        'WEBTOON',
+        'https://www.webtoons.com/en/',
+        '^[a-z]+/$segment'
+            r'/list\?title_no=[1-9][0-9]{0,8}$',
+      ),
     ]) {
       if (!link.startsWith(prefix)) continue;
       final id = link.substring(prefix.length);

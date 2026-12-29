@@ -285,6 +285,51 @@ void main() {
     },
   );
 
+  test(
+    'webcomic links allow only series and a sole WEBTOON title ID',
+    () async {
+      const series = 'https://tapas.io/series/solo-leveling-ragnarok';
+      const list = 'https://www.webtoons.com/en/action/omniscient-reader/list';
+      final links = [
+        '$series/info',
+        '$list?title_no=2154',
+        '$series/info?token=x',
+        '$series/info/1',
+        '$series/../info',
+        'https://tapas.io/episode/123456',
+        'https://tapas.io.example.org/series/test/info',
+        '$list?title_no=1&episode_no=1',
+        '$list?title_no=1&title_no=2',
+        '$list?title_no=1#reader',
+        '$list?title_no=01',
+        '$list?title_no=1%26x',
+        '$list?title_no=0',
+        '$list?title_no=1234567890',
+        '$list/1',
+        'https://www.webtoons.com/en/../demo/list?title_no=1',
+        'https://www.webtoons.com/en/a/b%2Fc/list?title_no=1',
+        'https://www.webtoons.com/zh-hant/action/demo/list?title_no=1',
+      ];
+      final client = _client(
+        (request) async => _page([
+          for (final link in links)
+            _title(
+              'Edition',
+              attrs: {
+                'links': {'engtl': link},
+              },
+            ),
+        ]),
+      );
+      final result = await client.search('Edition');
+      expect(result.items.map((item) => item.englishPublisher), [
+        (name: 'Tapas', url: links.first),
+        (name: 'WEBTOON', url: links[1]),
+        ...List.filled(links.length - 2, null),
+      ]);
+    },
+  );
+
   test('only Japanese originals link to known Japanese series pages', () async {
     const comic = 'https://comic-walker.com/detail/KC_000393_S';
     const up = 'https://www.manga-up.com/titles/1026';
