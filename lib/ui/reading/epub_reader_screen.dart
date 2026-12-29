@@ -25,6 +25,8 @@ class EpubReaderScreen extends StatefulWidget {
 
 class _EpubReaderScreenState extends State<EpubReaderScreen> {
   final _body = ScrollController(keepScrollOffset: false);
+  final _previous = FocusNode();
+  final _next = FocusNode();
   int _section = 0;
   int _offset = 0;
   int _revision = 0;
@@ -57,6 +59,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
 
   @override
   void dispose() {
+    _previous.dispose();
+    _next.dispose();
     _body.dispose();
     super.dispose();
   }
@@ -279,6 +283,17 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final progress = '$number / $count';
     final scaler = MediaQuery.textScalerOf(context);
     final revision = _revision;
+
+    VoidCallback? turn(int direction, int remaining) {
+      if (remaining == 0) return null;
+      return () {
+        // A button disabled during a window switch cannot regain focus.
+        // Keep it focused for repeated Enter presses until the last turn.
+        if (remaining == 1) (direction < 0 ? _previous : _next).unfocus();
+        _go(_section + direction);
+      };
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Tooltip(
@@ -330,9 +345,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                 child: Row(
                   children: [
                     IconButton(
+                      focusNode: _previous,
                       tooltip: context.tr('上一节', 'Previous section'),
                       icon: const Icon(Icons.chevron_left_rounded),
-                      onPressed: number > 1 ? () => _go(_section - 1) : null,
+                      onPressed: turn(-1, number - 1),
                     ),
                     Expanded(
                       child: Tooltip(
@@ -365,11 +381,10 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                       ),
                     ),
                     IconButton(
+                      focusNode: _next,
                       tooltip: context.tr('下一节', 'Next section'),
                       icon: const Icon(Icons.chevron_right_rounded),
-                      onPressed: number < count
-                          ? () => _go(_section + 1)
-                          : null,
+                      onPressed: turn(1, count - number),
                     ),
                   ],
                 ),

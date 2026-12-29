@@ -19,21 +19,19 @@ void main() {
     ],
   );
   late List<LocalReadingPosition> saved;
-  late EpubReaderScreen reader;
-  setUp(() {
-    saved = [];
-    reader = EpubReaderScreen(
-      book: book,
-      session: LocalReadingSession(
-        initial: const LocalReadingPosition(section: 8, offset: 62),
-        save: (position) async {
-          saved.add(position);
-          return true;
-        },
-        forget: () async => true,
-      ),
-    );
-  });
+  setUp(() => saved = []);
+
+  EpubReaderScreen readerAt(int section) => EpubReaderScreen(
+    book: book,
+    session: LocalReadingSession(
+      initial: LocalReadingPosition(section: section, offset: 62),
+      save: (position) async {
+        saved.add(position);
+        return true;
+      },
+      forget: () async => true,
+    ),
+  );
 
   Future<void> mount(WidgetTester tester, Widget home) async {
     await tester.pumpWidget(
@@ -62,7 +60,7 @@ void main() {
   testWidgets('page keys follow the reader and its nested contents', (
     tester,
   ) async {
-    await mount(tester, reader);
+    await mount(tester, readerAt(8));
     final body = position(tester);
     await press(tester, LogicalKeyboardKey.pageDown);
     expect(saved.single.offset, greaterThan(62));
@@ -115,7 +113,7 @@ void main() {
                 itemBuilder: (_, i) => Text('Book $i'),
               ),
             ),
-            Expanded(child: reader),
+            Expanded(child: readerAt(8)),
           ],
         ),
       ),
@@ -133,4 +131,39 @@ void main() {
     expect(saved.last.offset, greaterThan(0));
     expect(shelf.offset, 140);
   });
+
+  testWidgets(
+    'page keys work after switching windows on the way to the last chapter',
+    (tester) async {
+      final last = book.sections.length - 1;
+      await mount(tester, readerAt(last - 2));
+      final next = Focus.of(
+        tester.element(find.byIcon(Icons.chevron_right_rounded)),
+      );
+      // Traverse the other controls so the scope has a real focus history.
+      for (var i = 0; i < 6 && !next.hasFocus; i++) {
+        await press(tester, LogicalKeyboardKey.tab);
+      }
+      expect(next.hasFocus, isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(saved.single.section, last - 1);
+      expect(next.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      try {
+        await tester.pumpAndSettle();
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(saved.last.section, last);
+      expect(saved.last.offset, 0);
+      await press(tester, LogicalKeyboardKey.pageDown);
+      expect(saved.last.offset, greaterThan(0));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 }
