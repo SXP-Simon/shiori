@@ -418,10 +418,12 @@ class BgmPosterGrid extends StatelessWidget {
     required this.controller,
     required this.items,
     required this.onOpen,
+    this.badgeFor,
   });
   final AppController controller;
   final List<BangumiSubject> items;
   final ValueChanged<BangumiSubject> onOpen;
+  final String Function(BangumiSubject)? badgeFor;
 
   @override
   Widget build(BuildContext context) => SliverLayoutBuilder(
@@ -441,6 +443,7 @@ class BgmPosterGrid extends StatelessWidget {
           itemBuilder: (_, i) => _Poster(
             controller: controller,
             subject: items[i],
+            badge: badgeFor?.call(items[i]),
             tileWidth: tileWidth,
             onTap: () => onOpen(items[i]),
           ),
@@ -473,11 +476,13 @@ class _Poster extends StatelessWidget {
     required this.subject,
     required this.tileWidth,
     required this.onTap,
+    this.badge,
   });
   final AppController controller;
   final BangumiSubject subject;
   final double tileWidth;
   final VoidCallback onTap;
+  final String? badge;
   @override
   Widget build(BuildContext context) => NouveauPosterCard(
     // Leave room for the hover zoom and avoid a second resample near the
@@ -488,11 +493,13 @@ class _Poster extends StatelessWidget {
       tileWidth * math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
     ),
     fallbackUrl: subject.coverUrl,
-    badgeFallback: subject.score > 0
-        ? '★ ${subject.score.toStringAsFixed(1)}'
-        : subject.relation.isNotEmpty
-        ? subject.relation
-        : subject.platform,
+    badgeFallback:
+        badge ??
+        (subject.score > 0
+            ? '★ ${subject.score.toStringAsFixed(1)}'
+            : subject.relation.isNotEmpty
+            ? subject.relation
+            : subject.platform),
     onTap: onTap,
   );
 }

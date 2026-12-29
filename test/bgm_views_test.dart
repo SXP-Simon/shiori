@@ -134,6 +134,7 @@ const _english = AnimeDetail(
 
 class _Api extends BangumiClient {
   final calls = <String>[];
+  List<BangumiSubject> works = _more;
   List<BangumiPerson> cast = const [_lead];
   List<BangumiPerson> staff = const [_actor];
   bool fail = false, noEpisodes = false, noRecommendations = false;
@@ -211,7 +212,7 @@ class _Api extends BangumiClient {
   }) async {
     calls.add('works/$isCharacter/$id');
     if (worksError case final error?) throw error;
-    return _more;
+    return works;
   }
 
   @override
@@ -1060,6 +1061,37 @@ void main() {
       'https://bgm.tv/subject/15/$section',
     );
   }
+
+  testWidgets(
+    'Same-name appearances filter to animation without a new lookup',
+    (t) async {
+      final f = _Fixture();
+      await f.setup(t, size: const Size(420, 980));
+      f.api.works = const [
+        BangumiSubject(id: 305429, type: 1, name: 'Journey', relation: 'Lead'),
+        BangumiSubject(id: 400602, name: 'Journey', relation: 'Lead'),
+        BangumiSubject(id: 515759, name: 'Journey II', relation: 'Lead'),
+      ];
+      await t.pumpWidget(
+        f.host(BgmPersonPage(controller: f.app, initial: _lead)),
+      );
+      await _frames(t);
+      expect(find.text('Journey'), findsNWidgets(2));
+      expect(
+        t
+            .widgetList<NouveauPosterCard>(find.byType(NouveauPosterCard))
+            .map((w) => w.badgeFallback),
+        contains('Anime · Lead'),
+      );
+      await _tap(t, find.text('Anime 2'));
+      expect(find.text('Journey'), findsOneWidget);
+      final grid = t.widget<BgmPosterGrid>(find.byType(BgmPosterGrid));
+      expect(grid.items.map((item) => item.id), [400602, 515759]);
+      await _tap(t, find.text('All 3'));
+      expect(find.text('Journey'), findsNWidgets(2));
+      expect(f.api.calls.where((c) => c == 'works/true/70'), hasLength(1));
+    },
+  );
 
   testWidgets(
     'Bangumi staff search reaches original creators beyond the preview without reloading',

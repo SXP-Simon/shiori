@@ -446,6 +446,44 @@ class _Profile extends StatefulWidget {
 }
 
 class _ProfileState extends State<_Profile> {
+  bool _animeOnly = false;
+  Widget _works(List<BangumiSubject> items) {
+    final anime = items.where((item) => item.type == 2).toList(growable: false);
+    final mixed = anime.isNotEmpty && anime.length != items.length;
+    final selected = mixed && _animeOnly;
+    final grid = BgmPosterGrid(
+      controller: app,
+      items: selected ? anime : items,
+      onOpen: (v) => openBgmSubject(context, app, v),
+      badgeFor: mixed && !selected
+          ? (v) => [
+              if (const {1, 2, 3, 4, 6}.contains(v.type))
+                bgmType(context, v.type)
+              else
+                context.tr('其他', 'Other'),
+              if (v.relation.isNotEmpty) v.relation,
+            ].join(' · ')
+          : null,
+    );
+    if (!mixed) return grid;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: NouveauTabs<bool>.segmented(
+            padding: bgmPadding(context, top: 0, bottom: 0),
+            options: {
+              false: '${context.tr('全部', 'All')} ${items.length}',
+              true: '${context.tr('动画', 'Anime')} ${anime.length}',
+            },
+            selected: selected,
+            onSelect: (value) => setState(() => _animeOnly = value),
+          ),
+        ),
+        grid,
+      ],
+    );
+  }
+
   bool works = true;
   final favorite = <int>{};
   bool saving = false;
@@ -564,7 +602,7 @@ class _ProfileState extends State<_Profile> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                NouveauTabs<bool>.segmented(
+                NouveauTabs<bool>.underlined(
                   selected: works,
                   options: {
                     true: context.tr('相关作品', 'Works'),
@@ -581,11 +619,7 @@ class _ProfileState extends State<_Profile> {
         if (works)
           _SliverRead<BangumiSubject>(
             load: () => client.personSubjects(p.id, isCharacter: p.isCharacter),
-            builder: (items) => BgmPosterGrid(
-              controller: app,
-              items: items,
-              onOpen: (v) => openBgmSubject(context, app, v),
-            ),
+            builder: _works,
           )
         else
           _SliverRead<BangumiPerson>(
