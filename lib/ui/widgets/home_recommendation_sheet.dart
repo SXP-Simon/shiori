@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 /// Open from the feed header, or from a poster to dismiss that title.
@@ -11,7 +12,6 @@ Future<void> showHomeRecommendationSheet(
   String? title,
 }) async {
   var saving = false;
-  var failed = false;
   await showNouveauGlassBottomSheet<void>(
     context: context,
     title: context.tr('推荐偏好', 'Recommendation preferences'),
@@ -21,23 +21,34 @@ Future<void> showHomeRecommendationSheet(
         Future<void> save(
           Future<void> Function() action, {
           bool close = false,
+          required String confirmation,
         }) async {
           if (saving) return;
-          refresh(() {
-            saving = true;
-            failed = false;
-          });
+          refresh(() => saving = true);
           try {
             await action();
-            if (!sheet.mounted) return;
+            if (!sheet.mounted || ModalRoute.of(sheet)?.isCurrent == false) {
+              return;
+            }
             if (close) {
+              showSuccessToast(sheet, confirmation);
               Navigator.of(sheet).pop();
               return;
             }
+            showSuccessToast(sheet, confirmation);
           } catch (_) {
-            failed = true;
+            if (sheet.mounted && ModalRoute.of(sheet)?.isCurrent != false) {
+              showErrorToast(
+                sheet,
+                sheet.tr(
+                  '未能保存偏好，请重试',
+                  'Could not save preferences. Please retry.',
+                ),
+              );
+            }
+          } finally {
+            if (sheet.mounted) refresh(() => saving = false);
           }
-          if (sheet.mounted) refresh(() => saving = false);
         }
 
         final hidden = app.hiddenRecommendations.length;
@@ -64,7 +75,14 @@ Future<void> showHomeRecommendationSheet(
                 ),
                 onTap: saving
                     ? null
-                    : () => save(() => app.hideRecommendation(id), close: true),
+                    : () => save(
+                        () => app.hideRecommendation(id),
+                        close: true,
+                        confirmation: sheet.tr(
+                          '已从推荐中隐藏',
+                          'Hidden from recommendations',
+                        ),
+                      ),
               ),
               const Divider(),
             ],
@@ -76,7 +94,15 @@ Future<void> showHomeRecommendationSheet(
                 value: app.personalizeHome,
                 onChanged: saving
                     ? null
-                    : (value) => save(() => app.setPersonalizeHome(value)),
+                    : (value) => save(
+                        () => app.setPersonalizeHome(value),
+                        confirmation: value
+                            ? sheet.tr('已开启个性化推荐', 'Personalized picks enabled')
+                            : sheet.tr(
+                                '推荐将不再参考个人记录',
+                                'Picks will no longer use your activity',
+                              ),
+                      ),
               ),
             ),
             Text(
@@ -103,7 +129,13 @@ Future<void> showHomeRecommendationSheet(
               TextButton.icon(
                 onPressed: saving
                     ? null
-                    : () => save(app.restoreRecommendations),
+                    : () => save(
+                        app.restoreRecommendations,
+                        confirmation: sheet.tr(
+                          '已恢复 $hidden 部作品的推荐资格',
+                          '$hidden hidden titles can appear again',
+                        ),
+                      ),
                 icon: const Icon(Icons.restore_rounded),
                 label: Text(
                   sheet.tr(
@@ -111,14 +143,6 @@ Future<void> showHomeRecommendationSheet(
                     'Restore hidden titles ($hidden)',
                   ),
                 ),
-              ),
-            if (failed)
-              Text(
-                sheet.tr(
-                  '未能保存偏好，请重试',
-                  'Could not save preferences. Please retry.',
-                ),
-                style: TextStyle(color: Theme.of(sheet).colorScheme.error),
               ),
           ],
         );

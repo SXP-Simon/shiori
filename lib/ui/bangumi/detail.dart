@@ -407,7 +407,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     isBookmarked: app.isBookmarked(slug),
                     onToggleBookmark: s == null
                         ? null
-                        : () => toggleBangumiBookmark(app, s),
+                        : () => toggleBangumiBookmark(app, s, context: context),
                     bookmarkTooltip: context.tr(
                       '加入 Shiori 书签',
                       'Bookmark in Shiori',

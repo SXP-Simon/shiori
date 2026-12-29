@@ -14,6 +14,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/notifications.dart';
 import 'package:shiori/ui/anilist/profile_editor.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 enum _Pane { discover, library, favourites, activity, sync }
@@ -93,7 +94,7 @@ class _AniListScreenState extends State<AniListScreen> {
         await controller.refreshAniListProfile();
       }
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(context, e));
+      if (mounted) showErrorToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
@@ -460,7 +461,24 @@ class _AniListScreenState extends State<AniListScreen> {
                   ),
                   trailing: Switch.adaptive(
                     value: controller.anilistAutoSync,
-                    onChanged: controller.setAniListAutoSync,
+                    onChanged: (value) => reportAction(
+                      context,
+                      () => controller.setAniListAutoSync(value),
+                      isRelevant: () => controller.anilistAutoSync == value,
+                      success: value
+                          ? context.tr(
+                              '已开启 AniList 自动同步',
+                              'AniList auto-sync enabled',
+                            )
+                          : context.tr(
+                              '已暂停 AniList 自动同步',
+                              'AniList auto-sync paused',
+                            ),
+                      failure: context.tr(
+                        '自动同步设置仅本次有效',
+                        'Auto-sync settings apply to this session only.',
+                      ),
+                    ),
                   ),
                 ),
                 PrismListRow(
@@ -472,7 +490,22 @@ class _AniListScreenState extends State<AniListScreen> {
                   ),
                   trailing: Switch.adaptive(
                     value: controller.anilistPublicUpdates,
-                    onChanged: controller.setAniListPublicUpdates,
+                    onChanged: (value) => reportAction(
+                      context,
+                      () => controller.setAniListPublicUpdates(value),
+                      isRelevant: () =>
+                          controller.anilistPublicUpdates == value,
+                      success: value
+                          ? context.tr('新记录将默认公开', 'New entries will be public')
+                          : context.tr(
+                              '新记录将默认设为私密',
+                              'New entries will be private',
+                            ),
+                      failure: context.tr(
+                        '隐私设置仅本次有效，重启后请再次确认',
+                        'Privacy settings apply to this session only. Check them after restarting.',
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -502,7 +535,18 @@ class _AniListScreenState extends State<AniListScreen> {
                   '只清除本地的授权与绑定信息',
                   'Remove credentials and account links from this device.',
                 ),
-                onTap: controller.disconnectAniList,
+                onTap: () => reportAction(
+                  context,
+                  controller.disconnectAniList,
+                  success: context.tr(
+                    '已断开 AniList 连接',
+                    'Disconnected from AniList',
+                  ),
+                  failure: context.tr(
+                    '断开连接时出错，请重试',
+                    'Could not disconnect. Try again.',
+                  ),
+                ),
               ),
             ],
           ),

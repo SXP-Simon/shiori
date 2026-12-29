@@ -8,6 +8,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 double bgmInset(BuildContext context) =>
@@ -75,14 +76,6 @@ String bgmError(BuildContext context, Object? error) =>
         'Could not load this section. Check your connection.',
       );
 
-void bgmNotice(BuildContext context, String label) {
-  ScaffoldMessenger.maybeOf(context)
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(content: Text(label), behavior: SnackBarBehavior.floating),
-    );
-}
-
 Future<void> bgmAction(
   BuildContext context,
   Future<void> Function() action,
@@ -90,7 +83,7 @@ Future<void> bgmAction(
   try {
     await action();
   } catch (e) {
-    if (context.mounted) bgmNotice(context, bgmError(context, e));
+    if (context.mounted) showErrorToast(context, bgmError(context, e));
   }
 }
 

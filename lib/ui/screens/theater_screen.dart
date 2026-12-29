@@ -58,6 +58,7 @@ import 'package:shiori/ui/player/web_player.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 
 enum _PauseReason { navigation, sleepTimer }
@@ -343,6 +344,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     onInterrupt: _interruptPlayback,
   );
   late bool _autoPip;
+  bool _progressWriteFailed = false;
   final _skips = SectionSkip();
   late final ValueNotifier<SkipSettings> _skipSettings;
   late SectionSession _timings;
@@ -1020,13 +1022,24 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (!await prefs.setBool(_autoNextKey, value)) {
         throw StateError('Autoplay setting was not persisted.');
       }
+      if (mounted && request == _autoNextEdit) {
+        showSuccessToast(
+          context,
+          value
+              ? context.tr('已开启自动连播', 'Autoplay enabled')
+              : context.tr('已关闭自动连播', 'Autoplay disabled'),
+          icon: Icons.playlist_play_rounded,
+        );
+      }
     } catch (_) {
       if (mounted && request == _autoNextEdit) {
-        _notice(
+        showToast(
+          context,
           context.tr(
             '连播设置仅本次有效',
             'Autoplay setting applies to this session only.',
           ),
+          tone: ToastTone.warning,
         );
       }
     }
@@ -1311,8 +1324,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _sleepCountdownTimer?.cancel();
     _sleepCountdownTimer = null;
     if (mode == SleepTimerMode.off) {
+      final wasActive = _sleepTimer.value.mode != SleepTimerMode.off;
       _sleepTimer.value = const SleepTimerState();
       _syncMoreActive();
+      if (wasActive) {
+        showSuccessToast(
+          context,
+          context.tr('已取消定时暂停', 'Sleep timer cancelled'),
+          icon: Icons.timer_off_outlined,
+        );
+      }
       return;
     }
     if (mode == SleepTimerMode.afterEpisode) {
@@ -1320,7 +1341,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         mode: SleepTimerMode.afterEpisode,
       );
       _syncMoreActive();
-      _notice(
+      showSuccessToast(
+        context,
         context.tr('将在本集播完后自动暂停', 'Playback will pause after this episode.'),
       );
       return;
@@ -1345,7 +1367,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _sleepTimer.value = SleepTimerState(mode: mode, remaining: left);
       }
     });
-    _notice(
+    showSuccessToast(
+      context,
       context.isChinese
           ? '将在 ${duration.inMinutes} 分钟后暂停播放'
           : 'Playback will pause in ${duration.inMinutes} min.',
@@ -1362,7 +1385,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final afterEpisode = _sleepTimer.value.mode == SleepTimerMode.afterEpisode;
     _clearSleepTimer();
     unawaited(_pausePlayback(_PauseReason.sleepTimer));
-    _notice(
+    showSuccessToast(
+      context,
       afterEpisode
           ? context.tr(
               '本集播完，已按定时关闭暂停',
@@ -1462,7 +1486,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _syncedBangumiEpisodes.remove(key);
       if (_currentWatchUrl != url) return;
       _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
-      _notice(
+      showErrorToast(
+        context,
         context.tr(
           '未能更新 Bangumi，本地播放记录仍会保留',
           'Bangumi could not update. Your local progress is safe.',
@@ -1482,14 +1507,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       if (!mounted || key.$1 != widget.controller.aniListSession.epoch) return;
       _syncedAniListEpisodes.remove(key);
       _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr(
-              'AniList 同步失败，本地进度已保留，稍后自动重试',
-              'AniList sync failed. Progress saved locally. We’ll retry later.',
-            ),
-          ),
+      showErrorToast(
+        context,
+        context.tr(
+          'AniList 同步失败，本地进度已保留，稍后自动重试',
+          'AniList sync failed. Progress saved locally. We’ll retry later.',
         ),
       );
     }
@@ -1612,7 +1634,30 @@ class _TheaterScreenState extends State<TheaterScreen> {
           : prev?.genres ?? const [],
     );
 
-    widget.controller.saveProgress(progress, periodic: periodic);
+    unawaited(_persistProgress(progress, periodic: periodic));
+  }
+
+  Future<void> _persistProgress(
+    WatchProgress progress, {
+    required bool periodic,
+  }) async {
+    try {
+      await widget.controller.saveProgress(progress, periodic: periodic);
+      _progressWriteFailed = false;
+    } catch (_) {
+      // Keep playback running. A failed checkpoint is retried by the next
+      // periodic save, so report a continuous outage only once.
+      if (!mounted || _progressWriteFailed) return;
+      _progressWriteFailed = true;
+      showToast(
+        context,
+        context.tr(
+          '观看进度暂未保存，会自动重试',
+          'Could not save progress. Will retry automatically.',
+        ),
+        tone: ToastTone.warning,
+      );
+    }
   }
 
   int get _currentEpisodeNumber {
@@ -2628,7 +2673,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     } else {
       await _setCaption(SubtitleTrack.no(), -1, request);
       if (mounted && current()) {
-        _notice(
+        showErrorToast(
+          context,
           context.tr(
             '字幕加载失败，可选择其他字幕',
             'Caption unavailable. Try another track.',
@@ -2680,7 +2726,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
             }
           } catch (_) {
             if (mounted && _isCurrentMedia(generation)) {
-              _notice(context.tr('切换音轨失败', 'Could not switch audio tracks.'));
+              showErrorToast(
+                context,
+                context.tr('切换音轨失败', 'Could not switch audio tracks.'),
+              );
             }
           }
         },
@@ -2721,16 +2770,44 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _playbackRate = clamped;
     _rateNotifier.value = clamped;
     if (_rememberSpeed) {
-      unawaited(widget.controller.store.savePlaybackRate(clamped));
+      unawaited(_persistSpeed());
     }
     await _player.setRate(clamped);
   }
 
   void _setRememberSpeed(bool value) {
     _rememberSpeed = value;
-    unawaited(widget.controller.store.saveRememberPlaybackRate(value));
-    if (value) {
-      unawaited(widget.controller.store.savePlaybackRate(_playbackRate));
+    unawaited(_persistSpeed(toggle: true));
+  }
+
+  Future<void> _persistSpeed({bool toggle = false}) async {
+    final remember = _rememberSpeed;
+    final rate = _playbackRate;
+    final store = widget.controller.store;
+    var saved = false;
+    try {
+      final enabledSaved =
+          !toggle || await store.saveRememberPlaybackRate(remember);
+      if (rate != _playbackRate || remember != _rememberSpeed) return;
+      saved = enabledSaved && (!remember || await store.savePlaybackRate(rate));
+    } on PlatformException {
+      // The speed change still takes effect in this player.
+    }
+    if (!mounted || remember != _rememberSpeed || rate != _playbackRate) return;
+    if (!saved) {
+      showToast(
+        context,
+        context.tr('倍速设置仅本次有效', 'Speed settings apply to this session only.'),
+        tone: ToastTone.warning,
+      );
+    } else if (toggle) {
+      showSuccessToast(
+        context,
+        remember
+            ? context.tr('将记住播放倍速', 'Playback speed will be remembered')
+            : context.tr('已关闭倍速记忆', 'Playback speed memory disabled'),
+        icon: Icons.speed_rounded,
+      );
     }
   }
 
@@ -3329,18 +3406,65 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Future<void> _changeSkipSettings(SkipSettings next) async {
     if (!mounted) return;
+    final previous = _skipSettings.value;
     _skipSettings.value = next;
     _updateTimings();
     try {
-      if (await widget.controller.store.saveSkipSettings(next)) return;
+      if (await widget.controller.store.saveSkipSettings(next)) {
+        if (!mounted || _skipSettings.value != next) return;
+        // Repeated taps on the seconds stepper already give immediate feedback.
+        final message = _skipChangeMessage(previous, next);
+        if (message != null) {
+          showSuccessToast(context, message, icon: Icons.fast_forward_rounded);
+        }
+        return;
+      }
     } on PlatformException {
       // The active player can keep using a session-only choice.
     }
     if (mounted && _skipSettings.value == next) {
-      _notice(
+      showToast(
+        context,
         context.tr('跳过设置仅本次有效', 'Skip settings apply to this session only.'),
+        tone: ToastTone.warning,
       );
     }
+  }
+
+  String? _skipChangeMessage(SkipSettings before, SkipSettings next) {
+    if (next.songs != before.songs) {
+      return switch (next.songs) {
+        SkipMode.off => context.tr(
+          '已关闭片头片尾跳过',
+          'Intro and ending skips disabled',
+        ),
+        SkipMode.prompt => context.tr(
+          '片头片尾将提示跳过',
+          'Skip prompts for intros and endings enabled',
+        ),
+        SkipMode.automatic => context.tr(
+          '已开启片头片尾自动跳过',
+          'Automatic intro and ending skips enabled',
+        ),
+      };
+    }
+    if (next.filterAds != before.filterAds) {
+      return next.filterAds
+          ? context.tr(
+              '下次播放时将过滤 HLS 广告',
+              'HLS ad filtering starts with the next stream',
+            )
+          : context.tr(
+              '下次播放时不再过滤 HLS 广告',
+              'HLS ad filtering stops with the next stream',
+            );
+    }
+    if (next.community != before.community) {
+      return next.community
+          ? context.tr('已开启社区时间点', 'Community timings enabled')
+          : context.tr('已关闭社区时间点', 'Community timings disabled');
+    }
+    return null;
   }
 
   void _seekBy(int deltaSeconds, {bool quick = false}) {
@@ -3368,7 +3492,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _player.seek(target).catchError((_) {
         if (mounted && _isCurrentMedia(generation) && _liveNative) {
           if (section || forward != null) _skips.seekFailed();
-          _notice(context.tr('暂时无法跳转到此处', 'Could not seek to this position.'));
+          showErrorToast(
+            context,
+            context.tr('暂时无法跳转到此处', 'Could not seek to this position.'),
+          );
         }
       }),
     );
@@ -3449,7 +3576,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
       }
     } catch (_) {
       if (mounted) {
-        _notice(context.tr('无法保存线路偏好', 'Could not save your preference.'));
+        showErrorToast(
+          context,
+          context.tr('无法保存线路偏好', 'Could not save your preference.'),
+        );
       }
     }
     if (mounted) _sourceChanged();
@@ -3693,17 +3823,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
       );
     } catch (_) {
       if (mounted) {
-        _notice(
+        showToast(
+          context,
           context.tr('字幕样式仅在本次播放生效', 'Style applied to this playback only.'),
         );
       }
     }
-  }
-
-  void _notice(String message) {
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   bool get _hasFrame =>
@@ -3717,7 +3842,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _enterSmallWindow(BuildContext host) async {
     _setScreenLocked(false);
     if (!_hasFrame || _capturing) {
-      _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
+      showToast(context, host.tr('请等视频画面出现', 'Wait for a video frame.'));
       return;
     }
     final state = _player.state;
@@ -3728,7 +3853,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       chinese: host.isChinese,
     );
     if (!ok && mounted) {
-      _notice(
+      showErrorToast(
+        context,
         context.tr('无法打开小窗，请检查画中画权限', 'Check picture-in-picture permission.'),
       );
     }
@@ -3737,7 +3863,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   Future<void> _capture(BuildContext host) async {
     if (_capturing) return;
     if (!_hasFrame) {
-      _notice(host.tr('请等视频画面出现', 'Wait for a video frame.'));
+      showToast(context, host.tr('请等视频画面出现', 'Wait for a video frame.'));
       return;
     }
     final generation = _mediaGeneration;
@@ -3772,7 +3898,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       );
     } catch (_) {
-      if (mounted) _notice(context.tr('暂时无法截图', 'Could not capture a frame.'));
+      if (mounted) {
+        showErrorToast(
+          context,
+          context.tr('暂时无法截图', 'Could not capture a frame.'),
+        );
+      }
     } finally {
       _capturing = false;
       if (resume &&
@@ -3891,16 +4022,35 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _autoPip = enabled;
           _syncWindow();
           try {
-            if (await widget.controller.store.saveAutoPip(enabled)) return;
+            if (await widget.controller.store.saveAutoPip(enabled)) {
+              if (mounted && enabled == _autoPip) {
+                showSuccessToast(
+                  context,
+                  enabled
+                      ? context.tr(
+                          '已开启自动小窗播放',
+                          'Automatic picture-in-picture enabled',
+                        )
+                      : context.tr(
+                          '已关闭自动小窗播放',
+                          'Automatic picture-in-picture disabled',
+                        ),
+                  icon: Icons.picture_in_picture_alt_rounded,
+                );
+              }
+              return;
+            }
           } on PlatformException {
             // The in-memory choice still applies to this theater.
           }
           if (mounted && enabled == _autoPip) {
-            _notice(
+            showToast(
+              context,
               context.tr(
                 '小窗设置仅本次有效',
                 'PiP setting applies to this session only.',
               ),
+              tone: ToastTone.warning,
             );
           }
         },
