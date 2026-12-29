@@ -535,12 +535,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
     final progress =
         '${item.progress}${total != null ? ' / $total' : ''} $unit';
     final volumes = item.totalVolumes;
-    final volumeOnly =
-        item.kind == AniListKind.manga &&
-        item.progress == 0 &&
-        item.progressVolumes > 0;
-    final barTotal = volumeOnly ? volumes : total;
-    final barValue = volumeOnly ? item.progressVolumes : item.progress;
+    final tracksVolumes =
+        item.kind == AniListKind.manga && item.progressVolumes > 0;
+    final byVolume = tracksVolumes && (item.progress == 0 || total == null);
+    final barTotal = byVolume ? volumes : total;
+    final barValue = byVolume ? item.progressVolumes : item.progress;
     final scale = AniListScoreScale.resolve(
       _mine && item.viewerScore != null
           ? controller.anilistUser?.scoreFormat
@@ -575,7 +574,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 Text(
                   [
                     item.status.labelFor(item.kind, chinese: context.isChinese),
-                    if (!volumeOnly) progress,
+                    if (item.progress != 0 || !tracksVolumes) progress,
                     if (item.kind == AniListKind.manga &&
                         (item.progressVolumes > 0 || volumes != null))
                       '${item.progressVolumes}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',

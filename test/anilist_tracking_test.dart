@@ -509,6 +509,44 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  for (final (totalChapters, totalVolumes, chapters, volumes, ratio) in const [
+    (30, 6, 4, 2, 4 / 30),
+    (null, 6, 4, 2, 2 / 6),
+    (null, 6, 4, 7, 1.0),
+    (null, null, 4, 2, null),
+    (30, null, 0, 2, null),
+    (30, 6, 0, 2, 2 / 6),
+    (null, 6, 4, 0, null),
+  ]) {
+    testWidgets(
+      'Book progress pairs $chapters/$totalChapters chapters and $volumes/$totalVolumes volumes',
+      (t) async {
+        final c = _Library(
+          series: {
+            ..._series,
+            'chapters': totalChapters,
+            'volumes': totalVolumes,
+          },
+          entry: {..._record, 'progress': chapters, 'progressVolumes': volumes},
+        )..singleEntryList = true;
+        await c.open(t, fromList: true);
+        final bars = t.widgetList<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        expect(bars.map((bar) => bar.value), [?ratio]);
+        if (totalChapters == null) {
+          expect(find.textContaining('$chapters ch'), findsOneWidget);
+        }
+        if (volumes > 0 && totalVolumes != null) {
+          expect(
+            find.textContaining('$volumes / $totalVolumes vol'),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+  }
+
   testWidgets('Changing sessions cancels an open book +1 choice', (t) async {
     final c = _Library(entry: {..._record, 'userId': 41})
       ..singleEntryList = true;
