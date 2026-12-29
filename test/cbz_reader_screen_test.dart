@@ -51,6 +51,7 @@ class _Book implements CbzBook {
 class _Harness {
   final book = _Book();
   final writes = <int?>[];
+  final offsets = <int>[];
   final nav = GlobalKey<NavigatorState>();
   Future<bool> Function()? save;
   Future<bool> Function()? forget;
@@ -58,6 +59,7 @@ class _Harness {
   Future<void> show(
     WidgetTester tester, {
     int? initial,
+    int offset = 0,
     Size size = const Size(320, 640),
     double scale = 1,
     AppLanguage language = AppLanguage.en,
@@ -87,9 +89,10 @@ class _Harness {
       session: LocalReadingSession(
         initial: initial == null
             ? null
-            : LocalReadingPosition(section: initial),
+            : LocalReadingPosition(section: initial, offset: offset),
         save: (position) async {
           writes.add(position.section);
+          offsets.add(position.offset);
           return await save?.call() ?? true;
         },
         forget: () async {
@@ -418,6 +421,146 @@ void main() {
       await tester.pumpAndSettle();
       expect(app.book.requested, [0, 1]);
       expect(controller.value.isIdentity(), isTrue);
+    },
+  );
+
+  _Harness strip() {
+    final app = _Harness();
+    app.book.pending[0] = Completer<ui.Image>()
+      ..complete(_image(width: 100, height: 500));
+    return app;
+  }
+
+  double top(WidgetTester t) => t
+      .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+      .transformationController!
+      .toScene(Offset.zero)
+      .dy;
+
+  testWidgets(
+    'a reopened strip starts at the same panel across viewport sizes',
+    (tester) async {
+      final app = strip();
+      await app.show(tester);
+      await _tap(tester, find.byTooltip('Reader settings'));
+      await _tap(tester, find.text('Fit width'));
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      final before = top(tester);
+      expect(before, greaterThan(500));
+      expect(app.writes, [0]);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(app.offsets.last, greaterThan(0));
+
+      final next = strip();
+      await next.show(
+        tester,
+        initial: 0,
+        offset: app.offsets.last,
+        size: const Size(640, 320),
+      );
+      expect(top(tester), closeTo(before * 2, .01));
+      expect(next.book.requested, [0]);
+      expect(next.offsets.single, app.offsets.last);
+      await _tap(tester, find.byTooltip('Next page'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(next.writes, [0, 1]);
+      expect(next.offsets.last, 0);
+    },
+  );
+
+  testWidgets('snapshot a strip once on interruption and honor fit page', (
+    tester,
+  ) async {
+    final app = strip();
+    await app.show(tester);
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Fit width'));
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    final before = top(tester);
+    await _tap(tester, find.byTooltip('Zoom in'));
+    final shifted = top(tester);
+    expect(shifted, greaterThan(before));
+    try {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pump();
+      }
+    } finally {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    expect(app.writes, [0, 0]);
+    final offset = app.offsets.last;
+    expect(offset, greaterThan(0));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(app.writes, [0, 0]);
+
+    final next = strip();
+    await next.show(tester, initial: 0, offset: offset);
+    expect(top(tester), closeTo(shifted, .01));
+    expect(find.byTooltip('Zoom in'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Fit page'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(next.offsets, [offset, 0]);
+  });
+
+  testWidgets('invalid strip positions and paused saves stay out of history', (
+    tester,
+  ) async {
+    final app = strip();
+    await app.show(tester, initial: 0, offset: 0x7fffffff);
+    expect(
+      tester.getSize(find.byType(RawImage)),
+      tester.getSize(find.byType(InteractiveViewer)),
+    );
+    expect(app.offsets, [0]);
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Fit width'));
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Clear position and pause saving'));
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(app.writes, [0, null]);
+  });
+
+  testWidgets(
+    'explicitly resuming saves the new strip panel behind a slow write',
+    (tester) async {
+      final app = strip();
+      await app.show(tester, initial: 0, offset: 999999);
+      final viewer = find.byType(InteractiveViewer);
+      final height = tester.getSize(find.byType(RawImage)).height;
+      expect(top(tester), closeTo(height - tester.getSize(viewer).height, .01));
+      await _tap(tester, find.byTooltip('Reader settings'));
+      await _tap(tester, find.text('Clear position and pause saving'));
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      final slow = Completer<bool>();
+      app.save = () => slow.future;
+      await _tap(tester, find.byTooltip('Reader settings'));
+      await _tap(tester, find.text('Resume saving'));
+      final resumed = app.offsets.last;
+      expect(resumed, greaterThan(0));
+      expect(resumed, lessThan(999999));
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(app.writes, [0, null, 0]);
+      slow.complete(true);
+      await tester.pumpAndSettle();
+      expect(app.writes, [0, null, 0, 0]);
+      expect(app.offsets.last, lessThan(resumed));
+      expect(app.offsets.last, greaterThan(0));
     },
   );
 
