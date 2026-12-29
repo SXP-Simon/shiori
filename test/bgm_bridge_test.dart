@@ -262,8 +262,35 @@ void main() {
     ]) {
       final invalid = await unpack(broken);
       expect(await invalid.find(aniList: 21), isNull);
+      expect(invalid.englishTitle(7), isNull);
       expect(await invalid.search(''), isEmpty);
     }
+  });
+
+  test('English titles use the same prepared row as Bangumi aliases', () async {
+    var loads = 0;
+    final index = TitleIndex(
+      load: () async {
+        loads++;
+        return '500001\t\t\t20200101\ttv\t\t\t\t旧作\t\tOld Show\t舊作\n'
+            '7\t\t\t20200101\ttv\t\t\t\t旧名\t\tOld Name\t舊名\n'
+            '500001\t\t\t20230101\ttv\t\t\t\t纸飞机\t紙飛行機\t\t紙飛機\n'
+            '7\t\t\t20240101\ttv\t\t\t\t时光列车\t\tTime Train\t時光列車\n'
+            '99\t\t\t20250101\ttv\t\t\t\t夏日';
+      },
+    );
+    expect(index.englishTitle(7), isNull);
+    expect(loads, 0);
+    await index.prepare();
+    expect(index.aliasesFor(500001), ['纸飞机', '紙飛行機', '紙飛機']);
+    expect(index.englishTitle(500001), isNull);
+    expect(index.englishTitle(99), isNull);
+    expect(index.englishTitle(8), isNull);
+    final title = index.englishTitle(7);
+    expect(title, 'Time Train');
+    expect(index.englishTitle(7), same(title));
+    expect(index.aliasesFor(7), ['时光列车', 'Time Train', '時光列車']);
+    expect(loads, 1);
   });
 
   test(
