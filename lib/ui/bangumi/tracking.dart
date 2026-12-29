@@ -345,7 +345,7 @@ class _TrackingState extends State<_TrackingSheet> {
                     style: text.titleSmall,
                   ),
                 ),
-                Switch.adaptive(
+                NouveauSwitch(
                   value: _private,
                   onChanged: _busy ? null : (v) => setState(() => _private = v),
                 ),

@@ -503,7 +503,7 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ListTile(
+                          NouveauListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: BgmFace(
                               url: subject.coverUrl,
@@ -726,7 +726,7 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
                   spacing: 8,
                   children: [
                     for (int i = page; i < end; i++)
-                      ChoiceChip(
+                      NouveauChip.choice(
                         label: Text(
                           _label(order[i]),
                           semanticsLabel: _spoken(context, order[i]),

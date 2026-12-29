@@ -120,7 +120,7 @@ class AniListTrackingScore extends StatelessWidget {
         else
           Semantics(
             label: title,
-            child: Slider(
+            child: NouveauSlider(
               value: rating,
               max: scale.max,
               divisions: scale.fractional ? 100 : scale.max.toInt(),

@@ -66,11 +66,11 @@ class _History extends StatelessWidget {
           padding: bgmPadding(context, top: 0, bottom: 0),
           sliver: SliverList.separated(
             itemCount: items.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
+            separatorBuilder: (_, _) => const NouveauDivider(),
             itemBuilder: (context, index) {
               final r = items[index];
               final editor = r.creator.displayName;
-              return ListTile(
+              return NouveauListTile(
                 contentPadding: const EdgeInsets.symmetric(vertical: 6),
                 title: Text(
                   r.summary.isNotEmpty
@@ -132,7 +132,7 @@ class _SnapshotPage extends StatelessWidget {
           else if (editor.displayName.isNotEmpty)
             Text(editor.displayName),
           if (revision.summary.isNotEmpty) SelectableText(revision.summary),
-          const Divider(height: 30),
+          const NouveauDivider(height: 30),
           BgmRead<BangumiSnapshot>(
             identity: revision,
             load: () => app.bangumi.client.snapshot(revision),

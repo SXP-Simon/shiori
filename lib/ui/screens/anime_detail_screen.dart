@@ -962,12 +962,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               ],
               if (detailRows.isNotEmpty) ...[
                 for (var i = 0; i < detailRows.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 18,
-                      thickness: 0.6,
-                      color: scheme.outlineVariant.withValues(alpha: 0.35),
-                    ),
+                  if (i > 0) NouveauDivider(subtle: true, height: 18),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

@@ -66,27 +66,27 @@ class _BangumiHubState extends State<BangumiHub> {
         children: [
           _connection(),
           if (user != null)
-            ListTile(
+            NouveauListTile(
               leading: const Icon(Icons.person_outline_rounded),
               title: Text(context.tr('我的主页', 'My profile')),
               subtitle: Text(user.displayName),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => openBgmUser(context, app, user.username),
             ),
-          ListTile(
+          NouveauListTile(
             leading: const Icon(Icons.auto_stories_rounded),
             title: Text(context.tr('我的收藏', 'My collection')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _switch(_Pane.library),
           ),
           BgmGroupsTile(controller: app),
-          ListTile(
+          NouveauListTile(
             leading: const Icon(Icons.insights_rounded),
             title: Text(context.tr('本机统计', 'On-device stats')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _switch(_Pane.stats),
           ),
-          ListTile(
+          NouveauListTile(
             leading: const Icon(Icons.manage_search_rounded),
             title: Text(context.tr('探索条目与用户', 'Explore titles and users')),
             trailing: const Icon(Icons.chevron_right_rounded),
@@ -164,9 +164,9 @@ class _BangumiHubState extends State<BangumiHub> {
         ),
         NouveauIconButton(
           tooltip: context.tr('账号与同步', 'Account and sync'),
-          icon: Badge.count(
+          icon: NouveauBadge(
             count: session.pendingCount,
-            isLabelVisible: session.pendingCount > 0,
+
             child: session.viewer == null
                 ? const Icon(Icons.account_circle_outlined)
                 : BgmFace(url: session.viewer!.avatarUrl, size: 27),

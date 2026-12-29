@@ -410,7 +410,7 @@ class _CustomListsAndScores extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final group in options.lists)
-                Tooltip(
+                NouveauTooltip(
                   message: group,
                   child: NouveauSelectablePill(
                     label: group,
@@ -433,7 +433,7 @@ class _CustomListsAndScores extends StatelessWidget {
               '保留在自定义列表中。隐私仍由「私密记录」控制。',
               'Keep in custom lists. Use Private entry to limit visibility.',
             ),
-            trailing: Switch.adaptive(
+            trailing: NouveauSwitch(
               value: extras.hidden,
               onChanged: groups.isEmpty && !extras.hidden
                   ? null

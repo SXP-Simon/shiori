@@ -22,7 +22,7 @@ class BgmGroupsTile extends StatelessWidget {
   final AppController controller;
 
   @override
-  Widget build(BuildContext context) => ListTile(
+  Widget build(BuildContext context) => NouveauListTile(
     leading: const Icon(Icons.groups_outlined),
     title: Text(context.tr('公开小组', 'Public groups')),
     trailing: const Icon(Icons.chevron_right_rounded),
@@ -639,9 +639,8 @@ class _BgmBrowseState extends State<BgmBrowse> {
                 size: NouveauControlSize.compact,
                 onPressed: _filters,
                 tooltip: context.tr('筛选', 'Filters'),
-                icon: Badge(
-                  isLabelVisible: criteria > 0,
-                  label: Text('$criteria'),
+                icon: NouveauBadge(
+                  count: criteria,
                   child: const Icon(Icons.tune_rounded, size: 19),
                 ),
               ),
@@ -656,9 +655,9 @@ class _BgmBrowseState extends State<BgmBrowse> {
           padding: gap,
           children: [
             for (final item in _recentQueries)
-              InputChip(
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              NouveauChip.input(
+                size: NouveauControlSize.inline,
+
                 avatar: const Icon(Icons.history_rounded, size: 14),
                 label: Text(item),
                 onPressed: () {
@@ -969,7 +968,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            const Divider(height: 1),
+            const NouveauDivider(),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -1361,11 +1360,10 @@ class _FiltersState extends State<_Filters> {
                               onTap: () => _toggleTag(value),
                             ),
                           if (canCollapse)
-                            ActionChip(
+                            NouveauChip.action(
                               key: const ValueKey('bgm-filters-toggle-tags'),
-                              visualDensity: VisualDensity.compact,
-                              materialTapTargetSize:
-                                  MaterialTapTargetSize.shrinkWrap,
+                              size: NouveauControlSize.inline,
+
                               avatar: Icon(
                                 _tagsExpanded
                                     ? Icons.expand_less_rounded
@@ -1410,7 +1408,7 @@ class _FiltersState extends State<_Filters> {
                   ],
                 ),
               ),
-              const Divider(height: 1),
+              const NouveauDivider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
                 child: NouveauButton(

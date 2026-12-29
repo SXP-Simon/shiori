@@ -522,7 +522,7 @@ class _DiscussionState extends State<_Discussion> {
     children: [
       for (final subject in items)
         if (!subject.nsfw && !subject.locked && subject.id > 0)
-          ListTile(
+          NouveauListTile(
             contentPadding: EdgeInsets.zero,
             leading: BgmFace(url: subject.coverUrl, poster: true, size: 34),
             title: Text(

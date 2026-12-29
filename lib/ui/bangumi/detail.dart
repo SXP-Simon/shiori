@@ -741,7 +741,7 @@ class _SourceControls extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 6,
           children: [
-            ActionChip(
+            NouveauChip.action(
               avatar: const Icon(Icons.dynamic_feed_rounded, size: 16),
               label: Text(
                 context.tr('$count 个源 · 自动选线', '$count sources · Auto'),
@@ -860,7 +860,7 @@ class _Links extends StatelessWidget {
             spacing: 8,
             children: [
               for (final e in sites.entries)
-                ActionChip(
+                NouveauChip.action(
                   avatar: const Icon(Icons.open_in_new_rounded, size: 16),
                   label: Text(e.key),
                   onPressed: () =>
@@ -880,14 +880,14 @@ class _Links extends StatelessWidget {
         Wrap(
           spacing: 8,
           children: [
-            ActionChip(
+            NouveauChip.action(
               avatar: const Icon(Icons.open_in_new_rounded, size: 16),
               label: const Text('Bangumi'),
               onPressed: () =>
                   ShioriShare.openWithFeedback(context, subject.siteUrl),
             ),
             if (row?.aniList case final int id)
-              ActionChip(
+              NouveauChip.action(
                 avatar: const Icon(Icons.link_rounded, size: 17),
                 label: const Text('AniList'),
                 onPressed: () => openAniListUrl(
@@ -897,7 +897,7 @@ class _Links extends StatelessWidget {
                 ),
               ),
             if (subject.type == 2)
-              ActionChip(
+              NouveauChip.action(
                 avatar: const Icon(Icons.travel_explore_rounded, size: 17),
                 label: Text(context.tr('查找英文片源', 'Find English sources')),
                 onPressed: () => pushBgm<void>(
@@ -933,7 +933,7 @@ class _TagsState extends State<_Tags> {
           spacing: 6,
           children: [
             for (final t in more ? tags : tags.take(10))
-              ActionChip(
+              NouveauChip.action(
                 label: Text(t),
                 onPressed: () => openBangumiSearch(
                   context,
@@ -964,11 +964,8 @@ class _Ratings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = subject.collection;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ExpansionTile(
-        shape: const Border(),
-        collapsedShape: const Border(),
+    return NouveauCard(
+      child: NouveauExpansionTile(
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         leading: const Icon(Icons.bar_chart_rounded),
         title: Text(
@@ -1007,7 +1004,7 @@ class _Ratings extends StatelessWidget {
                     ('dropped', BangumiStatus.dropped),
                   ])
                     if (c[key] != null)
-                      Chip(
+                      NouveauChip(
                         label: Text(
                           '${bangumiStatusLabel(context, state, type: subject.type)} ${c[key]}',
                         ),

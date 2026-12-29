@@ -319,21 +319,18 @@ class _AccountState extends State<_AccountSheet> {
               ),
             ),
             const SizedBox(height: 10),
-            Material(
-              type: MaterialType.transparency,
-              child: CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: forget,
-                onChanged: (v) => update(() => forget = v == true),
-                title: Text(
-                  ctx.tr('同时清除该账号的本机缓存', 'Also clear this account’s cache'),
-                ),
-                subtitle: Text(
-                  ctx.tr(
-                    '会丢弃此账号尚未同步的修改，云端收藏不变。',
-                    'This discards unsynced edits. Your Bangumi collection stays intact.',
-                  ),
+            NouveauCheckboxTile(
+              contentPadding: EdgeInsets.zero,
+              leading: true,
+              value: forget,
+              onChanged: (v) => update(() => forget = v == true),
+              title: Text(
+                ctx.tr('同时清除该账号的本机缓存', 'Also clear this account’s cache'),
+              ),
+              subtitle: Text(
+                ctx.tr(
+                  '会丢弃此账号尚未同步的修改，云端收藏不变。',
+                  'This discards unsynced edits. Your Bangumi collection stays intact.',
                 ),
               ),
             ),
@@ -407,7 +404,7 @@ class _AccountState extends State<_AccountSheet> {
                       style: text.titleSmall,
                     ),
                   ),
-                  Switch.adaptive(
+                  NouveauSwitch(
                     value: session.autoSync,
                     onChanged: _busy
                         ? null
@@ -518,29 +515,26 @@ class _AccountState extends State<_AccountSheet> {
                         itemCount: pending.length,
                         itemBuilder: (ctx, index) {
                           final e = pending[index];
-                          return Material(
-                            type: MaterialType.transparency,
-                            child: ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                e.subject.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                conflicts.contains(e.subjectId)
-                                    ? context.tr(
-                                        '云端有修改，请选择保留哪一份',
-                                        'Review conflicting edits',
-                                      )
-                                    : context.tr('查看修改', 'Review changes'),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: session.syncing || _busy
-                                  ? null
-                                  : () => _do(() => _resolve(e)),
+                          return NouveauListTile(
+                            size: NouveauControlSize.compact,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              e.subject.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
+                            subtitle: Text(
+                              conflicts.contains(e.subjectId)
+                                  ? context.tr(
+                                      '云端有修改，请选择保留哪一份',
+                                      'Review conflicting edits',
+                                    )
+                                  : context.tr('查看修改', 'Review changes'),
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: session.syncing || _busy
+                                ? null
+                                : () => _do(() => _resolve(e)),
                           );
                         },
                       ),

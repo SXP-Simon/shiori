@@ -86,9 +86,8 @@ class BangumiSourcePanel extends StatelessWidget {
                   ),
           ),
           if (id == null)
-            Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
+            NouveauCard(
+              child: NouveauListTile(
                 leading: const Icon(Icons.link_rounded),
                 title: Text(context.tr('关联 Bangumi 条目', 'Link to Bangumi')),
                 subtitle: Text(
@@ -132,7 +131,7 @@ class BangumiSourcePanel extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ListTile(
+                    NouveauListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: BgmFace(
                         url: subject.coverUrl,
@@ -963,7 +962,7 @@ class _FindMatchState extends State<_FindMatch> {
             NouveauScrollStrip(
               children: [
                 for (final title in titles)
-                  ActionChip(
+                  NouveauChip.action(
                     label: Text(title),
                     onPressed: () => search(title),
                   ),
@@ -1011,7 +1010,7 @@ class _FindMatchState extends State<_FindMatch> {
                 : Column(
                     children: [
                       for (final item in items)
-                        ListTile(
+                        NouveauListTile(
                           leading: BgmFace(
                             url: item.coverUrl,
                             size: 40,
@@ -1156,7 +1155,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
           if (links.isNotEmpty) ...[
             BgmLabel(context.tr('已关联', 'Linked')),
             for (final url in links)
-              ListTile(
+              NouveauListTile(
                 title: Text(Uri.parse(url).pathSegments.last),
                 leading: const Icon(Icons.link_rounded),
                 trailing: pending == (url: url, index: null)
@@ -1196,7 +1195,10 @@ class _EnglishMatchesState extends State<EnglishMatches> {
           NouveauScrollStrip(
             children: [
               for (final name in names)
-                ActionChip(label: Text(name), onPressed: () => _search(name)),
+                NouveauChip.action(
+                  label: Text(name),
+                  onPressed: () => _search(name),
+                ),
             ],
           ),
           if (query.isNotEmpty) ...[
@@ -1204,7 +1206,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
             BgmRead<List<AnimeCardItem>>(
               identity: generation,
               load: () => app.client.search(query),
-              placeholder: ListTile(
+              placeholder: NouveauListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const NouveauStreamingShimmer(
                   width: 38,
@@ -1228,7 +1230,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
                   : Column(
                       children: [
                         for (final (index, item) in items.indexed)
-                          ListTile(
+                          NouveauListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: BgmFace(
                               url: item.posterUrl,

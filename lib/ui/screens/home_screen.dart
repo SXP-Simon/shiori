@@ -342,7 +342,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: _explore,
             )
           else
-            Tooltip(
+            NouveauTooltip(
               message: label,
               child: NouveauButton(
                 variant: NouveauButtonVariant.text,

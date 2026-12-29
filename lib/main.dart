@@ -559,7 +559,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
             (context) => link != null
                 ? aniListLinkPage(controller, link)
                 : Scaffold(
-                    appBar: AppBar(title: const Text('AniList')),
+                    appBar: NouveauAppBar(title: const Text('AniList')),
                     body: NouveauCrestEmptyState(
                       title: context.tr('暂不支持这个链接', 'Unsupported link'),
                       subtitle: context.tr(

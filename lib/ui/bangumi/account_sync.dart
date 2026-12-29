@@ -65,32 +65,29 @@ extension on _AccountState {
                     itemCount: available.length,
                     itemBuilder: (ctx, i) {
                       final row = available[i];
-                      return Material(
-                        type: MaterialType.transparency,
-                        child: CheckboxListTile(
-                          value: selected.contains(row.subjectId),
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(
-                            row.subject.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            bangumiStatusLabel(
-                              ctx,
-                              row.status,
-                              type: row.subject.type,
-                            ),
-                          ),
-                          onChanged: (v) => update(() {
-                            if (v == true) {
-                              selected.add(row.subjectId);
-                            } else {
-                              selected.remove(row.subjectId);
-                            }
-                          }),
+                      return NouveauCheckboxTile(
+                        value: selected.contains(row.subjectId),
+                        contentPadding: EdgeInsets.zero,
+                        leading: true,
+                        title: Text(
+                          row.subject.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
+                        subtitle: Text(
+                          bangumiStatusLabel(
+                            ctx,
+                            row.status,
+                            type: row.subject.type,
+                          ),
+                        ),
+                        onChanged: (v) => update(() {
+                          if (v == true) {
+                            selected.add(row.subjectId);
+                          } else {
+                            selected.remove(row.subjectId);
+                          }
+                        }),
                       );
                     },
                   ),
@@ -221,28 +218,25 @@ extension on _AccountState {
                       final mark = marks[i];
                       final local = status(mark.value);
                       final cloud = status(comparison.remoteStates[mark.key]!);
-                      return Material(
-                        type: MaterialType.transparency,
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            ctx.tr('章节 #${mark.key}', 'Episode #${mark.key}'),
+                      return NouveauListTile(
+                        size: NouveauControlSize.compact,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          ctx.tr('章节 #${mark.key}', 'Episode #${mark.key}'),
+                        ),
+                        subtitle: Text(
+                          ctx.tr(
+                            '本机 $local · 云端 $cloud',
+                            'Local $local · Bangumi $cloud',
                           ),
-                          subtitle: Text(
-                            ctx.tr(
-                              '本机 $local · 云端 $cloud',
-                              'Local $local · Bangumi $cloud',
-                            ),
-                          ),
-                          trailing: const Icon(
-                            Icons.open_in_new_rounded,
-                            size: 16,
-                          ),
-                          onTap: () => ShioriShare.openWithFeedback(
-                            ctx,
-                            'https://bgm.tv/ep/${mark.key}',
-                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.open_in_new_rounded,
+                          size: 16,
+                        ),
+                        onTap: () => ShioriShare.openWithFeedback(
+                          ctx,
+                          'https://bgm.tv/ep/${mark.key}',
                         ),
                       );
                     },

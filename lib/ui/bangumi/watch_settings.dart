@@ -863,7 +863,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     ];
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: NouveauAppBar(
         title: Text(context.tr('连接与诊断', 'Connections')),
         actions: [
           if (_changed)
@@ -1165,7 +1165,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 ),
                 if (_address.text.trim().isNotEmpty)
                   for (final service in NetworkService.values)
-                    CheckboxListTile(
+                    NouveauCheckboxTile(
                       contentPadding: EdgeInsets.zero,
                       value: _selected.contains(service),
                       title: Text(switch (service) {

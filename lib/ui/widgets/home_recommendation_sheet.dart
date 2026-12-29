@@ -84,26 +84,23 @@ Future<void> showHomeRecommendationSheet(
                         ),
                       ),
               ),
-              const Divider(),
+              const NouveauDivider(),
             ],
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(sheet.tr('个性化推荐', 'Personalized picks')),
-                value: app.personalizeHome,
-                onChanged: saving
-                    ? null
-                    : (value) => save(
-                        () => app.setPersonalizeHome(value),
-                        confirmation: value
-                            ? sheet.tr('已开启个性化推荐', 'Personalized picks enabled')
-                            : sheet.tr(
-                                '推荐将不再参考个人记录',
-                                'Picks will no longer use your activity',
-                              ),
-                      ),
-              ),
+            NouveauSwitchTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(sheet.tr('个性化推荐', 'Personalized picks')),
+              value: app.personalizeHome,
+              onChanged: saving
+                  ? null
+                  : (value) => save(
+                      () => app.setPersonalizeHome(value),
+                      confirmation: value
+                          ? sheet.tr('已开启个性化推荐', 'Personalized picks enabled')
+                          : sheet.tr(
+                              '推荐将不再参考个人记录',
+                              'Picks will no longer use your activity',
+                            ),
+                    ),
             ),
             Text(
               app.personalizeHome

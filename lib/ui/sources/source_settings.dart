@@ -112,9 +112,7 @@ class _SourcePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Theme.of(context).colorScheme.surface,
-    appBar: AppBar(
-      backgroundColor: Colors.transparent,
-      scrolledUnderElevation: 0,
+    appBar: NouveauAppBar(
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
     body: SafeArea(top: false, child: _panel(body)),
@@ -418,7 +416,8 @@ class SourceSettingsScreen extends StatelessWidget {
         ].join('  ·  '),
         trailing: Semantics(
           label: e.name,
-          child: Switch(
+          child: NouveauSwitch(
+            adaptive: false,
             value: e.enabled,
             onChanged: (value) => _enable(context, library, e, value),
           ),
@@ -754,14 +753,14 @@ class _ExportSheetState extends State<_ExportSheet> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            ChoiceChip(
+            NouveauChip.choice(
               avatar: const AnimekoGlyphBadge(size: 18),
               label: const Text('Animeko JSON'),
               selected: _format == SourceExportFormat.animeko,
               onSelected: (_) =>
                   setState(() => _format = SourceExportFormat.animeko),
             ),
-            ChoiceChip(
+            NouveauChip.choice(
               avatar: const KazumiGlyphBadge(size: 18),
               label: const Text('Kazumi JSON'),
               selected: _format == SourceExportFormat.kazumi,
@@ -775,7 +774,8 @@ class _ExportSheetState extends State<_ExportSheet> {
           children: [
             PrismListRow(
               title: context.tr('仅导出已启用源', 'Enabled sources only'),
-              trailing: Switch(
+              trailing: NouveauSwitch(
+                adaptive: false,
                 value: _enabledOnly,
                 onChanged: (v) => setState(() => _enabledOnly = v),
               ),
@@ -783,7 +783,8 @@ class _ExportSheetState extends State<_ExportSheet> {
             ),
             PrismListRow(
               title: context.tr('按 T0–T6 等级排序', 'Sort by T0–T6 tier'),
-              trailing: Switch(
+              trailing: NouveauSwitch(
+                adaptive: false,
                 value: _sortByTier,
                 onChanged: (v) => setState(() => _sortByTier = v),
               ),
@@ -1011,7 +1012,8 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
                                   ].join('  ·  '),
                                   trailing: Semantics(
                                     label: e.name,
-                                    child: Switch(
+                                    child: NouveauSwitch(
+                                      adaptive: false,
                                       value: e.enabled,
                                       onChanged: (value) =>
                                           _enable(context, library, e, value),

@@ -487,7 +487,7 @@ class _OrderRow extends StatelessWidget {
                     cursor: enabled
                         ? SystemMouseCursors.grab
                         : SystemMouseCursors.basic,
-                    child: Tooltip(
+                    child: NouveauTooltip(
                       message: context.tr('拖动排序', 'Drag to reorder'),
                       child: SizedBox(
                         width: kMinInteractiveDimension,

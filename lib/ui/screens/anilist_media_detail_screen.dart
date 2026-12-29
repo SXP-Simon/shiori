@@ -749,7 +749,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             ),
           ],
           if (details.companies.isNotEmpty) ...[
-            Divider(height: 28, color: context.nouveau.hairline),
+            NouveauDivider(height: 28),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -792,7 +792,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               onTap: () => _browse(media, 'tag', tag),
             ),
         for (final tag in tags)
-          Tooltip(
+          NouveauTooltip(
             message: tag.description,
             child: NouveauTheaterRoutePill(
               label: '${tag.name}${tag.rank > 0 ? '  ${tag.rank}%' : ''}',

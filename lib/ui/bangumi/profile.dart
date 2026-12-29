@@ -275,7 +275,7 @@ class _UserPageState extends State<BgmUserPage> {
         sliver: (items) => _rows(
           context,
           items,
-          (person) => ListTile(
+          (person) => NouveauListTile(
             leading: BgmFace(url: person.avatarUrl),
             contentPadding: EdgeInsets.zero,
             title: Text(
@@ -404,7 +404,7 @@ Widget _rows<T>(
   padding: bgmPadding(context, top: 8, bottom: 0),
   sliver: SliverList.separated(
     itemCount: items.length,
-    separatorBuilder: (_, _) => const Divider(height: 1),
+    separatorBuilder: (_, _) => const NouveauDivider(),
     itemBuilder: (_, i) => build(items[i]),
   ),
 );
@@ -498,7 +498,7 @@ class BgmIndexList extends StatelessWidget {
     sliver: (items) => _rows(
       context,
       items,
-      (item) => ListTile(
+      (item) => NouveauListTile(
         contentPadding: EdgeInsets.zero,
         leading: item.creator.avatarUrl.isEmpty
             ? const Icon(Icons.collections_bookmark_outlined)

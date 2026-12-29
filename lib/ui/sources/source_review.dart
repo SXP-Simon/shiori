@@ -337,38 +337,35 @@ class _SourceReviewState extends State<_SourceReview> {
                       if (rows.isEmpty)
                         _Guide(context.tr('没有匹配的站点', 'No matching sites')),
                       for (final e in rows)
-                        Material(
-                          type: MaterialType.transparency,
-                          child: CheckboxListTile(
-                            value: installed(e) || _selected.contains(e.slot),
-                            onChanged: installed(e) || _saving
-                                ? null
-                                : (v) => setState(() {
-                                    if (v == true) {
-                                      _selected.add(e.slot);
-                                    } else {
-                                      _selected.remove(e.slot);
-                                    }
-                                  }),
-                            title: Text('${e.name} · v${e.version}'),
-                            subtitle: Text(
-                              [
-                                ?_tierBadge(e),
-                                e.domains.join(' · '),
-                                _kind(e),
-                                if (installed(e))
-                                  context.tr('已添加', 'Installed')
-                                else if (newHost(e))
-                                  context.tr(
-                                    '域名已变更，请单独确认',
-                                    'New host. Review separately.',
-                                  )
-                                else if (stored[e.slot]?.revision == e.revision)
-                                  context.tr('切换订阅地址', 'Switch mirror')
-                                else if (stored.containsKey(e.slot))
-                                  context.tr('更新', 'Update'),
-                              ].join('  ·  '),
-                            ),
+                        NouveauCheckboxTile(
+                          value: installed(e) || _selected.contains(e.slot),
+                          onChanged: installed(e) || _saving
+                              ? null
+                              : (v) => setState(() {
+                                  if (v == true) {
+                                    _selected.add(e.slot);
+                                  } else {
+                                    _selected.remove(e.slot);
+                                  }
+                                }),
+                          title: Text('${e.name} · v${e.version}'),
+                          subtitle: Text(
+                            [
+                              ?_tierBadge(e),
+                              e.domains.join(' · '),
+                              _kind(e),
+                              if (installed(e))
+                                context.tr('已添加', 'Installed')
+                              else if (newHost(e))
+                                context.tr(
+                                  '域名已变更，请单独确认',
+                                  'New host. Review separately.',
+                                )
+                              else if (stored[e.slot]?.revision == e.revision)
+                                context.tr('切换订阅地址', 'Switch mirror')
+                              else if (stored.containsKey(e.slot))
+                                context.tr('更新', 'Update'),
+                            ].join('  ·  '),
                           ),
                         ),
                     ],

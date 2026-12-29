@@ -126,15 +126,15 @@ class _AniListScreenState extends State<AniListScreen> {
         if (user != null && controller.isAniListAuthenticated)
           NouveauIconButton(
             tooltip: context.tr('通知', 'Notifications'),
-            icon: Badge.count(
+            icon: NouveauBadge(
               count: user.unreadNotifications,
-              isLabelVisible: user.unreadNotifications > 0,
+
               child: const Icon(Icons.notifications_outlined, size: 21),
             ),
             onPressed: _notifications,
           ),
         if (user != null)
-          Tooltip(
+          NouveauTooltip(
             message: (context.isChinese
                 ? '查看 ${user.name} 的主页'
                 : 'View ${user.name}’s profile'),
@@ -248,10 +248,10 @@ class _AniListScreenState extends State<AniListScreen> {
       if (widget.embedded) return body;
       return Scaffold(
         backgroundColor: scheme.surface,
-        appBar: AppBar(
+        appBar: NouveauAppBar(
+          solid: true,
           titleSpacing: 0,
-          backgroundColor: scheme.surface,
-          scrolledUnderElevation: 0,
+
           title: title,
           actions: actions,
         ),
@@ -460,7 +460,7 @@ class _AniListScreenState extends State<AniListScreen> {
                     '观看超过 80% 后更新 AniList，保留更高的进度',
                     'Update AniList after watching 80% of an episode. Keep any higher progress.',
                   ),
-                  trailing: Switch.adaptive(
+                  trailing: NouveauSwitch(
                     value: controller.anilistAutoSync,
                     onChanged: (value) => reportAction(
                       context,
@@ -489,7 +489,7 @@ class _AniListScreenState extends State<AniListScreen> {
                     '新记录默认设为公开，已有私密条目保持私密',
                     'Existing private entries will stay private.',
                   ),
-                  trailing: Switch.adaptive(
+                  trailing: NouveauSwitch(
                     value: controller.anilistPublicUpdates,
                     onChanged: (value) => reportAction(
                       context,

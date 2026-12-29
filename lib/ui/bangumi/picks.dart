@@ -100,7 +100,7 @@ class _PicksState extends State<_Picks> {
         if (app.bangumi.viewer != null &&
             widget.entries.any((v) => v.isPrivate))
           block(
-            SwitchListTile.adaptive(
+            NouveauSwitchTile(
               title: Text(
                 context.tr('本次显示私密收藏', 'Show private titles this time'),
               ),
@@ -156,7 +156,7 @@ class _PicksState extends State<_Picks> {
                   runSpacing: 4,
                   children: [
                     for (final entry in chosen)
-                      InputChip(
+                      NouveauChip.input(
                         label: Text(
                           bgmTitle(app, entry.subject),
                           maxLines: 1,
@@ -213,7 +213,7 @@ class _PicksState extends State<_Picks> {
                 itemBuilder: (context, i) {
                   final entry = matches[i];
                   final checked = selected.contains(entry.subjectId);
-                  return ListTile(
+                  return NouveauListTile(
                     contentPadding: EdgeInsets.zero,
                     enabled: checked || selected.length < 3,
                     selected: checked,

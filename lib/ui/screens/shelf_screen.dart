@@ -702,7 +702,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     'Detect copied Bangumi or AniList links on open',
                   ),
                   onTap: () => _setClipboard(!controller.clipboardLinkDetect),
-                  trailing: Switch(
+                  trailing: NouveauSwitch(
+                    adaptive: false,
                     value: controller.clipboardLinkDetect,
                     onChanged: _setClipboard,
                   ),

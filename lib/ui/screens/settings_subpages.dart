@@ -30,10 +30,7 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
         final size = controller.downloads.formattedTotalSize;
         return Scaffold(
           backgroundColor: scheme.surface,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
+          appBar: NouveauAppBar(
             title: Text(context.tr('播放与缓存', 'Playback & downloads')),
           ),
           body: Center(
@@ -201,10 +198,7 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
 
         return Scaffold(
           backgroundColor: scheme.surface,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
+          appBar: NouveauAppBar(
             title: Text(context.tr('英配动漫源', 'English anime sources')),
             actions: [
               Padding(
@@ -346,12 +340,7 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: scheme.surface,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text(context.tr('版本与更新', 'App updates')),
-      ),
+      appBar: NouveauAppBar(title: Text(context.tr('版本与更新', 'App updates'))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),

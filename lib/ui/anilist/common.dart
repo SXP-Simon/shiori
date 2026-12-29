@@ -94,7 +94,8 @@ class AniListPageScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: context.nouveau.scheme.surface,
-    appBar: AppBar(
+    appBar: NouveauAppBar(
+      solid: true,
       titleSpacing: 0,
       title: Text(
         title,
@@ -102,8 +103,7 @@ class AniListPageScaffold extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      scrolledUnderElevation: 0,
-      backgroundColor: context.nouveau.scheme.surface,
+
       leading: NouveauIconButton(
         tooltip: context.tr('返回', 'Back'),
         icon: const Icon(Icons.arrow_back_rounded),

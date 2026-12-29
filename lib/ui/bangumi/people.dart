@@ -21,11 +21,8 @@ class BgmInfo extends StatelessWidget {
     if (fields.isEmpty) {
       return Align(alignment: AlignmentDirectional.centerStart, child: history);
     }
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ExpansionTile(
-        shape: const Border(),
-        collapsedShape: const Border(),
+    return NouveauCard(
+      child: NouveauExpansionTile(
         title: Text(context.tr('更多资料', 'More details')),
         leading: const Icon(Icons.list_alt_rounded),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),

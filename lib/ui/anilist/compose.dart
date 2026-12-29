@@ -468,7 +468,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                         : 'My score · $_score / 100'),
                     style: theme.labelLarge,
                   ),
-                  Slider(
+                  NouveauSlider(
                     value: _score.toDouble(),
                     max: 100,
                     divisions: 100,
@@ -489,7 +489,7 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                             '这篇长评将公开显示在 AniList',
                             'This review will be public on AniList',
                           ),
-                    trailing: Switch.adaptive(
+                    trailing: NouveauSwitch(
                       value: _private,
                       onChanged: _saving
                           ? null

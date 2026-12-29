@@ -110,7 +110,7 @@ class BgmGroupList extends StatelessWidget {
         padding: bgmPadding(context, top: 0, bottom: 0),
         sliver: SliverList.separated(
           itemCount: groups.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
+          separatorBuilder: (_, _) => const NouveauDivider(),
           itemBuilder: (_, i) => _GroupRow(controller, groups[i]),
         ),
       ),
@@ -124,7 +124,7 @@ class _GroupRow extends StatelessWidget {
   final BangumiGroup group;
   final bool header;
   @override
-  Widget build(BuildContext context) => ListTile(
+  Widget build(BuildContext context) => NouveauListTile(
     contentPadding: EdgeInsets.zero,
     leading: BgmFace(url: group.iconUrl),
     title: _protectedTitle(group.title)

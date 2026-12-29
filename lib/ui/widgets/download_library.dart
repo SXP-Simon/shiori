@@ -18,7 +18,9 @@ Future<void> showDownloadGroup(
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     builder: (context) => Scaffold(
-      appBar: AppBar(title: Text(context.tr('离线缓存', 'Offline downloads'))),
+      appBar: NouveauAppBar(
+        title: Text(context.tr('离线缓存', 'Offline downloads')),
+      ),
       body: SafeArea(
         top: false,
         child: DownloadLibrary(

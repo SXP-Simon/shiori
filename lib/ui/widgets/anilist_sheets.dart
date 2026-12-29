@@ -1088,7 +1088,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                   'Only you can see this entry',
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                trailing: Switch.adaptive(
+                trailing: NouveauSwitch(
                   value: _private,
                   onChanged: (v) => setState(() => _private = v),
                 ),

@@ -196,23 +196,20 @@ class _IndexItemMenu extends StatelessWidget {
         return const Icon(Icons.chevron_right_rounded, size: 18);
       }
       final epoch = session.epoch;
-      return PopupMenuButton<BangumiIndexAction>(
+      return NouveauMenu<BangumiIndexAction>(
         tooltip: ctx.tr('管理目录条目', 'Manage index title'),
-        icon: const Icon(Icons.more_horiz_rounded),
-        onSelected: (action) {
+        onSelect: (action) {
           if (ctx.mounted && epoch == session.epoch) onEdit(action);
         },
-        itemBuilder: (ctx) => [
-          PopupMenuItem(
+        items: [
+          NouveauMenuItem(
             value: BangumiIndexAction.editItem,
-            child: Text(ctx.tr('编辑评语与排序', 'Edit note and order')),
+            label: ctx.tr('编辑评语与排序', 'Edit note and order'),
           ),
-          PopupMenuItem(
+          NouveauMenuItem(
             value: BangumiIndexAction.removeItem,
-            child: Text(
-              ctx.tr('从目录移除', 'Remove from index'),
-              style: TextStyle(color: ctx.nouveau.scheme.error),
-            ),
+            label: ctx.tr('从目录移除', 'Remove from index'),
+            destructive: true,
           ),
         ],
       );
@@ -749,20 +746,17 @@ class _IndexEditorState extends State<_IndexEditor> {
                   label: Text(ctx.tr('在 Bangumi 核对', 'Check on Bangumi')),
                 ),
               if (checking)
-                Material(
-                  type: MaterialType.transparency,
-                  child: CheckboxListTile(
-                    value: _reviewed,
-                    onChanged: _busy
-                        ? null
-                        : (v) => setState(() => _reviewed = v == true),
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(
-                      ctx.tr(
-                        '我已核对。仅解除防重保护，不重新提交。',
-                        'I checked. Clear the safeguard without resubmitting.',
-                      ),
+                NouveauCheckboxTile(
+                  value: _reviewed,
+                  onChanged: _busy
+                      ? null
+                      : (v) => setState(() => _reviewed = v == true),
+                  contentPadding: EdgeInsets.zero,
+                  leading: true,
+                  title: Text(
+                    ctx.tr(
+                      '我已核对。仅解除防重保护，不重新提交。',
+                      'I checked. Clear the safeguard without resubmitting.',
                     ),
                   ),
                 ),

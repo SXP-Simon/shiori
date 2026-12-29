@@ -295,7 +295,7 @@ class _Author extends StatelessWidget {
         Flexible(
           child: Align(
             alignment: Alignment.centerRight,
-            child: Tooltip(
+            child: NouveauTooltip(
               message: aniListTime(context, createdAt, dateOnly: true),
               child: Text(
                 aniListTime(context, createdAt),
@@ -778,7 +778,7 @@ class _Reaction extends StatelessWidget {
               ),
             ),
             if (reaction.likeCount > 0)
-              Tooltip(
+              NouveauTooltip(
                 message: context.tr('查看点赞用户', 'View likes'),
                 child: PrismPress(
                   onTap: () => _likes(context),

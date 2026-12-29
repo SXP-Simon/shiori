@@ -267,7 +267,7 @@ class _WatchingState extends State<_Watching> with WidgetsBindingObserver {
       padding: bgmPadding(context, top: 6),
       children: [
         if (session.viewer != null && widget.entries.any((e) => e.isPrivate))
-          SwitchListTile.adaptive(
+          NouveauSwitchTile(
             contentPadding: EdgeInsets.zero,
             title: Text(
               context.tr('本次包含私密在看', 'Include private shows this time'),

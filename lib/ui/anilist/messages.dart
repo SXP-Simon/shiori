@@ -132,7 +132,7 @@ class _MessageHeader extends StatelessWidget {
             Expanded(child: Text(label, style: text.titleSmall)),
             Semantics(
               label: label,
-              child: Switch.adaptive(value: private, onChanged: onChanged),
+              child: NouveauSwitch(value: private, onChanged: onChanged),
             ),
           ],
         ),

@@ -234,7 +234,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
     );
     void trace() => ShioriShare.openWithFeedback(context, 'https://trace.moe/');
     return Scaffold(
-      appBar: AppBar(
+      appBar: NouveauAppBar(
         titleSpacing: compact ? 4 : null,
         title: FittedBox(
           fit: BoxFit.scaleDown,
@@ -349,7 +349,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                     ],
                   ),
                   if (image != null)
-                    SwitchListTile.adaptive(
+                    NouveauSwitchTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(context.tr('自动裁去黑边', 'Trim black borders')),
                       value: _cutBorders,

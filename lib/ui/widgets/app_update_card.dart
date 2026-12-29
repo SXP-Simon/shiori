@@ -207,7 +207,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                 '仅在首页空闲时轻提醒，不打断看番播放',
                 'Update prompts appear on Home and never interrupt playback.',
               ),
-              trailing: Switch.adaptive(
+              trailing: NouveauSwitch(
                 value: c.autoCheck,
                 onChanged: c.setAutoCheck,
               ),
@@ -219,7 +219,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                 '提前体验新界面与实验特性',
                 'Try new designs and experimental features early.',
               ),
-              trailing: Switch.adaptive(
+              trailing: NouveauSwitch(
                 value: c.includePrerelease,
                 onChanged: (v) async {
                   await c.setIncludePrerelease(v);

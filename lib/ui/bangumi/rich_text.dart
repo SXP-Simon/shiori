@@ -320,8 +320,8 @@ class _BgmBodyState extends State<BgmBody> {
               padding: EdgeInsets.only(top: children.isEmpty ? 0 : 8),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: ActionChip(
-                  visualDensity: VisualDensity.compact,
+                child: NouveauChip.action(
+                  size: NouveauControlSize.compact,
                   avatar: const Icon(Icons.visibility_outlined, size: 15),
                   label: Text(context.tr('点按查看剧透内容', 'Tap to reveal spoiler')),
                   onPressed: () => _toggleSpoilerGroup(block.spoilerGroup),
@@ -340,7 +340,7 @@ class _BgmBodyState extends State<BgmBody> {
             truncated = true;
             continue;
           }
-          built = Divider(height: 12, color: context.nouveau.hairline);
+          built = NouveauDivider(height: 12);
 
         case BgmCodeBlock(:final code):
           final codeLines = '\n'.allMatches(code).length + 1;
