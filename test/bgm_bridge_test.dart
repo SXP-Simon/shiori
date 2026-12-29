@@ -182,6 +182,43 @@ void main() {
     },
   );
 
+  test(
+    'Offline regional matches respect whole titles, years and limits',
+    () async {
+      final index = TitleIndex(
+        load: () async =>
+            '1\t\t\t19800101\ttv\t\t\t\t铁臂阿童木\t\t\t原子小金剛\n'
+            '2\t\t\t20030101\ttv\t\t\t\t阿童木\t\t\t原子小金剛\n'
+            '3\t\t\t20040101\ttv\t\t\t\t原子小金刚外传\t\t\t\n'
+            '4\t\t\t19800101\ttv\t\t\t\t万能战士无比敌\t\t\t\n'
+            '5\t\t\t20210101\ttv\t\t\t\t无敌侠\t\t\t萬能戰士無比敵\n'
+            '6\t\t\t20200101\ttv\t\t\t\t龙之信条\t\t\t龍族教義',
+      );
+      Future<List<int>> local(String q, {int? year, int limit = 50}) async =>
+          (await index.search(
+            q,
+            year: year,
+            limit: limit,
+            regional: true,
+          )).map((s) => s.id).toList();
+      const query = '原子小金刚';
+      expect((await index.search(query)).single.id, 3);
+      expect((await index.searchRows(query)).single.id, 3);
+      expect(await local(query), [2, 1, 3]);
+      expect(await local(query, year: 1980), [1]);
+      expect(await local(query, limit: 1), [2]);
+      expect(await local('万能战士无比敌'), [4]);
+      expect(await local('万能战士无比敌', year: 2021), [5]);
+      expect(await local('萬能戰士無比敵'), [5]);
+      expect(await local('萬能戰士無比敵', year: 1980), [4]);
+      expect(await local('龙族'), isEmpty);
+      expect(await local('龙'), contains(6));
+      expect(await local(' ! '), isEmpty);
+      final failed = TitleIndex(load: () async => throw StateError('offline'));
+      expect(await failed.search(query, regional: true), isEmpty);
+    },
+  );
+
   test('A malformed catalog cannot shift an ID onto another title', () async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

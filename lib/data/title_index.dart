@@ -64,17 +64,19 @@ class TitleIndex {
     return (id) {
       final i = ids[id];
       if (i == null) return false;
-      final names = rows.normalized[i];
-      if (names.contains(direct)) return true;
-      if (folded == null) return false;
-      if (folded != key && names.contains(folded)) return true;
-      // In the tab-delimited row, zh-Hant is the last alias when present.
-      // Fold only that alias on a miss, without retaining a second index.
-      if (!rows._columns.last.has(i)) return false;
-      final start = names.lastIndexOf('\t', names.length - 2);
-      return names.length - start >= folded.length &&
-          foldTitleText(names.substring(start), foldHan: true).contains(folded);
+      return rows.normalized[i].contains(direct) ||
+          folded != null && rows.hasFoldedAlias(i, key, folded);
     };
+  }
+
+  /// Recover the spelling that explains an offline title match.
+  static String? regionalAlias(String query, Iterable<String> variants) {
+    if (!hasHanPair(query)) return null;
+    final key = foldTitleText(_normalize(query), foldHan: true);
+    for (final name in variants) {
+      if (foldTitleText(_normalize(name), foldHan: true) == key) return name;
+    }
+    return null;
   }
 
   static final _hanPair = RegExp(r'[\u3400-\u9fff].*[\u3400-\u9fff]');
@@ -133,6 +135,7 @@ class TitleIndex {
     String text, {
     int? year,
     int limit = 50,
+    bool regional = false,
   }) async {
     final normalized = _normalize(text);
     if (limit < 1 || (normalized.isEmpty && text.trim().isNotEmpty)) {
@@ -155,6 +158,21 @@ class TitleIndex {
         break;
       }
     }
+    // Only manual offline browsing opts in. A literal whole title wins,
+    // but a sequel containing the query should not hide the original.
+    if (regional && matches.isEmpty && hasHanPair(normalized)) {
+      final folded = foldTitleText(whole, foldHan: true);
+      for (var i = rows.normalized.length - 1; i >= 0; i--) {
+        if (!rows.hasFoldedAlias(i, whole, folded) ||
+            rows.normalized[i].contains(normalized)) {
+          continue;
+        }
+        final record = rows.at(i);
+        if (record == null || year != null && record.year != year) continue;
+        matches.add(record);
+        if (matches.length >= limit) break;
+      }
+    }
     return [...matches, ...partial.take(limit - matches.length)];
   }
 
@@ -162,10 +180,12 @@ class TitleIndex {
     String text, {
     int? year,
     int limit = 50,
+    bool regional = false,
   }) async => (await searchRows(
     text,
     year: year,
     limit: limit,
+    regional: regional,
   )).map((row) => row.subject).toList();
 
   /// The server's weekday is authoritative. When the bundled schedule
@@ -343,6 +363,23 @@ class _Rows {
       byAniList = <int, int>{},
       byMal = <int, int>{};
   final weekly = <int>[];
+
+  bool hasFoldedAlias(int i, String key, String folded) {
+    final names = normalized[i];
+    if (folded != key && names.contains(folded)) return true;
+    // The last alias, when present, is zh-Hant. Only fold that alias
+    // on demand, skipping impossible lengths for whole-title matches.
+    if (!_columns.last.has(i)) return false;
+    final start = names.lastIndexOf('\t', names.length - 2);
+    final size = names.length - start;
+    if (size < folded.length || key.startsWith('\t') && size != folded.length) {
+      return false;
+    }
+    return foldTitleText(
+      names.substring(start),
+      foldHan: true,
+    ).contains(folded);
+  }
 
   TitleRow? at(int i) {
     final fields = [for (final column in _columns) column[i]];

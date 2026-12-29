@@ -1189,6 +1189,34 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Offline results show the matched alias without a remote lookup',
+    (t) async {
+      final f = _Fixture(
+        loadTitles: () async =>
+            '1\t\t\t20231021\ttv\t\t\t\t药屋少女的呢喃\t薬屋のひとりごと\t\t藥師少女的獨語\n'
+            '2\t\t\t20250111\ttv\t\t\t\t第二季\t\t\t藥師少女的獨語 第二季',
+      );
+      await f.setup(t);
+      f.api.calls.clear();
+      await t.pumpWidget(f.host(BgmBrowse(controller: f.app, offline: true)));
+      await _frames(t);
+      final field = find.byType(TextField);
+      await t.enterText(field, '药师少女');
+      await _frames(t);
+      expect(find.text('第二季'), findsOneWidget);
+      await t.enterText(field, '药师少女的独语');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await _frames(t);
+      expect(find.text('药屋少女的呢喃'), findsOneWidget);
+      expect(find.text('藥師少女的獨語'), findsOneWidget);
+      expect(find.text('第二季'), findsNothing);
+      expect(t.widget<TextField>(field).controller!.text, '药师少女的独语');
+      expect(f.api.calls, isEmpty);
+      expect(f.english.log, isEmpty);
+    },
+  );
+
   testWidgets('Offline search, tag filters, direct ID and secret rejection', (
     t,
   ) async {
