@@ -932,7 +932,19 @@ class AppController extends ChangeNotifier {
         isPrivate: keepPrivate ? true : null,
       );
       if (epoch != aniListSession.epoch) return null;
-      aniListSession.recordEntry(item.mediaId, saved, epoch);
+      // The verified receipt updates this existing row via listItem.
+      // Refresh for changed totals or an older receipt. Like the list,
+      // treat both zero and null as an unknown total.
+      aniListSession.recordEntry(
+        item.mediaId,
+        saved,
+        epoch,
+        reloadList:
+            saved.updatedAt <= 0 ||
+            saved.updatedAt < latest.updatedAt ||
+            (media.total ?? 0) != (latest.totalEpisodes ?? 0) ||
+            (media.details.volumes ?? 0) != (latest.totalVolumes ?? 0),
+      );
       return saved;
     });
   }
