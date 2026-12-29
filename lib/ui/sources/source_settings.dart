@@ -12,6 +12,7 @@ import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/clipboard_link_service.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 part 'source_match.dart';
@@ -21,19 +22,36 @@ String _error(BuildContext context, Object error) => error is SourceFailure
     ? error.message(context.appLanguage)
     : context.tr('保存失败，请重试', 'Could not save. Please try again.');
 
-void _notice(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-}
-
-Future<void> _save(BuildContext context, Future<void> action) async {
+Future<void> _save(
+  BuildContext context,
+  Future<void> action, {
+  String? message,
+}) async {
   try {
     await action;
+    if (context.mounted) {
+      showSuccessToast(
+        context,
+        message ?? context.tr('已更新播放源顺序', 'Source order updated'),
+      );
+    }
   } catch (error) {
-    if (context.mounted) _notice(context, _error(context, error));
+    if (context.mounted) showErrorToast(context, _error(context, error));
   }
 }
+
+Future<void> _enable(
+  BuildContext context,
+  SourceLibrary library,
+  SourceEntry entry,
+  bool value,
+) => _save(
+  context,
+  library.setEnabled(entry.id, value),
+  message: value
+      ? context.tr('已启用 ${entry.name}', 'Enabled ${entry.name}')
+      : context.tr('已停用 ${entry.name}', 'Disabled ${entry.name}'),
+);
 
 class SourceSetupCard extends StatelessWidget {
   const SourceSetupCard({
@@ -226,7 +244,7 @@ class SourceSettingsScreen extends StatelessWidget {
       ),
     );
     if (installed != null && context.mounted) {
-      _notice(
+      showSuccessToast(
         context,
         context.tr(
           '已保存 $installed 个播放源',
@@ -282,12 +300,16 @@ class SourceSettingsScreen extends StatelessWidget {
       ),
     );
     if (remove == true && context.mounted) {
-      await _save(context, library.remove(e.id));
+      await _save(
+        context,
+        library.remove(e.id),
+        message: context.tr('已移除播放源', 'Playback source removed'),
+      );
     }
   }
 
   void _options(BuildContext host, SourceEntry entry, int index) {
-    ScaffoldMessenger.of(host).hideCurrentSnackBar();
+    dismissToast(host);
     showNouveauGlassBottomSheet<void>(
       context: host,
       title: entry.name,
@@ -340,8 +362,14 @@ class SourceSettingsScreen extends StatelessWidget {
                       'User-Agent：${_uaModeLabel(context, entry.userAgentMode)} → ${_uaModeLabel(context, nextUa)}',
                       'User-Agent: ${_uaModeLabel(context, entry.userAgentMode)} → ${_uaModeLabel(context, nextUa)}',
                     ),
-                    () =>
-                        _save(host, library.setUserAgentMode(entry.id, nextUa)),
+                    () => _save(
+                      host,
+                      library.setUserAgentMode(entry.id, nextUa),
+                      message: host.tr(
+                        '已切换至 ${_uaModeLabel(host, nextUa)}',
+                        'Switched to ${_uaModeLabel(host, nextUa)}',
+                      ),
+                    ),
                   ),
                   if (index > 0) ...[
                     action(
@@ -407,8 +435,7 @@ class SourceSettingsScreen extends StatelessWidget {
           label: e.name,
           child: Switch(
             value: e.enabled,
-            onChanged: (value) =>
-                _save(context, library.setEnabled(e.id, value)),
+            onChanged: (value) => _enable(context, library, e, value),
           ),
         ),
         onTap: () => _options(context, e, i),
@@ -669,10 +696,20 @@ class _ExportSheetState extends State<_ExportSheet> {
 
   Future<void> _copy(BuildContext context, SourceExportResult result) async {
     ClipboardLinkDetector.ignoreText(result.json);
-    await Clipboard.setData(ClipboardData(text: result.json));
+    try {
+      await Clipboard.setData(ClipboardData(text: result.json));
+    } on Exception {
+      if (context.mounted) {
+        showErrorToast(
+          context,
+          context.tr('无法复制播放源配置', 'Could not copy the source settings.'),
+        );
+      }
+      return;
+    }
     if (!context.mounted) return;
     Navigator.of(context).pop();
-    _notice(
+    showSuccessToast(
       context,
       context.tr(
         '已复制 ${result.exportedCount} 个源配置到剪贴板',
@@ -708,7 +745,7 @@ class _ExportSheetState extends State<_ExportSheet> {
       }
     } catch (_) {
       if (context.mounted) {
-        _notice(
+        showErrorToast(
           context,
           context.tr(
             '导出文件失败，请改用复制 JSON',
@@ -992,10 +1029,8 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
                                     label: e.name,
                                     child: Switch(
                                       value: e.enabled,
-                                      onChanged: (value) => _save(
-                                        context,
-                                        library.setEnabled(e.id, value),
-                                      ),
+                                      onChanged: (value) =>
+                                          _enable(context, library, e, value),
                                     ),
                                   ),
                                   onTap: () => widget.onOptions(context, e, i),

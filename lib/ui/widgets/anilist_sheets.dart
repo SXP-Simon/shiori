@@ -12,6 +12,7 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/custom_list.dart';
 import 'package:shiori/ui/anilist/editor_tools.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/anilist/tracking_score.dart';
 
 part 'anilist_tracking.dart';
@@ -218,7 +219,14 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           isActive: active,
         );
       }
-      if (mounted) finishAniListRoute(context);
+      if (mounted && finishAniListRoute(context)) {
+        showSuccessToast(
+          context,
+          _mode == 0
+              ? context.tr('已连接 AniList', 'Connected to AniList')
+              : context.tr('已关联公开资料，仅供查看', 'Linked a read-only profile'),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -369,17 +377,17 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                 ),
                 IconButton(
                   tooltip: context.tr('复制回调地址', 'Copy redirect URL'),
-                  onPressed: () async {
-                    await Clipboard.setData(
+                  onPressed: () => reportAction(
+                    context,
+                    () => Clipboard.setData(
                       const ClipboardData(text: AniListClient.pinRedirectUrl),
-                    );
-                    if (context.mounted) {
-                      aniListToast(
-                        context,
-                        context.tr('已复制回调地址', 'Redirect URL copied'),
-                      );
-                    }
-                  },
+                    ),
+                    success: context.tr('已复制回调地址', 'Redirect URL copied'),
+                    failure: context.tr(
+                      '无法复制回调地址',
+                      'Could not copy the redirect URL.',
+                    ),
+                  ),
                   icon: const Icon(Icons.copy_rounded, size: 17),
                 ),
               ],
@@ -725,7 +733,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
         context,
         widget.media.copyWith(mediaListEntry: saved),
       )) {
-        aniListToast(
+        showSuccessToast(
           context,
           context.tr('已同步到 AniList', 'Synced with AniList'),
         );
@@ -787,7 +795,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
         context,
         widget.media.copyWith(clearEntry: true),
       )) {
-        aniListToast(
+        showSuccessToast(
           context,
           context.tr('已从 AniList 列表移除', 'Removed from your list'),
         );
@@ -907,7 +915,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 onChanged: _changed,
                 onAverage: (v) {
                   setState(() => _score = v);
-                  aniListToast(
+                  showSuccessToast(
                     context,
                     context.tr(
                       '已填入总分，保存后同步',
@@ -1145,7 +1153,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                                   '[${media.bestTitle}](${media.siteUrl})${_value > 0 ? (context.isChinese ? ' · 第 $_value $_unit' : ' · $_unit $_value') : ''}',
                             );
                             if (posted == true && context.mounted) {
-                              aniListToast(
+                              showSuccessToast(
                                 context,
                                 context.tr(
                                   '已发布到 AniList 公开动态',

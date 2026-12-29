@@ -11,12 +11,21 @@ Shiori prompts you to choose a viewing mode on first launch. You can switch anyt
 
 Switching preserves accounts, bookmarks, watch history, downloads and your tracker choice for the English catalog. Watch history separates English catalog and Mainland entries and records watch timestamps, source and duration. Cross-references help you find a title. Switching trackers never copies a collection between services.
 
+## Home recommendations
+
+Seasons follow Japan time. Tap **Explore** to jump to Bangumi trends or the current AniList season. Switch between the season, charts and updates or use the arrow to see more. The history button opens **Library** to resume playback.
+
+- Pull to refresh or tap **Shuffle** for a new selection. Scroll for more without losing your place. Picks balance popularity, ratings and genre variety, making room for older shows and different franchises.
+- Watch history, bookmarks and local list activity can shape the ranking even without an account. Bangumi contributes loaded, non-private anime entries. In AniList mode, Home requests up to 50 recent anime entries only when signed in with automatic sync and personalization enabled. Private entries are excluded. Ranking runs on your device. Home does not send your local watch history or bookmarks to a recommendation service.
+- Long-press or right-click a recommended poster and select **Not interested**. The title stays available in search and charts. Your device remembers up to 200 recent dismissals. Use **Recommendation preferences** to restore titles or turn off personalization. **Discover more** then mixes shows by season, popularity and rating.
+- Home caches public seasonal cards for six hours. If a request is slow, the app can already show cards from the same season, the schedule or charts. Last season's cache is never labeled as the new season.
+
 ## Find a title
 
 When Bangumi is your tracker, open **Settings → Watching & ecosystem → Bangumi**. Bangumi provides title details, episode numbers and community recommendations. The bundled `bangumi-data` index helps match titles and lists official services. Playback comes from your downloads or a separate source.
 
-- Swipe the featured poster on Home or use the arrows on wide screens. Tap the poster for details, or the bookmark icon to save the title on this device. Shiori uses Bangumi's cover artwork and shows today's schedule when trending picks are unavailable.
-- Open **Up next** from **Watching** on Home or **Bangumi → Library**. It starts with shows and episodes already on this device. **Check this page** looks up at most ten shows on Bangumi. Private shows require a separate opt-in each visit. The count includes unmarked main episodes with a known broadcast date before today in Japan. Today's schedule appears separately. This view does not schedule background alerts.
+- Swipe the featured poster on Home or use the arrows on wide screens. Tap the poster for details, or the bookmark icon to save the title on this device.
+- Open **Up next** from the horizontal tabs on Home or **Bangumi → Library**. It starts with shows and episodes already on this device. **Check this page** looks up at most ten shows on Bangumi. Private shows require a separate opt-in each visit. The count includes unmarked main episodes with a known broadcast date before today in Japan. Today's schedule appears separately. This view does not schedule background alerts.
 - Check the airing schedule in Japan time across **the past and next 7 days**, or switch to **seasonal, yearly or custom date ranges**, and filter by your collection. Tap the clock to compare Beijing and Japan times when the local schedule agrees with the weekday. The listed broadcast date can differ from a source’s availability.
 - Open **Bangumi → Explore** to search by title, number (for example `#400602`), tag, year or rating, or start from quick filter presets. Browse anime, books, music, games, live action, characters, people and users. Enter `@username` to visit a profile. Numeric IDs work for people without a username.
 - Paste public links on `bgm.tv`, `bangumi.tv` or `chii.in` for titles, episodes, people, characters, profiles, groups, topics, blogs and indexes. On Android you can also share a link with Shiori. Links containing credentials are excluded from search.
@@ -66,7 +75,37 @@ The page may request third-party resources and use existing first-party cookies 
 
 Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
 
-Tap the video to show the controls. On supported phones, swipe vertically on the left for brightness or on the right for volume, and hold to play at 2×. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
+On mobile, play/pause, next episode and time sit on the left. Speed, subtitles and fullscreen sit on the right. The top button advances 85 seconds by default. Long-press it to choose a step from 5 to 180 seconds. Choose episodes below the inline player or from the fullscreen bar. Screenshots and screen lock are in **More & playback** inline and on the right in fullscreen. Wide desktop windows also show 10-second seek buttons.
+
+Long-press the forward button or open **More & playback → Skip settings**. Intros and endings share one setting, **Off**, **Ask** (default) or **Auto-skip**. Automatic skips allow five seconds to cancel and a brief undo while the episode is open. Playback continues into any post-credits scene. If the marker reaches the end, the sleep timer and autoplay settings apply. Length estimates, manual seeks and resuming inside a song only show a button.
+
+The player prefers chapters and explicit source intervals. **Community timings** is off by default. Enabling it allows online playback to send the MyAnimeList ID, episode number and duration to AniSkip for missing timings. Offline playback skips the lookup. Results for different cuts are ignored.
+
+**Filter HLS ads** is on by default and takes effect when opening a subscription stream. On single-timeline VOD streams, the player removes inserts verified by matching cue markers and durations or by segment timestamps. When external captions or encryption require the original timeline, tap the prompt to skip a marked ad. Downloaded files stay intact.
+
+On Android 8 or later, going Home while a native video plays opens picture-in-picture if the device supports it and permission is granted. Pause, resume or jump 10 seconds in either direction in the floating window. Turn off **More & playback → Automatic picture-in-picture** to keep only the manual button. Paused videos, videos awaiting a frame and open menus do not trigger automatic entry. If the window cannot open, playback pauses in the background.
+
+On Android and iOS, the native player pauses when the system reports an audio interruption such as a call or another app taking audio focus. Tap play or double-tap the center to resume when ready.
+
+Tap the video, including the top or bottom edge, to show or hide controls. Double-tap the center to pause or resume. On supported phones, swipe vertically on the left for brightness or on the right for volume. Hold to speed up and release to restore the previous speed. **More & playback** includes **Sleep timer** (including **After ep**), **Player info**, aspect ratio, audio tracks and caption style. Available controls depend on the device and stream.
+
+On desktop, move the mouse to show controls, click to pause or resume, double-click to toggle fullscreen and scroll to adjust volume. These default shortcuts work while the player has focus.
+
+| Keys | Action |
+| --- | --- |
+| Space or `K` | Pause or resume |
+| `←` / `→` | Jump back / forward 10 seconds |
+| `↑` / `↓` or `M` | Adjust volume or toggle mute |
+| `A` / `S` / `D` | Slow down one step / reset to 1× / speed up one step |
+| `N` | Play the next episode if available |
+| `O` | Skip the offered section, cancel a countdown or undo a skip |
+| `F` / `Esc` | Toggle fullscreen / exit fullscreen |
+| `I` | Show or hide player info |
+| `L` | Lock or unlock the player. Only unlock works while locked. |
+
+Open **Settings → Playback & downloads → Shortcuts & gestures** or use **More & playback** in the player. Select an action and press one or more keys or combinations on a hardware keyboard. Use × to remove a binding, or clear and save to disable the action. Only **Replace & save** transfers a conflicting binding. Reset one action or restore all shortcuts and gestures. Tab stays available for focus navigation. Text input, menus and dialogs take priority over the player.
+
+Under **Gestures**, assign separate actions to double taps on the left, center and right and to desktop mouse double-clicks. You can also set the seek step for taps and keys and the temporary hold speed. Changes are saved locally and apply to the open native player immediately.
 
 Use **Take screenshot** to preview, save or share a PNG. When a subtitle is active, choose **Original** or **With subtitles**. Text already burned into the video remains in both.
 
