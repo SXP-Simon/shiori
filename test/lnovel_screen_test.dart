@@ -10,10 +10,13 @@ import 'package:shiori/data/reading/lnovel_catalog.dart';
 import 'package:shiori/data/reading/lnovel_client.dart';
 import 'package:shiori/data/reading/lnovel_history.dart';
 import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/novel_source_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+
+import 'support/shiori_fonts.dart';
 
 class _Directory extends Fake implements LNovelClient {
   @override
@@ -87,6 +90,8 @@ LNovelDetails _volumes(int count) => LNovelDetails.decode(
 );
 
 void main() {
+  setUpAll(loadShioriFonts);
+
   late _Directory directory;
   late List<String> opened;
   late LNovelHistory history;
@@ -94,6 +99,7 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     ReadingTitle title = _title,
+    TitleIndex? titleIndex,
     bool compact = false,
     Future<bool> Function()? handoff,
     LNovelHistory? storage,
@@ -128,6 +134,7 @@ void main() {
           title: title,
           client: directory,
           history: history,
+          titleIndex: titleIndex,
           open: (context, url) async {
             opened.add(url);
             return handoff?.call() ?? true;
@@ -615,4 +622,94 @@ void main() {
       expect(opened, isEmpty);
     },
   );
+
+  testWidgets(
+    'surfaces user-confirmable local TitleIndex Chinese aliases only on zero hits without auto-applying',
+    (tester) async {
+      const anilistOnly = ReadingTitle(
+        name: 'Starry Voyage',
+        names: ['Starry Voyage', '星海の旅'],
+        candidateNames: ['未收录译名'],
+        format: ReadingFormat.novel,
+        aniListId: 99,
+      );
+      expect(anilistOnly.withName('星海の旅').candidateNames, ['未收录译名']);
+      final index = TitleIndex(
+        load: () async => [
+          '101\t99\t202\t20240401\tTV\t\t\t\t星空物語\t星海の旅\tStarry Voyage\t星空物语',
+          '102\t100\t203\t20240401\tTV\t\t\t\t无匹配译名\t星海の旅\tStarry Voyage\t',
+          '103\t101\t204\t20240401\tTV\t\t\t\t星海子串\t星海の旅人\tStarry Voyage Extra\t',
+        ].join('\n'),
+      );
+      await mount(
+        tester,
+        title: anilistOnly,
+        titleIndex: index,
+        compact: true,
+        scale: 2,
+      );
+      directory.requests.single.complete(_catalog);
+      await tester.pumpAndSettle();
+
+      // Primary query stays unchanged; local Chinese hints are never auto-applied.
+      expect(query(tester), 'Starry Voyage');
+      expect(find.byType(NouveauListTile), findsNothing);
+      expect(find.text('尝试改用本地关联译名'), findsOneWidget);
+      expect(find.widgetWithText(NouveauChip, '星空物語'), findsOneWidget);
+      expect(find.widgetWithText(NouveauChip, '未收录译名'), findsOneWidget);
+      // Duplicate folded Han alias and anime-index entries missing from catalog are suppressed.
+      expect(find.widgetWithText(NouveauChip, '星空物语'), findsNothing);
+      expect(find.widgetWithText(NouveauChip, '无匹配译名'), findsNothing);
+      expect(find.widgetWithText(NouveauChip, '星海子串'), findsNothing);
+
+      // Verified picker excludes unverified candidateNames / anime-index hints.
+      await tap(tester, find.byTooltip('其他书名'));
+      expect(find.text('星空物語'), findsOneWidget); // chip behind sheet
+      expect(
+        find.descendant(
+          of: find.byType(NouveauGlassBottomSheet),
+          matching: find.text('星空物語'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NouveauGlassBottomSheet),
+          matching: find.text('未收录译名'),
+        ),
+        findsNothing,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tap(tester, find.widgetWithText(NouveauChip, '星空物語'));
+      expect(query(tester), '星空物語');
+      expect(row('星空物语'), findsOneWidget);
+      expect(directory.books, isEmpty);
+      expect(opened, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('late TitleIndex lookup completion is harmless after exit', (
+    tester,
+  ) async {
+    final pendingIndex = Completer<String>();
+    final index = TitleIndex(load: () => pendingIndex.future);
+    await mount(
+      tester,
+      title: const ReadingTitle(
+        name: 'Starry Voyage',
+        names: ['Starry Voyage'],
+        format: ReadingFormat.novel,
+      ),
+      titleIndex: index,
+    );
+    await tester.pumpWidget(const SizedBox());
+    pendingIndex.complete(
+      '101\t99\t202\t20240401\tTV\t\t\t\t星空物语\t星海の旅\tStarry Voyage\t',
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

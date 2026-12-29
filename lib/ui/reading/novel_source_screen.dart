@@ -9,6 +9,8 @@ import 'package:shiori/data/reading/lnovel_catalog.dart';
 import 'package:shiori/data/reading/lnovel_client.dart';
 import 'package:shiori/data/reading/lnovel_history.dart';
 import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/data/title_folding.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/directory_body.dart';
 import 'package:shiori/ui/reading/preceding_sliver_list.dart';
@@ -22,12 +24,14 @@ class NovelSourceScreen extends StatefulWidget {
     required this.title,
     this.client,
     this.history,
+    this.titleIndex,
     this.open = ShioriShare.openWithFeedback,
   });
 
   final ReadingTitle title;
   final LNovelClient? client;
   final LNovelHistory? history;
+  final TitleIndex? titleIndex;
   final Future<bool> Function(BuildContext, String) open;
 
   @override
@@ -67,6 +71,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
   Future<LNovelCatalog>? _request;
   Object? _error;
   String? _shorter;
+  List<String> _localCandidates = const [];
   bool _edited = false;
   bool _opening = false;
 
@@ -77,6 +82,19 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
   void initState() {
     super.initState();
     _load();
+    _loadLocalCandidates();
+  }
+
+  Future<void> _loadLocalCandidates() async {
+    final index = widget.titleIndex;
+    if (index == null) return;
+    try {
+      final found = await index.chineseAliasesFor(_names);
+      if (!mounted || found.isEmpty) return;
+      setState(() => _localCandidates = found);
+    } catch (_) {
+      // Optional offline hints must never block catalog search.
+    }
   }
 
   @override
@@ -170,33 +188,98 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
     }
   }
 
-  Widget _missing(BuildContext context) {
+  List<String> _candidates(LNovelCatalog? catalog) {
+    final current = foldTitleText(
+      _query.text.trim().toLowerCase(),
+      foldHan: true,
+    );
+    final seen = <String>{if (current.isNotEmpty) current};
+    final explicit = <String>[];
+    for (final raw in widget.title.candidateNames) {
+      final value = raw.trim();
+      if (!ReadingTitle.validQuery(value)) continue;
+      final key = foldTitleText(value.toLowerCase(), foldHan: true);
+      if (seen.add(key)) explicit.add(value);
+    }
+    final local = <String>[];
+    for (final raw in _localCandidates) {
+      final value = raw.trim();
+      if (!ReadingTitle.validQuery(value)) continue;
+      final key = foldTitleText(value.toLowerCase(), foldHan: true);
+      if (!seen.add(key)) continue;
+      // Only surface anime-index hints that actually exist in this catalog.
+      if (catalog != null && catalog.search(value).isEmpty) continue;
+      local.add(value);
+    }
+    if (catalog == null) return [...explicit, ...local].take(6).toList();
+    final hits = <String>[], rest = <String>[];
+    for (final value in explicit) {
+      (catalog.search(value).isNotEmpty ? hits : rest).add(value);
+    }
+    return [...hits, ...local, ...rest].take(6).toList();
+  }
+
+  Widget _missing(BuildContext context, LNovelCatalog? catalog) {
     final blank = _query.text.trim().isEmpty;
     final shorter = _shorter;
-    if (!blank && !_edited && shorter != null) {
-      return NouveauNoticeBanner(
-        showLeading: false,
-        message: context.tr(
-          '未找到匹配书目。改搜「$shorter」？',
-          'No matching books. Search for “$shorter” instead?',
-        ),
-        trailingIcon: Icons.search_rounded,
-        onTap: () {
-          if (!_edited) _chooseTitle(shorter);
-        },
-      );
-    }
-    return NouveauCrestEmptyState(
-      crestSize: 56,
-      horizontalPadding: 8,
-      bottomPadding: 16,
-      title: blank
-          ? context.tr('搜索轻小说', 'Find a light novel')
-          : context.tr('未找到匹配的书目', 'No matching books'),
-      subtitle: context.tr(
-        '试试中文书名中的几个字，或输入作者名。此目录只收录部分作品。',
-        'Try part of the Chinese title or the author’s name. Some books are missing from this catalog.',
-      ),
+    final candidates = blank ? const <String>[] : _candidates(catalog);
+    final hasShorter = !blank && !_edited && shorter != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasShorter) ...[
+          NouveauNoticeBanner(
+            showLeading: false,
+            message: context.tr(
+              '未找到匹配书目。改搜「$shorter」？',
+              'No matching books. Search for “$shorter” instead?',
+            ),
+            trailingIcon: Icons.search_rounded,
+            onTap: () {
+              if (!_edited) _chooseTitle(shorter);
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (candidates.isNotEmpty) ...[
+          _hint(context, context.tr('尝试改用本地关联译名', 'Try local related titles')),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final candidate in candidates)
+                NouveauChip.action(
+                  avatar: const Icon(Icons.translate_rounded, size: 16),
+                  label: Text(candidate),
+                  onPressed: () => _chooseTitle(candidate),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _hint(
+            context,
+            context.tr(
+              '译名候选仅来自本机索引，点选只切换搜索词，不代表同一版本。',
+              'Hints come from the local index only. Selecting one updates the search without assuming the same edition.',
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (!hasShorter)
+          NouveauCrestEmptyState(
+            crestSize: 56,
+            horizontalPadding: 8,
+            bottomPadding: 16,
+            title: blank
+                ? context.tr('搜索轻小说', 'Find a light novel')
+                : context.tr('未找到匹配的书目', 'No matching books'),
+            subtitle: context.tr(
+              '试试中文书名中的几个字，或输入作者名。此目录只收录部分作品。',
+              'Try part of the Chinese title or the author’s name. Some books are missing from this catalog.',
+            ),
+          ),
+      ],
     );
   }
 
@@ -249,7 +332,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen>
             icon: Icons.menu_book_outlined,
           )
         else if (!loading && _error == null)
-          _missing(context),
+          _missing(context, catalog),
       ],
       count: matches.length,
       row: (index) {

@@ -140,6 +140,50 @@ class TitleIndex {
     return result;
   }
 
+  /// Return distinct Chinese titles from local rows whose full title matches
+  /// one of [names]. Never performs network I/O or asserts edition equivalence.
+  Future<List<String>> chineseAliasesFor(
+    Iterable<String> names, {
+    int limit = 6,
+  }) async {
+    if (limit < 1) return const [];
+    final keys = <String>{};
+    final existing = <String>{};
+    for (final name in names.take(24)) {
+      final normalized = _normalize(name);
+      if (normalized.isEmpty) continue;
+      final folded = foldTitleText(normalized, foldHan: true);
+      existing.add(folded);
+      final hasHan = _hasHan.hasMatch(normalized);
+      if (hasHan ? normalized.length >= 2 : normalized.length >= 3) {
+        keys.add(normalized);
+      }
+    }
+    if (keys.isEmpty) return const [];
+    final rows = _ready ?? await _rows;
+    final found = <String>[];
+    final seen = <String>{...existing};
+    for (var i = rows.normalized.length - 1; i >= 0; i--) {
+      final hay = rows.normalized[i];
+      if (!keys.any((key) => hay.contains('\t$key\t'))) continue;
+      final candidates = [
+        if (rows._columns[8].has(i)) rows._columns[8][i],
+        if (rows._columns.last.has(i)) rows._columns.last[i],
+      ];
+      for (final raw in candidates) {
+        final candidate = raw.trim();
+        if (candidate.isEmpty || !_hasHan.hasMatch(candidate)) continue;
+        final folded = foldTitleText(_normalize(candidate), foldHan: true);
+        if (folded.isEmpty || !seen.add(folded)) continue;
+        found.add(candidate);
+        if (found.length >= limit) return List.unmodifiable(found);
+      }
+    }
+    return List.unmodifiable(found);
+  }
+
+  static final _hasHan = RegExp(r'[\u3400-\u9fff]');
+
   Future<List<TitleRow>> searchRows(
     String text, {
     int? year,
