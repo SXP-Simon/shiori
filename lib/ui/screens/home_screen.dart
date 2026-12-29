@@ -472,21 +472,20 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _shelf(double padding, bool loading) {
-    final feed = app.homeFeed;
     final categories = <_Tray, String>{
       if (_selection.season.isNotEmpty || loading)
         _Tray.season: context.tr('当季新番', 'This season'),
-      if (mainland && _selection.trending.isNotEmpty)
-        _Tray.trending: context.tr('热门番剧', 'Trending'),
-      if (!mainland && feed?.topWeek.isNotEmpty == true)
-        _Tray.trending: context.tr('本周热门', 'This week'),
+      if (_selection.trending.isNotEmpty)
+        _Tray.trending: mainland
+            ? context.tr('热门番剧', 'Trending')
+            : context.tr('本周热门', 'This week'),
       if (_selection.updates.isNotEmpty || !mainland && loading)
         _Tray.updates: mainland
             ? app.catalog.bundledWeek
                   ? context.tr('内置放送表', 'Local schedule')
                   : context.tr('今日放送', 'Airing today')
             : context.tr('最新更新', 'Latest updates'),
-      if (!mainland && feed?.topAll.isNotEmpty == true)
+      if (_selection.allTime.isNotEmpty)
         _Tray.allTime: context.tr('总榜', 'All time'),
     };
     if (categories.isEmpty) return const SizedBox.shrink();
@@ -498,16 +497,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final isFresh = active == _Tray.updates && !mainland;
     final items = switch (active) {
       _Tray.season => _selection.season,
-      _Tray.trending =>
-        mainland
-            ? _selection.trending
-            : _selection.trending
-                  .where((r) => feed!.topWeek.any((c) => c.slug == r.id))
-                  .toList(),
-      _Tray.allTime => [
-        for (final card in feed!.topAll)
-          if (HomeCatalog.validCard(card)) HomeCandidate(card),
-      ],
+      _Tray.trending => _selection.trending,
+      _Tray.allTime => _selection.allTime,
       _Tray.updates =>
         _selection.updates
             .where(

@@ -34,6 +34,7 @@ class HomeSelection {
         app.preferredAudio == AudioTrack.dub,
   );
   final trending = <HomeCandidate>[];
+  final allTime = <HomeCandidate>[];
   final updates = <HomeCandidate>[];
   List<HomeCandidate> spotlight = const [], season = const [];
   List<HomeCandidate> picks = [];
@@ -198,29 +199,44 @@ class HomeSelection {
         );
       }
     }
-    void fill(List<HomeCandidate> dest, Iterable<AnimeCardItem> items) {
-      final seen = <String>{};
+    // Keep each strip in source order. Resolve duplicate or incomplete
+    // cards once per selection.
+    void fill(
+      List<HomeCandidate> dest,
+      List<AnimeCardItem>? items, [
+      HomeCandidate Function(HomeCandidate, AnimeCardItem)? resolve,
+    ]) {
+      if (items == null || items.isEmpty) return;
+      final rows = <String, HomeCandidate>{};
       for (final item in items) {
-        final row = _items[item.slug];
-        if (row != null && seen.add(row.id)) dest.add(row);
+        final row = rows[item.slug] ?? _items[item.slug];
+        if (row != null) rows[item.slug] = resolve?.call(row, item) ?? row;
       }
+      dest.addAll(rows.values);
     }
 
-    // A tile with no title can still point to a complete release card.
     fill(_fallback, tiles);
-    fill(trending, [...?feed?.topWeek, ...?feed?.topAll]);
-
-    final releases = <String, HomeCandidate>{};
-    for (final item in feed?.fresh ?? const <AnimeCardItem>[]) {
-      final row = releases[item.slug] ?? _items[item.slug];
-      if (row != null) releases[item.slug] = _release(row, item);
-    }
-    updates.addAll(releases.values);
+    fill(
+      trending,
+      feed?.topWeek,
+      (row, item) => row.card.subCount <= 0 && row.card.dubCount <= 0
+          ? _withTracks(row, item)
+          : row,
+    );
+    // The all-time chart carries its own artwork, title and episode counts.
+    fill(
+      allTime,
+      feed?.topAll,
+      (row, item) => !identical(item, row.card) && HomeCatalog.validCard(item)
+          ? HomeCandidate(item)
+          : row,
+    );
+    fill(updates, feed?.fresh, _withTracks);
   }
 
-  // Keep the original watch link and artwork. A seasonal or featured tile
-  // may omit a track that the source advertises on its latest release.
-  static HomeCandidate _release(HomeCandidate row, AnimeCardItem item) {
+  // The original tile can omit available tracks. Preserve its watch link
+  // and artwork while adding the counts from another card for the show.
+  static HomeCandidate _withTracks(HomeCandidate row, AnimeCardItem item) {
     final card = row.card;
     final addsTrack =
         (item.subCount > 0 && card.subCount <= 0) ||
