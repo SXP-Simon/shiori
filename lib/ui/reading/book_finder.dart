@@ -10,6 +10,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/reading/local_books.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
+import 'package:shiori/ui/reading/novel_source_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 /// No third-party lookups until the user chooses a destination. Keep account
@@ -115,6 +116,23 @@ class BookFinderButton extends StatelessWidget {
                               if (title.format == ReadingFormat.novel)
                                 'format': 'NOVEL',
                             },
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (title.format != ReadingFormat.manga)
+                    destination(
+                      'lnovel',
+                      sheet.tr(
+                        '查找简中轻小说和分卷，前往原站阅读',
+                        'Browse Simplified Chinese light novels and volumes',
+                      ),
+                      Icons.library_books_outlined,
+                      () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => NovelSourceScreen(
+                            title: title.withName(query),
+                            titleIndex: controller.catalog.index,
                           ),
                         ),
                       ),
