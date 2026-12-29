@@ -798,42 +798,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                 if (_bridgedToQuery case final bridged?)
                   Padding(
                     padding: EdgeInsets.fromLTRB(headerPad, 4, headerPad, 4),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.nouveau.scheme.secondaryContainer
-                            .withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.translate_rounded,
-                            size: 15,
-                            color: context.nouveau.scheme.onSecondaryContainer,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              context.tr(
-                                '已通过本地番库匹配英文名：$bridged',
-                                'Matched English title locally: $bridged',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: context
-                                        .nouveau
-                                        .scheme
-                                        .onSecondaryContainer,
-                                  ),
-                            ),
-                          ),
-                        ],
+                    child: NouveauSearchHint(
+                      icon: Icons.translate_rounded,
+                      message: context.tr(
+                        '已通过本地番库匹配英文名：$bridged',
+                        'Matched English title locally: $bridged',
                       ),
                     ),
                   ),

@@ -20,8 +20,6 @@ class AppUpdateCard extends StatefulWidget {
 }
 
 class _AppUpdateCardState extends State<AppUpdateCard> {
-  bool _showFullNotes = false;
-
   Future<void> _check() async {
     final updates = widget.controller;
     await updates.check(automatic: false);
@@ -46,8 +44,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
       listenable: widget.controller,
       builder: (context, _) {
         final c = widget.controller;
-        final palette = context.nouveau;
-        final scheme = palette.scheme;
+        final scheme = context.nouveau.scheme;
         final textTheme = Theme.of(context).textTheme;
         final release = c.release;
         final highlights = release != null
@@ -98,22 +95,12 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                         ),
                       ),
                       if (c.phase == UpdatePhase.checking)
-                        const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        const NouveauSpinner(size: 20),
                     ],
                   ),
                   if (c.phase == UpdatePhase.downloading) ...[
                     const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: c.downloadProgress,
-                        minHeight: 5,
-                      ),
-                    ),
+                    NouveauProgressBar(value: c.downloadProgress, height: 5),
                     const SizedBox(height: 6),
                     Text(
                       formatDownloadProgress(context, c.received, c.total),
@@ -125,88 +112,19 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                   if (c.hasAvailableUpdate &&
                       (highlights.isNotEmpty || fullNotes.isNotEmpty)) ...[
                     const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: palette.goldStroke,
-                          width: 0.8,
-                        ),
+                    NouveauReleaseNotes(
+                      key: ValueKey(release!.tagName),
+                      title: context.tr(
+                        '更新日志 · ${release.tagName}',
+                        'Release notes · ${release.tagName}',
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              Text(
-                                context.tr(
-                                  '更新日志 · ${release!.tagName}',
-                                  'Release notes · ${release.tagName}',
-                                ),
-                                style: textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (fullNotes.isNotEmpty && highlights.isNotEmpty)
-                                NouveauSectionLinkPill(
-                                  maxLines: null,
-                                  label: _showFullNotes
-                                      ? context.tr('收起详情', 'Show less')
-                                      : context.tr('完整日志', 'Full notes'),
-                                  onTap: () => setState(
-                                    () => _showFullNotes = !_showFullNotes,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          if (_showFullNotes || highlights.isEmpty)
-                            Text(
-                              fullNotes.isNotEmpty
-                                  ? fullNotes
-                                  : context.tr(
-                                      '暂无详细更新说明。',
-                                      'No release notes available.',
-                                    ),
-                              style: textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurface,
-                                height: 1.48,
-                              ),
-                            )
-                          else
-                            for (final item in highlights)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 5),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '•  ',
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: scheme.primary,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Text(
-                                        item,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: scheme.onSurface,
-                                          height: 1.42,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                        ],
+                      details: fullNotes,
+                      highlights: highlights,
+                      collapseLabel: context.tr('收起详情', 'Show less'),
+                      expandLabel: context.tr('完整日志', 'Full notes'),
+                      emptyLabel: context.tr(
+                        '暂无详细更新说明。',
+                        'No release notes available.',
                       ),
                     ),
                   ],

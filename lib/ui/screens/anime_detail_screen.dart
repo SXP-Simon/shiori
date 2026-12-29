@@ -516,18 +516,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 42),
                         child: Center(
-                          child: PrismPress(
+                          child: NouveauGlassCircleButton(
+                            icon: Icons.refresh_rounded,
                             onTap: _loadDetail,
-                            borderRadius: BorderRadius.circular(999),
-                            child: PrismGlassSurface(
-                              borderRadius: BorderRadius.circular(999),
-                              padding: const EdgeInsets.all(14),
-                              child: Icon(
-                                Icons.refresh_rounded,
-                                size: 24,
-                                color: scheme.primary,
-                              ),
-                            ),
+                            tooltip: context.tr('重试', 'Retry'),
+                            iconColor: scheme.primary,
+                            size: 24,
+                            padding: const EdgeInsets.all(14),
                           ),
                         ),
                       ),
@@ -962,7 +957,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (highlights.isNotEmpty) ...[
-                AnimeFactHighlights(highlights),
+                NouveauFactHighlights(facts: highlights),
                 const SizedBox(height: 16),
               ],
               if (detailRows.isNotEmpty) ...[

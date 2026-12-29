@@ -136,7 +136,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
 
   Future<void> _pasteLink() async {
     if (_busy) return;
-    final link = await showDialog<String>(
+    final link = await showNouveauDialog<String>(
       context: context,
       builder: (_) => const _ImageLinkDialog(),
     );
@@ -291,93 +291,24 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
                   const SizedBox(height: 12),
                 ],
                 if (matches == null && !_searching)
-                  PrismPress(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: _busy ? null : _choose,
-                    child: Container(
-                      clipBehavior: Clip.antiAlias,
-                      constraints: const BoxConstraints(minHeight: 156),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: palette.accentStroke),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            palette.accentFill,
-                            palette.scheme.surfaceContainerLow,
-                          ],
-                        ),
-                      ),
-                      child: _busy
-                          ? const NouveauStreamingShimmer(
-                              height: 168,
-                              radius: 24,
-                            )
-                          : image != null
-                          ? Image(
-                              image: image,
-                              fit: BoxFit.contain,
-                              height: 208,
-                              semanticLabel: context.tr(
-                                '截图预览',
-                                'Screenshot preview',
-                              ),
-                            )
-                          : Padding(
-                              padding: const EdgeInsets.all(28),
-                              child: Column(
-                                children: [
-                                  Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                    size: 44,
-                                    color: palette.accentInk,
-                                  ),
-                                  const SizedBox(height: 14),
-                                  Text(
-                                    choose,
-                                    style: text.titleMedium,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'JPG · PNG · WebP    ≤\u00a012\u00a0MB',
-                                    style: helper,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                              ),
-                            ),
-                    ),
+                  NouveauSceneChooser(
+                    onChoose: _choose,
+                    busy: _busy,
+                    image: image,
+                    chooseLabel: choose,
+                    previewLabel: context.tr('截图预览', 'Screenshot preview'),
+                    formats: 'JPG · PNG · WebP    ≤\u00a012\u00a0MB',
                   )
                 else if (image != null)
-                  Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image(
-                          image: image,
-                          width: 94,
-                          height: 56,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          _searching
-                              ? context.tr('正在比对画面…', 'Looking for matches…')
-                              : context.tr('识别结果', 'Matches'),
-                          style: text.titleMedium,
-                        ),
-                      ),
-                      if (!_searching)
-                        IconButton(
-                          tooltip: context.tr('更换截图', 'Change screenshot'),
-                          onPressed: _busy ? null : _choose,
-                          icon: const Icon(Icons.add_photo_alternate_outlined),
-                        ),
-                    ],
+                  NouveauSceneHeader(
+                    image: image,
+                    title: _searching
+                        ? context.tr('正在比对画面…', 'Looking for matches…')
+                        : context.tr('识别结果', 'Matches'),
+                    changeTooltip: _searching
+                        ? null
+                        : context.tr('更换截图', 'Change screenshot'),
+                    onChange: _busy ? null : _choose,
                   ),
                 if (_busy)
                   Align(

@@ -291,7 +291,6 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
         anchor != null &&
         _available.length > 1 &&
         _available.any((number) => number >= anchor);
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final page = _episodes.skip(_page).take(_pageSize).toList();
     final manageOnly =
         count == 0 &&
@@ -452,12 +451,7 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: page.length,
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 99 * scale.clamp(1.0, 2.0),
-                mainAxisExtent: 34 + 16 * scale,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-              ),
+              gridDelegate: NouveauDownloadTile.gridDelegate(context),
               itemBuilder: (context, index) => _episodeTile(page[index]),
             ),
           ],
@@ -469,12 +463,8 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
   Widget _taskPanel(DownloadTaskRecord task) {
     final palette = context.nouveau;
     final scheme = palette.scheme;
-    final type = Theme.of(context).textTheme;
     final n = task.episodeNumber;
     final protected = task.id == widget.playingTaskId?.call();
-    final accent = task.status == DownloadStatus.failed
-        ? scheme.error
-        : palette.accentInk;
     final audio = _mainland ? '' : ' · ${task.audio.name.toUpperCase()}';
     final heading = context.tr('第 $n 集$audio', 'Episode $n$audio');
     final actions = [
@@ -484,80 +474,38 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
                 !task.isActive && !task.isPaused))
           action,
     ];
-    return DecoratedBox(
+    return NouveauDownloadPanel(
       key: _taskPanelKey,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.accentStroke),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Icon(_downloadIcon(task), size: 20, color: accent),
-                const SizedBox(width: 8),
-                Expanded(child: Text(heading, style: type.titleSmall)),
-              ],
+      title: heading,
+      icon: _downloadIcon(task),
+      failed: task.status == DownloadStatus.failed,
+      status: _live(task, (item) {
+        final size = !item.isCompleted && item.bytesDownloaded > 0
+            ? ' · ${item.formattedSize}'
+            : '';
+        return NouveauDownloadStatus(
+          label: '${downloadStatusLine(context, item)}$size',
+          indeterminate: item.status == DownloadStatus.resolving,
+          progress: item.isActive || item.isPaused
+              ? downloadFraction(item)
+              : null,
+        );
+      }),
+      notice: protected
+          ? context.tr('正在离线播放本集', 'Playing this episode offline')
+          : null,
+      actions: [
+        if (!protected)
+          for (final action in actions)
+            NouveauTheaterRoutePill(
+              icon: action.icon,
+              iconColor: action == DownloadAction.remove
+                  ? scheme.error
+                  : palette.accentInk,
+              label: action.label(context, false),
+              onTap: _busy ? null : () => _act(action, task),
             ),
-            const SizedBox(height: 6),
-            _live(task, (item) {
-              final size = !item.isCompleted && item.bytesDownloaded > 0
-                  ? ' · ${item.formattedSize}'
-                  : '';
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${downloadStatusLine(context, item)}$size',
-                    style: type.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (item.isActive || item.isPaused) ...[
-                    const SizedBox(height: 10),
-                    LinearProgressIndicator(
-                      value:
-                          item.status == DownloadStatus.resolving &&
-                              !MediaQuery.disableAnimationsOf(context)
-                          ? null
-                          : downloadFraction(item),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ],
-                ],
-              );
-            }),
-            const SizedBox(height: 8),
-            if (protected)
-              Text(
-                context.tr('正在离线播放本集', 'Playing this episode offline'),
-                style: type.labelMedium?.copyWith(color: accent),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final action in actions)
-                    NouveauTheaterRoutePill(
-                      icon: action.icon,
-                      iconColor: action == DownloadAction.remove
-                          ? scheme.error
-                          : palette.accentInk,
-                      label: action.label(context, false),
-                      onTap: _busy ? null : () => _act(action, task),
-                    ),
-                ],
-              ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 
@@ -583,8 +531,6 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
 
   Widget _episodeTile(EpisodeItem episode) {
     final number = episode.number;
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
     final record = _tasks[number];
     final selectable = _available.contains(number);
     final selected = _selected.contains(number);
@@ -592,34 +538,6 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
     final anchor = _anchor == number;
 
     Widget tile(DownloadTaskRecord? task) {
-      final color = selected
-          ? scheme.onPrimary
-          : task?.status == DownloadStatus.failed
-          ? scheme.error
-          : task != null || anchor
-          ? palette.accentInk
-          : enabled
-          ? scheme.onSurface
-          : scheme.onSurfaceVariant;
-      final background = selected
-          ? scheme.primary
-          : task != null
-          ? palette.accentFill
-          : scheme.surfaceContainerLow;
-      final border = selected
-          ? scheme.primary
-          : _focus == number || anchor
-          ? palette.accentStroke
-          : palette.hairline;
-      final icon = selected
-          ? Icons.check_rounded
-          : task != null
-          ? _downloadIcon(task)
-          : !enabled
-          ? Icons.remove_rounded
-          : anchor
-          ? Icons.play_arrow_rounded
-          : null;
       final state = selected
           ? context.tr('已选', 'Selected')
           : task != null
@@ -627,63 +545,25 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
           : selectable
           ? context.tr('未选', 'Not selected')
           : context.tr('无此音轨', 'Audio track unavailable');
-      return PrismPress(
-        key: ValueKey('download-episode-$number'),
-        selected: selected,
-        borderRadius: BorderRadius.circular(14),
-        onTap: _busy || !enabled ? null : () => _toggle(number),
-        child: Semantics(
-          label: context.tr('第 $number 集，$state', 'Episode $number, $state'),
-          excludeSemantics: true,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: border),
-            ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (icon != null) ...[
-                          Icon(icon, size: 15, color: color),
-                          const SizedBox(width: 4),
-                        ],
-                        Text(
-                          '$number',
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(
-                                color: color,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (task != null &&
-                    (task.status == DownloadStatus.downloading ||
-                        task.isPaused))
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 6,
-                    child: LinearProgressIndicator(
-                      value: downloadFraction(task),
-                      minHeight: 3,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+      return NouveauDownloadTile(
+        pressKey: ValueKey('download-episode-$number'),
+        label: '$number',
+        semanticsLabel: context.tr(
+          '第 $number 集，$state',
+          'Episode $number, $state',
         ),
+        selected: selected,
+        available: enabled,
+        current: anchor,
+        highlighted: _focus == number,
+        failed: task?.status == DownloadStatus.failed,
+        taskIcon: task == null ? null : _downloadIcon(task),
+        progress:
+            task != null &&
+                (task.status == DownloadStatus.downloading || task.isPaused)
+            ? downloadFraction(task)
+            : null,
+        onTap: _busy || !enabled ? null : () => _toggle(number),
       );
     }
 

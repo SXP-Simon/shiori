@@ -239,14 +239,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                           : item.jpTitle,
                     item.meta,
                   ].where((s) => s.isNotEmpty).join(' · '),
-                  leading: SizedBox(
-                    width: 44,
-                    height: 60,
-                    child: NouveauNetworkImage(
-                      url: item.posterUrl,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
+                  leading: NouveauPosterThumbnail(url: item.posterUrl),
                   onTap: () => Navigator.pop(sheet, item),
                 ),
             ],

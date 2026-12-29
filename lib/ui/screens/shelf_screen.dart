@@ -407,21 +407,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
         final width = constraints.maxWidth;
         final hPad = NouveauPosterLayout.inset(width);
         final compact = width < 520;
-        final gridWidth = math.max(200.0, width - hPad * 2);
-        final cols = width < 560
-            ? 1
-            : width < 900
-            ? 2
-            : width < 1200
-            ? 3
-            : 4;
-        const spacing = 16.0;
-        final tileWidth = (gridWidth - (cols - 1) * spacing) / cols;
-        final textScale = MediaQuery.textScalerOf(context).scale(15);
-        final metaHeight =
-            MediaQuery.textScalerOf(context).scale(12) * 3.8 + 14;
-        final tileHeight =
-            tileWidth * 9 / 16 + textScale * 1.28 + 10 + metaHeight;
+        final historyGrid = NouveauHistoryCard.gridDelegate(
+          context,
+          width: width,
+          horizontalInset: hPad,
+        );
 
         return CustomScrollView(
           key: const PageStorageKey('shelf.history'),
@@ -575,12 +565,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           onDelete: () => _deleteHistory(progress),
                         );
                       }, childCount: items.length),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        crossAxisSpacing: spacing,
-                        mainAxisSpacing: 14,
-                        mainAxisExtent: tileHeight,
-                      ),
+                      gridDelegate: historyGrid,
                     ),
                   ),
                 ],
@@ -1094,34 +1079,9 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final r = _testResults[index];
-                  return Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: palette.goldStroke, width: 0.8),
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 34,
-                          height: 46,
-                          child: NouveauNetworkImage(
-                            url: r.coverUrl,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            r.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelMedium,
-                          ),
-                        ),
-                      ],
-                    ),
+                  return NouveauPosterResult(
+                    title: r.title,
+                    posterUrl: r.coverUrl,
                   );
                 },
               ),
@@ -1152,8 +1112,6 @@ class _HistoryRecordCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.nouveau.scheme;
-    final textTheme = Theme.of(context).textTheme;
     final isMainland = progress.isMainland;
     final epLabel = context.isChinese
         ? '第 ${progress.episodeNumber} 集'
@@ -1188,138 +1146,26 @@ class _HistoryRecordCard extends StatelessWidget {
         ),
     ].join(' · ');
 
-    Widget badge(
-      String label, {
-      required Color bg,
-      required Color fg,
-      IconData? icon,
-    }) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 11, color: fg),
-            const SizedBox(width: 3),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.labelSmall?.copyWith(
-                color: fg,
-                fontWeight: FontWeight.w600,
-                fontSize: 11,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ResumeBackdropCard(
-          title: title,
-          backdropUrl: progress.backdropUrl,
-          posterUrl: progress.posterUrl,
-          statusLabel: progressLabel,
-          progressRatio: progress.progressRatio,
-          width: double.infinity,
-          onTap: onResume,
-          onDismiss: onDelete,
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Flexible(
-              child: badge(
-                modeLabel,
-                icon: isMainland
-                    ? Icons.local_florist_outlined
-                    : Icons.public_rounded,
-                bg: isMainland
-                    ? scheme.primaryContainer.withValues(alpha: .72)
-                    : scheme.secondaryContainer.withValues(alpha: .78),
-                fg: isMainland
-                    ? scheme.onPrimaryContainer
-                    : scheme.onSecondaryContainer,
-              ),
-            ),
-            if (progress.sourceName.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Flexible(
-                child: badge(
-                  progress.sourceName,
-                  bg: scheme.surfaceContainerHighest.withValues(alpha: .85),
-                  fg: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Icon(
-              Icons.access_time_rounded,
-              size: 13,
-              color: scheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text(
-                timeSummary.isNotEmpty
-                    ? timeSummary
-                    : context.tr('最近观看', 'Recently watched'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (onOpenDetail != null)
-              Tooltip(
-                message: context.tr('查看详情', 'Details'),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: onOpenDetail,
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Icons.info_outline_rounded,
-                      size: 16,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            Tooltip(
-              message: context.tr('删除记录', 'Remove'),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: onDelete,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 16,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
+    return NouveauHistoryCard(
+      title: title,
+      backdropUrl: progress.backdropUrl,
+      posterUrl: progress.posterUrl,
+      statusLabel: progressLabel,
+      progressRatio: progress.progressRatio,
+      modeLabel: modeLabel,
+      modeIcon: isMainland
+          ? Icons.local_florist_outlined
+          : Icons.public_rounded,
+      secondary: !isMainland,
+      sourceLabel: progress.sourceName,
+      summary: timeSummary.isNotEmpty
+          ? timeSummary
+          : context.tr('最近观看', 'Recently watched'),
+      onResume: onResume,
+      onDelete: onDelete,
+      onOpenDetail: onOpenDetail,
+      detailTooltip: context.tr('查看详情', 'Details'),
+      deleteTooltip: context.tr('删除记录', 'Remove'),
     );
   }
 }

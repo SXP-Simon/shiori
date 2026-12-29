@@ -98,95 +98,21 @@ class SceneMatchCard extends StatelessWidget {
     );
   }
 
-  Widget _frame() => AspectRatio(
-    aspectRatio: 16 / 9,
-    child: NouveauNetworkImage(
-      url: match.imageUrl,
-      fit: BoxFit.contain,
-      borderRadius: BorderRadius.circular(12),
-      placeholder: const Center(child: Icon(Icons.movie_filter_outlined)),
-    ),
-  );
-
   void _compare(BuildContext context) {
-    showDialog<void>(
+    showNouveauSceneComparison(
       context: context,
-      builder: (dialog) => Dialog(
-        insetPadding: const EdgeInsets.all(14),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _title(dialog),
-                        style: Theme.of(dialog).textTheme.titleMedium,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(dialog),
-                      tooltip: dialog.tr('关闭', 'Close'),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                LayoutBuilder(
-                  builder: (_, box) {
-                    final source = Column(
-                      children: [
-                        AspectRatio(
-                          aspectRatio: 16 / 9,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image(image: preview, fit: BoxFit.contain),
-                          ),
-                        ),
-                        Text(dialog.tr('你的截图', 'Your screenshot')),
-                      ],
-                    );
-                    final result = Column(
-                      children: [
-                        _frame(),
-                        Text('trace.moe · ${_time(match.at)}'),
-                      ],
-                    );
-                    return box.maxWidth > 560
-                        ? Row(
-                            children: [
-                              Expanded(child: source),
-                              const SizedBox(width: 14),
-                              Expanded(child: result),
-                            ],
-                          )
-                        : Column(
-                            children: [
-                              source,
-                              const SizedBox(height: 14),
-                              result,
-                            ],
-                          );
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      title: _title(context),
+      preview: preview,
+      imageUrl: match.imageUrl,
+      closeTooltip: context.tr('关闭', 'Close'),
+      previewCaption: context.tr('你的截图', 'Your screenshot'),
+      resultCaption: 'trace.moe · ${_time(match.at)}',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.nouveau;
-    final type = Theme.of(context).textTheme;
     final title = _title(context);
     final confidence = '${(match.similarity * 100).toStringAsFixed(1)}%';
     final episode = match.episodeLabel;
@@ -199,40 +125,6 @@ class SceneMatchCard extends StatelessWidget {
       time,
     ].join(' · ');
 
-    final caption = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          title,
-          style: type.titleSmall,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          scene,
-          style: type.bodySmall?.copyWith(
-            color: palette.scheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          context.tr('相似度 $confidence', '$confidence similarity'),
-          style: type.labelMedium?.copyWith(
-            color: match.similarity < .9 ? palette.brassInk : palette.accentInk,
-          ),
-        ),
-      ],
-    );
-    final picture = Tooltip(
-      message: context.tr('对照画面', 'Compare frames'),
-      child: PrismPress(
-        onTap: match.imageUrl.isNotEmpty ? () => _compare(context) : null,
-        borderRadius: BorderRadius.circular(12),
-        child: _frame(),
-      ),
-    );
     final aniList = NouveauTheaterRoutePill(
       label: 'AniList',
       icon: Icons.open_in_new_rounded,
@@ -248,96 +140,28 @@ class SceneMatchCard extends StatelessWidget {
       onTap: () => _bangumi(context),
     );
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      margin: const EdgeInsets.only(top: 12),
-      decoration: BoxDecoration(
-        color: palette.scheme.surfaceContainerLow,
-        border: Border.all(color: palette.hairline),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _MatchRow(picture: picture, caption: caption),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 7,
-            runSpacing: 6,
-            children: [
-              if (bangumi) bgm,
-              aniList,
-              if (!bangumi) bgm,
-              if (!controller.isMainland && match.titles.isNotEmpty)
-                NouveauTheaterRoutePill(
-                  icon: Icons.search_rounded,
-                  iconColor: palette.accentInk,
-                  label: context.tr('搜片源', 'Find streams'),
-                  onTap: () => _sources(context),
-                ),
-            ],
+    return NouveauSceneMatchCard(
+      title: title,
+      imageUrl: match.imageUrl,
+      scene: scene,
+      similarityLabel: context.tr('相似度 $confidence', '$confidence similarity'),
+      lowConfidence: match.similarity < .9,
+      compareTooltip: context.tr('对照画面', 'Compare frames'),
+      onCompare: match.imageUrl.isEmpty ? null : () => _compare(context),
+      actions: [
+        if (bangumi) bgm,
+        aniList,
+        if (!bangumi) bgm,
+        if (!controller.isMainland && match.titles.isNotEmpty)
+          NouveauTheaterRoutePill(
+            icon: Icons.search_rounded,
+            iconColor: palette.accentInk,
+            label: context.tr('搜片源', 'Find streams'),
+            onTap: () => _sources(context),
           ),
-        ],
-      ),
+      ],
     );
   }
 }
 
-class _MatchRow extends StatelessWidget {
-  const _MatchRow({required this.picture, required this.caption});
-  final Widget picture;
-  final Widget caption;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      if (box.maxWidth < 264 ||
-          box.maxWidth < 420 &&
-              MediaQuery.textScalerOf(context).scale(14) > 20) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [picture, const SizedBox(height: 12), caption],
-        );
-      }
-      return Row(
-        children: [
-          SizedBox(width: (box.maxWidth * .42).clamp(96, 218), child: picture),
-          const SizedBox(width: 12),
-          Expanded(child: caption),
-        ],
-      );
-    },
-  );
-}
-
-class SceneMatchSkeleton extends StatelessWidget {
-  const SceneMatchSkeleton({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.fromLTRB(14, 26, 14, 14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _MatchRow(
-          picture: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: NouveauStreamingShimmer(radius: 12),
-          ),
-          caption: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              NouveauSkeletonLine(fraction: .84, height: 16),
-              SizedBox(height: 10),
-              NouveauSkeletonLine(fraction: .6, height: 13),
-              SizedBox(height: 8),
-              NouveauSkeletonLine(fraction: .45, height: 12),
-            ],
-          ),
-        ),
-        SizedBox(height: 12),
-        NouveauStreamingShimmer(width: 204, height: 32, radius: 16),
-      ],
-    ),
-  );
-}
+typedef SceneMatchSkeleton = NouveauSceneMatchSkeleton;

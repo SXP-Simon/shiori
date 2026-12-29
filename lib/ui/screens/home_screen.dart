@@ -491,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
     if (categories.isEmpty) return const SizedBox.shrink();
     // Keep all four shortcuts visible on phones at the normal text size.
-    // NouveauScrollStrip still scrolls for larger accessibility text.
+    // The tabs stay scrollable when system text is enlarged.
     final compactLabels =
         !context.isChinese &&
         !mainland &&
@@ -532,7 +532,6 @@ class _HomeScreenState extends State<HomeScreen> {
             .toList(),
     };
     final width = MediaQuery.sizeOf(context).width >= 780 ? 152.0 : 112.0;
-    final accent = context.nouveau.accentInk;
     return Column(
       children: [
         Padding(
@@ -540,63 +539,17 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             children: [
               Expanded(
-                child: NouveauScrollStrip(
-                  children: [
-                    for (final tab in categories.entries)
-                      Semantics(
-                        selected: active == tab.key,
-                        button: true,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => setState(() => _tray = tab.key),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: compactLabels ? 2 : 5,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(height: 10),
-                                Text(
-                                  compactLabels
-                                      ? shortLabel(tab.key)
-                                      : tab.value,
-                                  semanticsLabel: tab.value,
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(
-                                        fontSize: compactLabels ? 14 : null,
-                                        color: active == tab.key
-                                            ? accent
-                                            : Theme.of(
-                                                context,
-                                              ).colorScheme.onSurfaceVariant,
-                                        fontWeight: active == tab.key
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                      ),
-                                ),
-                                const SizedBox(height: 5),
-                                Container(
-                                  width: 22,
-                                  height: 3,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(2),
-                                    color: active == tab.key
-                                        ? accent
-                                        : Colors.transparent,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (mainland && !loading) ...[
-                      const SizedBox(height: 18, child: VerticalDivider()),
-                      ..._shortcuts(),
-                    ],
-                  ],
+                child: NouveauTabs<_Tray>.headings(
+                  options: categories,
+                  selected: active,
+                  onSelect: (value) => setState(() => _tray = value),
+                  shortLabels: compactLabels
+                      ? {
+                          for (final tab in categories.keys)
+                            tab: shortLabel(tab),
+                        }
+                      : null,
+                  trailing: mainland && !loading ? _shortcuts() : const [],
                 ),
               ),
               if (active == _Tray.updates && mainland)
