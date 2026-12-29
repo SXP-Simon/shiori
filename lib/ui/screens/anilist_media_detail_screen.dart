@@ -5,10 +5,13 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/reading/adaptation_cutoff.dart';
+import 'package:shiori/data/reading/cross_tracker_links.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/anilist/cast.dart';
@@ -21,6 +24,7 @@ import 'package:shiori/ui/anilist/rich_text.dart';
 import 'package:shiori/ui/reading/anime_source_handoff_card.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
+import 'package:shiori/ui/widgets/cross_tracker_align_sheet.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
@@ -33,6 +37,7 @@ class AniListMediaDetailScreen extends StatefulWidget {
     this.initialCoverUrl = '',
     this.initialKind = AniListKind.anime,
     this.cutoffClient,
+    this.bookLinks,
   });
 
   final AppController controller;
@@ -41,6 +46,7 @@ class AniListMediaDetailScreen extends StatefulWidget {
   final String initialCoverUrl;
   final AniListKind initialKind;
   final AdaptationCutoffClient? cutoffClient;
+  final CrossTrackerBookLinks? bookLinks;
 
   @override
   State<AniListMediaDetailScreen> createState() =>
@@ -599,12 +605,42 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     onTap: () => _tracking(media),
                   ),
                 AniListFavouriteButton(controller: controller, ref: media.ref),
-                if (!media.isManga && !media.isAdult)
+                if (!media.isAdult) ...[
                   NouveauTheaterRoutePill(
-                    icon: Icons.live_tv_rounded,
+                    key: const ValueKey('al-open-bangumi'),
+                    icon: media.isManga
+                        ? Icons.menu_book_rounded
+                        : Icons.live_tv_rounded,
                     label: 'Bangumi',
                     iconColor: scheme.primary,
                     onTap: () async {
+                      if (media.isManga) {
+                        final links =
+                            widget.bookLinks ?? CrossTrackerBookLinks.shared;
+                        final link = await links.findByAniList(media.id);
+                        if (!context.mounted) return;
+                        if (link != null) {
+                          await pushBgm<void>(
+                            context,
+                            BangumiDetailScreen(
+                              controller: controller,
+                              id: link.bangumiBookId,
+                              bookLinks: links,
+                            ),
+                          );
+                        } else {
+                          await openBangumiSearch(
+                            context,
+                            controller,
+                            type: 1,
+                            initialQuery: media.nativeTitle.isEmpty
+                                ? title
+                                : media.nativeTitle,
+                            focus: false,
+                          );
+                        }
+                        return;
+                      }
                       final row = await controller.catalog.index.find(
                         aniList: media.id,
                         mal: media.idMal,
@@ -624,6 +660,19 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                       }
                     },
                   ),
+                  NouveauTheaterRoutePill(
+                    key: const ValueKey('al-align-trackers'),
+                    icon: Icons.sync_alt_rounded,
+                    label: context.tr('双站进度核对', 'Align trackers'),
+                    iconColor: scheme.primary,
+                    onTap: () => showCrossTrackerAlignSheet(
+                      context,
+                      controller,
+                      aniListMedia: media,
+                      bookLinks: widget.bookLinks,
+                    ),
+                  ),
+                ],
                 // Keep the two sharing / preview controls together when
                 // a longer translated label forces the actions to wrap.
                 Wrap(
