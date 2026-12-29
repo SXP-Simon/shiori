@@ -270,7 +270,7 @@ void main() {
       expect(page({'连载地址': novel}), novel);
       expect(page({'链接': manga}, platform: '漫画'), manga);
       expect(
-        page({'连载网站': '${novel}、https://ncode.syosetu.com/n1234a/'}),
+        page({'连载网站': '$novel、https://ncode.syosetu.com/n1234a/'}),
         isNull,
       );
     },
