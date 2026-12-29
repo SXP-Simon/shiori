@@ -21,6 +21,7 @@ const _row = <String, dynamic>{
   'advancedScores': <String, double>{},
 };
 const _series = <String, dynamic>{'id': 22, 'type': 'ANIME', 'episodes': 12};
+const _book = <String, dynamic>{'id': 22, 'type': 'MANGA'};
 const _item = AniListListItem(
   entryId: 90,
   mediaId: 22,
@@ -86,9 +87,10 @@ class _Reader {
     AniListJson changes, {
     bool creating = false,
     AniListJson initial = _row,
+    AniListJson title = _series,
   }) {
     final media = AniListMediaInfo.fromGraphQl({
-      ..._series,
+      ...title,
       'mediaListEntry': creating ? null : initial,
     });
     final draft = AniListMediaListEntry.fromGraphQl({
@@ -216,41 +218,53 @@ void main() {
     },
   );
 
-  test('A partial check cannot authorize an episode edit or reset', () async {
-    final c = _Reader();
-    await c.boot();
-    for (final broken in [
-      {..._row}..remove('progress'),
-      for (final value in ['0', 0.0, -1, false]) {..._row, 'progress': value},
-    ]) {
-      c.online = broken;
+  for (final (unit, field, title) in [
+    ('episode', 'progress', _series),
+    ('chapter', 'progress', _book),
+    ('volume', 'progressVolumes', _book),
+  ]) {
+    final empty = {..._row, field: 0}, started = {..._row, field: 6};
+    test('A partial check cannot authorize a $unit edit or reset', () async {
+      final c = _Reader();
+      await c.boot();
+      for (final broken in [
+        {..._row}..remove(field),
+        for (final value in ['0', 0.0, -1, false]) {..._row, field: value},
+      ]) {
+        c.online = broken;
+        await expectLater(
+          c.edit({field: 1}, initial: empty, title: title),
+          throwsStateError,
+        );
+        await expectLater(
+          c.edit({field: 0}, initial: started, title: title),
+          throwsStateError,
+        );
+      }
+      c.online = {..._row, field: null};
       await expectLater(
-        c.edit({'progress': 1}, initial: {..._row, 'progress': 0}),
+        c.edit({field: 0}, initial: started, title: title),
         throwsStateError,
       );
-      await expectLater(c.edit({'progress': 0}), throwsStateError);
-    }
-    c.online = {..._row, 'progress': null};
-    await expectLater(c.edit({'progress': 0}), throwsStateError);
-    expect(c.written, isEmpty);
-  });
+      expect(c.written, isEmpty);
+    });
 
-  test(
-    'Empty episode counts can start at null or zero and notes stay independent',
-    () async {
-      final empty = {..._row, 'progress': 0};
-      for (final value in [null, 0]) {
-        final c = _Reader()..online = {..._row, 'progress': value};
+    test(
+      'Empty $unit counts can start at null or zero and notes stay independent',
+      () async {
+        for (final value in [null, 0]) {
+          final c = _Reader()..online = {..._row, field: value};
+          await c.boot();
+          await c.edit({field: 1}, initial: empty, title: title);
+          expect(c.written.single, {'entryId': 90, field: 1});
+        }
+        final c = _Reader()..online = ({..._row}..remove(field));
         await c.boot();
-        await c.edit({'progress': 1}, initial: empty);
-        expect(c.written.single, {'entryId': 90, 'progress': 1});
-      }
-      final c = _Reader()..online = ({..._row}..remove('progress'));
-      await c.boot();
-      await c.edit({'notes': 'new'}, initial: empty);
-      expect(c.written.single, {'entryId': 90, 'notes': 'new'});
-    },
-  );
+        await c.edit({'notes': 'new'}, initial: empty, title: title);
+        expect(c.written.single, {'entryId': 90, 'notes': 'new'});
+      },
+    );
+  }
 
   test(
     'A competing edit protects the changed field but leaves independent edits possible',
