@@ -2,6 +2,7 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/title_index.dart';
 
 /// A book without a more specific format can come from an offline bookmark.
 enum ReadingFormat { manga, novel, book }
@@ -16,12 +17,40 @@ class ReadingTitle {
     this.aniListId,
     this.malId,
     this.bangumiId,
+    this.sameNameAnimeIds = const {},
   });
 
   final String name;
   final List<String> names;
   final ReadingFormat format;
   final int? aniListId, malId, bangumiId;
+  final Set<int> sameNameAnimeIds;
+  static final _han = RegExp(r'[\u3400-\u9fff]');
+
+  /// A local search suggestion only. Never look up a book or MAL ID in the
+  /// anime index, or send an inferred translation to another provider.
+  Future<String?> relatedAnimeTranslation(TitleIndex index) async {
+    if (format != ReadingFormat.novel ||
+        aniListId == null ||
+        names.isEmpty ||
+        sameNameAnimeIds.isEmpty) {
+      return null;
+    }
+    await index.prepare();
+    final suggestions = <String>{};
+    for (final id in sameNameAnimeIds) {
+      if (id <= 0 || id == aniListId) continue;
+      final row = index.peek(aniList: id);
+      if (row == null || row.aniList != id || row.nameNative != names.first) {
+        continue;
+      }
+      final name = row.nameCn.trim();
+      if (validQuery(name) && _han.hasMatch(name)) {
+        suggestions.add(name);
+      }
+    }
+    return suggestions.length == 1 ? suggestions.single : null;
+  }
 
   /// Keep IDs and alternate titles when the reader chooses a translation.
   ReadingTitle withName(String value) => names.contains(value) && value != name
@@ -32,6 +61,7 @@ class ReadingTitle {
           aniListId: aniListId,
           malId: malId,
           bangumiId: bangumiId,
+          sameNameAnimeIds: sameNameAnimeIds,
         )
       : this;
 
@@ -95,6 +125,19 @@ class ReadingTitle {
         _ => ReadingFormat.book,
       },
       aniListId: media.id,
+      sameNameAnimeIds:
+          media.format == 'NOVEL' && names.first == media.nativeTitle
+          ? Set.unmodifiable({
+              for (final item in media.relations)
+                if (item.kind == AniListKind.anime &&
+                    item.id > 0 &&
+                    item.id != media.id &&
+                    item.animeNativeTitle == media.nativeTitle &&
+                    (item.relationType == 'ADAPTATION' ||
+                        item.relationType == 'SOURCE'))
+                  item.id,
+            })
+          : const {},
       malId: (media.idMal ?? 0) > 0 ? media.idMal : null,
     );
   }
