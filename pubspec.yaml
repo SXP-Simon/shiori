@@ -48,7 +48,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: 91f6eaf3a4720619263c9210893da2720558d10b
+      ref: e3443599143e51cc45bde124649ec3305dca8ec6
 
 dev_dependencies:
   flutter_test:
