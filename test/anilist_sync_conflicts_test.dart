@@ -376,6 +376,44 @@ void main() {
     },
   );
 
+  test('A receipt cannot silently clear the other reading count', () async {
+    const initial = {..._row, 'progressVolumes': 2};
+    const title = {'id': 22, 'type': 'MANGA'};
+    for (final (field, change) in [
+      ('progress', {'progressVolumes': 3}),
+      ('progressVolumes', {'progress': 7}),
+    ]) {
+      final c = _Reader()..online = initial;
+      await c.boot();
+      final revision = c.app.aniListSession.listRevision;
+      final respond = c.f.respond;
+      late AniListJson receipt;
+      c.f.respond = (query, vars) => query.contains('SaveMediaListEntry')
+          ? {
+              'SaveMediaListEntry': {...receipt, ...vars},
+            }
+          : respond(query, vars);
+      for (final partial in [
+        {...initial}..remove(field),
+        {...initial, field: null},
+        {...initial, field: '0'},
+      ]) {
+        receipt = partial;
+        await expectLater(
+          c.edit(change, initial: initial, title: title),
+          throwsStateError,
+        );
+        expect(c.app.aniListSession.listRevision, revision);
+      }
+
+      receipt = {...initial, field: 0};
+      final saved = await c.edit(change, initial: initial, title: title);
+      expect(c.f.variables, {'entryId': 90, ...change});
+      expect(saved?.progress, change['progress'] ?? 0);
+      expect(saved?.progressVolumes, change['progressVolumes'] ?? 0);
+    }
+  });
+
   test(
     'A fresh preflight never joins an earlier suspended entry check',
     () async {

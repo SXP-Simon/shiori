@@ -692,6 +692,11 @@ class AniListClient extends _AniListTransport
     if (saved.mediaId != mediaId ||
         saved.id <= 0 ||
         status != null && receipt['status'] != status.apiValue ||
+        // This receipt replaces the whole entry. A missing count must
+        // not turn previously read chapters or volumes into zero.
+        (original?.progress ?? 0) > 0 && receipt['progress'] is! int ||
+        (original?.progressVolumes ?? 0) > 0 &&
+            receipt['progressVolumes'] is! int ||
         progress != null && receipt['progress'] != progress ||
         progressVolumes != null &&
             receipt['progressVolumes'] != progressVolumes ||
