@@ -295,6 +295,61 @@ class _LibraryState extends State<_Library> {
     }
   }
 
+  // A localized title can hide the distinction between parts or seasons.
+  Map<int, String> _titleHints(List<BangumiEntry> items) {
+    final first = <String, BangumiSubject>{};
+    final groups = <String, List<BangumiSubject>>{};
+    for (final item in items) {
+      final subject = item.subject;
+      final title = bgmTitle(widget.app, subject);
+      final previous = first[title];
+      if (previous == null) {
+        first[title] = subject;
+      } else {
+        (groups[title] ??= [previous]).add(subject);
+      }
+    }
+    if (groups.isEmpty) return const {};
+    final hints = <int, String>{};
+    for (final group in groups.entries) {
+      final names = {for (final item in group.value) item.nameCn.trim()};
+      if (names.length != group.value.length ||
+          names.contains('') ||
+          names.contains(group.key)) {
+        continue;
+      }
+      // Drop only a shared prefix at a space. Never infer a season number.
+      var shared = names.first;
+      while (shared.isNotEmpty &&
+          names.any((name) => name != shared && !name.startsWith('$shared '))) {
+        final split = shared.lastIndexOf(' ');
+        shared = split < 0 ? '' : shared.substring(0, split);
+      }
+      for (final subject in group.value) {
+        final name = subject.nameCn.trim();
+        if (name == shared) continue;
+        hints[subject.id] = shared.isEmpty
+            ? name
+            : name.substring(shared.length + 1);
+      }
+    }
+    return hints;
+  }
+
+  Widget _metadata(String text, {required String? hint}) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall;
+    final line = Text(text, style: style);
+    if (hint == null) return line;
+    return Wrap(
+      spacing: 6,
+      children: [
+        line,
+        Text(hint, style: style?.copyWith(color: theme.colorScheme.primary)),
+      ],
+    );
+  }
+
   void _type(int value) {
     setState(() {
       type = value;
@@ -330,6 +385,7 @@ class _LibraryState extends State<_Library> {
             : b.rate.compareTo(a.rate),
       );
     }
+    late final hints = _titleHints(items);
     final x = bgmInset(context);
     final more = session.hasMoreFor(type);
     return RefreshIndicator(
@@ -544,6 +600,10 @@ class _LibraryState extends State<_Library> {
           final progress = entry.progress;
           final count = subject.episodeCount;
           final pending = session.pending(subject.id);
+          final title = bgmTitle(app, subject);
+          final hint = local && items.length > 1 && title != subject.nameCn
+              ? hints[subject.id]
+              : null;
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Material(
@@ -563,13 +623,13 @@ class _LibraryState extends State<_Library> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              bgmTitle(app, subject),
+                              title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                             const SizedBox(height: 4),
-                            Text(
+                            _metadata(
                               [
                                 bangumiStatusLabel(
                                   context,
@@ -582,7 +642,7 @@ class _LibraryState extends State<_Library> {
                                 if (session.viewer != null && entry.isPrivate)
                                   context.tr('私密', 'Private'),
                               ].join(' · '),
-                              style: Theme.of(context).textTheme.bodySmall,
+                              hint: hint,
                             ),
                             if (count > 0) ...[
                               const SizedBox(height: 8),
