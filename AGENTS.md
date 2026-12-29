@@ -23,4 +23,4 @@ flutter analyze --no-pub
 flutter test --no-pub --dart-define=SHIORI_HLS_FFMPEG=true
 ```
 
-按改动范围补跑 [AniList 接口检查](tool/anilist/README.md) 和 [平台构建](README.zh-CN.md#本地构建)。先验证组件库，再从已锁定的远程提交验证应用。完成界面审查、测试和截图后再准备发版。截图只用公开或虚构数据，并说明设备、尺寸和数据来源。
+按改动范围补跑 [AniList 接口检查](tool/anilist/README.md) 和 [平台构建](README.zh-CN.md#本地构建)。改动播放器或系统窗口时，按[平台验证步骤](docs/ui.zh-CN.md#本地联调与交付)复核画中画、字幕、音频中断与手动恢复。先验证组件库，再从已锁定的远程提交验证应用。完成界面审查、测试和截图后再准备发版。截图只用公开或虚构数据，并说明设备、尺寸和数据来源。
