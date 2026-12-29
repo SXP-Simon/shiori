@@ -589,46 +589,94 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                   const NouveauDivider(),
                   Padding(
                     padding: EdgeInsets.fromLTRB(12, 8, 12, bottomInset + 8),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        NouveauButton(
-                          key: const ValueKey('epub_prev_chapter'),
-                          variant: NouveauButtonVariant.outlined,
-                          size: NouveauControlSize.compact,
-                          icon: const Icon(Icons.chevron_left_rounded),
-                          label: Text(context.tr('上一章', 'Previous')),
-                          onPressed: _chapterIndex > 0
-                              ? () => _goToChapter(_chapterIndex - 1)
-                              : null,
-                        ),
-                        NouveauButton(
-                          variant: NouveauButtonVariant.text,
-                          size: NouveauControlSize.compact,
-                          icon: const Icon(Icons.toc_rounded),
-                          label: Text(
-                            context.tr(
-                              '目录（${_chapterIndex + 1}/${book.chapters.length}）',
-                              'TOC (${_chapterIndex + 1}/${book.chapters.length})',
+                    child: LayoutBuilder(
+                      builder: (context, bounds) {
+                        final compactBar =
+                            bounds.maxWidth < 350 ||
+                            MediaQuery.textScalerOf(context).scale(14) > 20;
+                        final prevAction = _chapterIndex > 0
+                            ? () => _goToChapter(_chapterIndex - 1)
+                            : null;
+                        final nextAction =
+                            _chapterIndex < book.chapters.length - 1
+                            ? () => _goToChapter(_chapterIndex + 1)
+                            : null;
+                        final tocLabel = context.tr(
+                          '目录（${_chapterIndex + 1}/${book.chapters.length}）',
+                          'TOC (${_chapterIndex + 1}/${book.chapters.length})',
+                        );
+                        if (compactBar) {
+                          return Row(
+                            children: [
+                              NouveauIconButton(
+                                key: const ValueKey('epub_prev_chapter'),
+                                size: NouveauControlSize.compact,
+                                tonal: true,
+                                tooltip: context.tr('上一章', 'Previous'),
+                                icon: const Icon(Icons.chevron_left_rounded),
+                                onPressed: prevAction,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: NouveauButton(
+                                  variant: NouveauButtonVariant.text,
+                                  size: NouveauControlSize.compact,
+                                  label: Text(
+                                    tocLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onPressed: _openToc,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              NouveauIconButton(
+                                key: const ValueKey('epub_next_chapter'),
+                                size: NouveauControlSize.compact,
+                                tonal: true,
+                                tooltip: context.tr('下一章', 'Next'),
+                                icon: const Icon(Icons.chevron_right_rounded),
+                                onPressed: nextAction,
+                              ),
+                            ],
+                          );
+                        }
+                        return Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            NouveauButton(
+                              key: const ValueKey('epub_prev_chapter'),
+                              variant: NouveauButtonVariant.outlined,
+                              size: NouveauControlSize.compact,
+                              icon: const Icon(Icons.chevron_left_rounded),
+                              label: Text(context.tr('上一章', 'Previous')),
+                              onPressed: prevAction,
                             ),
-                          ),
-                          onPressed: _openToc,
-                        ),
-                        NouveauButton(
-                          key: const ValueKey('epub_next_chapter'),
-                          variant: NouveauButtonVariant.outlined,
-                          size: NouveauControlSize.compact,
-                          icon: const Icon(Icons.chevron_right_rounded),
-                          iconAlignment: IconAlignment.end,
-                          label: Text(context.tr('下一章', 'Next')),
-                          onPressed: _chapterIndex < book.chapters.length - 1
-                              ? () => _goToChapter(_chapterIndex + 1)
-                              : null,
-                        ),
-                      ],
+                            Flexible(
+                              child: NouveauButton(
+                                variant: NouveauButtonVariant.text,
+                                size: NouveauControlSize.compact,
+                                icon: const Icon(Icons.toc_rounded),
+                                label: Text(
+                                  tocLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onPressed: _openToc,
+                              ),
+                            ),
+                            NouveauButton(
+                              key: const ValueKey('epub_next_chapter'),
+                              variant: NouveauButtonVariant.outlined,
+                              size: NouveauControlSize.compact,
+                              icon: const Icon(Icons.chevron_right_rounded),
+                              iconAlignment: IconAlignment.end,
+                              label: Text(context.tr('下一章', 'Next')),
+                              onPressed: nextAction,
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -743,23 +791,25 @@ class _EpubBlockView extends StatelessWidget {
               const TextSpan(text: '\n')
             else if (span.ruby != null && span.ruby!.isNotEmpty)
               WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      span.ruby!,
-                      style: rubyStyle,
-                      textAlign: TextAlign.center,
-                    ),
-                    Text(
-                      span.text,
-                      style: baseStyle?.copyWith(height: 1.15),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+                alignment: PlaceholderAlignment.bottom,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 1),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        span.ruby!,
+                        style: rubyStyle,
+                        textAlign: TextAlign.center,
+                      ),
+                      Text(
+                        span.text,
+                        style: baseStyle?.copyWith(height: 1.15),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
                 ),
               )
             else
