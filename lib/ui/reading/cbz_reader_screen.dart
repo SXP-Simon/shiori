@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori/data/reading/cbz_archive.dart';
 import 'package:shiori/data/reading/cbz_history.dart';
+import 'package:shiori/data/reading/reading_tracker_target.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/reading/reading_progress_sync_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 /// Local CBZ comic reader supporting single-page flip mode, fit-width webtoon
@@ -17,12 +20,16 @@ class CbzReaderScreen extends StatefulWidget {
     this.initialArchive,
     this.loader,
     this.history,
+    this.controller,
+    this.trackerTarget,
   });
 
   final String? title;
   final CbzArchive? initialArchive;
   final Future<CbzArchive?> Function()? loader;
   final CbzHistory? history;
+  final AppController? controller;
+  final ReadingTrackerTarget? trackerTarget;
 
   @override
   State<CbzReaderScreen> createState() => _CbzReaderScreenState();
@@ -475,6 +482,32 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     );
   }
 
+  bool get _canSync =>
+      widget.controller != null &&
+      widget.trackerTarget != null &&
+      widget.trackerTarget!.hasTrackableId;
+
+  Future<void> _openSyncSheet() async {
+    final controller = widget.controller;
+    final target = widget.trackerTarget;
+    final archive = _archive;
+    if (controller == null || target == null || archive == null) return;
+    final refined = target.inferFrom(
+      titleText: widget.title,
+      filename: archive.label,
+      sourceLabel: widget.title ?? archive.label,
+    );
+    await showReadingProgressSyncSheet(
+      context,
+      controller: controller,
+      target: refined,
+      subtitleHint: context.tr(
+        '当前漫画：${widget.title ?? archive.label}（第 ${_pageIndex + 1} / ${archive.pageCount} 页）',
+        'Reading: ${widget.title ?? archive.label} (Page ${_pageIndex + 1} / ${archive.pageCount})',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final archive = _archive;
@@ -483,12 +516,20 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
         archive?.label ??
         widget.title ??
         context.tr('本机 CBZ 阅读', 'Local CBZ reader');
+    final isFinalPage = archive != null && _pageIndex >= archive.pageCount - 1;
 
     return NouveauPage(
       appBar: NouveauAppBar(
         solid: true,
         title: Text(headerTitle),
         actions: [
+          if (archive != null && _canSync)
+            NouveauIconButton(
+              key: const ValueKey('cbz_sync_progress'),
+              tooltip: context.tr('回写阅读进度', 'Sync reading progress'),
+              icon: const Icon(Icons.cloud_done_outlined),
+              onPressed: _openSyncSheet,
+            ),
           NouveauIconButton(
             tooltip: context.tr('打开本机 CBZ', 'Open local CBZ'),
             icon: const Icon(Icons.folder_open_outlined),
@@ -562,6 +603,24 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
                             ? _buildFlipReader(archive)
                             : _buildStripReader(archive),
                       ),
+                      if (isFinalPage && _canSync)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                          child: NouveauNoticeBanner(
+                            key: const ValueKey('cbz_end_sync_banner'),
+                            icon: Icons.cloud_done_outlined,
+                            title: context.tr(
+                              '已读至最后一页',
+                              'Reached the last page',
+                            ),
+                            message: context.tr(
+                              '确认后才会回写至 Bangumi / AniList。',
+                              'Only updates Bangumi / AniList after you confirm.',
+                            ),
+                            actionLabel: context.tr('回写进度', 'Sync'),
+                            onTap: _openSyncSheet,
+                          ),
+                        ),
                       _buildFooterBar(context, archive, bottomInset),
                     ],
                   );

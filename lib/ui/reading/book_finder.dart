@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/data/reading/reading_tracker_target.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
@@ -29,6 +30,7 @@ class BookFinderButton extends StatelessWidget {
 
   Future<void> _find(BuildContext context) async {
     var query = title.names.first;
+    final trackerTarget = ReadingTrackerTarget(title: title);
     final open = await showNouveauGlassBottomSheet<VoidCallback>(
       context: context,
       title: context.tr('找书', 'Find book'),
@@ -100,7 +102,11 @@ class BookFinderButton extends StatelessWidget {
                     Icons.rss_feed_rounded,
                     () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => OpdsLibraryScreen(initialQuery: query),
+                        builder: (_) => OpdsLibraryScreen(
+                          initialQuery: query,
+                          controller: controller,
+                          trackerTarget: trackerTarget,
+                        ),
                       ),
                     ),
                   ),
@@ -113,7 +119,11 @@ class BookFinderButton extends StatelessWidget {
                     Icons.dns_outlined,
                     () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => KomgaLibraryScreen(initialQuery: query),
+                        builder: (_) => KomgaLibraryScreen(
+                          initialQuery: query,
+                          controller: controller,
+                          trackerTarget: trackerTarget,
+                        ),
                       ),
                     ),
                   ),
@@ -126,7 +136,10 @@ class BookFinderButton extends StatelessWidget {
                     Icons.auto_stories_outlined,
                     () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const EpubReaderScreen(),
+                        builder: (_) => EpubReaderScreen(
+                          controller: controller,
+                          trackerTarget: trackerTarget,
+                        ),
                       ),
                     ),
                   ),
@@ -139,7 +152,10 @@ class BookFinderButton extends StatelessWidget {
                     Icons.collections_bookmark_outlined,
                     () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const CbzReaderScreen(),
+                        builder: (_) => CbzReaderScreen(
+                          controller: controller,
+                          trackerTarget: trackerTarget,
+                        ),
                       ),
                     ),
                   ),

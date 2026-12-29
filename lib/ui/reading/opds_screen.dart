@@ -7,8 +7,10 @@ import 'package:shiori/data/reading/cbz_archive.dart';
 import 'package:shiori/data/reading/epub_archive.dart';
 import 'package:shiori/data/reading/opds_client.dart';
 import 'package:shiori/data/reading/opds_store.dart';
+import 'package:shiori/data/reading/reading_tracker_target.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
@@ -191,12 +193,16 @@ class OpdsLibraryScreen extends StatefulWidget {
     this.store,
     this.clientFactory,
     this.onOpenUrl,
+    this.controller,
+    this.trackerTarget,
   });
 
   final String initialQuery;
   final OpdsStore? store;
   final OpdsClientFactory? clientFactory;
   final OpdsLinkOpener? onOpenUrl;
+  final AppController? controller;
+  final ReadingTrackerTarget? trackerTarget;
 
   @override
   State<OpdsLibraryScreen> createState() => _OpdsLibraryScreenState();
@@ -557,10 +563,19 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
         _downloadToken = null;
         _history = history;
       });
+      final refinedTarget = widget.trackerTarget?.inferFrom(
+        titleText: entry.title,
+        seriesIndex: entry.seriesIndex,
+        sourceLabel: entry.title,
+      );
       if (isEpub) {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => EpubReaderScreen(initialBytes: bytes),
+            builder: (_) => EpubReaderScreen(
+              initialBytes: bytes,
+              controller: widget.controller,
+              trackerTarget: refinedTarget,
+            ),
           ),
         );
       } else {
@@ -568,8 +583,12 @@ class _OpdsLibraryScreenState extends State<OpdsLibraryScreen> {
         if (!mounted) return;
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) =>
-                CbzReaderScreen(title: entry.title, initialArchive: archive),
+            builder: (_) => CbzReaderScreen(
+              title: entry.title,
+              initialArchive: archive,
+              controller: widget.controller,
+              trackerTarget: refinedTarget,
+            ),
           ),
         );
       }
