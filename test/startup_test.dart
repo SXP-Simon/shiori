@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/main.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -90,6 +91,8 @@ void main() {
     api = AniListFixture();
     app = AppController(
       store: store,
+      // Keep catalog decompression out of the fake widget-test clock.
+      titleIndex: TitleIndex(load: () async => ''),
       client: home,
       updates: updates,
       anilist: api.client,
@@ -102,25 +105,15 @@ void main() {
     String? link,
     Future<void>? ruleReady,
   }) async {
-    // The first-launch selector uses the bundled service icons. Keep the
-    // real manifest and icon bytes while controlling just rule loading.
-    final assets = <String, ByteData>{};
-    await t.runAsync(() async {
-      for (final name in [
-        'AssetManifest.bin',
-        'assets/icons/bangumi.webp',
-        'assets/icons/animeko.webp',
-        'assets/icons/kazumi.webp',
-      ]) {
-        assets[name] = await rootBundle.load(name);
+    // Only gate the rule. Pass the asset manifest and ecosystem icons to
+    // Flutter's real test bundle, as on an ordinary launch.
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMessageHandler('flutter/assets', (bytes) async {
+      if (bytes == null ||
+          utf8.decode(Uint8List.sublistView(bytes)) !=
+              'assets/rules/9anime_ms.json') {
+        return messenger.delegate.send('flutter/assets', bytes);
       }
-    });
-    t.binding.defaultBinaryMessenger.setMockMessageHandler('flutter/assets', (
-      bytes,
-    ) async {
-      if (bytes == null) return null;
-      final key = utf8.decode(Uint8List.sublistView(bytes));
-      if (key != 'assets/rules/9anime_ms.json') return assets[key];
       if (ruleReady != null) await ruleReady;
       return ByteData.sublistView(utf8.encode('{"name":"startup rule"}'));
     });
@@ -377,7 +370,16 @@ void main() {
       expect(find.byType(ResumeBackdropCard), findsNothing);
       expect(find.byTooltip('Watch history').hitTestable(), findsOneWidget);
       expect(find.text('Latest updates'), findsOneWidget);
+      // The filter can wrap below the heading, keeping the lazy grid just
+      // below the viewport. Check its loading state, then restore the scroll
+      // position before measuring how far down the retry action appears.
+      final heading = t.element(find.text('Latest updates'));
+      final scroll = Scrollable.of(heading).position;
+      await Scrollable.ensureVisible(heading, alignment: .65);
+      await t.pump();
       expect(find.byType(NouveauPosterSkeleton), findsWidgets);
+      scroll.jumpTo(0);
+      await t.pump();
       home.response.complete(_empty);
       await t.pumpAndSettle();
       expect(find.byType(NouveauSpotlightSkeleton), findsNothing);
