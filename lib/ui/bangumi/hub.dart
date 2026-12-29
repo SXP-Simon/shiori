@@ -39,6 +39,7 @@ class _BangumiHubState extends State<BangumiHub> {
       : _Pane.account;
   late final visited = <_Pane>{tab};
   bool characters = true;
+  _Statistics? _stats;
 
   void _switch(_Pane next) {
     FocusScope.of(context).unfocus();
@@ -60,7 +61,7 @@ class _BangumiHubState extends State<BangumiHub> {
     return switch (pane) {
       _Pane.library => _Library(app: app),
       _Pane.discover => BgmBrowse(controller: app),
-      _Pane.stats => _Statistics(app: app),
+      _Pane.stats => _stats ?? const SizedBox.shrink(),
       _Pane.account => ListView(
         padding: bgmPadding(context),
         children: [
@@ -150,6 +151,16 @@ class _BangumiHubState extends State<BangumiHub> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) {
+      // Keep the mounted scrollable while hidden and defer shelf changes
+      // until it is visible in both the hub and the outer navigation.
+      if (_stats?.session != session || _stats?.epoch != session.epoch) {
+        _stats = null;
+      }
+      if (tab == _Pane.stats &&
+          _stats?.revision != session.collectionRevision &&
+          Visibility.of(context)) {
+        _stats = _Statistics(session);
+      }
       final x = bgmInset(context);
       final actions = <Widget>[
         IconButton(
@@ -611,11 +622,16 @@ class _LibraryState extends State<_Library> {
 }
 
 class _Statistics extends StatelessWidget {
-  const _Statistics({required this.app});
-  final AppController app;
+  _Statistics(this.session)
+    : epoch = session.epoch,
+      revision = session.collectionRevision;
+
+  final BangumiSession session;
+  final int epoch, revision;
+
   @override
   Widget build(BuildContext context) {
-    final entries = app.bangumi.entries;
+    final entries = session.entries;
     final rated = entries.where((e) => e.rate > 0).toList();
     final mean = rated.isEmpty
         ? '—'
