@@ -325,6 +325,48 @@ void main() {
     },
   );
 
+  testWidgets('chapter lookup accepts the label shown in either language', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') return _page(uri, [_edition('Series')]);
+      return _page(uri, []);
+    };
+    await app.show(tester);
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('Series'));
+    await _tap(tester, find.text('Find chapter'));
+    final field = find.byType(TextField);
+    for (final label in [
+      '第 1 卷',
+      '第 1 卷 · 第 2 话',
+      'Ch. 1-2',
+      '第０１話',
+      '第１２３４５６７８９話',
+      '７' * 4096,
+    ]) {
+      await tester.enterText(field, label);
+      await _tap(tester, find.byTooltip('Search'));
+      expect(app.calls, hasLength(2));
+    }
+    for (final (label, number) in [
+      ('第 0 话', '0'),
+      ('第１．２０話', '1.20'),
+      ('Ch. 12A', '12a'),
+      ('  Ｃｈ． １２３４５６７Ａ  ', '1234567a'),
+      ('７６．２', '76.2'),
+    ]) {
+      final before = app.calls.length;
+      await tester.enterText(field, label);
+      expect(app.calls, hasLength(before));
+      await _tap(tester, find.byTooltip('Search'));
+      expect(app.calls, hasLength(before + 1));
+      expect(app.calls.last.queryParameters['chapter'], number);
+    }
+    expect(app.opened, isEmpty);
+  });
+
   testWidgets(
     'editing cancels lookup, then a language change reuses the submitted number',
     (tester) async {
