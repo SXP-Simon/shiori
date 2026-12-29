@@ -408,6 +408,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
         query,
         year: filter.year,
         limit: 200,
+        regional: true,
       );
       return BangumiPage(items: list, total: list.length, limit: list.length);
     }
@@ -791,10 +792,12 @@ class _LocalTitle extends StatelessWidget {
     final title = bgmTitle(app, subject);
     final variants = <String>{subject.nameCn, subject.name, ...subject.aliases}
       ..removeAll(['', title]);
+    final key = query.toLowerCase();
     final alt =
-        variants
-            .where((v) => v.toLowerCase().contains(query.toLowerCase()))
-            .firstOrNull ??
+        variants.where((v) => v.toLowerCase().contains(key)).firstOrNull ??
+        (title.toLowerCase().contains(key)
+            ? null
+            : TitleIndex.regionalAlias(query, variants)) ??
         variants.firstOrNull;
     return Card(
       margin: EdgeInsets.zero,
