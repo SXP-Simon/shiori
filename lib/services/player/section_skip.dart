@@ -138,8 +138,9 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
     _clear();
   }
 
-  bool targetsEnd(Duration duration) =>
-      _returnTo != null && _active?.end == duration;
+  /// The position reached before skipping a section that ends at EOF.
+  Duration? terminalOrigin(Duration duration) =>
+      _active?.end == duration ? _returnTo : null;
 
   /// Use the actual position for undo, including a manual jump in the middle
   /// of a song. Never rearm that section after seeking back.

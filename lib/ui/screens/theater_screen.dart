@@ -1400,7 +1400,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     // Some backends report end-of-media more than once. Only act on the
     // current episode, including when the previous stream has just closed.
     // After an exact terminal seek mpv can emit EOF without a final time-pos.
-    if (_liveNative && _skips.targetsEnd(_duration)) _position = _duration;
+    if (_liveNative && _skips.terminalOrigin(_duration) != null) {
+      _position = _duration;
+    }
     if (_autoplayPaused || !_atEnd) {
       return;
     }
@@ -1422,7 +1424,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     final durSec = _duration.inSeconds;
-    final posSec = _position.inSeconds;
+    // A seek to the end can produce a final timestamp or just EOF. Apply
+    // the tracking threshold to the same pre-skip position in both cases.
+    final posSec = (_skips.terminalOrigin(_duration) ?? _position).inSeconds;
     if (durSec <= 0 || posSec <= 0 || posSec / durSec < 0.8) return;
     // A resume timestamp or a seek while paused can also cross 80%.
     if (_selection.active?.motion.confirmed != true ||

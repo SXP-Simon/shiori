@@ -197,9 +197,9 @@ void main() {
       }
       expect(tick(1380), _ed.end);
       expect(skip.value!.kind, SectionKind.ending);
-      expect(skip.targetsEnd(_ed.end), isTrue);
+      expect(skip.terminalOrigin(_ed.end), _s(1380));
       skip.manualSeek();
-      expect(skip.targetsEnd(_ed.end), isFalse);
+      expect(skip.terminalOrigin(_ed.end), isNull);
     });
 
     test('late source refinements cannot rearm a cancelled song', () {
@@ -245,7 +245,7 @@ void main() {
         expect(tick(i), isNull);
       }
       expect(tick(1375), _s(1438));
-      expect(skip.targetsEnd(_s(1464.083)), isFalse);
+      expect(skip.terminalOrigin(_s(1464.083)), isNull);
     });
 
     test(

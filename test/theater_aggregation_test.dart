@@ -814,6 +814,25 @@ void main() {
       },
     );
 
+    for (final start in [270, 287, 288]) {
+      testWidgets(
+        'terminal ED at $start of 360 seconds uses the pre-skip position for tracking',
+        (tester) async {
+          final app = _Theater(tester);
+          chapters(app.backend);
+          app.backend.length = const Duration(seconds: 360);
+          app.backend.properties['chapter-list/3/time'] = '$start';
+          await app.show(skipSettings: automatic);
+          await play(app, start - 11, start);
+          expect(app.backend.seeks, [app.backend.length]);
+          app.backend.finish();
+          await app.drain();
+          expect(app.library.attempts, ['A1', 'A2']);
+          expect(app.controller.synced, hasLength(start >= 288 ? 1 : 0));
+        },
+      );
+    }
+
     testWidgets(
       'delayed chapter metadata is read once more after playback starts',
       (tester) async {
