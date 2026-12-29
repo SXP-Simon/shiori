@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shiori/data/bangumi/bangumi_shelf.dart';
+import 'package:shiori/data/bangumi/bangumi_store.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/data/bangumi_discovery.dart';
@@ -1156,6 +1158,41 @@ void main() {
     expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '夏日');
     expect(f.english.log, isEmpty);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Rating sort preserves recent order for tied shows', (t) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final shelf = BangumiShelf();
+    for (var i = 0; i < 34; i++) {
+      shelf.put(
+        BangumiEntry(
+          subject: BangumiSubject(id: i + 100, name: 'Show $i'),
+          rate: i < 2 ? 9 : i % 4 + 5,
+          updatedAt: 1700000000 - (i < 2 ? 0 : i),
+        ),
+        enqueue: false,
+      );
+    }
+    await BangumiStore().save(null, shelf.toJson());
+    await f.app.bangumi.bootstrap(fetchRemote: false);
+    await t.pumpWidget(f.host(BangumiHub(controller: f.app, embedded: true)));
+    await _frames(t);
+    Iterable<String?> firstShows() => t
+        .widgetList<Text>(find.byType(Text))
+        .map((text) => text.data)
+        .where((name) => name?.startsWith('Show ') ?? false)
+        .take(3);
+    expect(firstShows(), ['Show 0', 'Show 1', 'Show 2']);
+    await _tap(t, find.byTooltip('Sort by my rating'));
+    expect(firstShows(), ['Show 0', 'Show 1', 'Show 3']);
+    await t.enterText(find.byType(TextField), 'missing');
+    await _frames(t);
+    expect(firstShows(), isEmpty);
+    await t.enterText(find.byType(TextField), '');
+    await _frames(t);
+    await _tap(t, find.byTooltip('Sort by update time'));
+    expect(firstShows(), ['Show 0', 'Show 1', 'Show 2']);
   });
 
   testWidgets('Play controls are available before the remote episode list', (
