@@ -864,6 +864,36 @@ class BangumiClient {
     );
   }
 
+  /// Updates book reading progress (`ep_status` and/or `vol_status`) via v0
+  /// upsert/PATCH. Sparse payloads preserve untouched counts and privacy.
+  Future<void> saveBookProgress(
+    int subjectId, {
+    int? episodes,
+    int? volumes,
+    bool? isPrivate,
+    BangumiStatus? status,
+    required bool create,
+  }) {
+    if ((episodes != null && episodes < 0) ||
+        (volumes != null && volumes < 0)) {
+      throw _invalid();
+    }
+    final payload = <String, Object?>{
+      if (status != null) 'type': status.code,
+      'ep_status': ?episodes,
+      'vol_status': ?volumes,
+      'private': ?isPrivate,
+    };
+    if (payload.isEmpty) {
+      throw LocalizedArgumentError('无效的阅读进度', 'Invalid reading progress.');
+    }
+    return _write(
+      '/v0/users/-/collections/${_id(subjectId)}',
+      create ? 'POST' : 'PATCH',
+      payload,
+    );
+  }
+
   Future<void> saveEpisodes(
     int subjectId,
     List<int> ids,

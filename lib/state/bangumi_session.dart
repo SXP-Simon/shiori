@@ -1078,6 +1078,63 @@ class BangumiSession extends ChangeNotifier {
     if (_current(expectedEpoch)) _indexVersion++;
   }
 
+  /// Explicitly updates Bangumi book chapter (`ep_status`) and/or volume
+  /// (`vol_status`) progress while preserving untouched counts and privacy.
+  Future<BangumiEntry?> saveBookProgress({
+    required int subjectId,
+    int? episodes,
+    int? volumes,
+    required int expectedEpoch,
+  }) async {
+    if (subjectId <= 0 ||
+        (episodes != null && episodes < 0) ||
+        (volumes != null && volumes < 0)) {
+      throw LocalizedArgumentError('无效的阅读进度', 'Invalid reading progress.');
+    }
+    if (!_enabled(expectedEpoch, true)) {
+      throw _entryChanged();
+    }
+    final remote = await client.collection(subjectId);
+    if (!_enabled(expectedEpoch, true)) return null;
+    if (remote != null && remote.subject.type != 1) {
+      throw LocalizedStateError(
+        '该条目不是书籍类型，无法回写卷话进度。',
+        'This Bangumi subject is not a book entry.',
+      );
+    }
+    final nextEp = episodes != null && episodes != remote?.progress
+        ? episodes
+        : null;
+    final nextVol = volumes != null && volumes != remote?.volumes
+        ? volumes
+        : null;
+    if (nextEp == null && nextVol == null) {
+      return remote;
+    }
+    await client.saveBookProgress(
+      subjectId,
+      episodes: nextEp,
+      volumes: nextVol,
+      // Creating a brand-new book record starts in "reading" (type 3).
+      status: remote == null ? BangumiStatus.watching : null,
+      // Preserve existing privacy; never flip private entries public implicitly.
+      isPrivate: remote?.isPrivate == true ? true : null,
+      create: remote == null,
+    );
+    if (!_enabled(expectedEpoch, true)) return null;
+    final updated = await client.collection(subjectId);
+    if (!_enabled(expectedEpoch, true)) return null;
+    if (updated != null) {
+      await _commit(expectedEpoch, (s) {
+        if (!_current(expectedEpoch)) return false;
+        s.entries[subjectId] = updated;
+        s.syncedAt = _now;
+        return true;
+      });
+    }
+    return updated;
+  }
+
   @override
   void dispose() {
     _disposed = true;

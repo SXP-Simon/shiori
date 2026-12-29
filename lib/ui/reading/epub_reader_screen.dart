@@ -5,7 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:shiori/data/reading/epub_archive.dart';
 import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/epub_history.dart';
+import 'package:shiori/data/reading/reading_tracker_target.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/reading/reading_progress_sync_sheet.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -111,6 +114,8 @@ class EpubReaderScreen extends StatefulWidget {
     this.initialBytes,
     this.loader,
     this.historyStore,
+    this.controller,
+    this.trackerTarget,
   });
 
   /// Optional preloaded archive bytes (for offline tests or direct hand-off).
@@ -121,6 +126,12 @@ class EpubReaderScreen extends StatefulWidget {
 
   /// Optional override for reading-position persistence.
   final EpubHistoryStore? historyStore;
+
+  /// Optional app controller for explicit Bangumi/AniList progress write-back.
+  final AppController? controller;
+
+  /// Optional catalog target linked to this reading session.
+  final ReadingTrackerTarget? trackerTarget;
 
   @override
   State<EpubReaderScreen> createState() => _EpubReaderScreenState();
@@ -439,6 +450,32 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         }
       });
 
+  bool get _canSync =>
+      widget.controller != null &&
+      widget.trackerTarget != null &&
+      widget.trackerTarget!.hasTrackableId;
+
+  Future<void> _openSyncSheet() async {
+    final controller = widget.controller;
+    final target = widget.trackerTarget;
+    final book = _book;
+    if (controller == null || target == null || book == null) return;
+    final refined = target.inferFrom(
+      titleText: book.title,
+      seriesIndex: book.seriesIndex,
+      sourceLabel: book.title,
+    );
+    await showReadingProgressSyncSheet(
+      context,
+      controller: controller,
+      target: refined,
+      subtitleHint: context.tr(
+        '当前阅读：${book.title}（第 ${_chapterIndex + 1} / ${book.chapters.length} 章）',
+        'Reading: ${book.title} (Chapter ${_chapterIndex + 1} / ${book.chapters.length})',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final book = _book;
@@ -447,6 +484,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final scheme = palette.scheme;
     final type = Theme.of(context).textTheme;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final isFinalChapter =
+        book != null && _chapterIndex == book.chapters.length - 1;
 
     return NouveauPage(
       appBar: NouveauAppBar(
@@ -456,6 +495,13 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
         ),
         actions: [
           if (book != null) ...[
+            if (_canSync)
+              NouveauIconButton(
+                key: const ValueKey('epub_sync_progress'),
+                tooltip: context.tr('回写阅读进度', 'Sync reading progress'),
+                icon: const Icon(Icons.cloud_done_outlined),
+                onPressed: _openSyncSheet,
+              ),
             NouveauIconButton(
               tooltip: context.tr('目录', 'Table of contents'),
               icon: const Icon(Icons.toc_rounded),
@@ -578,6 +624,25 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
                                             : null,
                                       ),
                                     ),
+                                  if (isFinalChapter && _canSync) ...[
+                                    const SizedBox(height: 16),
+                                    NouveauNoticeBanner(
+                                      key: const ValueKey(
+                                        'epub_end_sync_banner',
+                                      ),
+                                      icon: Icons.cloud_done_outlined,
+                                      title: context.tr(
+                                        '已到达最后一章',
+                                        'Reached the final chapter',
+                                      ),
+                                      message: context.tr(
+                                        '确认后才会回写至 Bangumi / AniList。',
+                                        'Only updates Bangumi / AniList after you confirm.',
+                                      ),
+                                      actionLabel: context.tr('回写进度', 'Sync'),
+                                      onTap: _openSyncSheet,
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

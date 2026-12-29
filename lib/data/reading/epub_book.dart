@@ -162,6 +162,8 @@ class EpubBook {
     required this.language,
     required this.chapters,
     required this.toc,
+    this.seriesName = '',
+    this.seriesIndex,
   });
 
   final EpubArchive archive;
@@ -170,6 +172,8 @@ class EpubBook {
   final String language;
   final List<EpubChapter> chapters;
   final List<EpubTocEntry> toc;
+  final String seriesName;
+  final double? seriesIndex;
 
   String get digest => archive.digest;
 
@@ -253,6 +257,27 @@ class EpubBook {
     ).ifEmpty('Untitled EPUB');
     final author = _cleanText(metadata?.findFirst('creator')?.text ?? '');
     final language = _cleanText(metadata?.findFirst('language')?.text ?? '');
+    var seriesName = '';
+    double? seriesIndex;
+    if (metadata != null) {
+      for (final meta in metadata.findAll('meta')) {
+        final key = (meta.attr('property') ?? meta.attr('name') ?? '')
+            .trim()
+            .toLowerCase();
+        final content = _cleanText(meta.attr('content') ?? meta.text);
+        if (content.isEmpty) continue;
+        if (seriesName.isEmpty &&
+            (key == 'belongs-to-collection' || key == 'calibre:series')) {
+          seriesName = content;
+        } else if (seriesIndex == null &&
+            (key == 'group-position' || key == 'calibre:series_index')) {
+          final parsed = double.tryParse(content);
+          if (parsed != null && parsed.isFinite && parsed >= 0) {
+            seriesIndex = parsed;
+          }
+        }
+      }
+    }
 
     final manifest = <String, _ManifestItem>{};
     String? navPath;
@@ -370,6 +395,8 @@ class EpubBook {
       language: language,
       chapters: List.unmodifiable(updatedChapters),
       toc: List.unmodifiable(toc),
+      seriesName: seriesName,
+      seriesIndex: seriesIndex,
     );
   }
 

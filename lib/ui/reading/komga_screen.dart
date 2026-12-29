@@ -7,8 +7,10 @@ import 'package:shiori/data/reading/cbz_archive.dart';
 import 'package:shiori/data/reading/epub_archive.dart';
 import 'package:shiori/data/reading/komga_client.dart';
 import 'package:shiori/data/reading/komga_store.dart';
+import 'package:shiori/data/reading/reading_tracker_target.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
@@ -151,12 +153,16 @@ class KomgaLibraryScreen extends StatefulWidget {
     this.store,
     this.clientFactory,
     this.onOpenUrl,
+    this.controller,
+    this.trackerTarget,
   });
 
   final String initialQuery;
   final KomgaStore? store;
   final KomgaClientFactory? clientFactory;
   final KomgaLinkOpener? onOpenUrl;
+  final AppController? controller;
+  final ReadingTrackerTarget? trackerTarget;
 
   @override
   State<KomgaLibraryScreen> createState() => _KomgaLibraryScreenState();
@@ -430,6 +436,8 @@ class _KomgaLibraryScreenState extends State<KomgaLibraryScreen> {
           series: series,
           store: _store,
           onOpenUrl: _openUrl,
+          controller: widget.controller,
+          trackerTarget: widget.trackerTarget,
         ),
       ),
     );
@@ -1017,6 +1025,8 @@ class KomgaVolumesScreen extends StatefulWidget {
     required this.series,
     required this.store,
     required this.onOpenUrl,
+    this.controller,
+    this.trackerTarget,
   });
 
   final KomgaOrigin origin;
@@ -1025,6 +1035,8 @@ class KomgaVolumesScreen extends StatefulWidget {
   final KomgaSeries series;
   final KomgaStore store;
   final KomgaLinkOpener onOpenUrl;
+  final AppController? controller;
+  final ReadingTrackerTarget? trackerTarget;
 
   @override
   State<KomgaVolumesScreen> createState() => _KomgaVolumesScreenState();
@@ -1150,11 +1162,23 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
         _downloadToken = null;
         _lastBookId = book.id;
       });
+      final refinedTarget = widget.trackerTarget?.inferFrom(
+        titleText: book.displayTitle,
+        filename: book.name,
+        numberLabel: book.numberLabel.isNotEmpty
+            ? book.numberLabel
+            : book.number?.toString(),
+        sourceLabel: book.displayTitle,
+      );
       final lowerType = payload.contentType.toLowerCase();
       if (isEpub || lowerType.contains('epub')) {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => EpubReaderScreen(initialBytes: payload.bytes),
+            builder: (_) => EpubReaderScreen(
+              initialBytes: payload.bytes,
+              controller: widget.controller,
+              trackerTarget: refinedTarget,
+            ),
           ),
         );
       } else {
@@ -1168,6 +1192,8 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
             builder: (_) => CbzReaderScreen(
               title: book.displayTitle,
               initialArchive: archive,
+              controller: widget.controller,
+              trackerTarget: refinedTarget,
             ),
           ),
         );
