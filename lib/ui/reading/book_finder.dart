@@ -85,12 +85,13 @@ class BookFinderButton extends StatelessWidget {
                 destination(
                   switch (work.name) {
                     '小学館' => sheet.tr(work.name, 'Shogakukan'),
+                    'SBクリエイティブ' => sheet.tr(work.name, 'SB Creative'),
                     'カクヨム' => sheet.tr(work.name, 'Kakuyomu'),
                     '小説家になろう' => sheet.tr(work.name, 'Shōsetsuka ni Narō'),
                     _ => work.name,
                   },
                   switch (work.name) {
-                    '小学館' => sheet.tr(
+                    '小学館' || 'SBクリエイティブ' => sheet.tr(
                       '按 ISBN 查看日本原版，旧版可能已下架',
                       'Look up this ISBN at the publisher. Older editions may be unavailable.',
                     ),

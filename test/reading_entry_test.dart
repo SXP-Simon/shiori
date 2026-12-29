@@ -219,7 +219,7 @@ void main() {
   });
 
   test(
-    'Shogakukan needs a consistent ISBN and never overrides a web edition',
+    'Publishers need a consistent ISBN and never override a web edition',
     () {
       String? page(Map<String, String> fields, {String platform = '小说'}) {
         final subject = BangumiSubject(
@@ -239,6 +239,16 @@ void main() {
         page({'ISBN': '9784091573490'}, platform: '漫画'),
         '${books}09157349',
       );
+      const sb = 'SBクリエイティブ';
+      const old = 'ソフトバンククリエイティブ';
+      expect(
+        page({'出版社': old, 'ISBN': '9784797372809', 'ISBN-10': '479737280X'}),
+        'https://www.sbcr.jp/product/4797372809/',
+      );
+      expect(
+        page({'出版社': sb, 'ISBN': '9784797385007'}),
+        'https://www.sbcr.jp/product/4797385007/',
+      );
       expect(page({}, platform: '画集'), isNull);
       for (final bad in [
         {'出版社': '小学館、其他'},
@@ -248,6 +258,10 @@ void main() {
         {'ISBN': '9784094530179?x'},
         {'ISBN-13': '9784094532760'},
         {'ISBN-10': '4094532765'},
+        {'出版社': sb, 'ISBN': '9784815621765'},
+        {'出版社': old, 'ISBN': '9784815621766'},
+        {'出版社': sb, 'ISBN': '9784094530179'},
+        {'出版社': '小学館', 'ISBN': '9784815621766'},
       ]) {
         expect(page(bad), isNull, reason: bad.toString());
       }
@@ -295,6 +309,13 @@ void main() {
         'Shogakukan',
         'https://www.shogakukan.co.jp/books/09453017',
       ),
+      (
+        '小说',
+        'ISBN',
+        '9784815621766',
+        'SB Creative',
+        'https://www.sbcr.jp/product/4815621766/',
+      ),
     ]) {
       final subject = BangumiSubject.fromJson({
         'id': 42,
@@ -303,7 +324,8 @@ void main() {
         'name': '夜の駅',
         'name_cn': '夜间车站',
         'infobox': [
-          if (key == 'ISBN') {'key': '出版社', 'value': '小学館'},
+          if (site == 'Shogakukan') {'key': '出版社', 'value': '小学館'},
+          if (site == 'SB Creative') {'key': '出版社', 'value': 'SBクリエイティブ'},
           {'key': key, 'value': value},
         ],
       });
