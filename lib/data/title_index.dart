@@ -5,6 +5,7 @@ import 'dart:typed_data' show Uint32List;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/data/title_folding.dart';
 
 /// The complete series database stays on Bangumi. A small, read-only extract
 /// of bangumi-data provides cross-references, local title search and schedules
@@ -44,11 +45,29 @@ class TitleIndex {
     if (rows == null) return null;
     final text = _normalize(query);
     if (text.isEmpty) return null;
+    // Only expand two-character searches to whole aliases: 龙族 should
+    // not add 龍族教義. Direct substring matches are always preserved.
+    final key = text.length == 2 ? '\t$text\t' : text;
+    final folded = _hanPair.hasMatch(text)
+        ? foldTitleText(key, foldHan: true)
+        : null;
     return (id) {
       final i = rows.byAniList[id];
-      return i != null && rows.normalized[i].contains(text);
+      if (i == null) return false;
+      final names = rows.normalized[i];
+      if (names.contains(text)) return true;
+      if (folded == null) return false;
+      if (folded != key && names.contains(folded)) return true;
+      // In the tab-delimited row, zh-Hant is the last alias when present.
+      // Fold only that alias on a miss, without retaining a second index.
+      if (!rows._columns.last.has(i)) return false;
+      final start = names.lastIndexOf('\t', names.length - 2);
+      return names.length - start >= folded.length &&
+          foldTitleText(names.substring(start), foldHan: true).contains(folded);
     };
   }
+
+  static final _hanPair = RegExp(r'[\u3400-\u9fff].*[\u3400-\u9fff]');
 
   static _Rows _unpack(Uint8List bytes) =>
       _Rows(const LineSplitter().convert(utf8.decode(gzip.decode(bytes))));
