@@ -7,6 +7,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/reading/mangadex.dart';
 import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/data/title_folding.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 
@@ -359,11 +360,25 @@ class _ChapterLookupState extends State<_ChapterLookup> {
     });
   }
 
+  String? _chapterNumber() {
+    final input = _text.text.trim();
+    // Up to eight characters plus "Ch. " or "第 … 话". Avoid folding a
+    // whole page pasted into the search box.
+    if (input.length > 12) return null;
+    var label = foldTitleText(input);
+    if (label.startsWith('第') && (label.endsWith('话') || label.endsWith('話'))) {
+      label = label.substring(1, label.length - 1);
+    } else if (label.toLowerCase().startsWith('ch.')) {
+      label = label.substring(3);
+    }
+    return MangaDexChapter.parseNumber(label);
+  }
+
   void _submit() {
     FocusScope.of(context).unfocus();
     setState(() {
       _search++;
-      _number = MangaDexChapter.parseNumber(_text.text);
+      _number = _chapterNumber();
       _invalid = _number == null;
     });
   }
