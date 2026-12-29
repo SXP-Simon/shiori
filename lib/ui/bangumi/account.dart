@@ -241,8 +241,8 @@ class _AccountState extends State<_AccountSheet> {
         NouveauEditorSurface(
           height: null,
           hasError: _error != null,
-          child: TextField(
-            key: const ValueKey('bangumi-token'),
+          child: NouveauTextField(
+            fieldKey: const ValueKey('bangumi-token'),
             controller: _token,
             enabled: !_busy,
             autocorrect: false,
@@ -251,15 +251,8 @@ class _AccountState extends State<_AccountSheet> {
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _connect(),
             onChanged: (_) => setState(() => _error = null),
-            decoration: InputDecoration(
-              labelText: context.tr('个人令牌', 'Personal token'),
-              isDense: true,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-            ),
+            variant: NouveauFieldStyle.embedded,
+            label: context.tr('个人令牌', 'Personal token'),
           ),
         ),
         const SizedBox(height: 10),

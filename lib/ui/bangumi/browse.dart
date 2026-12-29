@@ -1119,20 +1119,14 @@ class _YearSeasonSheetState extends State<_YearSeasonSheet> {
             ],
           ),
           const SizedBox(height: 14),
-          DropdownButtonFormField<int>(
+          NouveauDropdown<int>(
             key: ValueKey(year),
-            initialValue: year,
-            decoration: InputDecoration(
-              labelText: context.tr('更多年份', 'More years'),
-            ),
+            selected: year,
+            label: context.tr('更多年份', 'More years'),
             menuMaxHeight: 320,
-            items: [
-              DropdownMenuItem(value: 0, child: Text(all)),
-              for (int y = now + 1; y >= 1900; y--)
-                DropdownMenuItem(value: y, child: Text('$y')),
-            ],
-            onChanged: (v) => setState(() {
-              year = v ?? 0;
+            options: {0: all, for (int y = now + 1; y >= 1900; y--) y: '$y'},
+            onSelect: (v) => setState(() {
+              year = v;
               if (year == 0) {
                 season = null;
                 month = null;
@@ -1254,21 +1248,18 @@ class _FiltersState extends State<_Filters> {
                   shrinkWrap: true,
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                   children: [
-                    DropdownButtonFormField<int>(
+                    NouveauDropdown<int>(
                       key: ValueKey(year),
-                      initialValue: year,
-                      decoration: InputDecoration(
-                        labelText: context.tr('年份', 'Year'),
-                        isDense: true,
-                      ),
+                      selected: year,
+                      label: context.tr('年份', 'Year'),
+                      size: NouveauControlSize.compact,
                       menuMaxHeight: 340,
-                      items: [
-                        DropdownMenuItem(value: 0, child: Text(all)),
-                        for (int y = now + 1; y >= 1900; y--)
-                          DropdownMenuItem(value: y, child: Text('$y')),
-                      ],
-                      onChanged: (v) => setState(() {
-                        year = v ?? 0;
+                      options: {
+                        0: all,
+                        for (int y = now + 1; y >= 1900; y--) y: '$y',
+                      },
+                      onSelect: (v) => setState(() {
+                        year = v;
                         if (year == 0) {
                           season = null;
                           month = 0;
@@ -1317,19 +1308,17 @@ class _FiltersState extends State<_Filters> {
                         ),
                       ],
                       const SizedBox(height: 14),
-                      TextField(
+                      NouveauTextField(
                         controller: tag,
                         maxLength: 96,
                         onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          labelText: context.tr(
-                            '标签，用逗号分隔 (${parsedTags.length}/$bgmMaxSearchTags)',
-                            'Tags, comma-separated (${parsedTags.length}/$bgmMaxSearchTags)',
-                          ),
-                          counterText: '',
-                          hintText: '原创, 科幻, 治愈',
+                        size: NouveauControlSize.compact,
+                        label: context.tr(
+                          '标签，用逗号分隔 (${parsedTags.length}/$bgmMaxSearchTags)',
+                          'Tags, comma-separated (${parsedTags.length}/$bgmMaxSearchTags)',
                         ),
+                        showCounter: false,
+                        hint: '原创, 科幻, 治愈',
                       ),
                       const SizedBox(height: 10),
                       NouveauScrollStrip(

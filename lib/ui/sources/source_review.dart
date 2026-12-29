@@ -289,27 +289,22 @@ class _SourceReviewState extends State<_SourceReview> {
                 ),
                 if (result.entries.isEmpty) _retry(context),
                 if (result.entries.length > 6)
-                  TextField(
+                  NouveauTextField(
                     controller: _filterController,
                     onChanged: (s) =>
                         setState(() => _filter = s.trim().toLowerCase()),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: context.tr(
-                        '按名称或域名筛选',
-                        'Filter by name or host',
-                      ),
-                      suffixIcon: _filter.isNotEmpty
-                          ? IconButton(
-                              tooltip: context.tr('清空', 'Clear'),
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () {
-                                _filterController.clear();
-                                setState(() => _filter = '');
-                              },
-                            )
-                          : null,
-                    ),
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hint: context.tr('按名称或域名筛选', 'Filter by name or host'),
+                    suffixIcon: _filter.isNotEmpty
+                        ? IconButton(
+                            tooltip: context.tr('清空', 'Clear'),
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () {
+                              _filterController.clear();
+                              setState(() => _filter = '');
+                            },
+                          )
+                        : null,
                   ),
                 const SizedBox(height: 8),
                 if (result.entries.isNotEmpty)

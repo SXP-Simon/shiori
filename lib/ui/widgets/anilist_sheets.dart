@@ -242,27 +242,17 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             : context.tr('获取 Token', 'Get token'),
       ),
     );
-    final clientId = TextField(
+    final clientId = NouveauTextField(
       controller: _clientIdCtrl,
       enabled: !_busy,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       onChanged: (_) => setState(() {}),
       keyboardType: TextInputType.number,
       style: textTheme.labelMedium,
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: stacked
-            ? 'Client ID'
-            : context.tr(
-                'AniList Client ID（可选）',
-                'AniList client ID (optional)',
-              ),
-        filled: false,
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        contentPadding: EdgeInsets.zero,
-      ),
+      variant: NouveauFieldStyle.embedded,
+      hint: stacked
+          ? 'Client ID'
+          : context.tr('AniList Client ID（可选）', 'AniList client ID (optional)'),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -278,8 +268,8 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
         if (stacked) action,
         const SizedBox(height: 10),
         NouveauPillFieldSurface(
-          child: TextField(
-            key: const ValueKey('anilist-token'),
+          child: NouveauTextField(
+            fieldKey: const ValueKey('anilist-token'),
             controller: _tokenCtrl,
             enabled: !_busy,
             autofillHints: null,
@@ -290,20 +280,13 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
               fontFamily: 'monospace',
               color: scheme.onSurface,
             ),
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: stacked
-                  ? context.tr('Token 或网址', 'Token or URL')
-                  : context.tr(
-                      '粘贴 Access Token 或授权返回地址…',
-                      'Paste an access token or redirect URL…',
-                    ),
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
-            ),
+            variant: NouveauFieldStyle.embedded,
+            hint: stacked
+                ? context.tr('Token 或网址', 'Token or URL')
+                : context.tr(
+                    '粘贴 Access Token 或授权返回地址…',
+                    'Paste an access token or redirect URL…',
+                  ),
           ),
         ),
       ],
@@ -403,20 +386,13 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             ),
             const SizedBox(height: 10),
             NouveauPillFieldSurface(
-              child: TextField(
+              child: NouveauTextField(
                 controller: _usernameCtrl,
                 enabled: !_busy,
                 onSubmitted: (_) => _submit(),
                 style: textTheme.labelMedium,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: context.tr('AniList 用户名', 'AniList username'),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
+                variant: NouveauFieldStyle.embedded,
+                hint: context.tr('AniList 用户名', 'AniList username'),
               ),
             ),
           ],
@@ -1090,15 +1066,14 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                   horizontal: 14,
                   vertical: 10,
                 ),
-                child: TextField(
+                child: NouveauTextField(
                   controller: _notes,
                   minLines: 1,
                   maxLines: 5,
                   onChanged: (_) => _changed(),
                   style: text.bodyMedium,
-                  decoration: _inlineDecoration.copyWith(
-                    hintText: context.tr('笔记（可选）', 'Notes (optional)'),
-                  ),
+                  variant: NouveauFieldStyle.embedded,
+                  hint: context.tr('笔记（可选）', 'Notes (optional)'),
                 ),
               ),
               PrismListRow(
@@ -1309,7 +1284,7 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
             NouveauEditorSurface(
               height: 112,
               hasError: _error != null,
-              child: TextField(
+              child: NouveauTextField(
                 controller: _textCtrl,
                 focusNode: _focus,
                 enabled: !_posting,
@@ -1317,22 +1292,15 @@ class _AniListPostActivitySheetState extends State<_AniListPostActivitySheet> {
                 maxLines: null,
                 expands: true,
                 style: textTheme.bodyMedium,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: widget.privateMessage
-                      ? context.tr('写下回复…', 'Write a reply…')
-                      : widget.replyTo == null
-                      ? context.tr(
-                          '写下观影记录或感想（支持 Markdown）…',
-                          'Share your thoughts… (Markdown supported)',
-                        )
-                      : context.tr('写下公开回复…', 'Write a public reply…'),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
+                variant: NouveauFieldStyle.embedded,
+                hint: widget.privateMessage
+                    ? context.tr('写下回复…', 'Write a reply…')
+                    : widget.replyTo == null
+                    ? context.tr(
+                        '写下观影记录或感想（支持 Markdown）…',
+                        'Share your thoughts… (Markdown supported)',
+                      )
+                    : context.tr('写下公开回复…', 'Write a public reply…'),
               ),
             ),
             AniListEditorTools(

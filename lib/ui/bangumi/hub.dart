@@ -443,75 +443,50 @@ class _LibraryState extends State<_Library> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: NouveauTextField(
                         controller: _filterText,
                         onChanged: (v) =>
                             setState(() => filter = v.trim().toLowerCase()),
                         style: Theme.of(context).textTheme.bodyMedium,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
-                          ),
-                          suffixIconConstraints: const BoxConstraints(
-                            minHeight: 36,
-                          ),
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            size: 19,
-                          ),
-                          hintText: more
-                              ? context.tr(
-                                  '筛选已载入片名、标签或短评',
-                                  'Filter loaded titles or tags',
-                                )
-                              : context.tr(
-                                  '筛选片名、标签或短评',
-                                  'Filter titles, tags or notes',
-                                ),
-                          suffixIcon: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (filter.isNotEmpty)
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: context.tr('清空', 'Clear'),
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    size: 18,
-                                  ),
-                                  onPressed: () {
-                                    _filterText.clear();
-                                    setState(() => filter = '');
-                                  },
-                                ),
+                        size: NouveauControlSize.compact,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                        hint: more
+                            ? context.tr(
+                                '筛选已载入片名、标签或短评',
+                                'Filter loaded titles or tags',
+                              )
+                            : context.tr(
+                                '筛选片名、标签或短评',
+                                'Filter titles, tags or notes',
+                              ),
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (filter.isNotEmpty)
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                tooltip: highScore
-                                    ? context.tr(
-                                        '按最近更新排序',
-                                        'Sort by update time',
-                                      )
-                                    : context.tr(
-                                        '按我的评分排序',
-                                        'Sort by my rating',
-                                      ),
-                                icon: Icon(
-                                  highScore
-                                      ? Icons.star_rounded
-                                      : Icons.update_rounded,
-                                  size: 19,
-                                ),
-                                onPressed: () =>
-                                    setState(() => highScore = !highScore),
+                                tooltip: context.tr('清空', 'Clear'),
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: () {
+                                  _filterText.clear();
+                                  setState(() => filter = '');
+                                },
                               ),
-                            ],
-                          ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: highScore
+                                  ? context.tr('按最近更新排序', 'Sort by update time')
+                                  : context.tr('按我的评分排序', 'Sort by my rating'),
+                              icon: Icon(
+                                highScore
+                                    ? Icons.star_rounded
+                                    : Icons.update_rounded,
+                                size: 19,
+                              ),
+                              onPressed: () =>
+                                  setState(() => highScore = !highScore),
+                            ),
+                          ],
                         ),
                       ),
                     ),

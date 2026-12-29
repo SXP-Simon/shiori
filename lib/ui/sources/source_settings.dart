@@ -625,16 +625,14 @@ class _InputState extends State<_Input> {
           'Use a public HTTPS feed, GitHub repository, one rule or a JSON list. Do not paste tokens, passwords or private links.',
         ),
       ),
-      TextField(
+      NouveauTextField(
         controller: _value,
         minLines: 3,
         maxLines: 6,
         autocorrect: false,
         keyboardType: TextInputType.multiline,
-        decoration: InputDecoration(
-          hintText: 'https://…/index.json',
-          labelText: context.tr('链接或 JSON', 'URL or JSON'),
-        ),
+        hint: 'https://…/index.json',
+        label: context.tr('链接或 JSON', 'URL or JSON'),
       ),
       const SizedBox(height: 14),
       ValueListenableBuilder(
@@ -910,29 +908,27 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: TextField(
-                  key: const ValueKey('all-sources-search'),
+                child: NouveauTextField(
+                  fieldKey: const ValueKey('all-sources-search'),
                   controller: _search,
                   onChanged: (v) =>
                       setState(() => _query = v.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    hintText: context.tr(
-                      '搜索名称、域名或等级（如 T0）',
-                      'Search name, host or tier (e.g. T0)',
-                    ),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            tooltip: context.tr('清空', 'Clear'),
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () {
-                              _search.clear();
-                              setState(() => _query = '');
-                            },
-                          )
-                        : null,
+                  size: NouveauControlSize.compact,
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  hint: context.tr(
+                    '搜索名称、域名或等级（如 T0）',
+                    'Search name, host or tier (e.g. T0)',
                   ),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          tooltip: context.tr('清空', 'Clear'),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
                 ),
               ),
               Padding(

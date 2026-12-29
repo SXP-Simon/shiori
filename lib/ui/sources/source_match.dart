@@ -281,28 +281,17 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                         const PrismGlyphBadge(icon: Icons.dns_rounded),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              isExpanded: true,
-                              value: entry.id,
-                              style: Theme.of(context).textTheme.bodyLarge,
-                              borderRadius: BorderRadius.circular(16),
-                              items: [
-                                for (final site in available)
-                                  DropdownMenuItem(
-                                    value: site.id,
-                                    child: Text(
-                                      '${site.name} · ${site.base.host}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (s) => setState(() {
-                                _reset();
-                                _source = s;
-                              }),
-                            ),
+                          child: NouveauDropdown<String>(
+                            selected: entry.id,
+                            embedded: true,
+                            options: {
+                              for (final site in available)
+                                site.id: '${site.name} · ${site.base.host}',
+                            },
+                            onSelect: (s) => setState(() {
+                              _reset();
+                              _source = s;
+                            }),
                           ),
                         ),
                       ],
@@ -340,7 +329,7 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                         'This correction applies only to this title and site. Check the season and episodes. Automatic selection still matches episode numbers.',
                       ),
               ),
-              TextField(
+              NouveauTextField(
                 controller: _query,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _search(entry.id),
@@ -350,36 +339,34 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                   }
                 },
                 maxLength: 180,
-                decoration: InputDecoration(
-                  labelText: context.tr('站点上的番名', 'Title on this site'),
-                  counterText: '',
-                  suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _query,
-                    builder: (context, value, _) => Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (value.text.isNotEmpty)
-                          IconButton(
-                            tooltip: context.tr('清空', 'Clear'),
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () {
-                              _query.clear();
-                              setState(_reset);
-                            },
-                          ),
+                label: context.tr('站点上的番名', 'Title on this site'),
+                showCounter: false,
+                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _query,
+                  builder: (context, value, _) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (value.text.isNotEmpty)
                         IconButton(
-                          tooltip: searching
-                              ? context.tr('停止搜索', 'Stop searching')
-                              : context.tr('搜索', 'Search'),
-                          icon: searching
-                              ? _sourceSpinner(context, Icons.radar_rounded)
-                              : const Icon(Icons.search_rounded),
-                          onPressed: searching
-                              ? () => setState(_reset)
-                              : () => _search(entry.id),
+                          tooltip: context.tr('清空', 'Clear'),
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () {
+                            _query.clear();
+                            setState(_reset);
+                          },
                         ),
-                      ],
-                    ),
+                      IconButton(
+                        tooltip: searching
+                            ? context.tr('停止搜索', 'Stop searching')
+                            : context.tr('搜索', 'Search'),
+                        icon: searching
+                            ? _sourceSpinner(context, Icons.radar_rounded)
+                            : const Icon(Icons.search_rounded),
+                        onPressed: searching
+                            ? () => setState(_reset)
+                            : () => _search(entry.id),
+                      ),
+                    ],
                   ),
                 ),
               ),

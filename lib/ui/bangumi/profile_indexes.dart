@@ -472,7 +472,7 @@ class _IndexEditorState extends State<_IndexEditor> {
     padding: const EdgeInsets.only(bottom: 10),
     child: NouveauEditorSurface(
       height: null,
-      child: TextField(
+      child: NouveauTextField(
         controller: controller,
         enabled: !_busy,
         keyboardType: numeric
@@ -482,15 +482,8 @@ class _IndexEditorState extends State<_IndexEditor> {
             : TextInputType.text,
         minLines: lines == 1 ? 1 : 2,
         maxLines: lines,
-        decoration: InputDecoration(
-          labelText: label,
-          filled: false,
-          isDense: true,
-          contentPadding: EdgeInsets.zero,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-        ),
+        variant: NouveauFieldStyle.embedded,
+        label: label,
       ),
     ),
   );

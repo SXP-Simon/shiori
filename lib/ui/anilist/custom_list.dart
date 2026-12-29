@@ -96,13 +96,11 @@ Future<String?> createAniListGroup(
                           ),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    key: const ValueKey('anilist-group-name'),
+                  NouveauTextField(
+                    fieldKey: const ValueKey('anilist-group-name'),
                     enabled: !busy,
                     autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: form.tr('分组名称', 'List name'),
-                    ),
+                    label: form.tr('分组名称', 'List name'),
                     onChanged: (text) => update(() {
                       input = text;
                       failure = null;

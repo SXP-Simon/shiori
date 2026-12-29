@@ -1,15 +1,5 @@
 part of 'anilist_sheets.dart';
 
-// Nouveau field surfaces supply the border, fill and outer padding.
-const _inlineDecoration = InputDecoration(
-  isDense: true,
-  filled: false,
-  contentPadding: EdgeInsets.zero,
-  border: InputBorder.none,
-  enabledBorder: InputBorder.none,
-  focusedBorder: InputBorder.none,
-);
-
 class _EntryNumber extends StatelessWidget {
   const _EntryNumber({
     required this.label,
@@ -35,7 +25,7 @@ class _EntryNumber extends StatelessWidget {
     child: Center(
       child: Semantics(
         label: label,
-        child: TextField(
+        child: NouveauTextField(
           controller: controller,
           style: hint == null ? null : Theme.of(context).textTheme.bodyMedium,
           keyboardType: TextInputType.number,
@@ -44,10 +34,9 @@ class _EntryNumber extends StatelessWidget {
           textInputAction: hint == null
               ? TextInputAction.done
               : TextInputAction.next,
-          decoration: _inlineDecoration.copyWith(
-            hintText: hint,
-            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          ),
+          variant: NouveauFieldStyle.embedded,
+          size: NouveauControlSize.compact,
+          hint: hint,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(length),

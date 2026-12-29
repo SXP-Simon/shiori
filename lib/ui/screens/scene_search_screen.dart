@@ -459,14 +459,14 @@ class _ImageLinkDialogState extends State<_ImageLinkDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
+        NouveauTextField(
           controller: _link,
           autofocus: true,
           onSubmitted: (_) => _preview(),
           keyboardType: TextInputType.url,
           autocorrect: false,
           textInputAction: TextInputAction.go,
-          decoration: const InputDecoration(hintText: 'https://'),
+          hint: 'https://',
         ),
         const SizedBox(height: 12),
         Text(

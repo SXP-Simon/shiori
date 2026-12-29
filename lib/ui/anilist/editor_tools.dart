@@ -244,21 +244,19 @@ class _LinkInputState extends State<_LinkInput> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      TextField(
+      NouveauTextField(
         controller: _input,
         autofocus: true,
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.done,
         autocorrect: false,
         onSubmitted: (_) => _accept(),
-        decoration: InputDecoration(
-          hintText: widget.image
-              ? context.tr('粘贴图片直链', 'Paste a direct image URL')
-              : context.tr('粘贴网页链接', 'Paste a web link'),
-          errorText: _invalid
-              ? context.tr('请输入有效的网页地址', 'Enter a valid web address.')
-              : null,
-        ),
+        hint: widget.image
+            ? context.tr('粘贴图片直链', 'Paste a direct image URL')
+            : context.tr('粘贴网页链接', 'Paste a web link'),
+        error: _invalid
+            ? context.tr('请输入有效的网页地址', 'Enter a valid web address.')
+            : null,
       ),
       const SizedBox(height: 14),
       NouveauVineButton(label: context.tr('插入', 'Insert'), onPressed: _accept),

@@ -553,10 +553,6 @@ class _ProfileFormState extends State<_ProfileForm> {
     final text = Theme.of(context).textTheme;
     final color = _draft[_Field.profileColor] as String? ?? '';
     void updateBio() => _change(() => _draft.set(_Field.about, _about.text));
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide(color: palette.hairline),
-    );
     return [
       AniListIdentityCard(
         user: _draft.base.viewer,
@@ -574,8 +570,8 @@ class _ProfileFormState extends State<_ProfileForm> {
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
         child: Column(
           children: [
-            TextField(
-              key: const ValueKey('anilist-about'),
+            NouveauTextField(
+              fieldKey: const ValueKey('anilist-about'),
               controller: _about,
               focusNode: _focus,
               minLines: 4,
@@ -583,19 +579,12 @@ class _ProfileFormState extends State<_ProfileForm> {
               keyboardType: TextInputType.multiline,
               onChanged: (_) => updateBio(),
               enabled: !_saving,
-              decoration: InputDecoration(
-                hintText: context.tr(
-                  '写下想让访客看到的内容…',
-                  'Tell visitors a little about yourself…',
-                ),
-                hintMaxLines: 3,
-                contentPadding: const EdgeInsets.all(12),
-                border: border,
-                enabledBorder: border,
-                focusedBorder: border.copyWith(
-                  borderSide: BorderSide(color: palette.scheme.primary),
-                ),
+              variant: NouveauFieldStyle.editor,
+              hint: context.tr(
+                '写下想让访客看到的内容…',
+                'Tell visitors a little about yourself…',
               ),
+              hintMaxLines: 3,
             ),
             AniListEditorTools(
               controller: _controller,
@@ -610,14 +599,12 @@ class _ProfileFormState extends State<_ProfileForm> {
       ),
       if (_draft.base.supporter && _draft[_Field.donatorBadge] != null) ...[
         const SizedBox(height: 18),
-        TextField(
+        NouveauTextField(
           controller: _badge,
           maxLength: 24,
           enabled: !_saving,
           onChanged: (v) => _change(() => _draft.set(_Field.donatorBadge, v)),
-          decoration: InputDecoration(
-            labelText: _fieldName(context, _Field.donatorBadge),
-          ),
+          label: _fieldName(context, _Field.donatorBadge),
         ),
       ],
       if (_draft[_Field.profileColor] != null) ...[

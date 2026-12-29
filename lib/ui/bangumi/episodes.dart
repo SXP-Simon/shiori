@@ -302,25 +302,20 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (all.length > 12)
-                            TextField(
+                            NouveauTextField(
                               controller: _queryController,
-                              decoration: InputDecoration(
-                                prefixIcon: const Icon(Icons.search_rounded),
-                                hintText: context.tr(
-                                  '查找集数或标题',
-                                  'Find an episode',
-                                ),
-                                suffixIcon: query.isNotEmpty
-                                    ? IconButton(
-                                        tooltip: context.tr('清空', 'Clear'),
-                                        icon: const Icon(Icons.close_rounded),
-                                        onPressed: () {
-                                          _queryController.clear();
-                                          filter('');
-                                        },
-                                      )
-                                    : null,
-                              ),
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              hint: context.tr('查找集数或标题', 'Find an episode'),
+                              suffixIcon: query.isNotEmpty
+                                  ? IconButton(
+                                      tooltip: context.tr('清空', 'Clear'),
+                                      icon: const Icon(Icons.close_rounded),
+                                      onPressed: () {
+                                        _queryController.clear();
+                                        filter('');
+                                      },
+                                    )
+                                  : null,
                               onChanged: filter,
                             ),
                           BgmLabel(

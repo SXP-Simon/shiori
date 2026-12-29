@@ -199,14 +199,9 @@ class _PicksState extends State<_Picks> {
           ),
           if (pending == null) ...[
             block(
-              TextField(
-                decoration: InputDecoration(
-                  hintText: context.tr(
-                    '搜索在看和看过的动画',
-                    'Search watching & completed',
-                  ),
-                  prefixIcon: const Icon(Icons.search_rounded),
-                ),
+              NouveauTextField(
+                hint: context.tr('搜索在看和看过的动画', 'Search watching & completed'),
+                prefixIcon: const Icon(Icons.search_rounded),
                 onChanged: (text) =>
                     setState(() => query = text.trim().toLowerCase()),
               ),

@@ -406,32 +406,28 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                 ],
                 if (message == null) ...[
                   NouveauPillFieldSurface(
-                    child: TextField(
-                      key: const ValueKey('anilist-heading'),
+                    child: NouveauTextField(
+                      fieldKey: const ValueKey('anilist-heading'),
                       controller: _heading,
                       enabled: !_saving,
                       autocorrect: !sensitive,
                       onChanged: (_) => setState(() {}),
                       textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        hintText: _review
-                            ? context.tr(
-                                '一句话概括这篇长评',
-                                'Summarize your review in a sentence',
-                              )
-                            : context.tr('讨论标题', 'Thread title'),
-                        border: InputBorder.none,
-                        isDense: true,
-                        filled: false,
-                      ),
+                      variant: NouveauFieldStyle.embedded,
+                      hint: _review
+                          ? context.tr(
+                              '一句话概括这篇长评',
+                              'Summarize your review in a sentence',
+                            )
+                          : context.tr('讨论标题', 'Thread title'),
                     ),
                   ),
                   const SizedBox(height: 14),
                 ],
                 NouveauEditorSurface(
                   height: (box.maxHeight * .42).clamp(176.0, 420.0),
-                  child: TextField(
-                    key: const ValueKey('anilist-body'),
+                  child: NouveauTextField(
+                    fieldKey: const ValueKey('anilist-body'),
                     controller: _body,
                     focusNode: _focus,
                     enabled: !_saving,
@@ -440,16 +436,10 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                     expands: true,
                     textAlignVertical: TextAlignVertical.top,
                     onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: context.tr(
-                        '正文，支持 AniList Markdown',
-                        'Write a message using AniList Markdown',
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      filled: false,
+                    variant: NouveauFieldStyle.embedded,
+                    hint: context.tr(
+                      '正文，支持 AniList Markdown',
+                      'Write a message using AniList Markdown',
                     ),
                   ),
                 ),

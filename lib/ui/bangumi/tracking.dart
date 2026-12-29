@@ -218,7 +218,7 @@ class _TrackingState extends State<_TrackingSheet> {
   }) {
     return NouveauEditorSurface(
       height: null,
-      child: TextField(
+      child: NouveauTextField(
         controller: controller,
         enabled: !_busy,
         minLines: lines == 1 ? 1 : 3,
@@ -228,17 +228,10 @@ class _TrackingState extends State<_TrackingSheet> {
             : TextInputAction.newline,
         maxLength: lines == 1 ? null : 380,
         style: Theme.of(context).textTheme.bodyMedium,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          floatingLabelBehavior: FloatingLabelBehavior.always,
-          isDense: true,
-          filled: false,
-          contentPadding: EdgeInsets.zero,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-        ),
+        variant: NouveauFieldStyle.embedded,
+        label: label,
+        hint: hint,
+        floatLabel: true,
       ),
     );
   }

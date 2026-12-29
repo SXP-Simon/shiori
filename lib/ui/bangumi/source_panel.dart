@@ -930,38 +930,33 @@ class _FindMatchState extends State<_FindMatch> {
         children: [
           Text(detail.enTitle, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
-          TextField(
+          NouveauTextField(
             controller: text,
             maxLength: 180,
             textInputAction: TextInputAction.search,
             onSubmitted: search,
-            decoration: InputDecoration(
-              labelText: context.tr(
-                '标题、条目 ID 或链接',
-                'Title, subject ID or link',
-              ),
-              counterText: '',
-              suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: text,
-                builder: (context, value, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (value.text.isNotEmpty)
-                      IconButton(
-                        tooltip: context.tr('清空', 'Clear'),
-                        onPressed: () {
-                          text.clear();
-                          setState(() => query = '');
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
+            label: context.tr('标题、条目 ID 或链接', 'Title, subject ID or link'),
+            showCounter: false,
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: text,
+              builder: (context, value, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (value.text.isNotEmpty)
                     IconButton(
-                      tooltip: context.tr('搜索', 'Search'),
-                      onPressed: () => search(text.text),
-                      icon: const Icon(Icons.search_rounded),
+                      tooltip: context.tr('清空', 'Clear'),
+                      onPressed: () {
+                        text.clear();
+                        setState(() => query = '');
+                      },
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                  ],
-                ),
+                  IconButton(
+                    tooltip: context.tr('搜索', 'Search'),
+                    onPressed: () => search(text.text),
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1171,32 +1166,30 @@ class _EnglishMatchesState extends State<EnglishMatches> {
               ),
           ],
           const SizedBox(height: 16),
-          TextField(
+          NouveauTextField(
             controller: text,
             textInputAction: TextInputAction.search,
             maxLength: 160,
             onSubmitted: _search,
-            decoration: InputDecoration(
-              labelText: context.tr('英文或日文名称', 'English or Japanese title'),
-              counterText: '',
-              suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: text,
-                builder: (context, value, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (value.text.isNotEmpty)
-                      IconButton(
-                        tooltip: context.tr('清空', 'Clear'),
-                        onPressed: () => _replaceQuery(''),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
+            label: context.tr('英文或日文名称', 'English or Japanese title'),
+            showCounter: false,
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: text,
+              builder: (context, value, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (value.text.isNotEmpty)
                     IconButton(
-                      onPressed: () => _search(text.text),
-                      tooltip: context.tr('搜索', 'Search'),
-                      icon: const Icon(Icons.search_rounded),
+                      tooltip: context.tr('清空', 'Clear'),
+                      onPressed: () => _replaceQuery(''),
+                      icon: const Icon(Icons.close_rounded),
                     ),
-                  ],
-                ),
+                  IconButton(
+                    onPressed: () => _search(text.text),
+                    tooltip: context.tr('搜索', 'Search'),
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                ],
               ),
             ),
           ),

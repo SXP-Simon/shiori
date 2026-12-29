@@ -136,13 +136,11 @@ Future<void> showAniListFollowAction({
                   Text(prompt),
                   if (action == AniListFollowAction.send) ...[
                     const SizedBox(height: 12),
-                    TextField(
+                    NouveauTextField(
                       enabled: !busy,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: InputDecoration(
-                        labelText: context.tr('申请备注（选填）', 'Note (optional)'),
-                      ),
+                      label: context.tr('申请备注（选填）', 'Note (optional)'),
                       onChanged: (value) => note = value,
                     ),
                   ],

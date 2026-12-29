@@ -81,20 +81,6 @@ class _SchedulePeriodSheetBodyState extends State<_SchedulePeriodSheetBody> {
     final scheme = context.nouveau.scheme;
     final zh = context.isChinese;
 
-    Widget dropdown<T>({
-      required T value,
-      required List<DropdownMenuItem<T>> items,
-      required ValueChanged<T?> onChanged,
-    }) => DropdownButtonFormField<T>(
-      initialValue: value,
-      isDense: true,
-      decoration: const InputDecoration(
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      ),
-      items: items,
-      onChanged: onChanged,
-    );
-
     return SafeArea(
       top: false,
       child: Column(
@@ -180,31 +166,22 @@ class _SchedulePeriodSheetBodyState extends State<_SchedulePeriodSheetBody> {
             Row(
               children: [
                 Expanded(
-                  child: dropdown<int>(
-                    value: _startYear,
-                    items: [
-                      for (final y in _years)
-                        DropdownMenuItem(value: y, child: Text('$y')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _startYear = v);
-                    },
+                  child: NouveauDropdown<int>(
+                    size: NouveauControlSize.compact,
+                    selected: _startYear,
+                    options: {for (final y in _years) y: '$y'},
+                    onSelect: (v) => setState(() => _startYear = v),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: dropdown<int>(
-                    value: _startMonth,
-                    items: [
-                      for (var m = 1; m <= 12; m++)
-                        DropdownMenuItem(
-                          value: m,
-                          child: Text(zh ? '$m 月' : '$m'),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _startMonth = v);
+                  child: NouveauDropdown<int>(
+                    size: NouveauControlSize.compact,
+                    selected: _startMonth,
+                    options: {
+                      for (var m = 1; m <= 12; m++) m: zh ? '$m 月' : '$m',
                     },
+                    onSelect: (v) => setState(() => _startMonth = v),
                   ),
                 ),
               ],
@@ -220,31 +197,22 @@ class _SchedulePeriodSheetBodyState extends State<_SchedulePeriodSheetBody> {
             Row(
               children: [
                 Expanded(
-                  child: dropdown<int>(
-                    value: _endYear,
-                    items: [
-                      for (final y in _years)
-                        DropdownMenuItem(value: y, child: Text('$y')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _endYear = v);
-                    },
+                  child: NouveauDropdown<int>(
+                    size: NouveauControlSize.compact,
+                    selected: _endYear,
+                    options: {for (final y in _years) y: '$y'},
+                    onSelect: (v) => setState(() => _endYear = v),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: dropdown<int>(
-                    value: _endMonth,
-                    items: [
-                      for (var m = 1; m <= 12; m++)
-                        DropdownMenuItem(
-                          value: m,
-                          child: Text(zh ? '$m 月' : '$m'),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _endMonth = v);
+                  child: NouveauDropdown<int>(
+                    size: NouveauControlSize.compact,
+                    selected: _endMonth,
+                    options: {
+                      for (var m = 1; m <= 12; m++) m: zh ? '$m 月' : '$m',
                     },
+                    onSelect: (v) => setState(() => _endMonth = v),
                   ),
                 ),
               ],

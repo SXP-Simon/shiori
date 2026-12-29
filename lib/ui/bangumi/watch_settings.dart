@@ -753,34 +753,32 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     required String hint,
     required bool invalid,
     required bool ready,
-  }) => TextField(
+  }) => NouveauTextField(
     controller: controller,
     enabled: ready,
     autocorrect: false,
     keyboardType: TextInputType.url,
     onChanged: (_) => _edit(),
-    decoration: InputDecoration(
-      labelText: label,
-      hintText: hint,
-      errorText: invalid
-          ? context.tr(
-              '请输入公开 HTTPS 地址，不含参数或账号信息',
-              'Enter a public HTTPS URL without query or credentials',
-            )
-          : null,
-      suffixIcon: controller.text.isEmpty
-          ? null
-          : IconButton(
-              tooltip: context.tr('恢复官方地址', 'Reset to official'),
-              onPressed: ready
-                  ? () {
-                      controller.clear();
-                      _edit();
-                    }
-                  : null,
-              icon: const Icon(Icons.clear_rounded),
-            ),
-    ),
+    label: label,
+    hint: hint,
+    error: invalid
+        ? context.tr(
+            '请输入公开 HTTPS 地址，不含参数或账号信息',
+            'Enter a public HTTPS URL without query or credentials',
+          )
+        : null,
+    suffixIcon: controller.text.isEmpty
+        ? null
+        : IconButton(
+            tooltip: context.tr('恢复官方地址', 'Reset to official'),
+            onPressed: ready
+                ? () {
+                    controller.clear();
+                    _edit();
+                  }
+                : null,
+            icon: const Icon(Icons.clear_rounded),
+          ),
   );
 
   @override
@@ -1135,31 +1133,29 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                TextField(
+                NouveauTextField(
                   controller: _address,
                   enabled: ready,
                   autocorrect: false,
                   keyboardType: TextInputType.url,
                   onChanged: (_) => _edit(),
-                  decoration: InputDecoration(
-                    labelText: context.tr('主机和端口', 'Host and port'),
-                    hintText: '127.0.0.1:7890',
-                    errorText: invalid
-                        ? context.tr(
-                            '示例 127.0.0.1:7890，不含密码',
-                            'Use host:port, without a password',
-                          )
+                  label: context.tr('主机和端口', 'Host and port'),
+                  hint: '127.0.0.1:7890',
+                  error: invalid
+                      ? context.tr(
+                          '示例 127.0.0.1:7890，不含密码',
+                          'Use host:port, without a password',
+                        )
+                      : null,
+                  suffixIcon: IconButton(
+                    tooltip: context.tr('恢复默认', 'Reset'),
+                    onPressed: ready
+                        ? () {
+                            _address.clear();
+                            _edit();
+                          }
                         : null,
-                    suffixIcon: IconButton(
-                      tooltip: context.tr('恢复默认', 'Reset'),
-                      onPressed: ready
-                          ? () {
-                              _address.clear();
-                              _edit();
-                            }
-                          : null,
-                      icon: const Icon(Icons.clear_rounded),
-                    ),
+                    icon: const Icon(Icons.clear_rounded),
                   ),
                 ),
                 if (_address.text.trim().isNotEmpty)

@@ -969,7 +969,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
           NouveauEditorSurface(
             height: 210,
             hasError: _parseError,
-            child: TextField(
+            child: NouveauTextField(
               controller: _jsonController,
               maxLines: null,
               expands: true,
@@ -981,14 +981,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 color: scheme.onSurface,
                 height: 1.38,
               ),
-              decoration: const InputDecoration(
-                isDense: true,
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-              ),
+              variant: NouveauFieldStyle.embedded,
             ),
           ),
           if (_parseError) ...[
@@ -1012,21 +1005,14 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
+                  child: NouveauTextField(
                     controller: _testQueryController,
                     onSubmitted: (_) => _runTest(),
                     style: textTheme.labelMedium,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: context.tr('测试关键词', 'Search term'),
-                      hintStyle: textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-                      ),
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
+                    variant: NouveauFieldStyle.embedded,
+                    hint: context.tr('测试关键词', 'Search term'),
+                    hintStyle: textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
                     ),
                   ),
                 ),
