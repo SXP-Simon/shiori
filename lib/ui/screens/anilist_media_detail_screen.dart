@@ -43,12 +43,18 @@ class AniListMediaDetailScreen extends StatefulWidget {
 }
 
 class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
-  bool _findingSource = false;
+  int? _searchEpoch;
+  int _requestedDetail = 0;
+  int _loadedDetail = 0;
   bool _showSpoilers = false;
   bool _allTags = false;
   AppController get controller => widget.controller;
+  bool get _findingSource =>
+      _searchEpoch == controller.aniListSession.epoch &&
+      controller.activeRule?.builtIn != false;
 
   Future<AniListMediaInfo> _load() async {
+    final request = ++_requestedDetail;
     final media = await controller.anilist.fetchMedia(
       id: widget.mediaId,
       token: controller.anilistToken,
@@ -57,13 +63,15 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     if (media == null || media.id <= 0 || media.id != widget.mediaId) {
       throw LocalizedStateError('未找到这部作品', 'Title not found');
     }
+    if (request == _requestedDetail) _loadedDetail = request;
     return media;
   }
 
   Future<void> _watchInShiori(AniListMediaInfo media) async {
     if (_findingSource) return;
     final origin = (id: media.id, malId: media.idMal);
-    if (controller.activeRule?.builtIn == false) {
+    final rule = controller.activeRule;
+    if (rule?.builtIn == false) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
@@ -81,7 +89,13 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       );
       return;
     }
-    setState(() => _findingSource = true);
+    final epoch = controller.aniListSession.epoch;
+    final read = _loadedDetail;
+    bool current() =>
+        epoch == controller.aniListSession.epoch &&
+        rule == controller.activeRule &&
+        ModalRoute.isCurrentOf(context) != false;
+    setState(() => _searchEpoch = epoch);
     try {
       final queries = {media.englishTitle, media.romajiTitle, media.nativeTitle}
         ..remove('');
@@ -94,16 +108,16 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         try {
           results = await controller.client.search(query);
         } catch (_) {
-          if (!mounted) return;
+          if (!mounted || !current()) return;
           failed = true;
           continue;
         }
-        if (!mounted) return;
+        if (!mounted || !current()) return;
         for (final r in results) {
           if (r.infoUrl.isNotEmpty) candidates[r.infoUrl] = r;
         }
       }
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       if (candidates.isEmpty) {
         showErrorToast(
           context,
@@ -123,13 +137,13 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       final details = <String, AnimeDetail>{};
       while (mounted && candidates.isNotEmpty) {
         final item = automatic ?? await _chooseSource(candidates.values);
-        if (!mounted || item == null) return;
+        if (!mounted || !current() || item == null) return;
         final AnimeDetail detail;
         try {
           detail = details[item.infoUrl] ??= await controller.client
               .fetchDetail(item.infoUrl);
         } catch (_) {
-          if (!mounted) return;
+          if (!mounted || !current()) return;
           candidates.remove(item.infoUrl);
           automatic = null;
           showErrorToast(
@@ -146,7 +160,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           );
           continue;
         }
-        if (!mounted) return;
+        if (!mounted || !current()) return;
         final query = aniListSourceQuery(detail: detail, origin: origin);
         if (query.conflict) {
           candidates.remove(item.infoUrl);
@@ -168,7 +182,11 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           automatic = null;
           continue;
         }
-        setState(() => _findingSource = false);
+        // The selected record has already passed the ID checks above.
+        // Title-only matches and adult entries keep the online lookup.
+        final verified =
+            query.title == null && query.malId == media.idMal && !media.isAdult;
+        setState(() => _searchEpoch = null);
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => AnimeDetailScreen(
@@ -177,13 +195,17 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               initialItem: item,
               initialDetail: detail,
               aniListOrigin: origin,
+              // A refresh while finding the source invalidates the snapshot.
+              initialAniList: verified && read == _requestedDetail
+                  ? (epoch: epoch, media: media)
+                  : null,
             ),
           ),
         );
         return;
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && current()) {
         showErrorToast(
           context,
           context.tr(
@@ -193,7 +215,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         );
       }
     } finally {
-      if (mounted && _findingSource) setState(() => _findingSource = false);
+      if (mounted && _searchEpoch == epoch) setState(() => _searchEpoch = null);
     }
   }
 
