@@ -684,12 +684,14 @@ class _Reaction extends StatelessWidget {
   final AppController controller;
   final AniListActivityItem post;
 
-  Future<void> _toggle(BuildContext context) async {
+  Future<void> _toggle(BuildContext context, int epoch, bool selected) async {
     final session = controller.aniListSession;
-    final epoch = session.epoch;
+    // A second tap may still target the previous viewer or heart before repaint.
     if (!await requireAniListAccount(context, controller) ||
         !context.mounted ||
-        epoch != session.epoch) {
+        epoch != session.epoch ||
+        session.isBusy((post.likeType, post.id)) ||
+        session.reaction(post).isLiked != selected) {
       return;
     }
     try {
@@ -755,6 +757,7 @@ class _Reaction extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        final epoch = session.epoch;
         final reaction = session.reaction(post);
         final busy = session.isBusy((post.likeType, post.id));
         final scheme = context.nouveau.scheme;
@@ -766,7 +769,7 @@ class _Reaction extends StatelessWidget {
               tooltip: selected
                   ? context.tr('取消点赞', 'Unlike')
                   : context.tr('点赞', 'Like'),
-              onPressed: busy ? null : () => _toggle(context),
+              onPressed: busy ? null : () => _toggle(context, epoch, selected),
               icon: busy
                   ? const SizedBox.square(
                       dimension: 16,
