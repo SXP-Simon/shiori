@@ -839,6 +839,60 @@ void main() {
       },
     );
 
+    for (final control in ['Skip ending', '85', 'ArrowRight']) {
+      testWidgets('paused $control stays on this episode until replay', (
+        tester,
+      ) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        final end = app.backend.length;
+        await app.show();
+        await play(app, 1374, 1380);
+        await app.backend.pause();
+        if (control != 'Skip ending') {
+          app.backend.tick(end - const Duration(seconds: 2));
+        }
+        await app.drain();
+        if (control == 'ArrowRight') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        } else {
+          await app.showControls();
+          await tester.tap(find.text(control).hitTestable());
+        }
+        await app.drain();
+        if (app.backend.seeks.single == end) app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1']);
+        expect(app.backend.state.playing, isFalse);
+        expect(
+          app.backend.seeks.single,
+          end - const Duration(milliseconds: 100),
+        );
+
+        await app.backend.play();
+        await app.drain();
+        app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+      });
+    }
+
+    testWidgets(
+      'a paused forward action never rewinds a clip shorter than 100ms',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(milliseconds: 80);
+        await app.show();
+        await app.backend.pause();
+        app.backend.tick(const Duration(milliseconds: 40));
+        await app.drain();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await app.drain();
+        expect(app.backend.seeks, isEmpty);
+        expect(app.backend.state.playing, isFalse);
+      },
+    );
+
     testWidgets(
       'terminal ED waits for EOF and respects sleep even without a final position',
       (tester) async {
