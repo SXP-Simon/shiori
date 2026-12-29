@@ -345,6 +345,13 @@ class AniListMediaInfo {
   final bool isAdult;
   bool get isManga => kind == AniListKind.manga;
   int? get total => isManga ? details.chapters : episodes;
+
+  String? volumeLabel({required bool chinese}) {
+    final count = details.volumes;
+    if (!isManga || count == null || count <= 0) return null;
+    return chinese ? '$count 卷' : '$count volume${count == 1 ? "" : "s"}';
+  }
+
   AniListRef get ref => AniListRef(
     kind: kind,
     id: id,
