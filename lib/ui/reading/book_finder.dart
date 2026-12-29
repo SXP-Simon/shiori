@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/reading/narou_client.dart';
 import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -8,6 +9,7 @@ import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
+import 'package:shiori/ui/reading/narou_screen.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -142,6 +144,36 @@ class BookFinderButton extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (title.format != ReadingFormat.manga)
+                    () {
+                      final ncode = NarouClient.extractNcodeFromUrl(
+                        title.edition?.url,
+                      );
+                      final hasEditionRow = title.edition?.name == '小説家になろう';
+                      return destination(
+                        hasEditionRow
+                            ? sheet.tr('なろう进度与跳话', 'Narō episodes & progress')
+                            : sheet.tr('小説家になろう', 'Shōsetsuka ni Narō'),
+                        ncode != null
+                            ? sheet.tr(
+                                '按已核验的 N 码查看连载进度并跳话',
+                                'Check progress and jump episodes by N-code',
+                              )
+                            : sheet.tr(
+                                '查询全年龄公开连载进度并直达指定话数',
+                                'Check all-ages serialization progress and jump to an episode',
+                              ),
+                        Icons.format_list_numbered_rounded,
+                        () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => NarouScreen(
+                              title: title.withName(query),
+                              initialNcode: ncode,
+                            ),
+                          ),
+                        ),
+                      );
+                    }(),
                   destination(
                     // Permit a line break at the star on narrow screens.
                     'BOOK☆\u200bWALKER',
