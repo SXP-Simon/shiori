@@ -121,6 +121,55 @@ void main() {
   });
 
   test(
+    'author queries fold Traditional/Simplified and full-width text and rank exact spellings first',
+    () {
+      final catalog = LNovelCatalog.decode(
+        _payload([
+          {
+            ..._book(1, '甲书'),
+            'authors': [
+              {'position': 'author', 'name': '發原'},
+            ],
+          },
+          {
+            ..._book(2, '乙书'),
+            'authors': [
+              {'position': 'author', 'name': '发原'},
+            ],
+          },
+          {
+            ..._book(3, '丙书'),
+            'authors': [
+              {'position': 'author', 'name': '發原 太郎'},
+            ],
+          },
+          {
+            ..._book(4, '丁书'),
+            'authors': [
+              {'position': 'author', 'name': '高橋・澤村'},
+              {'position': 'illustrator', 'name': '東野'},
+            ],
+          },
+          {
+            ..._book(5, '戊书'),
+            'authors': [
+              {'position': 'author', 'name': 'ＡＢＣ　Ｋｕｒｏ'},
+            ],
+          },
+        ]),
+      );
+      expect(catalog.search('發原').map((b) => b.id), [1, 2, 3]);
+      expect(catalog.search('发原').map((b) => b.id), [2, 1, 3]);
+      expect(catalog.search('高桥').single.id, 4);
+      expect(catalog.search('泽村').single.id, 4);
+      expect(catalog.search('东野'), isEmpty);
+      expect(catalog.search('abc kuro').single.id, 5);
+      expect(catalog.search('ＡＢＣ').single.id, 5);
+      expect(catalog.search('発原'), isEmpty);
+    },
+  );
+
+  test(
     'an exact spelling ranks first and all folded spellings remain searchable',
     () {
       final catalog = LNovelCatalog.decode(

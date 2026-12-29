@@ -20,6 +20,7 @@ class LNovelBook {
     this.updatedAt,
     this._spelling,
   ) : _title = foldTitleText(_spelling, foldHan: true),
+      _authorSpellings = authors.map(_literal).toList(),
       _authors = authors.map(_key).toList();
 
   final int id;
@@ -28,7 +29,7 @@ class LNovelBook {
   final bool? completed;
   final DateTime? updatedAt;
   final String _spelling, _title;
-  final List<String> _authors;
+  final List<String> _authorSpellings, _authors;
 
   static LNovelBook? _parse(Object? row) {
     if (row is! Map || !_id(row['nid']) || !_listed(row)) return null;
@@ -127,7 +128,10 @@ class LNovelCatalog {
         equivalent = <LNovelBook>[],
         titles = <LNovelBook>[],
         variants = <LNovelBook>[],
-        authors = <LNovelBook>[];
+        authorExact = <LNovelBook>[],
+        authorEquivalent = <LNovelBook>[],
+        authorTitles = <LNovelBook>[],
+        authorVariants = <LNovelBook>[];
     for (final book in _books) {
       // Folding isn't reversible (e.g. 發 and 髮). Keep all editions and
       // prefer the spelling the reader typed within each match class.
@@ -135,11 +139,26 @@ class LNovelCatalog {
         (book._spelling == original ? exact : equivalent).add(book);
       } else if (book._title.contains(query)) {
         (book._spelling.contains(original) ? titles : variants).add(book);
+      } else if (book._authorSpellings.contains(original)) {
+        authorExact.add(book);
+      } else if (book._authors.contains(query)) {
+        authorEquivalent.add(book);
+      } else if (book._authorSpellings.any((name) => name.contains(original))) {
+        authorTitles.add(book);
       } else if (book._authors.any((name) => name.contains(query))) {
-        authors.add(book);
+        authorVariants.add(book);
       }
     }
-    return [...exact, ...equivalent, ...titles, ...variants, ...authors];
+    return [
+      ...exact,
+      ...equivalent,
+      ...titles,
+      ...variants,
+      ...authorExact,
+      ...authorEquivalent,
+      ...authorTitles,
+      ...authorVariants,
+    ];
   }
 }
 
