@@ -10,6 +10,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/reading/komga_screen.dart';
+import 'package:shiori/ui/reading/opds_screen.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -139,6 +140,19 @@ class BookFinderButton extends StatelessWidget {
                         ),
                       ),
                     ),
+                  destination(
+                    sheet.tr('OPDS 通用书库', 'OPDS catalog'),
+                    sheet.tr(
+                      '支持 Kavita、Calibre-Web、Suwayomi 与公共书库',
+                      'Kavita, Calibre-Web, Suwayomi and public catalogs',
+                    ),
+                    Icons.rss_feed_rounded,
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => OpdsLibraryScreen(initialQuery: query),
+                      ),
+                    ),
+                  ),
                   destination(
                     sheet.tr('Komga 自建书库', 'Komga library'),
                     sheet.tr(
