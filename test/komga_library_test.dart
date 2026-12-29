@@ -241,6 +241,49 @@ void main() {
   );
 
   testWidgets(
+    'same-title books keep their number through download confirmation',
+    (t) async {
+      const numbers = ['05', '#06', '# 06.5', '＃07', 'EX', ' ', '月光'];
+      final requests = await _launch(t, (request) async {
+        final path = request.url.path;
+        if (path.endsWith('/me')) return komgaAccount();
+        if (path.endsWith('/series/list')) {
+          return komgaRows([
+            {...komgaSeries, 'booksCount': numbers.length},
+          ]);
+        }
+        expect(path, endsWith('/books/list'));
+        return komgaRows([
+          for (final (i, number) in numbers.indexed)
+            {
+              ...komgaBook,
+              'id': 'part$i',
+              'metadata': {'title': '月光', 'number': number},
+            },
+        ]);
+      });
+      await _connect(t);
+      await _tap(t, find.byTooltip('Search'));
+      await _tap(t, find.text('星见手札'));
+      for (final tag in ['#05', '#06', '# 06.5', '＃07', '#EX']) {
+        expect(find.text('$tag · CBZ · 6 B'), findsOneWidget);
+      }
+      expect(find.text('CBZ · 6 B'), findsNWidgets(2));
+      await _tap(t, find.text('# 06.5 · CBZ · 6 B'));
+      expect(find.text('星见手札 · # 06.5 · CBZ · 6 B'), findsOneWidget);
+      await _tap(t, find.text('Cancel'));
+      await t.pageBack();
+      await _settle(t);
+      await _tap(t, find.text('Books'));
+      await _tap(t, find.byTooltip('Search'));
+      await _tap(t, find.text('星见手札 · #05 · CBZ · 6 B'));
+      expect(find.text('Download?'), findsOneWidget);
+      await _tap(t, find.text('Cancel'));
+      expect(requests, hasLength(4));
+    },
+  );
+
+  testWidgets(
     'stale catalog responses are discarded and failed pages retry without losing or duplicating results',
     (t) async {
       final old = Completer<http.Response>();

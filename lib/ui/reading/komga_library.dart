@@ -649,6 +649,10 @@ String _description(
 }) {
   final format = book.format;
   final max = format == null ? null : format.maxBytes >> 20;
+  final number = book.number;
+  final tag = number.isEmpty || number.startsWith('#') || number.startsWith('＃')
+      ? number
+      : '#$number';
   final bytes = book.sizeBytes;
   final size = bytes < 1024
       ? '$bytes B'
@@ -657,6 +661,7 @@ String _description(
       : '${(bytes / (1 << 20)).toStringAsFixed(1)} MiB';
   return [
     if (showSeries && !book.title.startsWith(book.series)) book.series,
+    if (tag.isNotEmpty && number != book.title && tag != book.title) tag,
     if (format != null) format.name.toUpperCase(),
     if (book.blocked == KomgaFailure.tooLarge)
       context.tr('超过 $max MiB 上限', 'Exceeds the $max MiB limit')

@@ -209,6 +209,54 @@ void main() {
   );
 
   test(
+    'display numbers preserve catalog strings without guessing from sort order',
+    () async {
+      final values = <Object?>[
+        '  005  ',
+        '05.5',
+        'EX',
+        '# 06',
+        '\u202e第七话\u2069',
+        '  \t ',
+        8,
+        null,
+        'x' * 513,
+      ];
+      final session = _session(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/me')) return komgaAccount();
+          return komgaRows([
+            for (final (i, number) in values.indexed)
+              {
+                ...komgaBook,
+                'id': 'b$i',
+                'number': i + 1,
+                'metadata': {
+                  'title': '月光',
+                  'number': number,
+                  'numberSort': i + .5,
+                },
+              },
+          ]);
+        }),
+      );
+      await session.verify();
+      final result = await session.search('月光', scope: KomgaSearch.books);
+      expect(result.items.cast<KomgaBook>().map((book) => book.number), [
+        '005',
+        '05.5',
+        'EX',
+        '# 06',
+        '第七话',
+        '',
+        '',
+        '',
+        '',
+      ]);
+    },
+  );
+
+  test(
     'discards links, invalid IDs, deleted or mismatched files and binds selection to one session',
     () async {
       final rows = [
