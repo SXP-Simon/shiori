@@ -39,8 +39,8 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
   late final _query = TextEditingController(text: widget.title.name);
   final _focus = FocusNode();
   // The index is lazy. Only a failed initial search should need it.
-  late final _translation = switch (widget.titleIndex) {
-    final index? => widget.title.relatedAnimeTranslation(index),
+  late final _translations = switch (widget.titleIndex) {
+    final index? => widget.title.relatedAnimeTranslations(index),
     null => null,
   };
   LNovelCatalog? _catalog;
@@ -156,11 +156,54 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
     }
   }
 
+  Widget _missing(BuildContext context, LNovelCatalog? catalog) {
+    final blank = _query.text.trim().isEmpty;
+    final empty = NouveauCrestEmptyState(
+      crestSize: 56,
+      horizontalPadding: 8,
+      bottomPadding: 16,
+      title: blank
+          ? context.tr('搜索轻小说', 'Find a light novel')
+          : context.tr('未找到匹配的书目', 'No matching books'),
+      subtitle: context.tr(
+        '试试中文书名中的几个字，或输入作者名。此目录只收录部分作品。',
+        'Try part of the Chinese title or the author’s name. Some books are missing from this catalog.',
+      ),
+    );
+    if (blank || _edited || catalog == null) return empty;
+    return FutureBuilder<List<String>?>(
+      future: _translations,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox.shrink();
+        }
+        final names = snapshot.data;
+        final name = names == null ? null : catalog.uniqueTitleQuery(names);
+        if (name == null) return empty;
+        return _row(
+          context,
+          icon: Icons.search_rounded,
+          title: name,
+          subtitle: context.tr(
+            '用关联动画译名搜索',
+            'Search with the related anime’s Chinese title',
+          ),
+          onTap: () {
+            _focus.unfocus();
+            setState(() {
+              _edited = true;
+              _query.text = name;
+            });
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final catalog = _catalog;
     final matches = catalog?.search(_query.text) ?? const <LNovelBook>[];
-    final blank = _query.text.trim().isEmpty;
     final loading = _request != null;
     return _page(
       context,
@@ -204,46 +247,8 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
             badge: '${matches.length}',
             icon: Icons.menu_book_outlined,
           )
-        else if (!loading && _error == null) ...[
-          NouveauCrestEmptyState(
-            crestSize: 56,
-            horizontalPadding: 8,
-            bottomPadding: 16,
-            title: blank
-                ? context.tr('搜索轻小说', 'Find a light novel')
-                : context.tr('未找到匹配的书目', 'No matching books'),
-            subtitle: context.tr(
-              '试试简体中文书名中的几个字，或输入作者名。此目录只收录部分作品。',
-              'Try part of the Simplified Chinese title or the author’s name. Some books are missing from this catalog.',
-            ),
-          ),
-          if (!blank && !_edited && catalog != null)
-            FutureBuilder<String?>(
-              future: _translation,
-              builder: (context, snapshot) {
-                final name = snapshot.data;
-                if (name == null || !catalog.hasUniqueTitle(name)) {
-                  return const SizedBox.shrink();
-                }
-                return _row(
-                  context,
-                  icon: Icons.search_rounded,
-                  title: name,
-                  subtitle: context.tr(
-                    '用关联动画译名搜索',
-                    'Search with the related anime’s Chinese title',
-                  ),
-                  onTap: () {
-                    _focus.unfocus();
-                    setState(() {
-                      _edited = true;
-                      _query.text = name;
-                    });
-                  },
-                );
-              },
-            ),
-        ],
+        else if (!loading && _error == null)
+          _missing(context, catalog),
       ],
       count: matches.length,
       row: (index) {

@@ -12,8 +12,14 @@ enum LNovelFailure implements Exception {
 }
 
 class LNovelBook {
-  LNovelBook._(this.id, this.name, this.authors, this.completed, this.updatedAt)
-    : _title = _key(name),
+  LNovelBook._(
+    this.id,
+    this.name,
+    this.authors,
+    this.completed,
+    this.updatedAt,
+    this._spelling,
+  ) : _title = foldTitleText(_spelling, foldHan: true),
       _authors = authors.map(_key).toList();
 
   final int id;
@@ -21,7 +27,7 @@ class LNovelBook {
   final List<String> authors;
   final bool? completed;
   final DateTime? updatedAt;
-  final String _title;
+  final String _spelling, _title;
   final List<String> _authors;
 
   static LNovelBook? _parse(Object? row) {
@@ -48,6 +54,7 @@ class LNovelBook {
           ? false
           : null,
       DateTime.tryParse(_text(row['updatedAt'])),
+      _literal(name),
     );
   }
 }
@@ -89,28 +96,42 @@ class LNovelCatalog {
     return partial ?? first ?? '';
   }
 
-  bool hasUniqueTitle(String text) {
-    final query = _key(text);
-    return query.isNotEmpty &&
-        _books.where((book) => book._title == query).take(2).length == 1;
+  /// Offer a translation only if all matching aliases lead to one title.
+  /// If two spellings fold to the same key, prefer the primary translation.
+  String? uniqueTitleQuery(List<String> names) {
+    final aliases = {for (final name in names.reversed) _key(name): name}
+      ..remove('');
+    String? result;
+    for (final book in _books) {
+      final match = aliases[book._title];
+      if (match == null) continue;
+      if (result != null) return null;
+      result = match;
+    }
+    return result;
   }
 
   List<LNovelBook> search(String text) {
-    final query = _key(text);
-    if (query.isEmpty) return const [];
+    final original = _literal(text);
+    if (original.isEmpty) return const [];
+    final query = foldTitleText(original, foldHan: true);
     final exact = <LNovelBook>[],
+        equivalent = <LNovelBook>[],
         titles = <LNovelBook>[],
+        variants = <LNovelBook>[],
         authors = <LNovelBook>[];
     for (final book in _books) {
+      // Folding isn't reversible (e.g. 發 and 髮). Keep all editions and
+      // prefer the spelling the reader typed within each match class.
       if (book._title == query) {
-        exact.add(book);
+        (book._spelling == original ? exact : equivalent).add(book);
       } else if (book._title.contains(query)) {
-        titles.add(book);
+        (book._spelling.contains(original) ? titles : variants).add(book);
       } else if (book._authors.any((name) => name.contains(query))) {
         authors.add(book);
       }
     }
-    return [...exact, ...titles, ...authors];
+    return [...exact, ...equivalent, ...titles, ...variants, ...authors];
   }
 }
 
@@ -215,6 +236,8 @@ final _adult = RegExp(
 bool _restricted(String value) => _adult.hasMatch(foldTitleText(value));
 
 final _spaces = RegExp(r'[^\p{L}\p{N}]', unicode: true);
-String _key(String text) => text.length <= 320
+String _literal(String text) => text.length <= 320
     ? foldTitleText(text).toLowerCase().replaceAll(_spaces, '')
     : '';
+
+String _key(String text) => foldTitleText(_literal(text), foldHan: true);

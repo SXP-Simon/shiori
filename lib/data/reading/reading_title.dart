@@ -26,10 +26,17 @@ class ReadingTitle {
   final int? aniListId, malId, bangumiId;
   final Set<int> sameNameAnimeIds;
   static final _han = RegExp(r'[\u3400-\u9fff]');
+  // A regional alias can lose a season or a side-story qualifier. Keep the
+  // existing primary title in these cases instead of guessing a shorter one.
+  static final _edition = RegExp(
+    r'第\s*[0-9０-９一二三四五六七八九十]+\s*(?:[季期卷巻]|クール)|'
+    r'外[传傳伝]|番外|[剧劇][场場]版|\b(?:ova|oad|s(?:eason\s*)?\d+)\b',
+    caseSensitive: false,
+  );
 
-  /// A local search suggestion only. Never look up a book or MAL ID in the
+  /// Local search suggestions only. Never look up a book or MAL ID in the
   /// anime index, or send an inferred translation to another provider.
-  Future<String?> relatedAnimeTranslation(TitleIndex index) async {
+  Future<List<String>?> relatedAnimeTranslations(TitleIndex index) async {
     if (format != ReadingFormat.novel ||
         aniListId == null ||
         names.isEmpty ||
@@ -37,7 +44,7 @@ class ReadingTitle {
       return null;
     }
     await index.prepare();
-    final suggestions = <String>{};
+    final primary = <String>{}, regional = <String>{};
     for (final id in sameNameAnimeIds) {
       if (id <= 0 || id == aniListId) continue;
       final row = index.peek(aniList: id);
@@ -45,11 +52,18 @@ class ReadingTitle {
         continue;
       }
       final name = row.nameCn.trim();
-      if (validQuery(name) && _han.hasMatch(name)) {
-        suggestions.add(name);
+      if (!validQuery(name) || !_han.hasMatch(name)) continue;
+      primary.add(name);
+      final alternative = row.nameHant.trim();
+      if (alternative != name &&
+          _han.hasMatch(alternative) &&
+          validQuery(alternative) &&
+          ![name, row.nameNative, alternative].any(_edition.hasMatch)) {
+        regional.add(alternative);
       }
     }
-    return suggestions.length == 1 ? suggestions.single : null;
+    if (primary.length != 1 || regional.length > 1) return null;
+    return [primary.single, ...regional];
   }
 
   /// Keep IDs and alternate titles when the reader chooses a translation.
