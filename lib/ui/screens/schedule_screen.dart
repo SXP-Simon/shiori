@@ -391,20 +391,24 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   title: context.tr('每日放送表', 'Airing schedule'),
                   large: true,
                   trailing: _tab == _ScheduleTab.recent
-                      ? PrismSegmentedPill<bool>(
-                          compact: true,
-                          selected: _useLocalClock,
-                          onChanged: (value) {
-                            setState(() => _useLocalClock = value);
-                          },
-                          options: [
-                            PillOption(
-                              value: false,
-                              label: context.tr('东京 JST', 'Tokyo (JST)'),
-                            ),
-                            PillOption(
-                              value: true,
-                              label: context.tr('本地', 'Local'),
+                      ? Wrap(
+                          children: [
+                            PrismSegmentedPill<bool>(
+                              compact: true,
+                              selected: _useLocalClock,
+                              onChanged: (value) {
+                                setState(() => _useLocalClock = value);
+                              },
+                              options: [
+                                PillOption(
+                                  value: false,
+                                  label: context.tr('东京 JST', 'Tokyo (JST)'),
+                                ),
+                                PillOption(
+                                  value: true,
+                                  label: context.tr('本地', 'Local'),
+                                ),
+                              ],
                             ),
                           ],
                         )

@@ -51,16 +51,16 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
   final ValueChanged<Duration> seekTo;
   final bool Function() available;
   Timer? _hide;
-  Timer? _tapTimeout;
-  ({Offset point, int side, Duration? target})? _lastTap;
-  bool _button = false;
+  // A route-local pending tap must not pair across a source change, lock
+  // or lifecycle interruption, even when there is no visible seek preview.
+  int _generation = 0;
+  int get generation => _generation;
   ({Offset point, Size size, Duration origin, Duration duration})? _drag;
 
   void _down(Offset point, Size size) {
     final busy = _drag != null;
     _hide?.cancel();
     value = null;
-    _button = false;
     if (busy || !available()) {
       cancel();
       return;
@@ -80,41 +80,15 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
     );
   }
 
-  // The stock controls schedule a relative seek 400 ms after a
-  // double tap. Resolve taps immediately instead, through the same bounded
-  // absolute seek as dragging. A following swipe or new episode always wins.
-  void buttonDown() {
-    _button = true;
-    _lastTap = null;
-  }
-
-  void _up(Offset point) {
-    final drag = _drag;
-    if (drag == null || value != null || _button || !available()) return;
-    if ((point - drag.point).distance > kTouchSlop) return;
-    final fraction = (point.dx + 16) / drag.size.width;
-    final side = fraction < 1 / 3
-        ? -1
-        : fraction > 2 / 3
-        ? 1
-        : 0;
-    final previous = _lastTap;
-    _lastTap = null;
-    if (side == 0) return;
-    final repeated =
-        previous != null &&
-        previous.side == side &&
-        (previous.point - point).distance <= kDoubleTapSlop;
-    final origin = previous?.target ?? drag.origin;
-    final target = repeated
-        ? _bound(origin, Duration(seconds: 10 * side), drag.duration)
-        : null;
-    _lastTap = (point: point, side: side, target: target);
-    _tapTimeout?.cancel();
-    _tapTimeout = Timer(kDoubleTapTimeout, () => _lastTap = null);
-    if (target != null && target != origin) {
-      _commit(origin, target, drag.duration);
-    }
+  /// Repeated side taps accumulate even before the decoder reports a new
+  /// position. Use the same bounds and feedback as a horizontal swipe.
+  Duration? skip(int seconds, {Duration? from}) {
+    final state = player.state;
+    if (!available() || state.duration <= Duration.zero) return null;
+    final origin = from ?? state.position;
+    final target = _bound(origin, Duration(seconds: seconds), state.duration);
+    if (target != origin) _commit(origin, target, state.duration);
+    return target;
   }
 
   Duration _bound(Duration origin, Duration offset, Duration duration) {
@@ -141,7 +115,6 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
       width: drag.size.width,
       duration: drag.duration,
     );
-    _lastTap = null;
     value = (
       origin: drag.origin,
       position: _bound(drag.origin, offset, drag.duration),
@@ -173,14 +146,14 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
       cancelling: false,
       committed: true,
     );
-    _hide = Timer(const Duration(milliseconds: 550), cancel);
+    _hide?.cancel();
+    _hide = Timer(const Duration(milliseconds: 550), () => value = null);
     seekTo(target);
   }
 
   void cancel() {
+    _generation++;
     _drag = null;
-    _tapTimeout?.cancel();
-    _lastTap = null;
     _hide?.cancel();
     _hide = null;
     value = null;
@@ -188,15 +161,13 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
 
   @override
   void dispose() {
-    _tapTimeout?.cancel();
     _hide?.cancel();
     visible.dispose();
     super.dispose();
   }
 }
 
-/// Leave single taps, the timeline and existing volume and speed gestures
-/// in the gesture arena. The side tap counter never claims an event.
+/// Compete with taps, vertical drags and speed holds only inside the safe area.
 class CinemaSwipeSurface extends StatelessWidget {
   const CinemaSwipeSurface({super.key, required this.seek, required this.size});
 
@@ -210,7 +181,6 @@ class CinemaSwipeSurface extends StatelessWidget {
     // Once a drag wins the arena Flutter may report pointer cancellation
     // through onHorizontalDragEnd. Discard it before the recognizer runs.
     onPointerCancel: (_) => seek.cancel(),
-    onPointerUp: (e) => seek._up(e.localPosition),
     child: GestureDetector(
       behavior: HitTestBehavior.translucent,
       excludeFromSemantics: true,

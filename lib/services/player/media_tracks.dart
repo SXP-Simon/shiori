@@ -1,5 +1,6 @@
 import 'package:media_kit/media_kit.dart' as media;
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/services/player/episode_sections.dart';
 
 final _id = RegExp(r'^[1-9][0-9]{0,8}$');
 final _language = RegExp(r'^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$');
@@ -128,5 +129,31 @@ Future<bool> alreadyShowingCaption(
     return await platform.getProperty('sid') == track.id;
   } catch (_) {
     return false;
+  }
+}
+
+Future<List<ChapterStart>> readChapters(
+  media.PlatformPlayer? player,
+  bool Function() current,
+) async {
+  if (player is! media.NativePlayer || !current()) return const [];
+  try {
+    final count = int.tryParse(await player.getProperty('chapters'));
+    if (count == null || count < 1 || count > 64) return const [];
+    final chapters = <ChapterStart>[];
+    for (int i = 0; i < count; i++) {
+      if (!current()) return const [];
+      final path = 'chapter-list/$i';
+      final time = mediaTime(
+        double.tryParse(await player.getProperty('$path/time')),
+      );
+      if (time == null || !current()) return const [];
+      final title = await player.getProperty('$path/title');
+      chapters.add((time: time, title: title));
+    }
+    return chapters;
+  } catch (_) {
+    // Chapters are optional and may disappear on a media change.
+    return const [];
   }
 }

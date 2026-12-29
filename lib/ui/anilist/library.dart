@@ -12,6 +12,7 @@ import 'detail_widgets.dart';
 import 'discover.dart';
 import 'favourite_order.dart';
 import 'navigation.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'tracking_score.dart';
 
 class AniListFavourites extends StatefulWidget {
@@ -207,7 +208,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
       );
       if (media == null || !mounted || !current()) return;
       if (controller.aniListSession.entry(media)?.id != item.entryId) {
-        aniListToast(
+        showErrorToast(
           context,
           context.tr('记录已变更，请刷新列表', 'This entry changed. Refresh the list.'),
         );
@@ -216,7 +217,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
       setState(() => _opening = null);
       await showAniListEntrySheet(context, controller, media);
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(context, e));
+      if (mounted && current()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted && _opening == key) setState(() => _opening = null);
     }
@@ -279,13 +282,15 @@ class _AniListLibraryState extends State<AniListLibrary> {
           AniListProgressUnit.volume =>
             '${saved.progressVolumes} ${context.tr('卷', 'vol')}',
         };
-        aniListToast(
+        showSuccessToast(
           context,
           '${item.title} · ${saved.status.labelFor(item.kind, chinese: context.isChinese)} $count',
         );
       }
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(context, e));
+      if (mounted && current()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _writing.remove(key));
     }
