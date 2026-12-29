@@ -445,6 +445,74 @@ void main() {
       .toScene(Offset.zero)
       .dy;
 
+  const portrait = Size(320, 640);
+  const landscape = Size(640, 320);
+  Future<void> resize(WidgetTester t, Size size) async {
+    t.view.physicalSize = size;
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('a page that temporarily fits keeps its saved landscape panel', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.show(tester, initial: 0, offset: 600000, size: portrait);
+    expect(top(tester), 0);
+    await resize(tester, landscape);
+    expect(top(tester), closeTo(640 * 1.5 * .6, .01));
+
+    // Both choices have an identity transform while the whole page fits.
+    await resize(tester, portrait);
+    for (final choice in ['Fit page', 'Fit width']) {
+      await _tap(tester, find.byTooltip('Reader settings'));
+      await _tap(tester, find.text(choice));
+    }
+    await resize(tester, landscape);
+    expect(top(tester), 0);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(app.offsets, [600000, 0]);
+  });
+
+  testWidgets('a clamped strip returns to the same panel until the user pans', (
+    tester,
+  ) async {
+    final app = strip();
+    await app.show(tester, initial: 0, offset: 920000, size: landscape);
+    final panel = top(tester);
+    await resize(tester, portrait);
+    final edge = top(tester);
+    expect(edge, lessThan(panel / 2));
+    try {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+    } finally {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    expect(app.offsets, [920000]);
+    await resize(tester, landscape);
+    expect(top(tester), closeTo(panel, .01));
+
+    await resize(tester, portrait);
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    expect(top(tester), lessThan(edge));
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(top(tester), closeTo(edge, .01));
+    await resize(tester, landscape);
+    expect(top(tester), closeTo(edge * 2, .01));
+    expect(app.book.requested, [0]);
+  });
+
+  testWidgets('a new page never inherits a clamped position', (tester) async {
+    final app = _Harness();
+    await app.show(tester, initial: 0, offset: 600000, size: portrait);
+    await _key(tester, LogicalKeyboardKey.pageDown);
+    await resize(tester, landscape);
+    expect(top(tester), 0);
+    expect(app.writes, [0, 1]);
+    expect(app.offsets, [600000, 0]);
+  });
+
   testWidgets(
     'a reopened strip starts at the same panel across viewport sizes',
     (tester) async {

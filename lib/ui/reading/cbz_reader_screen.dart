@@ -578,19 +578,38 @@ class _PageViewState extends State<_PageView> {
   Offset _anchor = Offset.zero;
   Matrix4? _beforeWheel;
   Size _viewport = Size.zero, _canvas = Size.zero;
+  ({Matrix4 matrix, int offset})? _clamped;
 
   TransformationController get _transform => widget.transform;
   bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
   bool get _longPage => _canvas.height > _viewport.height;
 
-  int get stripOffset => _longPage
-      ? (_transform.toScene(Offset.zero).dy / _canvas.height * _stripUnits)
-            .round()
-            .clamp(0, _stripUnits - 1)
-      : 0;
+  @override
+  void didUpdateWidget(_PageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.fitWidth || widget.image != oldWidget.image) _clamped = null;
+  }
 
-  void restore(int offset) =>
-      _place(Offset(0, -_canvas.height * offset / _stripUnits), 1);
+  int get stripOffset {
+    final held = _clamped;
+    if (held != null && identical(held.matrix, _transform.value)) {
+      return held.offset;
+    }
+    if (!_longPage) return 0;
+    return (_transform.toScene(Offset.zero).dy / _canvas.height * _stripUnits)
+        .round()
+        .clamp(0, _stripUnits - 1);
+  }
+
+  void restore(int offset) {
+    final dy = -_canvas.height * offset / _stripUnits;
+    _place(Offset(0, dy), 1);
+    // A taller viewport can show this panel only below the top edge. Keep
+    // its position until a pan or zoom replaces the clamped transform.
+    _clamped = dy < _viewport.height - _canvas.height
+        ? (matrix: _transform.value, offset: offset)
+        : null;
+  }
 
   void _place(Offset offset, double scale) {
     scale = math.max(1, scale);
@@ -626,6 +645,9 @@ class _PageViewState extends State<_PageView> {
 
   void _layout(Size viewport) {
     final previous = _viewport;
+    final position = viewport != previous && widget.fitWidth && !_zoomed
+        ? stripOffset
+        : 0;
     _viewport = viewport;
     final height = widget.fitWidth
         ? viewport.width * widget.image.height / widget.image.width
@@ -636,6 +658,10 @@ class _PageViewState extends State<_PageView> {
     // bottom edge when hiding the toolbars makes the viewport taller.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || viewport != _viewport) return;
+      if (position > 0) {
+        restore(position);
+        return;
+      }
       final matrix = _transform.value;
       final offset = MatrixUtils.transformPoint(matrix, Offset.zero);
       _place(
