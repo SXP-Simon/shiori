@@ -93,6 +93,7 @@ void main() {
 
   Future<void> mount(
     WidgetTester tester, {
+    ReadingTitle title = _title,
     bool compact = false,
     Future<bool> Function()? handoff,
     LNovelHistory? storage,
@@ -124,7 +125,7 @@ void main() {
           child: child!,
         ),
         home: NovelSourceScreen(
-          title: _title,
+          title: title,
           client: directory,
           history: history,
           open: (context, url) async {
@@ -398,6 +399,42 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.byType(ShioriToast), findsNothing);
+  });
+
+  const series = ReadingTitle(
+    name: 'Star Voyage',
+    names: ['Star Voyage', '星空物語系列'],
+    format: ReadingFormat.novel,
+  );
+
+  testWidgets('a shorter title needs a tap and only changes local results', (
+    tester,
+  ) async {
+    await mount(tester, title: series, compact: true, scale: 2);
+    await history.remember(8, 201, Future.value(true));
+    directory.requests.single.complete(_catalog);
+    await tester.pumpAndSettle();
+    expect(query(tester), series.name);
+    expect(find.byType(NouveauListTile), findsNothing);
+    await tap(tester, find.textContaining('改搜「星空物语」'));
+    expect(query(tester), '星空物语');
+    expect(row('星空物语'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), series.name);
+    await tester.pumpAndSettle();
+    expect(find.byType(NouveauNoticeBanner), findsNothing);
+    expect(directory.requests, hasLength(1));
+    expect(directory.books, isEmpty);
+    expect(opened, isEmpty);
+    expect(await history.lastFor(8, [201]), 201);
+  });
+
+  testWidgets('a late suggestion never displaces manual input', (tester) async {
+    await mount(tester, title: series);
+    await tester.enterText(find.byType(EditableText), 'Missing title');
+    directory.requests.single.complete(_catalog);
+    await tester.pumpAndSettle();
+    expect(query(tester), 'Missing title');
+    expect(find.byType(NouveauNoticeBanner), findsNothing);
   });
 
   testWidgets(

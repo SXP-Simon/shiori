@@ -96,6 +96,29 @@ class LNovelCatalog {
     return partial ?? first ?? '';
   }
 
+  /// Only suggest an explicit series name that uniquely matches a full title.
+  /// Ordinary title prefixes often refer to sequels or different editions.
+  String? shorterQuery(Iterable<String> names) {
+    final keys = <String>{};
+    for (final name in names.take(24)) {
+      if (name.length < 6 || name.length > 320) continue;
+      final close = const {'“': '”', '「': '」', '『': '』', '《': '》'}[name[0]];
+      if (close == null && !name.endsWith('系列')) continue;
+      final end = close == null ? name.length - 2 : name.indexOf(close);
+      if (end < 4 || end == name.length - 1) continue;
+      final title = name.substring(close == null ? 0 : 1, end);
+      if (_hanTitle.hasMatch(title)) keys.add(_key(title));
+    }
+    if (keys.isEmpty) return null;
+    String? candidate;
+    for (final book in _books) {
+      if (!keys.contains(book._title)) continue;
+      if (candidate != null || !_hanTitle.hasMatch(book.name)) return null;
+      candidate = book.name;
+    }
+    return candidate;
+  }
+
   List<LNovelBook> search(String text) {
     final original = _literal(text);
     if (original.isEmpty) return const [];
@@ -220,6 +243,7 @@ final _adult = RegExp(
 
 bool _restricted(String value) => _adult.hasMatch(foldTitleText(value));
 
+final _hanTitle = RegExp(r'^[\u3400-\u9fff]{4,}$');
 final _spaces = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 String _literal(String text) => text.length <= 320
     ? foldTitleText(text).toLowerCase().replaceAll(_spaces, '')
