@@ -236,7 +236,10 @@ class _BgmBodyState extends State<BgmBody> {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: _BgmSmiley(url: item.url, fallback: item.raw),
+            child: NouveauInlineEmote(
+              image: NetworkImage(item.url),
+              fallback: item.raw,
+            ),
           ),
         );
         continue;
@@ -279,11 +282,8 @@ class _BgmBodyState extends State<BgmBody> {
     final theme = Theme.of(context);
     final scheme = context.nouveau.scheme;
     final brightness = theme.brightness;
-    final base =
-        (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
-          height: 1.48,
-          color: scheme.onSurfaceVariant,
-        );
+    final base = (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14))
+        .copyWith(height: 1.48, color: scheme.onSurfaceVariant);
     final spans = <InlineSpan>[];
     var imageCount = 0;
 
@@ -374,11 +374,8 @@ class _BgmBodyState extends State<BgmBody> {
     final palette = context.nouveau;
     final scheme = palette.scheme;
     final brightness = theme.brightness;
-    final base =
-        (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 15)).copyWith(
-          height: 1.55,
-          color: scheme.onSurface,
-        );
+    final base = (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 15))
+        .copyWith(height: 1.55, color: scheme.onSurface);
 
     final collapsible = !widget.full;
     const collapsedMaxImages = 2;
@@ -548,8 +545,7 @@ class _BgmBodyState extends State<BgmBody> {
           final breakEstimate = inlines.fold<int>(
             0,
             (sum, e) =>
-                sum +
-                (e is BgmTextInline ? '\n'.allMatches(e.text).length : 0),
+                sum + (e is BgmTextInline ? '\n'.allMatches(e.text).length : 0),
           );
           final estLines = math.max(
             breakEstimate + 1,
@@ -679,49 +675,9 @@ class _BgmBodyState extends State<BgmBody> {
   }
 }
 
-/// Inline Bangumi emoticon `(bgmNN)` loaded from `lain.bgm.tv` via Shiori's
-/// ECH/mirror image scope with graceful plain-text fallback on failure.
-class _BgmSmiley extends StatelessWidget {
-  const _BgmSmiley({required this.url, required this.fallback});
-
-  final String url;
-  final String fallback;
-
-  @override
-  Widget build(BuildContext context) {
-    final base = NetworkImage(url);
-    final resolve = context
-        .dependOnInheritedWidgetOfExactType<NouveauNetworkImageScope>()
-        ?.resolve;
-    final provider = ResizeImage(
-      resolve?.call(base) ?? base,
-      width: 64,
-      height: 64,
-      policy: ResizeImagePolicy.fit,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 1.5),
-      child: Image(
-        image: provider,
-        width: 21,
-        height: 21,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (context, _, _) => Text(
-          fallback,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: context.nouveau.scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Inline Bangumi post image with bounded memory decoding, rounded container,
 /// retry action on failure, and tap-to-zoom fullscreen gallery.
-class BgmInlineImage extends StatefulWidget {
+class BgmInlineImage extends StatelessWidget {
   const BgmInlineImage({
     super.key,
     required this.url,
@@ -740,135 +696,14 @@ class BgmInlineImage extends StatefulWidget {
   final bool compact;
 
   @override
-  State<BgmInlineImage> createState() => _BgmInlineImageState();
-}
-
-class _BgmInlineImageState extends State<BgmInlineImage> {
-  int _attempt = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final scheme = palette.scheme;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final maxW = math.min(box.maxWidth, widget.compact ? 420.0 : 720.0);
-        if (!maxW.isFinite || maxW <= 0) return const SizedBox.shrink();
-        final desiredW = widget.desiredWidth;
-        final w = (desiredW != null && desiredW > 0)
-            ? math.min(desiredW, maxW)
-            : maxW;
-        final maxH = widget.compact ? 220.0 : 380.0;
-        final desiredH = widget.desiredHeight;
-        final h = (desiredH != null && desiredH > 0)
-            ? math.min(desiredH, maxH)
-            : math.min(w * 0.62, maxH);
-        final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
-        final base = NetworkImage(widget.url);
-        final resolve = context
-            .dependOnInheritedWidgetOfExactType<NouveauNetworkImageScope>()
-            ?.resolve;
-        final provider = ResizeImage(
-          resolve?.call(base) ?? base,
-          width: (w * dpr).ceil().clamp(64, 1440),
-          height: (h * dpr).ceil().clamp(64, 1600),
-          policy: ResizeImagePolicy.fit,
-        );
-
-        return Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Semantics(
-            image: true,
-            label: context.tr('帖子配图，轻触放大', 'Post image. Tap to zoom.'),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Material(
-                color: scheme.surfaceContainerHigh,
-                child: InkWell(
-                  onTap: () => showAniListImage(
-                    context,
-                    widget.url,
-                    '',
-                    images: widget.gallery,
-                    index: widget.index,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: w,
-                      maxHeight: h,
-                      minWidth: math.min(w, 84),
-                      minHeight: math.min(h, 64),
-                    ),
-                    child: Image(
-                      key: ValueKey((widget.url, _attempt)),
-                      image: provider,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                      frameBuilder: (context, child, frame, sync) =>
-                          NouveauImageReveal.frame(
-                            context,
-                            child,
-                            frame,
-                            sync,
-                            NouveauStreamingShimmer(
-                              width: w,
-                              height: math.min(h, 160),
-                              radius: 12,
-                            ),
-                          ),
-                      errorBuilder: (context, _, _) => Container(
-                        width: math.min(w, 260),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: palette.hairline,
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.broken_image_outlined,
-                              size: 18,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                context.tr('图片加载失败', 'Couldn’t load image'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: context.tr('重试', 'Retry'),
-                              onPressed: () async {
-                                await provider.evict();
-                                if (mounted) setState(() => _attempt++);
-                              },
-                              icon: const Icon(Icons.refresh_rounded, size: 17),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => NouveauInlineImage(
+    image: NetworkImage(url),
+    width: desiredWidth,
+    height: desiredHeight,
+    compact: compact,
+    reserveSpace: false,
+    semanticLabel: context.tr('帖子配图，轻触放大', 'Post image. Tap to zoom.'),
+    onTap: () =>
+        showAniListImage(context, url, '', images: gallery, index: index),
+  );
 }
