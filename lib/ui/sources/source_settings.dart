@@ -110,8 +110,7 @@ class _SourcePage extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Theme.of(context).colorScheme.surface,
+  Widget build(BuildContext context) => NouveauPage(
     appBar: NouveauAppBar(
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
@@ -317,9 +316,9 @@ class SourceSettingsScreen extends StatelessWidget {
               Text([?tier, _kind(entry), 'v${entry.version}'].join('  ·  ')),
               _Guide(entry.domains.join('  ·  ')),
               if (entry.directory != null)
-                SelectableText(
+                NouveauSelectableText(
                   entry.directory.toString(),
-                  style: Theme.of(context).textTheme.bodySmall,
+                  role: NouveauTextRole.detail,
                 ),
               const SizedBox(height: 14),
               PrismGroupedCard(

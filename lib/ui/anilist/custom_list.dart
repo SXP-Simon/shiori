@@ -110,10 +110,7 @@ Future<String?> createAniListGroup(
                   ),
                   if (failure != null) ...[
                     const SizedBox(height: 8),
-                    Text(
-                      aniListError(form, failure!),
-                      style: TextStyle(color: Theme.of(form).colorScheme.error),
-                    ),
+                    NouveauFormMessage.error(aniListError(form, failure!)),
                   ],
                   const SizedBox(height: 18),
                   NouveauVineButton(

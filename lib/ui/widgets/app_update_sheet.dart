@@ -149,10 +149,8 @@ class _AppUpdateSheet extends StatelessWidget {
                           Navigator.of(context).pop();
                         }
                       },
-                      label: Text(
-                        context.tr('忽略此版', 'Skip this version'),
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
+                      color: scheme.onSurfaceVariant,
+                      label: Text(context.tr('忽略此版', 'Skip this version')),
                     ),
                     NouveauButton(
                       variant: NouveauButtonVariant.text,

@@ -83,7 +83,7 @@ class SceneMatchCard extends StatelessWidget {
     ].firstWhere((name) => name.isNotEmpty);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
+        builder: (_) => NouveauPage(
           body: SafeArea(
             bottom: false,
             child: DiscoverScreen(

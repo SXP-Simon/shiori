@@ -146,10 +146,7 @@ Future<void> showAniListFollowAction({
                   ],
                   if (error != null) ...[
                     const SizedBox(height: 10),
-                    Text(
-                      error!,
-                      style: TextStyle(color: body.nouveau.scheme.error),
-                    ),
+                    NouveauFormMessage.error(error!),
                   ],
                   const SizedBox(height: 16),
                   NouveauVineButton(

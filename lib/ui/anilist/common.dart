@@ -92,8 +92,7 @@ class AniListPageScaffold extends StatelessWidget {
   final Widget child;
   final List<Widget> actions;
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: context.nouveau.scheme.surface,
+  Widget build(BuildContext context) => NouveauPage(
     appBar: NouveauAppBar(
       solid: true,
       titleSpacing: 0,

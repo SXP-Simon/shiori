@@ -340,7 +340,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               s.coverUrl,
               (available < 540 ? 110 : 136) * dpr * 1.2,
             );
-      return Scaffold(
+      return NouveauPage(
         body: NouveauRefreshIndicator(
           onRefresh: () => _load(force: true),
           child: CustomScrollView(
@@ -451,11 +451,9 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     s.nameCn.isNotEmpty &&
                     s.name != s.nameCn)
                   block(
-                    SelectableText(
+                    NouveauSelectableText(
                       title == s.name ? s.nameCn : s.name,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                      role: NouveauTextRole.title,
                     ),
                     top: 12,
                   ),

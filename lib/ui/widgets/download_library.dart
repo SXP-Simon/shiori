@@ -17,7 +17,7 @@ Future<void> showDownloadGroup(
   String? protectedTaskId,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (context) => Scaffold(
+    builder: (context) => NouveauPage(
       appBar: NouveauAppBar(
         title: Text(context.tr('离线缓存', 'Offline downloads')),
       ),

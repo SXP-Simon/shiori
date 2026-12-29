@@ -74,7 +74,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     if (rule?.builtIn == false) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
+          builder: (_) => NouveauPage(
             body: SafeArea(
               bottom: false,
               child: DiscoverScreen(
@@ -282,8 +282,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: context.nouveau.scheme.surface,
+  Widget build(BuildContext context) => NouveauPage(
     body: SafeArea(
       top: false,
       bottom: false,
@@ -728,11 +727,11 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           AniListFacts(facts),
           if (details.synonyms.isNotEmpty) ...[
             const SizedBox(height: 14),
-            SelectableText(
+            NouveauSelectableText(
               (context.isChinese
                   ? '别名  ${details.synonyms.join(' · ')}'
                   : 'Synonyms  ${details.synonyms.join(' · ')}'),
-              style: Theme.of(context).textTheme.bodySmall,
+              role: NouveauTextRole.detail,
             ),
           ],
           if (details.rankings.isNotEmpty) ...[

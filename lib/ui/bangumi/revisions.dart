@@ -131,7 +131,8 @@ class _SnapshotPage extends StatelessWidget {
             )
           else if (editor.displayName.isNotEmpty)
             Text(editor.displayName),
-          if (revision.summary.isNotEmpty) SelectableText(revision.summary),
+          if (revision.summary.isNotEmpty)
+            NouveauSelectableText(revision.summary),
           const NouveauDivider(height: 30),
           BgmRead<BangumiSnapshot>(
             identity: revision,
@@ -161,7 +162,7 @@ class _SnapshotPage extends StatelessWidget {
                   for (final field in fields.entries) ...[
                     BgmLabel(field.key),
                     const SizedBox(height: 6),
-                    SelectableText(field.value),
+                    NouveauSelectableText(field.value),
                     const SizedBox(height: 18),
                   ],
                 ],

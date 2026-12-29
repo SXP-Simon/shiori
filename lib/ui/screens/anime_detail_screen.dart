@@ -386,8 +386,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           initial,
         );
 
-        return Scaffold(
-          backgroundColor: scheme.surface,
+        return NouveauPage(
           body: LayoutBuilder(
             builder: (context, constraints) {
               final viewportWidth = constraints.maxWidth;
@@ -1056,13 +1055,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                SelectableText(
-                  jpName,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurface.withValues(alpha: 0.88),
-                    height: 1.5,
-                  ),
-                ),
+                NouveauSelectableText(jpName, role: NouveauTextRole.detail),
               ],
               if (alUrl.isNotEmpty ||
                   malUrl.isNotEmpty ||

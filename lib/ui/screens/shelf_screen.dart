@@ -970,13 +970,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
               maxLines: null,
               expands: true,
               textAlignVertical: TextAlignVertical.top,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontFamilyFallback: kNouveauCjkFallback,
-                fontSize: 12,
-                color: scheme.onSurface,
-                height: 1.38,
-              ),
+              monospace: true,
               variant: NouveauFieldStyle.embedded,
             ),
           ),
@@ -1008,7 +1002,7 @@ class _KazumiRuleSheetState extends State<_KazumiRuleSheet> {
                     variant: NouveauFieldStyle.embedded,
                     hint: context.tr('测试关键词', 'Search term'),
                     hintStyle: textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ),

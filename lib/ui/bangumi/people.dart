@@ -44,7 +44,7 @@ class BgmInfo extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Expanded(flex: 5, child: SelectableText(e.value)),
+                  Expanded(flex: 5, child: NouveauSelectableText(e.value)),
                 ],
               ),
             ),

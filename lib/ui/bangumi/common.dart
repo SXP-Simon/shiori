@@ -139,7 +139,7 @@ class BgmScaffold extends StatelessWidget {
   final Widget child;
   final String? url;
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => NouveauPage(
     appBar: NouveauAppBar(
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       titleSpacing: Navigator.canPop(context) ? 0 : 16,

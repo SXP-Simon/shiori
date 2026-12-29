@@ -532,9 +532,8 @@ class _ProfileFormState extends State<_ProfileForm> {
               padding: const EdgeInsets.only(bottom: 14),
               child: Semantics(
                 liveRegion: true,
-                child: Text(
+                child: NouveauFormMessage.error(
                   aniListError(context, _failure!),
-                  style: TextStyle(color: context.nouveau.scheme.error),
                 ),
               ),
             ),

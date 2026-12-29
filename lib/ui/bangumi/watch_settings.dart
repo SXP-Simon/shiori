@@ -368,9 +368,8 @@ class _ViewingPickerState extends State<_ViewingPicker> {
               ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
             if (failed)
-              Text(
+              NouveauFormMessage.error(
                 context.tr('无法保存设置，请重试。', 'Could not save. Please retry.'),
-                style: TextStyle(color: scheme.error),
               ),
             const SizedBox(height: 18),
             NouveauButton(
@@ -534,9 +533,8 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
                 ],
                 if (_failed) ...[
                   const SizedBox(height: 10),
-                  Text(
+                  NouveauFormMessage.error(
                     context.tr('无法保存设置，请重试。', 'Could not save. Please retry.'),
-                    style: TextStyle(color: scheme.error),
                   ),
                 ],
               ],
@@ -862,7 +860,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       if (draftEndpoints.image.isNotEmpty) Uri.parse(draftEndpoints.image).host,
     ];
     final theme = Theme.of(context);
-    return Scaffold(
+    return NouveauPage(
       appBar: NouveauAppBar(
         title: Text(context.tr('连接与诊断', 'Connections')),
         actions: [
@@ -1208,17 +1206,15 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   style: theme.textTheme.bodySmall,
                 ),
                 if (noServices)
-                  Text(
+                  NouveauFormMessage.error(
                     context.tr(
                       '选择至少一项服务，或清空地址恢复默认连接。',
                       'Select a service or clear the address to restore defaults.',
                     ),
-                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 if (_failed)
-                  Text(
+                  NouveauFormMessage.error(
                     context.tr('保存失败，请重试', 'Could not save. Try again.'),
-                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 const SizedBox(height: 18),
                 if (_changed && checkable)

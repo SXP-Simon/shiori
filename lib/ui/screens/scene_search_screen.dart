@@ -233,7 +233,7 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
       ],
     );
     void trace() => ShioriShare.openWithFeedback(context, 'https://trace.moe/');
-    return Scaffold(
+    return NouveauPage(
       appBar: NouveauAppBar(
         titleSpacing: compact ? 4 : null,
         title: FittedBox(

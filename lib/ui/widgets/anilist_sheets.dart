@@ -229,7 +229,6 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
 
   Widget _authorizationFields(BuildContext context, BoxConstraints bounds) {
     final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     // Keep the input width stable as "Create app" changes to "Get token".
     final size = textTheme.labelLarge?.fontSize ?? 14;
     final stacked =
@@ -277,10 +276,10 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             keyboardType: TextInputType.text,
             autocorrect: false,
             onSubmitted: (_) => _submit(),
-            style: textTheme.labelSmall?.copyWith(
-              fontFamily: 'monospace',
-              color: scheme.onSurface,
-            ),
+            monospace: true,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            style: textTheme.labelSmall,
             variant: NouveauFieldStyle.embedded,
             hint: stacked
                 ? context.tr('Token 或网址', 'Token or URL')
@@ -343,11 +342,9 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
             Row(
               children: [
                 Expanded(
-                  child: SelectableText(
+                  child: NouveauSelectableText(
                     AniListClient.pinRedirectUrl,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: scheme.primary,
-                    ),
+                    role: NouveauTextRole.link,
                   ),
                 ),
                 NouveauIconButton(

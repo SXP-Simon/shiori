@@ -362,16 +362,9 @@ class UpdatePackageLocation extends StatelessWidget {
         !const {'linux', 'macos', 'windows'}.contains(platform)) {
       return const SizedBox.shrink();
     }
-    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: SelectableText(
-        path,
-        textDirection: TextDirection.ltr,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
+      child: NouveauSelectableText(path, role: NouveauTextRole.path),
     );
   }
 }

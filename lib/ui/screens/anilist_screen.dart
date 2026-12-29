@@ -246,8 +246,7 @@ class _AniListScreenState extends State<AniListScreen> {
         },
       );
       if (widget.embedded) return body;
-      return Scaffold(
-        backgroundColor: scheme.surface,
+      return NouveauPage(
         appBar: NouveauAppBar(
           solid: true,
           titleSpacing: 0,

@@ -4134,13 +4134,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _syncControlNotifiers();
 
           if (_webViewActive && _webFullscreen) {
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: nouveauSystemBars(Brightness.dark),
-              child: Scaffold(
-                backgroundColor: NouveauColors.cinemaBackground,
-                body: _buildWebViewStage(context),
-              ),
-            );
+            return NouveauPage.cinema(body: _buildWebViewStage(context));
           }
 
           final stage = _webViewActive
