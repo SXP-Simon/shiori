@@ -11,6 +11,7 @@ import 'common.dart';
 import 'detail_widgets.dart';
 import 'editor_tools.dart';
 import 'notification_types.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'profile_identity.dart';
 
 part 'profile_settings.dart';
@@ -39,7 +40,7 @@ Future<bool> openAniListEditor(
   );
   if (saved != true || controller.aniListSession.epoch != epoch) return false;
   if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
-    aniListToast(context, context.tr('已保存到 AniList', 'Saved to AniList'));
+    showSuccessToast(context, context.tr('已保存到 AniList', 'Saved to AniList'));
   }
   return true;
 }

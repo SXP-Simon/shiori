@@ -10,6 +10,7 @@ import 'package:shiori/state/app_controller.dart';
 
 import 'cast.dart';
 import 'common.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'navigation.dart';
 
 class AniListAiringScreen extends StatelessWidget {
@@ -147,7 +148,7 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
       if (!_active) return;
       _error = e;
       if (mounted && _foreground && reset && _items.isNotEmpty) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (_active) {

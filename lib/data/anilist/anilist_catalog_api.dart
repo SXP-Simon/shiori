@@ -17,6 +17,77 @@ String _entityName(AniListKind kind) => switch (kind) {
 };
 
 mixin _CatalogQueries on _AniListTransport {
+  /// Enrich a whole season in one request. No title, bookmark or
+  /// playback identifier is sent. Only a signed viewer can request
+  /// their own recent, non-private list signals.
+  Future<({List<AniListMediaInfo> season, List<AniListMediaInfo> recent})>
+  homeMetadata({
+    required int year,
+    required String season,
+    int? viewer,
+    String? token,
+  }) async {
+    final signed =
+        viewer != null && viewer > 0 && token?.trim().isNotEmpty == true;
+    const query = r'''
+      query HomeSeason($year:Int!, $season:MediaSeason!, $viewer:Int, $signed:Boolean!) {
+        season:Page(perPage:50) {
+          media(type:ANIME,seasonYear:$year,season:$season,sort:[POPULARITY_DESC],isAdult:false) {
+            id idMal type seasonYear format genres averageScore bannerImage coverImage { large }
+            isAdult isRecommendationBlocked
+            title { english romaji native }
+          }
+        }
+        recent:Page(perPage:50) @include(if:$signed) {
+          mediaList(userId:$viewer,type:ANIME,sort:[UPDATED_TIME_DESC]) {
+            id mediaId status private score(format:POINT_10_DECIMAL)
+            media { id type isAdult genres title { english romaji native } }
+          }
+        }
+      }
+    ''';
+    final data = await _query(
+      query,
+      token: signed ? token : null,
+      variables: {
+        'year': year,
+        'season': season,
+        'signed': signed,
+        if (signed) 'viewer': viewer,
+      },
+    );
+    List<AniListJson> rows(String page, String key) {
+      final list = data[page] is Map ? data[page][key] : null;
+      return list is List
+          ? list.whereType<AniListJson>().take(50).toList()
+          : [];
+    }
+
+    return (
+      season: [
+        for (final media in rows('season', 'media'))
+          if (_publicMedia(media) &&
+              media['type'] == 'ANIME' &&
+              media['seasonYear'] == year &&
+              media['isRecommendationBlocked'] != true)
+            AniListMediaInfo.fromGraphQl(media),
+      ],
+      recent: [
+        if (signed)
+          for (final row in rows('recent', 'mediaList'))
+            if (row['private'] == false &&
+                row['media'] is AniListJson &&
+                _publicMedia(row['media']) &&
+                row['media']['type'] == 'ANIME' &&
+                row['mediaId'] == row['media']['id'])
+              AniListMediaInfo.fromGraphQl({
+                ...row['media'] as AniListJson,
+                'mediaListEntry': row,
+              }),
+      ],
+    );
+  }
+
   /// An AniList ID identifies anime and manga unambiguously. Source-site MAL
   /// IDs and free-text fallback are scoped to anime to avoid false matches.
   Future<AniListMediaInfo?> fetchMedia({

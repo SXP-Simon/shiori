@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/player/player_input_settings.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
 import 'package:shiori/ui/widgets/download_actions.dart';
 
@@ -41,6 +43,27 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
                 children: [
+                  PrismGroupedCard(
+                    children: [
+                      PrismListRow(
+                        leading: const PrismGlyphBadge(
+                          icon: Icons.tune_rounded,
+                        ),
+                        title: context.tr('快捷键与手势', 'Shortcuts & gestures'),
+                        subtitle: context.tr(
+                          '原生播放器的按键、双击和长按操作',
+                          'Keyboard, double taps and holds in the native player',
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                        ),
+                        onTap: () =>
+                            showPlayerInputSettings(context, controller.store),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
                   if (controller.isMainland)
                     PrismGroupedCard(
                       header: PrismSectionHeader(
@@ -218,8 +241,19 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
                           },
                           onDelete: controller.rules[i].builtIn
                               ? null
-                              : () => controller.removeCustomRule(
-                                  controller.rules[i].name,
+                              : () => reportAction(
+                                  context,
+                                  () => controller.removeCustomRule(
+                                    controller.rules[i].name,
+                                  ),
+                                  success: context.tr(
+                                    '已移除规则源',
+                                    'Source rule removed',
+                                  ),
+                                  failure: context.tr(
+                                    '未能移除规则源',
+                                    'Could not remove this source.',
+                                  ),
                                 ),
                         ),
                     ],

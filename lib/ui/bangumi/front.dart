@@ -1,30 +1,21 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:shiori/data/bangumi_airing.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/l10n/app_language.dart';
-import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/models/schedule_period.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
-import 'package:shiori/ui/bangumi/picks.dart';
-import 'package:shiori/ui/bangumi/spotlight.dart';
-import 'package:shiori/ui/bangumi/up_next.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
-import 'package:shiori/ui/screens/theater_screen.dart';
+import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori/ui/widgets/schedule_period_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 export 'package:shiori/data/bangumi_airing.dart' show bangumiDay;
-
-String _day(BuildContext context, int weekday) => (context.isChinese
-    ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-    : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])[weekday - 1];
 
 class BangumiFront extends StatelessWidget {
   const BangumiFront({
@@ -38,335 +29,14 @@ class BangumiFront extends StatelessWidget {
   final VoidCallback onHistory, onSearch;
   final DateTime? today;
   @override
-  Widget build(BuildContext context) {
-    final app = controller;
-    final data = app.catalog;
-    return ListenableBuilder(
-      listenable: Listenable.merge([app, data, app.bangumi]),
-      builder: (context, _) => LayoutBuilder(
-        builder: (context, bounds) {
-          final date = today ?? bangumiDay(DateTime.now()).date;
-          final weekday = date.weekday;
-          final airing = data.calendar[weekday] ?? [];
-          final progress = app.resumeListFor(mode: ViewingMode.mainland);
-          final library = app.bangumi.entriesFor(2);
-          final following = library
-              .where((v) => v.status == BangumiStatus.watching)
-              .map((v) => v.subject)
-              .toList();
-          final wishes = library
-              .where((v) => v.status == BangumiStatus.wish)
-              .map((v) => v.subject)
-              .toList();
-          final picks = (data.trending.isNotEmpty ? data.trending : airing)
-              .take(5)
-              .toList();
-          final x = math.max(16.0, (bounds.maxWidth - 1080) / 2);
-          final trayWidth = bounds.maxWidth - 2 * x;
-          final brand =
-              bounds.maxWidth < NouveauAdaptiveShell.railBreakpoint &&
-              MediaQuery.sizeOf(context).width <
-                  NouveauAdaptiveShell.railBreakpoint;
-          Widget inset(Widget child) => Padding(
-            padding: EdgeInsets.symmetric(horizontal: x),
-            child: child,
-          );
-          Widget shelf(List<BangumiSubject> items, {bool loading = false}) =>
-              BgmShelf(
-                controller: app,
-                items: items,
-                loading: loading,
-                inset: x,
-                onOpen: (s) => openBgmSubject(context, app, s),
-              );
-          return RefreshIndicator(
-            onRefresh: app.refreshHome,
-            child: ListView(
-              cacheExtent: 600,
-              addAutomaticKeepAlives: false,
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(top: 10, bottom: 124),
-              children: [
-                inset(
-                  Row(
-                    children: [
-                      if (brand)
-                        Expanded(
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: ViewingBrand(controller: app),
-                          ),
-                        )
-                      else
-                        Expanded(
-                          child: Text(
-                            context.tr('大陆追番', 'Mainland catalog'),
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                      IconButton(
-                        tooltip: context.tr('追番动漫源', 'Playback sources'),
-                        icon: const Icon(Icons.dynamic_feed_rounded),
-                        onPressed: () => openSources(context, app),
-                      ),
-                      IconButton(
-                        tooltip: context.tr('观看历史', 'Watch history'),
-                        icon: const Icon(Icons.history_rounded),
-                        onPressed: onHistory,
-                      ),
-                      IconButton.filledTonal(
-                        tooltip: context.tr('搜索番剧', 'Search anime'),
-                        icon: const Icon(Icons.search_rounded),
-                        onPressed: onSearch,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                if (picks.isNotEmpty || data.loading)
-                  inset(
-                    RepaintBoundary(
-                      child: BangumiSpotlight(
-                        app: app,
-                        items: picks,
-                        fromChart: data.trending.isNotEmpty,
-                      ),
-                    ),
-                  ),
-                if (data.offline) inset(_OfflineInfo(app: app)),
-                if (!data.loading && picks.isEmpty)
-                  inset(
-                    NouveauCrestEmptyState(
-                      title: context.tr(
-                        '现在可以查离线番库',
-                        'Explore the offline catalog',
-                      ),
-                      actionIcon: Icons.manage_search_rounded,
-                      actionLabel: context.tr('查找动画', 'Browse anime'),
-                      onAction: () =>
-                          openBangumiSearch(context, app, offline: true),
-                      bottomPadding: 8,
-                    ),
-                  ),
-                if (progress.isNotEmpty) ...[
-                  inset(
-                    BgmLabel(
-                      context.tr('继续观看', 'Continue watching'),
-                      icon: Icons.play_circle_outline_rounded,
-                      trailing: IconButton(
-                        tooltip: context.tr('观看历史', 'Watch history'),
-                        icon: const Icon(Icons.chevron_right_rounded),
-                        onPressed: onHistory,
-                      ),
-                    ),
-                  ),
-                  _Resume(
-                    app: app,
-                    items: progress.take(16).toList(),
-                    inset: x,
-                    available: trayWidth,
-                  ),
-                ],
-                if (following.isNotEmpty) ...[
-                  inset(
-                    BgmLabel(
-                      context.tr('我的在看', 'Watching'),
-                      icon: Icons.bookmark_added_outlined,
-                      count: following.length,
-                      trailing: TextButton.icon(
-                        onPressed: () =>
-                            pushBgm<void>(context, BgmUpNextPage(app: app)),
-                        icon: const Icon(Icons.upcoming_outlined, size: 19),
-                        label: Text(context.tr('追番更新', 'Up next')),
-                      ),
-                    ),
-                  ),
-                  shelf(following),
-                ],
-                if (airing.isNotEmpty ||
-                    (data.weekLoading && data.calendar.isEmpty)) ...[
-                  inset(
-                    BgmLabel(
-                      data.bundledWeek
-                          ? context.tr('内置放送表', 'Local schedule')
-                          : context.tr('今日放送', 'Airing today'),
-                      icon: Icons.event_available_rounded,
-                      trailing: Text(
-                        '${_day(context, weekday)} · JST',
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                    ),
-                  ),
-                  shelf(airing, loading: airing.isEmpty),
-                ],
-                inset(
-                  BgmLabel(
-                    context.tr('发现新番', 'Discover anime'),
-                    icon: Icons.local_florist_outlined,
-                  ),
-                ),
-                BgmStrip(
-                  padding: EdgeInsets.symmetric(horizontal: x),
-                  children: [
-                    for (final (label, icon, action)
-                        in <(String, IconData, VoidCallback)>[
-                          if (following.isNotEmpty ||
-                              library.any(
-                                (e) => e.status == BangumiStatus.completed,
-                              ))
-                            (
-                              context.tr('为我推荐', 'For you'),
-                              Icons.auto_awesome_rounded,
-                              () => pushBgm<void>(
-                                context,
-                                BgmPicksPage(app: app),
-                              ),
-                            ),
-                          (
-                            context.tr('排行榜', 'Top rated'),
-                            Icons.leaderboard_outlined,
-                            () => openBangumiSearch(context, app, focus: false),
-                          ),
-                          (
-                            context.tr('新作', 'New releases'),
-                            Icons.calendar_month_rounded,
-                            () => openBangumiSearch(
-                              context,
-                              app,
-                              focus: false,
-                              year: date.year,
-                              sort: 'date',
-                            ),
-                          ),
-                          (
-                            context.tr('离线番库', 'Offline catalog'),
-                            Icons.offline_bolt_outlined,
-                            () =>
-                                openBangumiSearch(context, app, offline: true),
-                          ),
-                          for (final (tag, en) in [
-                            ('日常', 'Everyday life'),
-                            ('治愈', 'Healing'),
-                            ('恋爱', 'Romance'),
-                            ('奇幻', 'Fantasy'),
-                            ('科幻', 'Sci-fi'),
-                            ('悬疑', 'Mystery'),
-                            ('运动', 'Sports'),
-                          ])
-                            (
-                              context.tr(tag, en),
-                              Icons.sell_outlined,
-                              () => openBangumiSearch(
-                                context,
-                                app,
-                                tag: tag,
-                                focus: false,
-                              ),
-                            ),
-                        ])
-                      ActionChip(
-                        avatar: Icon(icon, size: 16),
-                        label: Text(label),
-                        onPressed: action,
-                      ),
-                  ],
-                ),
-                if (data.trending.isNotEmpty || data.trendingLoading) ...[
-                  inset(
-                    BgmLabel(
-                      context.tr('热门动画', 'Trending anime'),
-                      icon: Icons.whatshot_outlined,
-                      trailing: IconButton(
-                        tooltip: context.tr('查看全部', 'View all'),
-                        icon: const Icon(Icons.chevron_right_rounded),
-                        onPressed: () => openBangumiSearch(
-                          context,
-                          app,
-                          sort: 'trend',
-                          focus: false,
-                        ),
-                      ),
-                    ),
-                  ),
-                  shelf(data.trending, loading: data.trending.isEmpty),
-                ],
-                if (wishes.isNotEmpty) ...[
-                  inset(
-                    BgmLabel(
-                      context.tr('稍后想看', 'Plan to watch'),
-                      icon: Icons.watch_later_outlined,
-                      count: wishes.length,
-                    ),
-                  ),
-                  shelf(wishes),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _Resume extends StatelessWidget {
-  const _Resume({
-    required this.app,
-    required this.items,
-    required this.available,
-    required this.inset,
-  });
-  final AppController app;
-  final List<WatchProgress> items;
-  final double available, inset;
-  @override
-  Widget build(BuildContext context) {
-    final width = math.min(238.0, available * .74);
-    return SizedBox(
-      height:
-          width * 9 / 16 +
-          MediaQuery.textScalerOf(context).scale(15) * 1.33 +
-          14,
-      child: NouveauDragScroll(
-        child: ListView.separated(
-          padding: EdgeInsets.symmetric(horizontal: inset),
-          primary: false,
-          scrollDirection: Axis.horizontal,
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 14),
-          itemBuilder: (context, i) {
-            final entry = items[i];
-            final watchedAt = entry.formatWatchedAt(chinese: context.isChinese);
-            final epLabel = context.isChinese
-                ? '第 ${entry.episodeNumber} 集'
-                : 'EP ${entry.episodeNumber}';
-            final status = [
-              '$epLabel · ${entry.formattedProgress}',
-              if (watchedAt.isNotEmpty) watchedAt,
-            ].join(' · ');
-            return ResumeBackdropCard(
-              width: width,
-              title: entry.titleFor(app.titleLanguage),
-              posterUrl: entry.posterUrl,
-              backdropUrl: entry.backdropUrl,
-              statusLabel: status,
-              progressRatio: entry.progressRatio,
-              onTap: () => pushBgm<void>(
-                context,
-                TheaterScreen(
-                  controller: app,
-                  watchUrl: entry.episodeWatchUrl,
-                  infoUrl: entry.infoUrl,
-                  initialAudio: entry.audio,
-                  initialProgress: entry,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => HomeScreen(
+    controller: controller,
+    today: today,
+    mainland: true,
+    onNavigateTab: onHistory,
+    onSearch: onSearch,
+    offlineNotice: _OfflineInfo(app: controller),
+  );
 }
 
 class _OfflineInfo extends StatelessWidget {
@@ -552,7 +222,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
 
   String _dateCaption(BuildContext context, DateTime date, DateTime now) {
     final diff = date.difference(now).inDays;
-    final wd = _day(context, date.weekday);
+    final wd = bgmWeekday(context, date.weekday);
     final base = context.isChinese
         ? '${date.month}月${date.day}日 $wd'
         : '${date.month}/${date.day} $wd';
@@ -569,7 +239,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     final diff = d.difference(now).inDays;
     if (diff == 0) return context.tr('今天', 'Today');
     if (diff == -1) return context.tr('昨天', 'Yest.');
-    return _day(context, d.weekday);
+    return bgmWeekday(context, d.weekday);
   }
 
   @override
@@ -963,8 +633,8 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                               const SizedBox(width: 6),
                               NouveauSelectablePill(
                                 label: weekdayCounts[wd] != null
-                                    ? '${_day(context, wd)} (${weekdayCounts[wd]})'
-                                    : _day(context, wd),
+                                    ? '${bgmWeekday(context, wd)} (${weekdayCounts[wd]})'
+                                    : bgmWeekday(context, wd),
                                 selected: _seasonWeekday == wd,
                                 onTap: () =>
                                     setState(() => _seasonWeekday = wd),

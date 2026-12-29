@@ -18,6 +18,7 @@ import 'common.dart';
 import 'detail_widgets.dart';
 import 'editor_tools.dart';
 import 'navigation.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'rich_text.dart';
 
 part 'compose.dart';
@@ -75,7 +76,7 @@ class _AniListFeedState extends State<AniListFeed> {
     if (posted == true && mounted && epoch == controller.aniListSession.epoch) {
       setState(() => _filter = 'personal');
       if (ModalRoute.of(context)?.isCurrent != true) return;
-      aniListToast(
+      showSuccessToast(
         context,
         context.tr('已发布到 AniList 公开动态', 'Posted publicly on AniList'),
       );
@@ -410,7 +411,7 @@ class _PostCard extends StatelessWidget {
             latest.isPrivate ||
             latest.author?.id != post.author?.id ||
             latest.recipient?.id != post.recipient?.id) {
-          aniListToast(
+          showErrorToast(
             context,
             context.tr(
               '这条留言已变更，无法分享',
@@ -423,7 +424,7 @@ class _PostCard extends StatelessWidget {
         if (context.mounted &&
             epoch == controller.aniListSession.epoch &&
             ModalRoute.of(context)?.isCurrent == true) {
-          aniListToast(context, aniListError(context, e));
+          showErrorToast(context, aniListError(context, e));
         }
         return;
       }
@@ -693,9 +694,21 @@ class _Reaction extends StatelessWidget {
     }
     try {
       await session.toggleLike(controller.anilistToken, post);
+      if (context.mounted &&
+          epoch == session.epoch &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        final liked = session.reaction(post).isLiked;
+        showSuccessToast(
+          context,
+          liked
+              ? context.tr('已点赞', 'Liked')
+              : context.tr('已取消点赞', 'Like removed'),
+          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        );
+      }
     } catch (e) {
       if (context.mounted && epoch == session.epoch) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     }
   }

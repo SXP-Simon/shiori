@@ -5,6 +5,7 @@ import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 part 'account_sync.dart';
@@ -188,7 +189,11 @@ class _AccountState extends State<_AccountSheet> {
     super.dispose();
   }
 
-  Future<void> _do(Future<void> Function() action, {bool close = false}) async {
+  Future<void> _do(
+    Future<void> Function() action, {
+    bool close = false,
+    String? success,
+  }) async {
     if (_busy) return;
     final route = ModalRoute.of(context);
     setState(() {
@@ -197,7 +202,9 @@ class _AccountState extends State<_AccountSheet> {
     });
     try {
       await action();
-      if (close && mounted && route?.isCurrent == true) Navigator.pop(context);
+      if (!mounted || route?.isCurrent != true) return;
+      if (success != null) showSuccessToast(context, success);
+      if (close) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -214,6 +221,7 @@ class _AccountState extends State<_AccountSheet> {
             mounted && route?.isCurrent == true && session.epoch == _epoch,
       ),
       close: true,
+      success: context.tr('已连接 Bangumi', 'Connected to Bangumi'),
     );
   }
 
@@ -370,7 +378,11 @@ class _AccountState extends State<_AccountSheet> {
       ),
     );
     if (result != null && mounted && _epoch == session.epoch) {
-      await _do(() => session.logout(forget: result), close: true);
+      await _do(
+        () => session.logout(forget: result),
+        close: true,
+        success: context.tr('已断开 Bangumi 连接', 'Disconnected from Bangumi'),
+      );
     }
   }
 
@@ -419,7 +431,18 @@ class _AccountState extends State<_AccountSheet> {
                     value: session.autoSync,
                     onChanged: _busy
                         ? null
-                        : (v) => _do(() => session.setAutoSync(v)),
+                        : (v) => _do(
+                            () => session.setAutoSync(v),
+                            success: v
+                                ? context.tr(
+                                    '已开启 Bangumi 自动同步',
+                                    'Bangumi auto-sync enabled',
+                                  )
+                                : context.tr(
+                                    '已暂停自动同步，修改将保存在本机',
+                                    'Sync paused. Changes will stay on this device.',
+                                  ),
+                          ),
                   ),
                 ],
               ),
@@ -442,7 +465,41 @@ class _AccountState extends State<_AccountSheet> {
                     icon: Icons.sync_rounded,
                     onPressed: _busy || session.syncing
                         ? null
-                        : () => _do(session.refresh),
+                        : () => _do(() async {
+                            await session.refresh();
+                            if (!mounted ||
+                                session.epoch != _epoch ||
+                                !context.mounted) {
+                              return;
+                            }
+                            if (session.lastError != null) {
+                              showErrorToast(
+                                context,
+                                context.tr(
+                                  '同步未完成，请检查账号和连接',
+                                  'Sync incomplete. Check your account and connection.',
+                                ),
+                              );
+                            } else if (session.pendingCount > 0) {
+                              final count = session.pendingCount;
+                              showToast(
+                                context,
+                                context.tr(
+                                  '还有 $count 项等待同步',
+                                  'Pending changes · $count',
+                                ),
+                                tone: ToastTone.warning,
+                              );
+                            } else {
+                              showSuccessToast(
+                                context,
+                                context.tr(
+                                  'Bangumi 同步完成',
+                                  'Bangumi sync complete',
+                                ),
+                              );
+                            }
+                          }),
                   ),
                   NouveauVineButton(
                     label: context.tr('导入本机收藏', 'Import local titles'),
