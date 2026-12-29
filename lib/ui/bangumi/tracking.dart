@@ -34,6 +34,55 @@ String bangumiStatusLabel(
   BangumiStatus.dropped => context.tr('抛弃', 'Dropped'),
 };
 
+/// Formats book chapter and volume progress cleanly:
+/// - Both tracked: `X 话 · Y 卷`
+/// - Volumes only: `X / Y 卷` when total volumes known, else `已读 X 卷`
+/// - Chapters only: `X / Y 话` when total chapters known, else `已读 X 话`
+/// - Neither tracked: `null`
+String? bgmBookProgressLabel(BuildContext context, BangumiEntry entry) {
+  final ch = entry.progress;
+  final vol = entry.volStatus;
+  final totalCh = entry.subject.episodeCount;
+  final totalVol = entry.subject.volumes;
+  if (ch > 0 && vol > 0) {
+    return context.tr('$ch 话 · $vol 卷', '$ch ch · $vol vol');
+  }
+  if (vol > 0) {
+    return totalVol > 0
+        ? context.tr('$vol / $totalVol 卷', '$vol / $totalVol vol')
+        : context.tr('已读 $vol 卷', '$vol vol');
+  }
+  if (ch > 0) {
+    return totalCh > 0
+        ? context.tr('$ch / $totalCh 话', '$ch / $totalCh ch')
+        : context.tr('已读 $ch 话', '$ch ch');
+  }
+  return null;
+}
+
+/// Returns a 0..1 progress bar ratio only when granular counts and a positive
+/// total are both known. Completed entries without granular counts return null
+/// so the UI never displays a misleading 0% progress bar.
+double? bgmEntryProgressRatio(BangumiEntry entry) {
+  final subject = entry.subject;
+  final hasGranular =
+      entry.progress > 0 || (subject.type == 1 && entry.volStatus > 0);
+  if (entry.status == BangumiStatus.completed && !hasGranular) return null;
+  if (subject.type == 1) {
+    if (entry.progress > 0 && subject.episodeCount > 0) {
+      return (entry.progress / subject.episodeCount).clamp(0.0, 1.0);
+    }
+    if (entry.volStatus > 0 && subject.volumes > 0) {
+      return (entry.volStatus / subject.volumes).clamp(0.0, 1.0);
+    }
+    return null;
+  }
+  final total = subject.episodeCount;
+  return total > 0 && entry.progress > 0
+      ? (entry.progress / total).clamp(0.0, 1.0)
+      : null;
+}
+
 class BangumiTrackingButton extends StatelessWidget {
   const BangumiTrackingButton({
     super.key,
