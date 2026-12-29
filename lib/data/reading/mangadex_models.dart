@@ -84,17 +84,22 @@ class MangaDexTitle {
   // slug, never an arbitrary host, chapter, reader, query or fragment.
   static MangaDexPublisher? _publisher(Object? link) {
     if (link is! String || link.length > 200) return null;
-    for (final (name, prefix, slug) in const [
-      ('VIZ Manga', 'https://www.viz.com/vizmanga/chapters/', true),
-      ('MANGA Plus', 'https://mangaplus.shueisha.co.jp/titles/', false),
-      ('Manga UP!', 'https://global.manga-up.com/manga/', false),
+    const number = r'^[1-9][0-9]{0,8}$';
+    const slug = r'^[a-z0-9]+(?:-[a-z0-9]+)*';
+    // Publishers use both slash conventions for their series landing pages.
+    const series = '$slug/?\$';
+    for (final (name, prefix, pattern) in const [
+      ('VIZ Manga', 'https://www.viz.com/vizmanga/chapters/', '$slug\$'),
+      ('MANGA Plus', 'https://mangaplus.shueisha.co.jp/titles/', number),
+      ('Manga UP!', 'https://global.manga-up.com/manga/', number),
+      ('Yen Press', 'https://yenpress.com/series/', series),
+      ('Kodansha', 'https://kodansha.us/series/', series),
+      ('J-Novel Club', 'https://j-novel.club/series/', series),
+      ('Seven Seas', 'https://sevenseasentertainment.com/series/', series),
     ]) {
       if (!link.startsWith(prefix)) continue;
       final id = link.substring(prefix.length);
-      final valid = slug
-          ? RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
-          : RegExp(r'^[1-9][0-9]{0,8}$');
-      if (valid.hasMatch(id)) return (name: name, url: '$prefix$id');
+      if (RegExp(pattern).hasMatch(id)) return (name: name, url: '$prefix$id');
     }
     return null;
   }
