@@ -151,25 +151,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   child: PrismSectionHeader(
                     title: context.tr('书签匣', 'Library'),
                     large: true,
-                    trailing: PrismSegmentedPill<int>(
-                      compact: compact,
-                      selected: _pane,
-                      onChanged: _setPane,
-                      options: [
-                        PillOption(
-                          value: 0,
-                          icon: Icons.bookmark_rounded,
-                          label: context.tr('我的追番', 'Saved'),
-                        ),
-                        PillOption(
-                          value: 1,
-                          icon: Icons.history_rounded,
-                          label: context.tr('观看历史', 'History'),
-                        ),
-                        PillOption(
-                          value: 2,
-                          icon: Icons.download_done_rounded,
-                          label: context.tr('离线缓存', 'Offline'),
+                    trailing: Wrap(
+                      children: [
+                        PrismSegmentedPill<int>(
+                          compact: compact,
+                          selected: _pane,
+                          onChanged: _setPane,
+                          options: [
+                            PillOption(
+                              value: 0,
+                              icon: Icons.bookmark_rounded,
+                              label: context.tr('我的追番', 'Saved'),
+                            ),
+                            PillOption(
+                              value: 1,
+                              icon: Icons.history_rounded,
+                              label: context.tr('观看历史', 'History'),
+                            ),
+                            PillOption(
+                              value: 2,
+                              icon: Icons.download_done_rounded,
+                              label: context.tr('离线缓存', 'Offline'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
