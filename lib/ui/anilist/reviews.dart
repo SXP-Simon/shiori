@@ -78,13 +78,13 @@ class _AniListReviewsState extends State<AniListReviews> {
               child: Row(
                 children: [
                   Expanded(
-                    child: AniListTabs<bool>(
-                      values: {
+                    child: NouveauTabs<bool>(
+                      options: {
                         false: context.tr('最受好评', 'Most helpful'),
                         true: context.tr('最新发布', 'Newest'),
                       },
-                      value: _newest,
-                      onChanged: (v) => setState(() => _newest = v),
+                      selected: _newest,
+                      onSelect: (v) => setState(() => _newest = v),
                     ),
                   ),
                   if (widget.writableMedia != null)

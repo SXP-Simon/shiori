@@ -167,8 +167,8 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                       const NouveauWaveDivider(blossom: true),
                       const SizedBox(height: 16),
                       if (ref.kind == AniListKind.staff)
-                        AniListTabs<AniListCreditType>(
-                          values: {
+                        NouveauTabs<AniListCreditType>.segmented(
+                          options: {
                             AniListCreditType.voice: context.tr(
                               '配音角色',
                               'Voice roles',
@@ -178,9 +178,9 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                               'Staff credits',
                             ),
                           },
-                          value: _type,
-                          segmented: true,
-                          onChanged: (type) => setState(() {
+                          selected: _type,
+
+                          onSelect: (type) => setState(() {
                             _selectedType = true;
                             _type = type;
                           }),
@@ -207,9 +207,9 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                               selected: _language,
                               onChanged: (v) => setState(() => _language = v),
                             ),
-                          AniListPicker(
+                          NouveauOptionPicker<String>(
                             title: context.tr('作品排序', 'Sort credits'),
-                            values: {
+                            options: {
                               'POPULARITY_DESC': context.tr(
                                 '人气优先',
                                 'Most popular',
@@ -222,7 +222,7 @@ class _AniListProfileScreenState extends State<AniListProfileScreen> {
                               'SCORE_DESC': context.tr('评分最高', 'Highest rated'),
                             },
                             selected: _sort,
-                            onChanged: (v) => setState(() => _sort = v),
+                            onSelect: (v) => setState(() => _sort = v),
                           ),
                         ],
                       ),

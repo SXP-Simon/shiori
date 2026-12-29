@@ -146,10 +146,10 @@ class _AniListFeedState extends State<AniListFeed> {
             child: Row(
               children: [
                 Expanded(
-                  child: AniListTabs<String>(
-                    values: options,
-                    value: filter,
-                    onChanged: (v) => setState(() {
+                  child: NouveauTabs<String>(
+                    options: options,
+                    selected: filter,
+                    onSelect: (v) => setState(() {
                       _filter = v;
                       _mailbox = mailbox;
                     }),

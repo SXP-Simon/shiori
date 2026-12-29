@@ -99,7 +99,7 @@ class _AniListNotificationsScreenState
                     'titles': context.tr('作品更新', 'Title updates'),
                   };
                   final filter = options.containsKey(_filter) ? _filter : 'all';
-                  final tabs = AniListTabs<String>(
+                  final tabs = NouveauTabs<String>(
                     key: const PageStorageKey('notificationCategories'),
                     padding: EdgeInsets.fromLTRB(
                       aniListInset(box.maxWidth),
@@ -107,9 +107,9 @@ class _AniListNotificationsScreenState
                       16,
                       12,
                     ),
-                    values: options,
-                    value: filter,
-                    onChanged: (v) => setState(() => _filter = v),
+                    options: options,
+                    selected: filter,
+                    onSelect: (v) => setState(() => _filter = v),
                   );
                   if (filter == _requests) {
                     return AniListFollowRequests(

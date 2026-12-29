@@ -210,13 +210,15 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     }
   }
 
-  Widget _tabs(BuildContext context, double inset) => AniListTabs<String>(
-    values: _sections(context.appLanguage),
-    value: _section,
+  Widget _tabs(BuildContext context, double inset) => NouveauTabs<String>(
+    options: _sections(context.appLanguage),
+    selected: _section,
     // Equal-width English segments would be as wide as “Recommendations”.
-    segmented: context.isChinese,
+    style: context.isChinese
+        ? NouveauTabStyle.segmented
+        : NouveauTabStyle.pills,
     padding: EdgeInsets.fromLTRB(inset, 4, inset, 12),
-    onChanged: _select,
+    onSelect: _select,
   );
 
   @override
@@ -407,12 +409,12 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     final selected = options.containsKey(_connections)
         ? _connections
         : _Connections.following;
-    final tabs = AniListTabs<_Connections>(
+    final tabs = NouveauTabs<_Connections>(
       key: PageStorageKey(('connections', id)),
-      values: options,
-      value: selected,
+      options: options,
+      selected: selected,
       padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
-      onChanged: (value) => setState(() => _connections = value),
+      onSelect: (value) => setState(() => _connections = value),
     );
     if (selected == _Connections.received || selected == _Connections.sent) {
       return AniListFollowRequests(

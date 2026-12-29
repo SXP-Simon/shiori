@@ -202,17 +202,17 @@ class _AniListScreenState extends State<AniListScreen> {
                   ),
                 ),
               if (box.maxHeight > 180)
-                AniListTabs<_Pane>(
+                NouveauTabs<_Pane>.segmented(
                   padding: EdgeInsets.fromLTRB(
                     inset,
                     compact ? 4 : 6,
                     inset,
                     12,
                   ),
-                  segmented: true,
-                  value: _tab,
-                  onChanged: _select,
-                  values: {
+
+                  selected: _tab,
+                  onSelect: _select,
+                  options: {
                     _Pane.discover: context.tr('发现', 'Discover'),
                     _Pane.library: context.tr('列表', 'Lists'),
                     _Pane.favourites: context.tr('喜欢', 'Favorites'),

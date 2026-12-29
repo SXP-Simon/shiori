@@ -152,16 +152,15 @@ Widget _editorScaffold(
     child: LayoutBuilder(
       builder: (context, box) {
         final inset = _inset(box.maxWidth);
-        final tabs = AniListTabs(
-          segmented: true,
-          value: tab,
-          values: {
+        final tabs = NouveauTabs.segmented(
+          selected: tab,
+          options: {
             AniListEditTab.profile: context.tr('主页', 'Profile'),
             AniListEditTab.preferences: context.tr('偏好', 'Options'),
             AniListEditTab.notifications: context.tr('通知', 'Alerts'),
           },
           padding: EdgeInsets.fromLTRB(inset, 3, inset, 12),
-          onChanged: onTab ?? (_) {},
+          onSelect: onTab ?? (_) {},
         );
         final content = Column(
           children: [

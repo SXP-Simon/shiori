@@ -225,14 +225,14 @@ class _StatsViewState extends State<_StatsView> {
         final controls = Row(
           children: [
             Expanded(
-              child: AniListTabs<AniListKind?>(
-                values: {
+              child: NouveauTabs<AniListKind?>(
+                options: {
                   AniListKind.anime: context.tr('动画', 'Anime'),
                   AniListKind.manga: context.tr('漫画', 'Manga'),
                   null: context.tr('活跃日历', 'Calendar'),
                 },
-                value: kind,
-                onChanged: (next) => _select(next, _group, _metric),
+                selected: kind,
+                onSelect: (next) => _select(next, _group, _metric),
               ),
             ),
             IconButton(
@@ -471,22 +471,22 @@ class _StatsViewState extends State<_StatsView> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              AniListPicker(
+              NouveauOptionPicker<String>(
                 title: context.tr('统计类别', 'Group by'),
-                values: {for (final g in groups.entries) g.key.name: g.value},
+                options: {for (final g in groups.entries) g.key.name: g.value},
                 icon: Icons.category_outlined,
                 selected: _group.name,
-                onChanged: (value) => _select(
+                onSelect: (value) => _select(
                   kind,
                   AniListStatGroup.values.byName(value),
                   _metric,
                 ),
               ),
-              AniListPicker(
+              NouveauOptionPicker<String>(
                 title: context.tr('统计指标', 'Measure'),
-                values: {for (final m in metrics.entries) m.key.name: m.value},
+                options: {for (final m in metrics.entries) m.key.name: m.value},
                 selected: _metric.name,
-                onChanged: (value) => _select(
+                onSelect: (value) => _select(
                   kind,
                   _group,
                   AniListStatMetric.values.byName(value),

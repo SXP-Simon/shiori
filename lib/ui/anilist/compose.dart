@@ -380,15 +380,15 @@ class _CommunityEditorState extends State<_CommunityEditor> {
                 ] else ...[
                   Wrap(
                     children: [
-                      AniListPicker(
+                      NouveauOptionPicker<String>(
                         title: context.tr('讨论分类', 'Category'),
                         icon: Icons.forum_outlined,
                         selected: _category,
-                        values: {
+                        options: {
                           ..._forumCategories(context),
                           '': context.tr('选择分类', 'Choose a category'),
                         },
-                        onChanged: (v) => setState(() => _category = v),
+                        onSelect: (v) => setState(() => _category = v),
                       ),
                     ],
                   ),

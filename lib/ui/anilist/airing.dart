@@ -261,15 +261,15 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
           ),
           if (user != null) ...[
             const SizedBox(height: 12),
-            AniListTabs<AniListMediaStatus?>(
-              values: {
+            NouveauTabs<AniListMediaStatus?>(
+              options: {
                 null: context.tr('全部', 'All'),
                 AniListMediaStatus.current: context.tr('在看', 'Watching'),
                 AniListMediaStatus.repeating: context.tr('重温', 'Rewatch'),
                 AniListMediaStatus.planning: context.tr('想看', 'Planned'),
               },
-              value: _filter,
-              onChanged: (value) => setState(() => _filter = value),
+              selected: _filter,
+              onSelect: (value) => setState(() => _filter = value),
             ),
           ],
           if (_busy && _items.isNotEmpty && _reset) ...[

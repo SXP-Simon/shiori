@@ -59,11 +59,11 @@ class _AniListFavouritesState extends State<AniListFavourites> {
               child: Row(
                 children: [
                   Expanded(
-                    child: AniListTabs<AniListKind>(
-                      values: {...aniListCategories(context)}
+                    child: NouveauTabs<AniListKind>(
+                      options: {...aniListCategories(context)}
                         ..remove(AniListKind.user),
-                      value: _kind,
-                      onChanged: (v) => setState(() => _kind = v),
+                      selected: _kind,
+                      onSelect: (v) => setState(() => _kind = v),
                     ),
                   ),
                   if (mine)
@@ -315,14 +315,14 @@ class _AniListLibraryState extends State<AniListLibrary> {
               spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                AniListTabs<AniListKind>(
-                  values: {
+                NouveauTabs<AniListKind>.segmented(
+                  options: {
                     AniListKind.anime: context.tr('动画', 'Anime'),
                     AniListKind.manga: context.tr('漫画', 'Manga'),
                   },
-                  value: _kind,
-                  segmented: true,
-                  onChanged: (v) {
+                  selected: _kind,
+
+                  onSelect: (v) {
                     setState(() {
                       _kind = v;
                       _filter = null;
@@ -334,9 +334,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     widget.onStatusChanged?.call(null);
                   },
                 ),
-                AniListPicker(
+                NouveauOptionPicker<String>(
                   title: context.tr('列表排序', 'Sort list'),
-                  values: {
+                  options: {
                     'updated': context.tr('最近更新', 'Recently updated'),
                     'name': context.tr('按片名', 'Title'),
                     'score': context.tr('按评分', 'Score'),
@@ -344,7 +344,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     'priority': context.tr('按优先级', 'Priority'),
                   },
                   selected: _sort,
-                  onChanged: (v) => setState(() => _sort = v),
+                  onSelect: (v) => setState(() => _sort = v),
                 ),
               ],
             ),
@@ -448,36 +448,36 @@ class _AniListLibraryState extends State<AniListLibrary> {
                               children: [
                                 if (compact) controls,
                                 if (groups.isNotEmpty || group.isNotEmpty)
-                                  AniListTabs<String>(
+                                  NouveauTabs<String>(
                                     padding: EdgeInsets.symmetric(
                                       horizontal: inset,
                                       vertical: 4,
                                     ),
-                                    values: {
+                                    options: {
                                       '': context.tr('全部分组', 'All groups'),
                                       for (final name in groups) name: name,
                                       if (group.isNotEmpty) group: group,
                                     },
-                                    value: group,
-                                    onChanged: (v) => setState(() {
+                                    selected: group,
+                                    onSelect: (v) => setState(() {
                                       _selection = (session.epoch, v);
                                       _opening = null;
                                     }),
                                   ),
-                                AniListTabs<AniListMediaStatus?>(
+                                NouveauTabs<AniListMediaStatus?>(
                                   padding: EdgeInsets.symmetric(
                                     horizontal: inset,
                                     vertical: 4,
                                   ),
-                                  values: {
+                                  options: {
                                     null: (context.isChinese
                                         ? '全部 · ${counts[null] ?? 0}'
                                         : 'All · ${counts[null] ?? 0}'),
                                     for (final st in AniListMediaStatus.values)
                                       st: '${st.labelFor(_kind, chinese: context.isChinese)} · ${counts[st] ?? 0}',
                                   },
-                                  value: _filter,
-                                  onChanged: (v) {
+                                  selected: _filter,
+                                  onSelect: (v) {
                                     setState(() {
                                       _filter = v;
                                       _opening = null;

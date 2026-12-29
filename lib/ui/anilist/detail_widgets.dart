@@ -185,47 +185,6 @@ class AniListFacts extends StatelessWidget {
   }
 }
 
-class AniListPicker extends StatelessWidget {
-  const AniListPicker({
-    super.key,
-    required this.title,
-    required this.values,
-    required this.selected,
-    required this.onChanged,
-    this.icon = Icons.sort_rounded,
-  });
-  final String title;
-  final Map<String, String> values;
-  final String selected;
-  final ValueChanged<String> onChanged;
-  final IconData icon;
-  @override
-  Widget build(BuildContext context) => NouveauTheaterRoutePill(
-    label: values[selected] ?? title,
-    icon: icon,
-    iconColor: context.nouveau.scheme.primary,
-    onTap: () async {
-      final choice = await showNouveauSelectOptionSheet<String>(
-        context: context,
-        title: title,
-        titleIcon: icon,
-        selectedValue: selected,
-        options: [
-          for (final entry in values.entries)
-            NouveauSelectOption(
-              value: entry.key,
-              label: entry.value,
-              icon: icon,
-            ),
-        ],
-      );
-      if (context.mounted && choice != null && choice != selected) {
-        onChanged(choice);
-      }
-    },
-  );
-}
-
 class AniListLanguagePicker extends StatelessWidget {
   const AniListLanguagePicker({
     super.key,
@@ -235,15 +194,15 @@ class AniListLanguagePicker extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onChanged;
   @override
-  Widget build(BuildContext context) => AniListPicker(
+  Widget build(BuildContext context) => NouveauOptionPicker<String>(
     title: context.tr('配音语言', 'Voice language'),
-    values: {
+    options: {
       '': context.tr('全部语种', 'All languages'),
       for (final key in aniListVoiceLanguages.keys)
         key: aniListLabel(key, chinese: context.isChinese),
     },
     selected: selected,
-    onChanged: onChanged,
+    onSelect: onChanged,
     icon: Icons.translate_rounded,
   );
 }

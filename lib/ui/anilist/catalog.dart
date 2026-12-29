@@ -155,17 +155,17 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                             selected: _language,
                             onChanged: (v) => setState(() => _language = v),
                           ),
-                        AniListPicker(
+                        NouveauOptionPicker<String>(
                           title: context.tr('角色类型', 'Role'),
                           icon: Icons.theater_comedy_outlined,
-                          values: {
+                          options: {
                             '': context.tr('全部角色', 'All roles'),
                             'MAIN': context.tr('主角', 'Main'),
                             'SUPPORTING': context.tr('配角', 'Supporting'),
                             'BACKGROUND': context.tr('背景角色', 'Background'),
                           },
                           selected: _role,
-                          onChanged: (v) => setState(() => _role = v),
+                          onSelect: (v) => setState(() => _role = v),
                         ),
                       ],
                     ),
@@ -413,15 +413,15 @@ class _AniListRecommendationsState extends State<AniListRecommendations> {
           emptyLabel: context.tr('暂无推荐作品', 'No recommendations yet'),
           columns: true,
           bottom: widget.bottom,
-          header: AniListTabs<String>(
-            values: {
+          header: NouveauTabs<String>(
+            options: {
               'rating': context.tr('高票推荐', 'Top rated'),
               'recent': context.tr('最近推荐', 'Recent'),
               'lowest': context.tr('低票优先', 'Lowest rated'),
               if (canFilter) 'mine': context.tr('基于我的列表', 'From my list'),
             },
-            value: !canFilter && _order == 'mine' ? 'rating' : _order,
-            onChanged: (v) => setState(() => _order = v),
+            selected: !canFilter && _order == 'mine' ? 'rating' : _order,
+            onSelect: (v) => setState(() => _order = v),
             padding: EdgeInsets.fromLTRB(
               aniListInset(MediaQuery.sizeOf(context).width),
               4,
