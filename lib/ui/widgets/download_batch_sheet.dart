@@ -23,12 +23,9 @@ Future<void> showEpisodeDownloadSheet(
   Future<void> Function()? beforeManage,
   ValueGetter<String?>? playingTaskId,
 }) async {
-  final manage = await showModalBottomSheet<bool>(
+  final manage = await showNouveauModalSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 640),
-    backgroundColor: Colors.transparent,
     builder: (_) => _EpisodeDownloadSheet(
       controller: controller,
       detail: detail,

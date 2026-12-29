@@ -792,64 +792,52 @@ Future<bool> _confirm(
   BangumiSubject show,
 ) async {
   final current = app.bangumiSubjectFor(detail.slug);
-  final agree = await showDialog<bool>(
+  final agree = await showNouveauConfirmation(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(ctx.tr('确认同一季', 'Check the season')),
-      scrollable: true,
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(detail.enTitle, style: Theme.of(ctx).textTheme.titleMedium),
-          Text(
-            [
-              detail.year,
-              if (detail.episodes.isNotEmpty)
-                '${detail.episodes.length} ${ctx.tr('集', 'eps')}',
-            ].where((s) => s.isNotEmpty).join(' · '),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Icon(Icons.link_rounded),
-          ),
-          Text(show.title, style: Theme.of(ctx).textTheme.titleMedium),
-          Text(
-            [
-              '#${show.id}',
-              if (show.date.isNotEmpty) show.date,
-              if (show.episodeCount > 0)
-                '${show.episodeCount} ${ctx.tr('集', 'eps')}',
-            ].join(' · '),
-          ),
-          const SizedBox(height: 16),
-          if (current != null && current != show.id)
-            Text(
-              ctx.tr(
-                '会替换此来源原有的关联 #$current。',
-                'Replaces the previous link to #$current.',
-              ),
-            ),
-          Text(
-            ctx.tr(
-              '请核对季度和编号。仅编号一致的正片会记录进度，已登录时还需先加入 Bangumi 收藏。',
-              'Make sure the season and numbering match. Only numbered main episodes are tracked. When signed in, add the show to your collection first.',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: Text(ctx.tr('取消', 'Cancel')),
+    title: context.tr('确认同一季', 'Check the season'),
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(detail.enTitle, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          [
+            detail.year,
+            if (detail.episodes.isNotEmpty)
+              '${detail.episodes.length} ${context.tr('集', 'eps')}',
+          ].where((s) => s.isNotEmpty).join(' · '),
         ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(ctx.tr('确认关联', 'Link season')),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Icon(Icons.link_rounded),
+        ),
+        Text(show.title, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          [
+            '#${show.id}',
+            if (show.date.isNotEmpty) show.date,
+            if (show.episodeCount > 0)
+              '${show.episodeCount} ${context.tr('集', 'eps')}',
+          ].join(' · '),
+        ),
+        const SizedBox(height: 16),
+        if (current != null && current != show.id)
+          Text(
+            context.tr(
+              '会替换此来源原有的关联 #$current。',
+              'Replaces the previous link to #$current.',
+            ),
+          ),
+        Text(
+          context.tr(
+            '请核对季度和编号。仅编号一致的正片会记录进度，已登录时还需先加入 Bangumi 收藏。',
+            'Make sure the season and numbering match. Only numbered main episodes are tracked. When signed in, add the show to your collection first.',
+          ),
         ),
       ],
     ),
+    confirmLabel: context.tr('确认关联', 'Link season'),
   );
-  if (agree != true ||
+  if (!agree ||
       !context.mounted ||
       ModalRoute.of(context)?.isCurrent == false) {
     return false;

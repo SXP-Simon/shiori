@@ -318,11 +318,9 @@ class _BgmBrowseState extends State<BgmBrowse> {
   Future<void> _openTagPicker(BgmTagKind initialKind) async {
     focus.unfocus();
     final draft = List<String>.of(_selectedTags);
-    await showModalBottomSheet<void>(
+    await showNouveauModalSheet<void>(
       context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
+      surface: NouveauSheetSurface.standard,
       constraints: const BoxConstraints(maxWidth: 600),
       builder: (_) =>
           _TagPickerSheet(initialKind: initialKind, selected: draft),
@@ -349,11 +347,9 @@ class _BgmBrowseState extends State<BgmBrowse> {
   Future<void> _openYearSeasonPicker() async {
     focus.unfocus();
     final result =
-        await showModalBottomSheet<({int? year, int? season, int? month})>(
+        await showNouveauModalSheet<({int? year, int? season, int? month})>(
           context: context,
-          useSafeArea: true,
-          isScrollControlled: true,
-          showDragHandle: true,
+          surface: NouveauSheetSurface.standard,
           constraints: const BoxConstraints(maxWidth: 600),
           builder: (_) => _YearSeasonSheet(
             initialYear: filter.year,
@@ -389,11 +385,9 @@ class _BgmBrowseState extends State<BgmBrowse> {
 
   Future<void> _filters() async {
     focus.unfocus();
-    final value = await showModalBottomSheet<_Filter>(
+    final value = await showNouveauModalSheet<_Filter>(
       context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
+      surface: NouveauSheetSurface.standard,
       constraints: const BoxConstraints(maxWidth: 600),
       builder: (_) => _Filters(initial: filter, local: local),
     );

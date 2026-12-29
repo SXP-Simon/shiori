@@ -146,29 +146,16 @@ Future<void> _mark(
     }
   }
   if (episodes.length > 1) {
-    final accepted = await showDialog<bool>(
+    final accepted = await showNouveauConfirmation(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr('标记为看过', 'Mark as watched')),
-        content: Text(
-          ctx.tr(
-            '将「${subject.title}」的 ${episodes.length} 集正片标为看过？特别篇和未编号章节保持原样。',
-            'Mark ${episodes.length} main episodes of “${subject.title}” as watched? Specials and unnumbered episodes will stay unchanged.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(ctx.tr('取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.tr('确认', 'Confirm')),
-          ),
-        ],
+      title: context.tr('标记为看过', 'Mark as watched'),
+      message: context.tr(
+        '将「${subject.title}」的 ${episodes.length} 集正片标为看过？特别篇和未编号章节保持原样。',
+        'Mark ${episodes.length} main episodes of “${subject.title}” as watched? Specials and unnumbered episodes will stay unchanged.',
       ),
+      confirmLabel: context.tr('确认', 'Confirm'),
     );
-    if (accepted != true || !context.mounted || epoch != session.epoch) return;
+    if (!accepted || !context.mounted || epoch != session.epoch) return;
   }
   await bgmAction(context, () async {
     await session.setEpisodes(subject, episodes, state);

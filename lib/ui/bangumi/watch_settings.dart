@@ -41,11 +41,9 @@ Future<void> showViewingPreferences(
   BuildContext context,
   AppController app,
 ) async {
-  await showModalBottomSheet<void>(
+  await showNouveauModalSheet<void>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
+    surface: NouveauSheetSurface.standard,
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (_) => _ViewingPicker(app: app),
   );
@@ -329,31 +327,12 @@ class _ViewingPickerState extends State<_ViewingPicker> {
       String name,
       String caption,
     ) {
-      final active = mode == value;
-      return Semantics(
-        selected: active,
-        button: true,
-        child: Material(
-          color: active
-              ? scheme.primaryContainer.withValues(alpha: .58)
-              : scheme.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: active ? scheme.primary : context.nouveau.hairline,
-            ),
-          ),
-          child: PrismListRow(
-            title: name,
-            subtitle: caption,
-            leading: Icon(icon, color: scheme.primary),
-            trailing: Icon(
-              active ? Icons.check_circle_rounded : Icons.circle_outlined,
-              color: active ? scheme.primary : scheme.outline,
-            ),
-            onTap: saving ? null : () => setState(() => mode = value),
-          ),
-        ),
+      return NouveauChoiceCard(
+        selected: mode == value,
+        leading: Icon(icon),
+        title: name,
+        subtitle: caption,
+        onTap: saving ? null : () => setState(() => mode = value),
       );
     }
 
@@ -499,74 +478,17 @@ class _FirstLaunchModeDialogState extends State<_FirstLaunchModeDialog> {
           required String title,
           required String subtitle,
         }) {
-          final active = _mode == value;
-          return Material(
-            color: active
-                ? scheme.primaryContainer.withValues(alpha: .42)
-                : scheme.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: active ? scheme.primary : scheme.outlineVariant,
-                width: active ? 1.5 : 1,
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: _saving ? null : () => setState(() => _mode = value),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: leading,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            subtitle,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (active)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 20,
-                        color: scheme.primary,
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          return NouveauChoiceCard(
+            selected: _mode == value,
+            leading: leading,
+            title: title,
+            subtitle: subtitle,
+            onTap: _saving ? null : () => setState(() => _mode = value),
           );
         }
 
-        return AlertDialog(
+        return NouveauDialog(
           key: const ValueKey('first-launch-mode-dialog'),
-          scrollable: true,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 24,
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 16, 8),
-          contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
           title: Row(
             children: [
               Expanded(

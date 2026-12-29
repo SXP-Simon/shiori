@@ -160,11 +160,8 @@ class BangumiAccountCard extends StatelessWidget {
 }
 
 Future<void> showBangumiAccount(BuildContext context, BangumiSession session) =>
-    showModalBottomSheet<void>(
+    showNouveauModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _AccountSheet(session),
     );
 

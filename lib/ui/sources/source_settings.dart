@@ -274,32 +274,17 @@ class SourceSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _remove(BuildContext context, SourceEntry e) async {
-    final remove = await showDialog<bool>(
+    final remove = await showNouveauConfirmation(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('移除 ${e.name}？', 'Remove ${e.name}?')),
-        content: Text(
-          context.tr(
-            '此源的手动匹配也会移除。观看进度和下载将保留。',
-            'This also removes its title matches. Watch progress and downloads stay on your device.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.tr('取消', 'Cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              context.tr('移除', 'Remove'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        ],
+      title: context.tr('移除 ${e.name}？', 'Remove ${e.name}?'),
+      message: context.tr(
+        '此源的手动匹配也会移除。观看进度和下载将保留。',
+        'This also removes its title matches. Watch progress and downloads stay on your device.',
       ),
+      confirmLabel: context.tr('移除', 'Remove'),
+      destructive: true,
     );
-    if (remove == true && context.mounted) {
+    if (remove && context.mounted) {
       await _save(
         context,
         library.remove(e.id),

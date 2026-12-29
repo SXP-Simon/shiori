@@ -236,11 +236,8 @@ Future<BangumiIndex?> _editIndex(
     subject: subject ?? item?.subject,
     row: row,
   );
-  return showModalBottomSheet<BangumiIndex>(
+  return showNouveauModalSheet<BangumiIndex>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     enableDrag: false,
     builder: (ctx) => item == null
         ? editor(null)

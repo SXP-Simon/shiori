@@ -522,8 +522,7 @@ class _ImageLinkDialogState extends State<_ImageLinkDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
+  Widget build(BuildContext context) => NouveauDialog(
     title: Text(context.tr('图片链接', 'Image link')),
     content: Column(
       mainAxisSize: MainAxisSize.min,

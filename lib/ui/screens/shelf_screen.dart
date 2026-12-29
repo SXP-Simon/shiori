@@ -119,11 +119,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
   }
 
   void _openRuleSheet({KazumiRule? existing}) {
-    showModalBottomSheet<void>(
+    showNouveauModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
       builder: (_) =>
           _KazumiRuleSheet(controller: widget.controller, existing: existing),
     );
@@ -327,29 +324,17 @@ class _ShelfScreenState extends State<ShelfScreen> {
       ViewingMode.english => context.tr('英配动漫观看历史', 'English catalog history'),
       null => context.tr('全部观看历史', 'all watch history'),
     };
-    final ok = await showDialog<bool>(
+    final ok = await showNouveauConfirmation(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(context.tr('清空观看历史', 'Clear watch history')),
-        content: Text(
-          context.tr(
-            '确认清空$label？不会影响追番收藏与离线缓存。',
-            'Clear $label? Bookmarks and offline downloads will stay on this device.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(context.tr('取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(context.tr('确认清空', 'Clear')),
-          ),
-        ],
+      title: context.tr('清空观看历史', 'Clear watch history'),
+      message: context.tr(
+        '确认清空$label？不会影响追番收藏与离线缓存。',
+        'Clear $label? Bookmarks and offline downloads will stay on this device.',
       ),
+      confirmLabel: context.tr('确认清空', 'Clear'),
+      destructive: true,
     );
-    if (ok == true && mounted) {
+    if (ok && mounted) {
       try {
         await widget.controller.clearProgress(mode: mode);
         if (mounted) {

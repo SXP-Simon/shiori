@@ -21,11 +21,8 @@ Future<void> showAniListConnectSheet(
   BuildContext context,
   AppController controller,
 ) {
-  return showModalBottomSheet<void>(
+  return showNouveauModalSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AniListConnectSheet(controller: controller),
   );
 }
@@ -37,12 +34,9 @@ Future<AniListMediaInfo?> showAniListEntrySheet(
   int? localEpisodeProgress,
 }) {
   final epoch = controller.aniListSession.epoch;
-  return showModalBottomSheet<AniListMediaInfo?>(
+  return showNouveauModalSheet<AniListMediaInfo?>(
     context: context,
     enableDrag: false,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AccountSheet(
       controller: controller,
       epoch: epoch,
@@ -65,12 +59,9 @@ Future<bool?> showAniListPostActivitySheet(
   Future<void> Function(String)? send,
 }) {
   final epoch = controller.aniListSession.epoch;
-  return showModalBottomSheet<bool?>(
+  return showNouveauModalSheet<bool?>(
     context: context,
     enableDrag: false,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AccountSheet(
       controller: controller,
       epoch: epoch,

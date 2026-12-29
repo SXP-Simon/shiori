@@ -72,11 +72,8 @@ Future<void> showBangumiTracking(
   BangumiSubject subject,
 ) async {
   final epoch = session.epoch;
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showNouveauModalSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     enableDrag: false,
     builder: (_) => ListenableBuilder(
       listenable: session,

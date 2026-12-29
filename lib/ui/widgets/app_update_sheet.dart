@@ -14,11 +14,8 @@ Future<void> showAppUpdateSheet(
   BuildContext context,
   UpdateController controller,
 ) {
-  return showModalBottomSheet<void>(
+  return showNouveauModalSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AppUpdateSheet(controller: controller),
   );
 }

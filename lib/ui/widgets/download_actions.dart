@@ -30,11 +30,8 @@ Future<void> confirmRemoveDownloads(
   final subset = tasks != null;
   final bytes = targets.fold<int>(0, (n, t) => n + t.bytesDownloaded);
   final size = formatDownloadBytes(bytes);
-  final confirmed = await showModalBottomSheet<bool>(
+  final confirmed = await showNouveauModalSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (sheet) => NouveauGlassBottomSheet(
       title: single
           ? sheet.tr('删除本集缓存？', 'Remove download?')

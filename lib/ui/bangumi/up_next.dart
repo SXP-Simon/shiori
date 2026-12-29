@@ -19,25 +19,14 @@ class BgmUpNextPage extends StatelessWidget {
   final DateTime Function() now;
 
   void _explain(BuildContext context) {
-    showDialog<void>(
+    showNouveauMessage(
       context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text(context.tr('排期与隐私', 'Schedule and privacy')),
-        content: Text(
-          context.tr(
-            '待看只计算已过日本播出日、还未标记的正片。今天排期和下次排期来自 Bangumi 的分集日期，实际上架时间以片源为准。\n\n'
-                '这里只列出本机已载入的在看。点击更新才会逐部向 Bangumi 官网查询本页的分集和账号标记，不向片源或其他第三方发送收藏。私密收藏需主动纳入，待同步的修改以本机为准。',
-            'Catch up only counts unmarked regular episodes past their air date in Japan. Dates come from Bangumi. Streaming availability may vary.\n\n'
-                'This page lists shows loaded on this device. When you check for updates, Shiori requests episodes and watch marks directly from Bangumi for each show on this page. It never shares your list with streaming sources or other third parties. Private account entries require your opt-in. Pending edits stay local.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('知道了', 'Got it')),
-          ),
-        ],
+      title: context.tr('排期与隐私', 'Schedule and privacy'),
+      message: context.tr(
+        '待看只计算已过日本播出日、还未标记的正片。今天排期和下次排期来自 Bangumi 的分集日期，实际上架时间以片源为准。\n\n'
+            '这里只列出本机已载入的在看。点击更新才会逐部向 Bangumi 官网查询本页的分集和账号标记，不向片源或其他第三方发送收藏。私密收藏需主动纳入，待同步的修改以本机为准。',
+        'Catch up only counts unmarked regular episodes past their air date in Japan. Dates come from Bangumi. Streaming availability may vary.\n\n'
+            'This page lists shows loaded on this device. When you check for updates, Shiori requests episodes and watch marks directly from Bangumi for each show on this page. It never shares your list with streaming sources or other third parties. Private account entries require your opt-in. Pending edits stay local.',
       ),
     );
   }
