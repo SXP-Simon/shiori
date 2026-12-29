@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
@@ -212,6 +214,7 @@ void main() {
       expect(find.text('连接 AniList'), findsWidgets);
       expect(find.text('在 Shiori 搜源观看'), findsNothing);
       await _tap(t, find.byType(BookFinderButton));
+      expect(find.text('lnovel'), findsNothing);
       await _tap(t, find.text('切换书名或别名'));
       await _tap(t, find.text('夜间车站').last);
       expect(f.bgm, isEmpty);
@@ -317,6 +320,41 @@ void main() {
       expect(f.api.calls, isEmpty);
       expect(f.bgm, isEmpty);
       expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'lnovel requests the public catalog only after selection and keeps aliases local',
+    (t) async {
+      final f = _Fixture();
+      await f.start(t);
+      f.app.catalog.remember(_book, []);
+      final requests = <Uri>[];
+      await http.runWithClient(
+        () async {
+          await t.pumpWidget(
+            f.host(BangumiDetailScreen(controller: f.app, id: 42)),
+          );
+          await t.pumpAndSettle();
+          await _tap(t, find.byType(BookFinderButton));
+          await _tap(t, find.text('Choose another title'));
+          await _tap(t, find.text('夜间车站').last);
+          expect(requests, isEmpty);
+          await _tap(t, find.text('lnovel'));
+          final search = find.byType(NouveauSearchBar);
+          expect(t.widget<NouveauSearchBar>(search).controller.text, '夜间车站');
+          await t.enterText(search, 'Local author');
+          await t.pumpAndSettle();
+          expect(requests, [
+            Uri.https('lnovel.animes.garden', '/api/bili/novels'),
+          ]);
+          expect(f.api.calls, isEmpty);
+        },
+        () => MockClient((request) async {
+          requests.add(request.url);
+          return http.Response('', 404);
+        }),
+      );
     },
   );
 }
