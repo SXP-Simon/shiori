@@ -38,8 +38,9 @@ class _PicksState extends State<_Picks> {
   AppController get app => widget.app;
   bool showPrivate = false;
   bool get privateAllowed => app.bangumi.viewer == null || showPrivate;
-  List<BangumiEntry> get candidates =>
+  List<BangumiEntry> _eligibleSeeds() =>
       discoverySeeds(widget.entries, includePrivate: privateAllowed);
+  late List<BangumiEntry> candidates = _eligibleSeeds();
   late final selected = candidates.take(3).map((e) => e.subjectId).toSet();
   String query = '';
   Future<BangumiPicks>? pending;
@@ -65,6 +66,7 @@ class _PicksState extends State<_Picks> {
   @override
   void didUpdateWidget(_Picks old) {
     super.didUpdateWidget(old);
+    candidates = _eligibleSeeds();
     final valid = candidates.map((e) => e.subjectId).toSet();
     if (!valid.containsAll(selected)) {
       selected.retainAll(valid);
@@ -104,6 +106,7 @@ class _PicksState extends State<_Picks> {
               value: showPrivate,
               onChanged: (v) => setState(() {
                 showPrivate = v;
+                candidates = _eligibleSeeds();
                 selected.retainAll(candidates.map((e) => e.subjectId).toSet());
                 pending = null;
               }),
