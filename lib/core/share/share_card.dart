@@ -158,7 +158,7 @@ class _CardDialogState extends State<_CardDialog> {
       cover: frame,
       backdrop: frame,
       repoLabel: 'github.com/SXP-Simon/shiori',
-      codeSize: 60,
+      codeSize: 64,
       codeCaption: codeCaption,
       code: code == null
           ? null

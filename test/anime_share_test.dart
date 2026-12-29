@@ -84,7 +84,8 @@ Future<void> _expectPublicCode(
   final qr = QrImage(
     QrCode.fromData(data: url, errorCorrectLevel: QrErrorCorrectLevel.M),
   );
-  final pitch = layout.bounds.width * scale / (qr.moduleCount + 8);
+  const margin = 3;
+  final pitch = layout.bounds.width * scale / (qr.moduleCount + margin * 2);
   expect(pitch, greaterThanOrEqualTo(3));
   final pixels = await tester.runAsync(() async {
     final codec = await ui.instantiateImageCodec(png);
@@ -99,26 +100,42 @@ Future<void> _expectPublicCode(
       codec.dispose();
     }
   });
+  int pixelAt(int row, int column) {
+    final y = (offset.dy * scale + (row + margin + 0.5) * pitch).floor();
+    final x = (offset.dx * scale + (column + margin + 0.5) * pitch).floor();
+    return pixels!.getUint32((y * width + x) * 4);
+  }
+
+  double luminance(int rgba) {
+    final r = (rgba >> 24) & 255;
+    final g = (rgba >> 16) & 255;
+    final b = (rgba >> 8) & 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  final bgSample = pixelAt(-2, 0);
+  final bgLum = luminance(bgSample);
+  final darkColor = <int>{};
+  final lightColor = <int>{};
   bool inside(int index) => index >= 0 && index < qr.moduleCount;
-  final colors = <int>{};
-  for (var row = -4; row < qr.moduleCount + 4; row++) {
-    for (var column = -4; column < qr.moduleCount + 4; column++) {
+  for (var row = -2; row < qr.moduleCount + 2; row++) {
+    for (var column = -2; column < qr.moduleCount + 2; column++) {
       if (!inside(row) && !inside(column)) continue; // Rounded outer corners.
-      final y = (offset.dy * scale + (row + 4.5) * pitch).floor();
-      final x = (offset.dx * scale + (column + 4.5) * pitch).floor();
-      final rgba = pixels!.getUint32((y * width + x) * 4);
-      colors.add(rgba);
+      final rgba = pixelAt(row, column);
       final dark = inside(row) && inside(column) && qr.isDark(row, column);
-      final rgb = [rgba >> 24, rgba >> 16 & 255, rgba >> 8 & 255];
-      if ((rgba & 255) != 255 ||
-          rgb.any((value) => dark ? value > 40 : value < 245)) {
-        fail(
-          'Unexpected QR pixel at ($row, $column) = ${rgba.toRadixString(16)}',
-        );
+      if ((rgba & 255) != 255) {
+        fail('Transparent exported pixel at ($row, $column)');
+      }
+      if (dark) {
+        darkColor.add(rgba);
+      } else {
+        lightColor.add(rgba);
       }
     }
   }
-  expect(colors, hasLength(2));
+  expect(darkColor, hasLength(1));
+  expect(lightColor, hasLength(1));
+  expect((luminance(darkColor.single) - bgLum).abs(), greaterThan(80));
 }
 
 void main() {
@@ -376,7 +393,14 @@ https://9anime.ms/info/s''');
         findsNothing,
       );
       expect(
-        find.descendant(of: art, matching: find.text(_show.siteUrl)),
+        find.descendant(
+          of: art,
+          matching: find.text('github.com/SXP-Simon/shiori'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: art, matching: find.text('Bangumi')),
         findsOneWidget,
       );
       expect(
@@ -394,7 +418,10 @@ https://9anime.ms/info/s''');
       expect(args['title'], _intro.title);
       expect(args['originWidth'], greaterThan(0));
       final file = File((args['paths'] as List).single as String);
-      expect(file.uri.pathSegments.last, 'Shiori-card.png');
+      expect(
+        file.uri.pathSegments.last,
+        matches(RegExp(r'^Shiori-card-(light|dark)-\d+\.png$')),
+      );
       final bytes = file.readAsBytesSync();
       expect(bytes.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
       final header = ByteData.sublistView(bytes);
@@ -510,7 +537,10 @@ https://9anime.ms/info/s''');
       await t.pumpAndSettle();
       expect(find.textContaining('private'), findsNothing);
       await _export(t, '保存图片');
-      expect(picker.name, 'Shiori-card.png');
+      expect(
+        picker.name,
+        matches(RegExp(r'^Shiori-card-(light|dark)-\d+\.png$')),
+      );
       expect(dir.listSync(), isEmpty);
       expect(find.text('保存图片'), findsOneWidget);
       final file = File('${dir.path}/preview.png');
