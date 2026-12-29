@@ -726,6 +726,86 @@ void main() {
     },
   );
 
+  testWidgets('Same-name external sites show origins without URL secrets', (
+    tester,
+  ) async {
+    const name = 'Official Site';
+    const a = 'https://books.example.org/series?from=editor#overview';
+    const b = 'https://serial.example.org/13';
+    const en = 'https://books.example.org/en';
+    const alt = 'https://serial.example.org:8443/other';
+    final api = _Catalog()
+      ..anime = AniListMediaInfo(
+        id: 13,
+        siteUrl: 'https://anilist.co/manga/13',
+        kind: AniListKind.manga,
+        format: 'NOVEL',
+        englishTitle: 'Starlight',
+        details: AniListMediaDetails.fromGraphQl({
+          'externalLinks': [
+            for (final url in [
+              a,
+              b,
+              b,
+              alt,
+              'https://private:password@hidden.example.org/series',
+              'ftp://server.example.org/path',
+              '/relative-link',
+              'https://[broken.example.org',
+            ])
+              {'site': name, 'language': 'Japanese', 'url': url},
+            {'site': name, 'language': 'English', 'url': en},
+            {
+              'site': name,
+              'language': 'Japanese',
+              'url': en,
+              'isDisabled': true,
+            },
+          ],
+        }),
+      );
+    final opened = <String>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      opened.add(call.arguments['url'] as String);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = await _boot(tester, api, size: const Size(360, 2500));
+    await tester.pumpWidget(
+      _app(
+        AniListMediaDetailScreen(
+          controller: controller,
+          mediaId: 13,
+          initialKind: AniListKind.manga,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(find.textContaining('from=editor'), findsNothing);
+    expect(find.textContaining('overview'), findsNothing);
+    for (final hidden in [
+      'private:',
+      'password',
+      'hidden.example.org',
+      'server.example.org',
+      'relative-link',
+      'broken.example.org',
+    ]) {
+      expect(find.textContaining(hidden), findsNothing);
+    }
+    final site = find.text('https://serial.example.org');
+    expect(site, findsOneWidget);
+    await _tap(tester, site);
+    await _tap(tester, find.text('https://serial.example.org:8443'));
+    await _tap(tester, find.textContaining('books.example.org'));
+    await _tap(tester, find.text('Official Site · English'));
+    expect(opened, [b, alt, a, en]);
+    expect(api.mediaRequests, hasLength(1));
+  });
+
   testWidgets(
     'Broken cross-block AniList spoilers stay hidden until tapped, including links',
     (tester) async {
