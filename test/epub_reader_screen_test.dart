@@ -325,26 +325,80 @@ void main() {
   );
 
   testWidgets(
+    'short contents reveal the active extra in landscape and large type',
+    (tester) async {
+      final book = EpubBook(
+        title: 'Sea post',
+        author: '',
+        sections: [
+          for (var i = 0; i < 4; i++)
+            EpubSection(title: 'Letter $i', paragraphs: ['Note $i']),
+        ],
+        supplements: const [
+          EpubSection(title: 'Map', paragraphs: ['The pier.']),
+          EpubSection(title: 'Postscript', paragraphs: ['Thank you.']),
+        ],
+      );
+      for (final compact in [false, true]) {
+        await mount(
+          tester,
+          book: book,
+          compact: compact,
+          initial: const LocalReadingPosition(section: 5),
+        );
+        if (compact) {
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 110 * tester.view.devicePixelRatio,
+          );
+          addTearDown(tester.view.resetViewInsets);
+        } else {
+          await tester.binding.setSurfaceSize(const Size(740, 340));
+        }
+        await tester.pumpAndSettle();
+        await tap(tester, find.byTooltip('Contents'));
+        final sheet = find.byType(NouveauGlassBottomSheet);
+        final current = find.descendant(
+          of: sheet,
+          matching: find.text('Postscript'),
+        );
+        expect(current.hitTestable(), findsOneWidget);
+        expect(saved, isEmpty);
+        await tap(
+          tester,
+          find.descendant(of: sheet, matching: find.text('Letter 0')),
+        );
+        expect(saved.single.section, 0);
+      }
+    },
+  );
+
+  testWidgets(
     'a long contents list opens at the active chapter without building its prefix',
     (tester) async {
       await mount(
         tester,
-        initial: const LocalReadingPosition(section: 450),
+        initial: const LocalReadingPosition(section: 2046),
         book: EpubBook(
           title: 'Tide',
           author: '',
           sections: [
-            for (var i = 0; i < 500; i++)
+            for (var i = 0; i < 2048; i++)
               EpubSection(title: 'Chapter $i', paragraphs: ['Body $i']),
           ],
         ),
       );
       await tap(tester, find.byTooltip('Contents'));
       expect(find.text('Chapter 0'), findsNothing);
-      expect(find.text('Chapter 449').hitTestable(), findsOneWidget);
-      await tap(tester, find.text('Chapter 449'));
-      expect(find.text('Body 449'), findsOneWidget);
-      expect(saved.single.section, 449);
+      final built = find.byType(
+        NouveauSelectOptionTile<int>,
+        skipOffstage: false,
+      );
+      expect(built.evaluate().length, lessThan(30));
+      expect(find.text('Chapter 2046').hitTestable(), findsOneWidget);
+      expect(find.text('Chapter 2045').hitTestable(), findsOneWidget);
+      await tap(tester, find.text('Chapter 2045'));
+      expect(find.text('Body 2045'), findsOneWidget);
+      expect(saved.single.section, 2045);
     },
   );
 
