@@ -10,6 +10,7 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/common.dart' show BgmTabs;
 import 'package:shiori/ui/widgets/download_actions.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_library.dart';
 
 /// Details open an empty selection. The player preselects the episode and
@@ -211,8 +212,11 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
               'Queued $queued ${queued == 1 ? 'episode' : 'episodes'}.',
             )
           : context.tr('所选剧集已在缓存列表中', 'Already in downloads.');
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      showToast(
+        context,
+        message,
+        tone: queued > 0 ? ToastTone.success : ToastTone.info,
+        icon: Icons.download_for_offline_outlined,
       );
       Navigator.of(context).pop();
     } catch (_) {
@@ -221,14 +225,11 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
         _busy = false;
         _refresh();
       });
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr(
-              '加入缓存失败，请检查存储空间后重试',
-              'Could not queue downloads. Check the available storage and try again.',
-            ),
-          ),
+      showErrorToast(
+        context,
+        context.tr(
+          '加入缓存失败，请检查存储空间后重试',
+          'Could not queue downloads. Check the available storage and try again.',
         ),
       );
     }

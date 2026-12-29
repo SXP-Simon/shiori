@@ -7,6 +7,7 @@ import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 part 'skeletons.dart';
@@ -14,14 +15,6 @@ part 'skeletons.dart';
 String aniListError(BuildContext context, Object error) =>
     localizedErrorMessage(error, chinese: context.isChinese) ??
     context.tr('请求未完成，请稍后重试', 'Request failed. Try again later.');
-
-void aniListToast(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(context)
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-    );
-}
 
 /// Complete only the initiating route, even when a deep link opened another
 /// page during the request. Returns true when feedback can be shown on top.
@@ -303,19 +296,26 @@ class AniListFavouriteButton extends StatelessWidget {
               epoch != session.epoch) {
             return;
           }
-          final retry = session.needsFavouriteCheck(ref.key);
           try {
             await session.toggleFavourite(controller.anilistToken, ref);
-            if (retry && context.mounted && epoch == session.epoch) {
-              ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-            }
+            if (!context.mounted || epoch != session.epoch) return;
+            final saved = session.favourite(ref).selected;
+            showSuccessToast(
+              context,
+              saved
+                  ? context.tr('已加入 AniList 喜欢', 'Added to AniList favorites')
+                  : context.tr('已取消喜欢', 'Removed from favorites'),
+              icon: saved
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+            );
           } catch (e) {
             if (!context.mounted || epoch != session.epoch) return;
             final hint = context.tr(
               '再点一次会先核对，避免重复操作。',
               'Tap again to check first and avoid undoing your change.',
             );
-            aniListToast(context, '${aniListError(context, e)}\n$hint');
+            showErrorToast(context, '${aniListError(context, e)}\n$hint');
           }
         }
 

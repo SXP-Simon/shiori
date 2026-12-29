@@ -89,7 +89,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       if (mounted &&
           epoch == controller.aniListSession.epoch &&
           ModalRoute.of(context)?.isCurrent == true) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted) setState(() => _subscribing = false);
@@ -199,7 +199,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
       if (parentId != null) _collapsed.remove(parentId);
     });
     if (ModalRoute.of(context)?.isCurrent == true) {
-      aniListToast(context, context.tr('已发送回复', 'Reply sent'));
+      showSuccessToast(context, context.tr('已发送回复', 'Reply sent'));
     }
   }
 

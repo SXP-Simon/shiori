@@ -239,7 +239,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
       if (mounted &&
           session.epoch == epoch &&
           ModalRoute.of(context)?.isCurrent == true) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -287,7 +287,9 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
         subject: context.tr('长评', 'Reviews'),
       );
     } catch (e) {
-      if (mounted && active()) aniListToast(context, aniListError(context, e));
+      if (mounted && active()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -341,10 +343,12 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
         isCurrent: current,
       );
       if (!mounted || !current() || !session.isReviewDeleted(review.id)) return;
-      aniListToast(context, context.tr('已删除长评', 'Review deleted'));
+      showSuccessToast(context, context.tr('已删除长评', 'Review deleted'));
       if (Navigator.canPop(context)) Navigator.pop(context);
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(context, e));
+      if (mounted && current()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

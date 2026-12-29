@@ -11,6 +11,7 @@ import 'common.dart';
 import 'follow_requests.dart';
 import 'navigation.dart';
 import 'notification_types.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'profile_editor.dart';
 
 class AniListNotificationsScreen extends StatefulWidget {
@@ -37,14 +38,14 @@ class _AniListNotificationsScreenState
     try {
       await controller.markAniListNotificationsRead();
       if (mounted && account == _account) {
-        aniListToast(
+        showSuccessToast(
           context,
           context.tr('已将全部通知标为已读', 'Marked all notifications as read'),
         );
       }
     } catch (e) {
       if (mounted && account == _account) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (mounted && _markingFor == account) setState(() => _markingFor = null);
