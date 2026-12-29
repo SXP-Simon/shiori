@@ -47,11 +47,15 @@ class _Reader extends StatefulWidget {
 
 enum _Option { fitPage, fitWidth, leftToRight, rightToLeft, recording }
 
-class _ReaderState extends State<_Reader> {
+// Millionths of the page height, independent of zoom and window size.
+// A zero offset retains the original page-only behavior.
+const _stripUnits = 1000000;
+
+class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
   late final _book = widget.source.createBook();
   final _transform = TransformationController();
   final _page = GlobalKey<_PageViewState>();
-  int _count = 0, _index = 0;
+  int _count = 0, _index = 0, _offset = 0;
   int? _preview;
   ui.Image? _image;
   CbzFailure? _error;
@@ -64,11 +68,13 @@ class _ReaderState extends State<_Reader> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _open();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _book.close();
     _image?.dispose();
     _transform.dispose();
@@ -77,14 +83,36 @@ class _ReaderState extends State<_Reader> {
 
   bool get _active => mounted && (ModalRoute.of(context)?.isActive ?? true);
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _active) _snapshot();
+  }
+
+  // Capture a strip on exit or interruption, never on each pan frame.
+  void _snapshot({bool resume = false}) {
+    if (_paused || _image == null) return;
+    final page = _page.currentState;
+    if (page == null) return;
+    final offset = page.stripOffset;
+    if (!resume && offset == _offset) return;
+    _offset = offset;
+    _remember(_index);
+  }
+
   Future<void> _open() async {
     try {
       final count = await _book.open(widget.source.bytes);
       if (!_active) return;
-      final saved = widget.source.session.initial?.section ?? 0;
+      final saved = widget.source.session.initial;
       setState(() {
         _count = count;
-        _index = saved >= 0 && saved < count ? saved : 0;
+        if (saved != null && saved.section >= 0 && saved.section < count) {
+          _index = saved.section;
+          if (saved.offset > 0 && saved.offset < _stripUnits) {
+            _offset = saved.offset;
+            _fitWidth = true;
+          }
+        }
       });
       await _read();
     } on CbzFailure catch (error) {
@@ -117,8 +145,9 @@ class _ReaderState extends State<_Reader> {
         });
         if (image != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (_active && !_paused && identical(_image, image)) {
-              _remember(requested);
+            if (_active && identical(_image, image)) {
+              if (_offset > 0) _page.currentState?.restore(_offset);
+              if (!_paused) _remember(requested);
             }
           });
         }
@@ -133,6 +162,7 @@ class _ReaderState extends State<_Reader> {
   // flight, even if the reader closes before that write finishes.
   void _remember(int? page) {
     final session = widget.source.session;
+    final offset = _offset;
     final revision = ++_revision;
     _writes = _writes.then((_) async {
       if (revision != _revision) return;
@@ -140,7 +170,9 @@ class _ReaderState extends State<_Reader> {
       try {
         ok = page == null
             ? await session.forget()
-            : await session.save(LocalReadingPosition(section: page));
+            : await session.save(
+                LocalReadingPosition(section: page, offset: offset),
+              );
       } catch (_) {
         ok = false;
       }
@@ -180,6 +212,7 @@ class _ReaderState extends State<_Reader> {
       _error = null;
       _preview = null;
       _index = index;
+      _offset = 0;
     });
     _read();
   }
@@ -277,7 +310,11 @@ class _ReaderState extends State<_Reader> {
     if (choice == _Option.recording) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       setState(() => _paused = !_paused);
-      if (_paused || _image != null) _remember(_paused ? null : _index);
+      if (_paused) {
+        _remember(null);
+      } else {
+        _snapshot(resume: true);
+      }
     } else if (choice == _Option.fitWidth || choice == _Option.fitPage) {
       final fitWidth = choice == _Option.fitWidth;
       if (fitWidth == _fitWidth) return;
@@ -399,15 +436,20 @@ class _ReaderState extends State<_Reader> {
     }
     final image = _image;
     if (image == null) return const Center(child: CircularProgressIndicator());
-    return _PageView(
-      key: _page,
-      image: image,
-      fitWidth: _fitWidth,
-      transform: _transform,
-      label: _pageLabel(_index),
-      controls: _controls,
-      toggle: () => setState(() => _controls = !_controls),
-      move: _move,
+    return PopScope<void>(
+      onPopInvokedWithResult: (popped, _) {
+        if (popped) _snapshot();
+      },
+      child: _PageView(
+        key: _page,
+        image: image,
+        fitWidth: _fitWidth,
+        transform: _transform,
+        label: _pageLabel(_index),
+        controls: _controls,
+        toggle: () => setState(() => _controls = !_controls),
+        move: _move,
+      ),
     );
   }
 
@@ -517,6 +559,15 @@ class _PageViewState extends State<_PageView> {
   TransformationController get _transform => widget.transform;
   bool get _zoomed => _transform.value.getMaxScaleOnAxis() > 1.01;
   bool get _longPage => _canvas.height > _viewport.height;
+
+  int get stripOffset => _longPage
+      ? (_transform.toScene(Offset.zero).dy / _canvas.height * _stripUnits)
+            .round()
+            .clamp(0, _stripUnits - 1)
+      : 0;
+
+  void restore(int offset) =>
+      _place(Offset(0, -_canvas.height * offset / _stripUnits), 1);
 
   void _place(Offset offset, double scale) {
     scale = math.max(1, scale);
