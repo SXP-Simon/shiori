@@ -1,0 +1,337 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shiori/data/reading/mangadex.dart';
+import 'package:shiori/data/reading/reading_title.dart';
+import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/mangadex.dart';
+import 'package:shiori_ui/shiori_ui.dart';
+
+const _work = '00000000-0000-4000-8000-000000000001';
+const _variant = '00000000-0000-4000-8000-000000000002';
+const _viewer = 'https://mangaplus.shueisha.co.jp/viewer/1234';
+
+Map<String, Object?> _edition(String name, {String id = _work}) => {
+  'id': id,
+  'type': 'manga',
+  'attributes': {
+    'title': {'ja-ro': name},
+    'contentRating': 'safe',
+    'state': 'published',
+    'links': {'al': '9'},
+    'availableTranslatedLanguages': ['en', 'zh-hk'],
+  },
+};
+
+Map<String, Object?> _chapter(String language, {bool external = false}) => {
+  'id': external ? _work : _variant,
+  'type': 'chapter',
+  'attributes': {
+    'isUnavailable': false,
+    'translatedLanguage': language,
+    'volume': '1',
+    'chapter': external ? '3' : '2',
+    'pages': external ? 0 : 10,
+    'readableAt': '2021-01-01T00:00:00Z',
+    if (external) 'externalUrl': _viewer,
+  },
+  'relationships': [
+    {'type': 'manga', 'id': _work},
+    if (!external)
+      {
+        'type': 'scanlation_group',
+        'attributes': {'name': 'Team A'},
+      },
+  ],
+};
+
+http.Response _page(Uri uri, List<Object?> data, {int? total}) =>
+    http.Response.bytes(
+      utf8.encode(
+        jsonEncode({
+          'result': 'ok',
+          'response': 'collection',
+          'data': data,
+          'offset': int.parse(uri.queryParameters['offset']!),
+          'limit': int.parse(uri.queryParameters['limit']!),
+          'total': total ?? data.length,
+        }),
+      ),
+      200,
+    );
+
+class _Harness {
+  final calls = <Uri>[];
+  final opened = <String>[];
+  Future<http.Response> Function(Uri)? reply;
+
+  Future<void> show(
+    WidgetTester tester, {
+    AppLanguage language = AppLanguage.en,
+    Size size = const Size(320, 720),
+    double scale = 1,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      opened.add(call.arguments['url'] as String);
+      return true;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNouveauTheme(BotanicalPalette.celadon, Brightness.light),
+        locale: language.locale,
+        supportedLocales: AppLanguage.supportedLocales,
+        localizationsDelegates: AppLanguage.localizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: MangaDexSearchPage(
+          title: const ReadingTitle(
+            name: '书名',
+            names: ['书名', 'Another name'],
+            aniListId: 9,
+          ),
+          createClient: () => MangaDexClient(
+            client: MockClient((request) async {
+              final uri = request.url;
+              calls.add(uri);
+              if (reply != null) return reply!(uri);
+              if (uri.path == '/manga') {
+                return _page(uri, [_edition('Edition A')]);
+              }
+              final code = uri.queryParameters['translatedLanguage[]']!;
+              return _page(uri, [
+                _chapter(code),
+                _chapter(code, external: true),
+              ]);
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _tap(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('alias selection, editing and rejected pastes stay local', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.show(tester, language: AppLanguage.zh, scale: 1.5);
+    final field = find.byType(TextField);
+    await _tap(tester, find.text('切换书名'));
+    await _tap(tester, find.text('Another name'));
+    expect(tester.widget<TextField>(field).controller!.text, 'Another name');
+    expect(app.calls, isEmpty);
+    await tester.enterText(field, 'https://bgm.tv/oauth?code=fixture');
+    await _tap(tester, find.byTooltip('搜索'));
+    expect(find.textContaining('授权信息'), findsOneWidget);
+    await tester.enterText(field, ' 探索 ');
+    expect(app.calls, isEmpty);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(app.calls.single.queryParameters['title'], '探索');
+    expect(find.text('AniList 编号相同'), findsOneWidget);
+    await tester.enterText(field, '新关键词');
+    await tester.pumpAndSettle();
+    expect(find.text('Edition A'), findsNothing);
+    expect(app.calls, hasLength(1));
+    expect(app.opened, isEmpty);
+  });
+
+  testWidgets(
+    'chooses an edition and displays the target before opening a chapter',
+    (tester) async {
+      final app = _Harness();
+      await app.show(tester, language: AppLanguage.zh, scale: 1.35);
+      await _tap(tester, find.byTooltip('搜索'));
+      expect(app.calls.single.path, '/manga');
+      await _tap(tester, find.text('Edition A'));
+      expect(app.calls.last.queryParameters['translatedLanguage[]'], 'zh-hk');
+      expect(find.text('MangaDex · Team A'), findsOneWidget);
+      expect(find.text('MANGA Plus'), findsOneWidget);
+      expect(app.opened, isEmpty);
+      await _tap(tester, find.text('第 1 卷 · 第 2 话'));
+      await _tap(tester, find.text('第 1 卷 · 第 3 话'));
+      await _tap(tester, find.byTooltip('在 MangaDex 查看作品'));
+      expect(app.opened, [
+        'https://mangadex.org/chapter/$_variant',
+        _viewer,
+        'https://mangadex.org/title/$_work',
+      ]);
+      await _tap(tester, find.text('简中'));
+      expect(app.calls.last.queryParameters['translatedLanguage[]'], 'zh');
+      await _tap(tester, find.text('正序'));
+      expect(app.calls.last.queryParameters['order[chapter]'], 'desc');
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.text('Edition A'), findsOneWidget);
+      expect(app.calls.where((url) => url.path == '/manga'), hasLength(1));
+    },
+  );
+
+  testWidgets('a failed next page retains rows and retries the same offset', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async => switch (app.calls.length) {
+      1 => _page(uri, [_edition('First')], total: 22),
+      2 => http.Response('service unavailable', 503),
+      _ => _page(uri, [
+        _edition('First'),
+        _edition('Second', id: _variant),
+      ], total: 22),
+    };
+    await app.show(tester, size: const Size(1250, 800));
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('Load more'));
+    expect(find.text('First'), findsOneWidget);
+    await _tap(tester, find.text('Retry'));
+    expect(find.text('First'), findsOneWidget);
+    expect(find.text('Second'), findsOneWidget);
+    expect(find.text('Load more'), findsNothing);
+    expect(app.calls.map((uri) => uri.queryParameters['offset']), [
+      '0',
+      '20',
+      '20',
+    ]);
+  });
+
+  testWidgets('a late result cannot overwrite a new language or query', (
+    tester,
+  ) async {
+    final old = Completer<http.Response>();
+    final en = Completer<http.Response>();
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.queryParameters['title'] == '书名') return old.future;
+      if (uri.path == '/manga') return _page(uri, [_edition('Current')]);
+      if (uri.queryParameters['translatedLanguage[]'] == 'en') return en.future;
+      return _page(uri, []);
+    };
+    await app.show(tester);
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    final first = app.calls.single;
+    await tester.enterText(find.byType(TextField), 'Updated');
+    await _tap(tester, find.byTooltip('Search'));
+    old.complete(_page(first, [_edition('Stale')]));
+    await tester.pumpAndSettle();
+    expect(find.text('Stale'), findsNothing);
+    await tester.tap(find.text('Current'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    final english = app.calls.last;
+    expect(english.queryParameters['translatedLanguage[]'], 'en');
+    await tester.tap(find.text('Japanese'));
+    await tester.pumpAndSettle();
+    en.complete(_page(english, [_chapter('en')]));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No available chapters'), findsOneWidget);
+    expect(find.textContaining('Team A'), findsNothing);
+  });
+
+  testWidgets('a filtered page keeps the next page under user control', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async => switch (uri.queryParameters['offset']) {
+      '0' => _page(uri, [_edition('Excluded', id: '')], total: 21),
+      _ => _page(uri, [_edition('Next')], total: 21),
+    };
+    await app.show(tester);
+    await _tap(tester, find.byTooltip('Search'));
+    expect(find.textContaining('on this page'), findsOneWidget);
+    expect(app.calls, hasLength(1));
+    await _tap(tester, find.text('Load more'));
+    expect(find.text('Next'), findsOneWidget);
+    expect(find.text('Load more'), findsNothing);
+  });
+
+  testWidgets('rate limits explain the wait and block immediate retries', (
+    tester,
+  ) async {
+    final app = _Harness()
+      ..reply = (uri) async =>
+          http.Response('limited', 429, headers: {'retry-after': '60'});
+    await app.show(tester, scale: 1.6);
+    await _tap(tester, find.byTooltip('Search'));
+    expect(find.textContaining('rate limit'), findsOneWidget);
+    await _tap(tester, find.text('Retry'));
+    expect(find.textContaining('rate limit'), findsOneWidget);
+    expect(app.calls, hasLength(1));
+  });
+
+  testWidgets('narrow edition rows preserve the suffix at large text sizes', (
+    tester,
+  ) async {
+    const name = 'Stargazer’s Journal (Full Color Edition)';
+    final app = _Harness()..reply = (uri) async => _page(uri, [_edition(name)]);
+    await app.show(tester, scale: 1.6, size: const Size(300, 720));
+    await _tap(tester, find.byTooltip('Search'));
+    final title = tester.renderObject<RenderParagraph>(find.text(name));
+    expect(title.didExceedMaxLines, isFalse);
+    expect(title.size.height, greaterThan(40));
+    app.reply = null;
+    await _tap(tester, find.text(name));
+    await _tap(tester, find.text('Japanese'));
+    expect(app.calls.last.queryParameters['translatedLanguage[]'], 'ja');
+  });
+
+  testWidgets('selecting aliases fits on a short narrow screen', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.show(tester, scale: 1.8, size: const Size(320, 480));
+    await _tap(tester, find.text('Other titles'));
+    await _tap(tester, find.text('Another name'));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Another name',
+    );
+    expect(app.calls, isEmpty);
+  });
+
+  testWidgets(
+    'user resubmission refreshes the same title after an empty result',
+    (tester) async {
+      final app = _Harness();
+      app.reply = (uri) async =>
+          _page(uri, app.calls.length == 1 ? [] : [_edition('New')]);
+      await app.show(tester);
+      await _tap(tester, find.byTooltip('Search'));
+      expect(find.textContaining('No matching'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Search'));
+      expect(find.text('New'), findsOneWidget);
+      expect(app.calls, hasLength(2));
+    },
+  );
+}

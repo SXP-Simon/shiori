@@ -14,6 +14,7 @@ import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/reading/book_finder.dart';
+import 'package:shiori/ui/reading/mangadex.dart';
 import 'package:shiori/ui/screens/anilist_media_detail_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -192,6 +193,38 @@ void main() {
   );
 
   testWidgets(
+    'MangaDex receives the chosen alias and only matching catalog IDs',
+    (t) async {
+      final f = _Fixture();
+      await f.start(t);
+      f.api.respond = (_, _) => {'Media': _manga};
+      await t.pumpWidget(
+        f.host(
+          AniListMediaDetailScreen(
+            controller: f.app,
+            mediaId: 42,
+            initialKind: AniListKind.manga,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await _tap(t, find.byType(BookFinderButton));
+      await _tap(t, find.text('Choose another title'));
+      await _tap(t, find.text('夜间车站').last);
+      await _tap(t, find.text('MangaDex'));
+      final title = t
+          .widget<MangaDexSearchPage>(find.byType(MangaDexSearchPage))
+          .title;
+      expect(title.name, '夜间车站');
+      expect(title.names, contains('夜の駅'));
+      expect((title.aniListId, title.malId, title.bangumiId), (42, 123, null));
+      expect(f.api.calls, hasLength(1));
+      expect(f.bgm, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'AniList books can switch aliases before looking in Bangumi Books',
     (t) async {
       final f = _Fixture();
@@ -244,6 +277,7 @@ void main() {
       expect(find.text('Add sources'), findsNothing);
       await _tap(t, find.byType(BookFinderButton));
       expect(find.text('BOOK☆WALKER'), findsOneWidget);
+      expect(find.text('MangaDex'), findsNothing);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(f.api.calls, isEmpty);
