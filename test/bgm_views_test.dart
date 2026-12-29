@@ -39,6 +39,8 @@ import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'support/shiori_fonts.dart';
+
 const _sample = BangumiSubject(
   id: 15,
   nameCn: '夏日列车与海边的图书馆',
@@ -481,15 +483,16 @@ Future<void> _tap(WidgetTester t, Finder find) async {
 }
 
 void main() {
-  setUpAll(
-    () => PackageInfo.setMockInitialValues(
+  setUpAll(() async {
+    PackageInfo.setMockInitialValues(
       appName: 'Shiori',
       packageName: 'io.shiori.nouveau.shiori',
       version: '0.0.6',
       buildNumber: '9',
       buildSignature: '',
-    ),
-  );
+    );
+    await loadShioriFonts();
+  });
 
   const cover = 'https://lain.bgm.tv/pic/cover/l/13/c5/400602_ZI8Y9.jpg';
   test('Only original public Bangumi covers get a width variant', () {
