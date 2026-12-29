@@ -15,10 +15,11 @@ import 'package:shiori/services/player/section_skip.dart';
 /// Lives for one media generation. A slow read from a previous episode,
 /// audio track, mirror or download must never move the new playhead.
 class SectionSession {
-  SectionSession(this.skip, this.lookup);
+  SectionSession(this.skip, this.lookup, {this.onConfigured});
 
   final SectionSkip skip;
   final SkipLookup lookup;
+  final void Function()? onConfigured;
   bool _closed = false;
   bool _reading = false;
   int _chapterReads = 0;
@@ -165,5 +166,6 @@ class SectionSession {
         ..._community,
       ],
     );
+    onConfigured?.call();
   }
 }

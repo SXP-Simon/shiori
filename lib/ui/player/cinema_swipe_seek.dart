@@ -51,6 +51,8 @@ class CinemaSwipeSeek extends ValueNotifier<CinemaSeekPreview?> {
   // the swipe HUD. Both gestures must suspend automatic section jumps.
   final _timelinePointers = <int>{};
   bool get previewing => visible.value || _timelinePointers.isNotEmpty;
+  bool get dragging =>
+      (value != null && !value!.committed) || _timelinePointers.isNotEmpty;
   void beginTimeline(int pointer) => _timelinePointers.add(pointer);
   void endTimeline(int pointer) => _timelinePointers.remove(pointer);
 

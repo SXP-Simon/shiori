@@ -9,6 +9,7 @@ import 'package:shiori/models/schedule_period.dart';
 import 'package:shiori/services/home_recommendations.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/home_catalog.dart';
+import 'package:shiori_recommend/shiori_recommend.dart';
 
 /// One snapshot per set of catalog results. Repainting, opening a sheet or
 /// rotating the phone must not randomize the list underneath a viewer.
@@ -27,12 +28,19 @@ class HomeSelection {
   bool get _mainland => mode == ViewingMode.mainland;
   final _items = <String, HomeCandidate>{};
   final _fallback = <HomeCandidate>[];
+  final _breakdowns = <String, ScoreBreakdown>{};
+  (RecommendationFlavor, int)? _scoredStamp;
   late final _taste = HomeTaste(
     preferDub:
         app.personalizeHome &&
         !_mainland &&
         app.preferredAudio == AudioTrack.dub,
+    now: day,
   );
+  TasteLedger? get _ledger => app.personalizeHome ? app.tasteLedger : null;
+  RecommendationFlavor get _flavor => app.personalizeHome
+      ? app.recommendationFlavor
+      : RecommendationFlavor.balanced;
   final trending = <HomeCandidate>[];
   final allTime = <HomeCandidate>[];
   final updates = <HomeCandidate>[];
@@ -46,6 +54,18 @@ class HomeSelection {
   bool get canAppend => _items.values.any(_available);
   bool _available(HomeCandidate item) =>
       !_served.contains(item.id) && !_taste.known(item);
+
+  ScoreBreakdown? breakdownFor(String id) => _breakdowns[id];
+
+  TastePortrait buildPortrait() => RecommendationEngine.buildPortrait(
+    profile: _taste.profile,
+    ledger: _ledger,
+    flavor: _flavor,
+    now: day,
+    sampleBreakdowns: _scoredStamp == (_flavor, app.tasteRevision)
+        ? [for (final item in picks) ?_breakdowns[item.id]]
+        : const [],
+  );
 
   void _build() {
     if (_mainland) {
@@ -166,9 +186,13 @@ class HomeSelection {
         seasonal: thisSeason.contains(card.slug) || meta != null,
         trend: popular[card.slug] ?? 0,
         quality: rating == null ? .5 : HomeCandidate.rating(rating / 10, 350),
+        format: meta?.format,
+        releaseYear: meta?.seasonYear,
+        studios: meta?.studios ?? const [],
         labels: [
           ...card.genres,
           ...?meta?.genres,
+          ...?meta?.recommendationTags,
           if (_current) ?_extra.englishArchive[card.slug]?.genre,
         ],
       );
@@ -264,7 +288,13 @@ class HomeSelection {
         _taste.record(
           id: '',
           titles: [media.englishTitle, media.romajiTitle, media.nativeTitle],
-          labels: media.genres,
+          labels: [...media.genres, ...media.recommendationTags],
+          format: media.format,
+          year: media.seasonYear,
+          studios: media.studios,
+          updatedAt: entry.updatedAt > 0
+              ? DateTime.fromMillisecondsSinceEpoch(entry.updatedAt * 1000)
+              : null,
           weight: switch (entry.status) {
             AniListMediaStatus.dropped => -2,
             _ when entry.score > 0 && entry.score <= 4 => -1.5,
@@ -324,6 +354,7 @@ class HomeSelection {
         : const {};
     final previousPick = picks.firstOrNull?.id;
     _served.clear();
+    _breakdowns.clear();
     picks = [];
     final eligible = _items.values.where(_available).toList();
     final current = eligible.where((c) => c.seasonal).toList();
@@ -334,6 +365,9 @@ class HomeSelection {
         current.isEmpty ? _fallback : current,
         _taste,
         random,
+        ledger: _ledger,
+        flavor: _flavor,
+        now: day,
         limit: current.isEmpty ? 5 : (current.length ~/ 3).clamp(1, 5),
         previousFirst: spotlight.firstOrNull?.id,
         recent: _lastBatch,
@@ -347,6 +381,9 @@ class HomeSelection {
       current,
       _taste,
       random,
+      ledger: _ledger,
+      flavor: _flavor,
+      now: day,
       limit: math.min(14, remaining - math.min(12, remaining ~/ 3)),
       exclude: _served,
       recent: _lastBatch,
@@ -383,45 +420,61 @@ class HomeSelection {
     season = retain(previous.season);
     _lastBatch = previous._lastBatch;
     _served.addAll(previous._served);
+    _breakdowns.clear();
     if (refreshPicks) {
       _served.removeAll(previous.picks.map((item) => item.id));
       append();
     } else {
+      _scoredStamp = previous._scoredStamp;
       for (final row in previous.picks) {
         if (!app.hiddenRecommendations.contains(row.id)) {
           picks.add(_items[row.id] ?? row);
+          if (previous._breakdowns[row.id] case final breakdown?) {
+            _breakdowns[row.id] = breakdown;
+          }
           continue;
         }
         // Replace just the dismissed poster so the rest of the grid keeps
         // its position even when the viewer has scrolled several pages.
-        final replacement = pickHomeBatch(
+        final replacement = rankHomeBatch(
           _items.values,
           _taste,
           random,
+          ledger: _ledger,
+          flavor: _flavor,
+          now: day,
           limit: 1,
           exclude: _served,
           recent: _lastBatch,
         ).firstOrNull;
         if (replacement != null) {
-          _served.add(replacement.id);
-          picks.add(replacement);
+          _served.add(replacement.item.id);
+          _breakdowns[replacement.item.id] = replacement.breakdown;
+          picks.add(replacement.item);
         }
       }
     }
   }
 
   void append({Set<String> older = const {}, String? previousFirst}) {
-    final batch = pickHomeBatch(
+    final batch = rankHomeBatch(
       _items.values,
       _taste,
       random,
+      ledger: _ledger,
+      flavor: _flavor,
+      now: day,
       limit: 12,
       exclude: _served,
       recent: _lastBatch,
       older: older,
       previousFirst: previousFirst,
     );
-    _served.addAll(batch.map((s) => s.id));
-    picks.addAll(batch);
+    _scoredStamp = (_flavor, app.tasteRevision);
+    for (final pick in batch) {
+      _served.add(pick.item.id);
+      _breakdowns[pick.item.id] = pick.breakdown;
+      picks.add(pick.item);
+    }
   }
 }

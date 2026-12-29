@@ -539,16 +539,21 @@ class _StatusLegend extends StatelessWidget {
     final palette = context.nouveau;
     final scheme = palette.scheme;
     Color color(AniListMediaStatus status) => switch (status) {
-      AniListMediaStatus.current => scheme.primary,
-      AniListMediaStatus.planning => palette.accentStroke,
-      AniListMediaStatus.completed => scheme.tertiary,
-      AniListMediaStatus.paused => palette.brassInk,
-      AniListMediaStatus.dropped => scheme.error,
-      AniListMediaStatus.repeating => scheme.secondary,
+      AniListMediaStatus.current => palette.compositionAnchor,
+      AniListMediaStatus.planning => palette.compositionSpark,
+      AniListMediaStatus.completed => palette.compositionMomentum,
+      AniListMediaStatus.paused => palette.compositionSupport,
+      AniListMediaStatus.dropped => scheme.error.withValues(alpha: 0.78),
+      AniListMediaStatus.repeating => Color.lerp(
+        palette.compositionAnchor,
+        palette.compositionSpark,
+        0.42,
+      )!,
     };
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: NouveauStatusLegend(
+        gap: 2.5,
         segments: [
           for (final row in statuses.entries)
             NouveauStatusSegment(
@@ -589,6 +594,29 @@ class _DistributionState extends State<_Distribution> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.group == AniListStatGroup.scores &&
+        widget.metric == AniListStatMetric.count) {
+      final sorted = widget.points.toList()
+        ..sort((a, b) {
+          final ai = int.tryParse(a.label) ?? -1;
+          final bi = int.tryParse(b.label) ?? -1;
+          return bi.compareTo(ai);
+        });
+      return AniListPanel(
+        child: NouveauScoreHistogram(
+          buckets: [
+            for (final point in sorted)
+              NouveauScoreBucket(
+                label: point.label == '0' ? '—' : point.label,
+                detailLabel: point.label == '0'
+                    ? context.tr('未评分', 'Unrated')
+                    : context.tr('${point.label} 分', 'Score ${point.label}'),
+                count: point.count,
+              ),
+          ],
+        ),
+      );
+    }
     final max = widget.points.first.value(widget.metric);
     return AniListPanel(
       child: Column(

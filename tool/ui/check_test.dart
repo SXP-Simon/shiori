@@ -106,24 +106,52 @@ Widget example() => const Column(children: [
   verify('final x = const BoxDecoration();');
   verify('class Mark extends CustomPainter {}');
 
+  verify(
+    "import 'package:shiori_recommend/shiori_recommend.dart';",
+    reject: false,
+  );
+  verify("import 'package:shiori_recommend/src/engine.dart';");
+  verify("export 'package:shiori_recommend/src/models.dart';");
+  verify(
+    "import 'dart:io' if (dart.library.html) 'package:shiori_recommend/src/internal.dart';",
+  );
+
   const sha = '1234567890123456789012345678901234567890';
+  const recSha = 'abcdef0123456789abcdef0123456789abcdef01';
   const url = 'https://github.com/SXP-Simon/shiori-ui.git';
-  const spec = 'dependencies: {shiori_ui: {git: {url: "$url", ref: "$sha"}}}';
+  const recUrl = 'https://github.com/SXP-Simon/shiori-recommend.git';
+  const spec =
+      'dependencies: {shiori_ui: {git: {url: "$url", ref: "$sha"}}, shiori_recommend: {git: {url: "$recUrl", ref: "$recSha"}}}';
   const lock =
-      'packages: {shiori_ui: {source: git, description: {url: "$url", ref: "$sha", resolved-ref: "$sha"}}}';
+      'packages: {shiori_ui: {source: git, description: {url: "$url", ref: "$sha", resolved-ref: "$sha"}}, shiori_recommend: {source: git, description: {url: "$recUrl", ref: "$recSha", resolved-ref: "$recSha"}}}';
   if (check.checkDependency(spec, lock).isNotEmpty) {
-    throw StateError('A matching remote commit should pass');
+    throw StateError('Matching remote commits should pass');
   }
   for (final (manifest, pinned) in [
     (spec.replaceAll(sha, 'main'), lock),
+    (spec.replaceAll(recSha, 'main'), lock),
     (spec.replaceAll(url, 'https://example.org/shiori-ui.git'), lock),
+    (spec.replaceAll(recUrl, 'https://example.org/shiori-recommend.git'), lock),
     (spec, lock.replaceAll(url, 'https://example.org/shiori-ui.git')),
+    (spec, lock.replaceAll(recUrl, 'https://example.org/shiori-recommend.git')),
     (spec, lock.replaceFirst('url:', 'path: subdir, url:')),
     (spec.replaceFirst('url:', 'path: subdir, url:'), lock),
     (spec, lock.replaceFirst(sha, 'bad')),
-    (spec, 'packages: {shiori_ui: {source: path}}'),
+    (spec, lock.replaceFirst(recSha, 'bad')),
+    (
+      spec,
+      'packages: {shiori_ui: {source: path}, shiori_recommend: {source: git, description: {url: "$recUrl", ref: "$recSha", resolved-ref: "$recSha"}}}',
+    ),
+    (
+      spec,
+      'packages: {shiori_ui: {source: git, description: {url: "$url", ref: "$sha", resolved-ref: "$sha"}}, shiori_recommend: {source: path}}',
+    ),
     ('dependencies: {shiori_ui: any}', lock),
     ('$spec\ndependency_overrides: {shiori_ui: {path: ../shiori-ui}}', lock),
+    (
+      '$spec\ndependency_overrides: {shiori_recommend: {path: ../shiori-recommend}}',
+      lock,
+    ),
   ]) {
     if (check.checkDependency(manifest, pinned).isEmpty) {
       throw StateError('Accepted a non-reproducible pin');

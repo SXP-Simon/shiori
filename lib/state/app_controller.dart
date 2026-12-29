@@ -28,6 +28,7 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/state/anilist_session.dart';
 import 'package:shiori/state/home_catalog.dart';
+import 'package:shiori_recommend/shiori_recommend.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 export 'package:shiori/data/bangumi_bridge.dart'
@@ -157,6 +158,30 @@ class AppController extends ChangeNotifier {
   bool get personalizeHome => _personalizeHome;
   Set<String> _hiddenRecommendations = const {};
   Set<String> get hiddenRecommendations => _hiddenRecommendations;
+  RecommendationFlavor _recommendationFlavor = RecommendationFlavor.balanced;
+  RecommendationFlavor get recommendationFlavor => _recommendationFlavor;
+  int _tasteRevision = 0;
+  int get tasteRevision => _tasteRevision;
+  String? _tasteLedgerScope;
+  TasteLedger _tasteLedger = TasteLedger();
+  final Set<String> _sessionExposedIds = <String>{};
+
+  String get _currentTasteScope =>
+      (useBangumi || viewingMode == ViewingMode.mainland)
+      ? 'bgm_${bangumi.viewer?.id ?? "guest"}'
+      : 'al_${_anilistUser?.id ?? "guest"}';
+
+  TasteLedger get tasteLedger {
+    final scope = _currentTasteScope;
+    if (_tasteLedgerScope != scope) {
+      _tasteLedgerScope = scope;
+      _sessionExposedIds.clear();
+      _tasteLedger = _storeReady ? store.loadTasteLedger(scope) : TasteLedger();
+    }
+    return _tasteLedger;
+  }
+
+  bool _storeReady = false;
 
   List<AnimeCardItem> get bookmarks =>
       List<AnimeCardItem>.unmodifiable(_bookmarks);
@@ -292,6 +317,9 @@ class AppController extends ChangeNotifier {
     _homeFeed = store.loadCachedHome();
     _personalizeHome = store.loadPersonalizeHome();
     _hiddenRecommendations = store.loadHiddenRecommendations();
+    _recommendationFlavor = store.loadRecommendationFlavor();
+    _storeReady = true;
+    _tasteLedgerScope = null;
 
     _rules
       ..clear()
@@ -357,8 +385,25 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> hideRecommendation(String id) =>
-      _setHidden(Set.unmodifiable({id, ..._hiddenRecommendations}.take(200)));
+  Future<void> hideRecommendation(
+    String id, {
+    Iterable<FacetKey> facets = const [],
+  }) async {
+    if (_personalizeHome && id.isNotEmpty) {
+      final scope = _currentTasteScope;
+      final ledger = tasteLedger;
+      ledger.recordDismissal(
+        itemId: id,
+        facets: facets,
+        at: DateTime.now(),
+        hard: true,
+      );
+      _persistTasteLedger(scope, ledger);
+    }
+    await _setHidden(
+      Set.unmodifiable({id, ..._hiddenRecommendations}.take(200)),
+    );
+  }
 
   Future<void> restoreRecommendations() => _setHidden(const {});
 
@@ -366,6 +411,157 @@ class AppController extends ChangeNotifier {
     await store.saveHiddenRecommendations(ids);
     if (_disposed) return;
     _hiddenRecommendations = ids;
+    notifyListeners();
+  }
+
+  void _persistTasteLedger(String scope, TasteLedger ledger) {
+    if (!_storeReady || _disposed) return;
+    unawaited(store.saveTasteLedger(scope, ledger).catchError((Object _) {}));
+  }
+
+  /// Silent behavioral tracking: never notifies listeners so scrolling or
+  /// opening a card cannot reshuffle visible home recommendations.
+  void recordHomeExposures(Iterable<RecommendCandidate> items) {
+    if (!_personalizeHome || _disposed) return;
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    if (ledger.recordExposures(
+      items,
+      at: DateTime.now(),
+      sessionSeen: _sessionExposedIds,
+    )) {
+      _persistTasteLedger(scope, ledger);
+    }
+  }
+
+  void recordHomeClick(
+    RecommendCandidate item, {
+    RecommendationComponent? driver,
+  }) {
+    if (!_personalizeHome || _disposed || item.id.isEmpty) return;
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    ledger.recordClick(item, at: DateTime.now(), driver: driver);
+    _persistTasteLedger(scope, ledger);
+  }
+
+  void recordRecommendationConversion(
+    String itemId, {
+    Iterable<String> labels = const [],
+    String? format,
+    int? year,
+    double strength = 1.0,
+  }) {
+    if (!_personalizeHome || _disposed || itemId.isEmpty) return;
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    final fallback = labels.isEmpty && format == null && year == null
+        ? const <FacetKey>{}
+        : AnimeTaxonomy.extract(labels: labels, format: format, year: year);
+    ledger.recordConversion(
+      itemId: itemId,
+      fallbackFacets: fallback,
+      strength: strength,
+      at: DateTime.now(),
+    );
+    _persistTasteLedger(scope, ledger);
+  }
+
+  Future<void> setRecommendationFlavor(RecommendationFlavor flavor) async {
+    if (flavor == _recommendationFlavor) return;
+    if (_storeReady) await store.saveRecommendationFlavor(flavor);
+    if (_disposed) return;
+    _recommendationFlavor = flavor;
+    _tasteRevision++;
+    notifyListeners();
+  }
+
+  Future<void> setRecommendationFacetOverride(
+    FacetKey facet,
+    FacetOverride override,
+  ) async {
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    ledger.setOverride(facet, override, at: DateTime.now());
+    if (_storeReady) {
+      await store.saveTasteLedger(scope, ledger);
+    }
+    if (_disposed || _currentTasteScope != scope) return;
+    _tasteRevision++;
+    notifyListeners();
+  }
+
+  bool get tasteGuideDismissed =>
+      _storeReady && store.loadTasteGuideDismissed(_currentTasteScope);
+
+  Future<void> setTasteGuideDismissed(bool value) async {
+    final scope = _currentTasteScope;
+    if (_storeReady) {
+      await store.saveTasteGuideDismissed(scope, value);
+    }
+    if (_disposed || _currentTasteScope != scope) return;
+    _tasteRevision++;
+    notifyListeners();
+  }
+
+  Future<bool> toggleStarterTasteFacet(FacetKey facet) async {
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    final seeded = ledger.toggleStarterFacet(facet, at: DateTime.now());
+    if (_storeReady) {
+      await store.saveTasteLedger(scope, ledger);
+    }
+    if (_disposed || _currentTasteScope != scope) return seeded;
+    _tasteRevision++;
+    notifyListeners();
+    return seeded;
+  }
+
+  Future<bool> toggleTastePreset(TastePreset preset) async {
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    final active = ledger.togglePreset(preset, at: DateTime.now());
+    if (_storeReady) {
+      await store.saveTasteLedger(scope, ledger);
+    }
+    if (_disposed || _currentTasteScope != scope) return active;
+    _tasteRevision++;
+    notifyListeners();
+    return active;
+  }
+
+  Future<void> relieveTasteFatigue({
+    bool unsnooze = false,
+    RecommendationFlavor? switchFlavor,
+  }) async {
+    final scope = _currentTasteScope;
+    final ledger = tasteLedger;
+    ledger.relieveFatigue(unsnooze: unsnooze, at: DateTime.now());
+    _sessionExposedIds.clear();
+    if (_storeReady) {
+      await store.saveTasteLedger(scope, ledger);
+      if (switchFlavor != null && switchFlavor != _recommendationFlavor) {
+        await store.saveRecommendationFlavor(switchFlavor);
+      }
+    }
+    if (_disposed || _currentTasteScope != scope) return;
+    if (switchFlavor != null) {
+      _recommendationFlavor = switchFlavor;
+    }
+    _tasteRevision++;
+    notifyListeners();
+  }
+
+  Future<void> resetTastePortrait() async {
+    final scope = _currentTasteScope;
+    _tasteLedgerScope = scope;
+    _sessionExposedIds.clear();
+    _tasteLedger = TasteLedger();
+    if (_storeReady) {
+      await store.clearTasteLedger(scope);
+    }
+    if (_disposed || _currentTasteScope != scope) return;
+    _tasteRevision++;
     notifyListeners();
   }
 
@@ -686,8 +882,19 @@ class AppController extends ChangeNotifier {
       return false;
     }
     await bangumi.markWatched(subject, episode);
-    return epoch == bangumi.epoch &&
+    final watched =
+        epoch == bangumi.epoch &&
         bangumi.episodeState(episode.id) == BangumiEpisodeState.watched;
+    if (watched) {
+      recordRecommendationConversion(
+        slug,
+        labels: [...subject.metaTags, ...subject.tags],
+        format: subject.platform,
+        year: subject.year > 0 ? subject.year : null,
+        strength: 1.5,
+      );
+    }
+    return watched;
   }
 
   Future<void> setAniListClientId(String clientId) async {
@@ -1162,6 +1369,13 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       await store.saveBookmarks(_bookmarks);
+      if (removed == null) {
+        recordRecommendationConversion(
+          item.slug,
+          labels: item.genres,
+          strength: 1.25,
+        );
+      }
     } catch (_) {
       if (removed != null && !isBookmarked(item.slug)) {
         _bookmarks.insert(idx.clamp(0, _bookmarks.length), removed);
@@ -1215,6 +1429,11 @@ class AppController extends ChangeNotifier {
       ...progress.watchedEpisodes,
       progress.episodeNumber,
     };
+    final wasEngaged =
+        existing != null &&
+        (existing.watchedSeconds >= 90 ||
+            existing.positionSeconds >= 180 ||
+            existing.watchedEpisodes.length > 1);
     final next = progress.copyWith(
       watchedEpisodes: mergedWatched,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -1223,12 +1442,23 @@ class AppController extends ChangeNotifier {
       watchedSeconds: nextWatched,
       genres: progress.genres.isEmpty ? existing?.genres : progress.genres,
     );
+    final nowEngaged =
+        next.watchedSeconds >= 90 ||
+        next.positionSeconds >= 180 ||
+        next.watchedEpisodes.length > 1;
     _progressMap[progress.slug] = next;
     // Periodic player checkpoints should not rank the home feed every time.
     if (!periodic || existing == null) _libraryRevision++;
     notifyListeners();
     await store.saveProgressMap(_progressMap);
     _lastStoredProgress = next;
+    if (!wasEngaged && nowEngaged) {
+      recordRecommendationConversion(
+        next.slug,
+        labels: next.genres,
+        strength: 1.5,
+      );
+    }
   }
 
   Future<void> removeProgress(String slug) async {

@@ -834,15 +834,25 @@ void main() {
         final video = tester.getRect(find.byType(CinemaControls));
         final hint = find.text('Skip intro');
         expect(hint.hitTestable(), findsOneWidget);
-        expect(tester.getRect(hint).bottom, lessThan(video.center.dy));
+        expect(tester.getRect(hint).left, lessThan(video.center.dx));
+        expect(tester.getRect(hint).top, greaterThan(video.center.dy));
         expect(find.byType(CinemaTransport), findsNothing);
         await play(app, 9, 15);
         expect(hint, findsNothing);
         await app.showControls();
         expect(hint.hitTestable(), findsOneWidget);
+        expect(tester.getRect(hint).left, lessThan(video.center.dx));
         expect(
-          tester.getRect(hint).top,
-          greaterThan(tester.getRect(find.text('85')).bottom),
+          tester.getRect(hint).bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.byType(NouveauCinemaSeekBar)).top,
+          ),
+        );
+        expect(
+          tester.getRect(hint).bottom,
+          lessThan(
+            tester.getRect(find.byType(NouveauCinemaPlayPauseButton)).top,
+          ),
         );
         await tester.tap(hint);
         await app.drain();

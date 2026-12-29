@@ -2,103 +2,15 @@ import 'dart:math' as math;
 
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
-import 'package:shiori/data/bangumi/bangumi_tags.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori_recommend/shiori_recommend.dart';
 
-// Canonicalize only public genre names. Years, "TV", user tags, studios and
-// countries otherwise swamp the much more useful genre signal.
-const _genreAliases = {
-  'action': '战斗',
-  '动作': '战斗',
-  'adventure': '冒险',
-  'comedy': '喜剧',
-  '搞笑': '喜剧',
-  'drama': '剧情',
-  'fantasy': '奇幻',
-  'horror': '恐怖',
-  'isekai': '异世界',
-  'mecha': '机战',
-  'music': '音乐',
-  'mystery': '悬疑',
-  'romance': '恋爱',
-  '爱情': '恋爱',
-  'sci-fi': '科幻',
-  'slice of life': '日常',
-  'sports': '运动',
-  'supernatural': '超能力',
-  'thriller': '惊悚',
-  'school': '校园',
-  'mahou shoujo': '魔法少女',
-};
-final _genres = {
-  ...BgmTagKind.genre.tags,
-  ...BgmTagKind.setting.tags,
-  ...BgmTagKind.emotion.tags,
-};
+String homeTitleKey(String title) => AnimeTaxonomy.titleKey(title);
 
-Set<String> _topics(Iterable<String> labels) {
-  final result = <String>{};
-  for (final label in labels.take(32)) {
-    final word = label.trim().toLowerCase();
-    final topic = _genreAliases[word] ?? word;
-    if (_genres.contains(topic)) result.add(topic);
-    if (result.length == 6) break;
-  }
-  return result;
-}
-
-final _suffix = RegExp(
-  r'\s*(?:[:：—]|\b(?:\d+(?:st|nd|rd|th)\s+)?(?:season|part)\b|\bs\d{1,2}\b|第[一二三四五六七八九十\d]+[季期部]).*$',
-  caseSensitive: false,
-);
-String _family(String title) {
-  final name = title.toLowerCase().trim();
-  final base = name.replaceFirst(_suffix, '').trim();
-  return base.length >= 3 ? base : name;
-}
-
-String homeTitleKey(String title) => title.trim().toLowerCase();
-
-// The English source often only has a title and track counts. Retain a
-// weak word-overlap signal for these cards when the catalog is unavailable.
-final _word = RegExp(r'[a-z]{4,}');
-const _common = {
-  'about',
-  'after',
-  'anime',
-  'another',
-  'episode',
-  'episodes',
-  'final',
-  'first',
-  'from',
-  'have',
-  'into',
-  'movie',
-  'part',
-  'season',
-  'second',
-  'series',
-  'special',
-  'specials',
-  'that',
-  'their',
-  'they',
-  'this',
-  'what',
-  'when',
-  'with',
-  'your',
-};
-Iterable<String> _terms(String name) => _word
-    .allMatches(name.toLowerCase())
-    .map((match) => match[0]!)
-    .where((word) => !_common.contains(word))
-    .take(6);
-
-/// A playable item with ranking features. Keep the provider's original
-/// identity and routing even when an external catalog supplies genres.
+/// A playable item paired with its host-agnostic [RecommendCandidate] features.
+/// Keep the provider's original identity and routing even when an external
+/// catalog supplies genres.
 class HomeCandidate {
   HomeCandidate(
     this.card, {
@@ -109,8 +21,40 @@ class HomeCandidate {
     this.quality = .5,
     this.banner = '',
     Iterable<String> labels = const [],
-  }) : topics = _topics([...card.genres, ...labels]),
-       family = _family(card.enTitle.isEmpty ? card.jpTitle : card.enTitle);
+    String? format,
+    int? releaseYear,
+    Iterable<String> studios = const [],
+  }) : facets = AnimeTaxonomy.extract(
+         labels: [
+           ...card.genres,
+           ...?subject?.metaTags,
+           ...?subject?.tags,
+           ...?aniList?.genres,
+           ...?aniList?.recommendationTags,
+           ...labels,
+         ],
+         format: format ?? aniList?.format ?? subject?.platform,
+         year:
+             releaseYear ??
+             aniList?.seasonYear ??
+             (subject != null && subject.year > 0 ? subject.year : null),
+         studios: [...?aniList?.studios, ...studios],
+       ),
+       family = AnimeTaxonomy.familyOf(
+         card.enTitle.isEmpty ? card.jpTitle : card.enTitle,
+       ),
+       releaseYear =
+           releaseYear ??
+           aniList?.seasonYear ??
+           (subject != null && subject.year > 0 ? subject.year : null) {
+    topics = {
+      for (final facet in facets)
+        if (facet.kind == FacetKind.genre ||
+            facet.kind == FacetKind.setting ||
+            facet.kind == FacetKind.mood)
+          facet.id,
+    };
+  }
 
   final AnimeCardItem card;
   final BangumiSubject? subject;
@@ -119,8 +63,24 @@ class HomeCandidate {
   final double trend, quality;
   final String banner;
   final String family;
-  final Set<String> topics;
+  final Set<FacetKey> facets;
+  final int? releaseYear;
   String get id => card.slug;
+
+  /// Core topical facets (genre, setting, mood) excluding format/era/studio.
+  late final Set<String> topics;
+
+  late final RecommendCandidate candidate = RecommendCandidate(
+    id: id,
+    titles: [card.enTitle, card.jpTitle],
+    facets: facets,
+    family: family,
+    quality: quality,
+    trend: trend,
+    seasonal: seasonal,
+    hasDub: card.dubCount > 0,
+    releaseYear: releaseYear,
+  );
 
   HomeCandidate._withCard(HomeCandidate row, this.card)
     : subject = row.subject,
@@ -129,8 +89,11 @@ class HomeCandidate {
       trend = row.trend,
       quality = row.quality,
       banner = row.banner,
-      topics = row.topics,
-      family = row.family;
+      facets = row.facets,
+      family = row.family,
+      releaseYear = row.releaseYear {
+    topics = row.topics;
+  }
 
   /// Prefer the individual chart's artwork and ranking for the same source
   /// ID while retaining resolved titles and recommendation features.
@@ -170,48 +133,48 @@ class HomeCandidate {
 
   // Shrink small samples towards the prior. A single early ten-star
   // rating should not consistently outrank a well-reviewed series.
-  static double rating(double score, int votes) {
-    if (!score.isFinite || score <= 0 || score > 10) return .5;
-    final n = votes.clamp(0, 100000);
-    final adjusted = (n * score + 120 * 6.6) / (n + 120);
-    return ((adjusted - 4.6) / 4).clamp(0.0, 1.0);
-  }
+  static double rating(double score, int votes) =>
+      RecommendCandidate.bayesianRating(score, votes);
 }
 
-/// Transient. This profile never becomes a search query or a cache entry.
+/// Transient seed adapter backed by `shiori_recommend`'s [TasteSeedProfile].
+/// Never serialized or transmitted over the network.
 class HomeTaste {
-  HomeTaste({this.preferDub = false});
+  HomeTaste({this.preferDub = false, DateTime? now})
+    : _now = now ?? DateTime.now(),
+      profile = TasteSeedProfile(preferDub: preferDub);
+
   final bool preferDub;
-  final seen = <String>{};
-  final _titles = <String>{};
-  final _families = <String, double>{};
-  final _weights = <String, double>{};
-  final _termsSeen = <String, double>{};
+  final DateTime _now;
+  final TasteSeedProfile profile;
+  Set<String> get seen => profile.knownIds;
 
   void record({
     required String id,
     required Iterable<String> titles,
     required Iterable<String> labels,
     required double weight,
+    String? format,
+    int? year,
+    Iterable<String> studios = const [],
+    DateTime? updatedAt,
   }) {
-    if (id.isNotEmpty) seen.add(id);
-    final words = <String>{};
-    for (final name in titles) {
-      if (name.trim().isEmpty) continue;
-      _titles.add(homeTitleKey(name));
-      if (weight == 0) continue;
-      final family = _family(name);
-      _families[family] = (_families[family] ?? 0) + weight;
-      words.addAll(_terms(name));
-    }
-    if (weight == 0) return;
-    for (final word in words) {
-      _termsSeen[word] = (_termsSeen[word] ?? 0) + weight;
-    }
-    final topics = _topics(labels);
-    for (final key in topics) {
-      _weights[key] = (_weights[key] ?? 0) + weight / math.sqrt(topics.length);
-    }
+    final facets = weight == 0
+        ? const <FacetKey>{}
+        : AnimeTaxonomy.extract(
+            labels: labels,
+            format: format,
+            year: year,
+            studios: studios,
+          );
+    profile.recordItem(
+      id: id,
+      titles: titles,
+      facets: facets,
+      weight: weight,
+      updatedAt: updatedAt,
+      now: _now,
+    );
   }
 
   void collection(BangumiEntry entry) {
@@ -229,7 +192,12 @@ class HomeTaste {
       id: show.slug,
       titles: [show.name, show.nameCn],
       labels: [...show.metaTags, ...show.tags],
+      format: show.platform,
+      year: show.year > 0 ? show.year : null,
       weight: weight,
+      updatedAt: entry.updatedAt > 0
+          ? DateTime.fromMillisecondsSinceEpoch(entry.updatedAt * 1000)
+          : null,
     );
   }
 
@@ -248,44 +216,42 @@ class HomeTaste {
           : item.watchedEpisodes.length > 2
           ? 2
           : 1,
+      updatedAt: item.updatedAtMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(item.updatedAtMs)
+          : null,
     );
   }
 
-  bool known(HomeCandidate item) =>
-      seen.contains(item.id) ||
-      _titles.contains(homeTitleKey(item.card.enTitle)) ||
-      _titles.contains(homeTitleKey(item.card.jpTitle));
+  bool known(HomeCandidate item) => profile.isKnown(
+    id: item.id,
+    titles: [item.card.enTitle, item.card.jpTitle],
+  );
 
   double affinity(HomeCandidate item) {
-    var score = 0.0;
-    for (final tag in item.topics) {
-      final weight = _weights[tag] ?? 0;
-      score += weight / (1 + weight.abs());
-    }
-    score /= math.sqrt(math.max(1, item.topics.length));
-    final family = _families[item.family];
-    if (family != null) {
-      score += family.sign * .45;
-    } else if (item.topics.isEmpty && _termsSeen.isNotEmpty) {
-      var overlap = 0.0;
-      for (final word in _terms(item.card.enTitle)) {
-        final weight = _termsSeen[word] ?? 0;
-        overlap += weight / (1 + weight.abs());
-      }
-      score += (overlap * .22).clamp(-.3, .3);
-    }
-    if (preferDub && item.card.dubCount > 0) score += .25;
-    return score.clamp(-1.0, 1.0);
+    final vitalities = RecommendationEngine.evaluateVitalities(
+      profile: profile,
+      now: _now,
+    );
+    final breakdown = RecommendationEngine.scoreCandidate(
+      item.candidate,
+      profile: profile,
+      vitalities: vitalities,
+      flavor: RecommendationFlavor.balanced,
+    );
+    const scale = 0.34 * 1.45;
+    return (breakdown.affinityScore / scale).clamp(-1.0, 1.0);
   }
 }
 
-/// Small, bounded, without-replacement batches. Precompute relevance once,
-/// then penalize repeated franchises and topics in the visible batch.
-/// One in five positions gives a less familiar title a chance.
-List<HomeCandidate> pickHomeBatch(
+/// Ranks a bounded, without-replacement batch through `shiori_recommend` and
+/// keeps each item's compositional [ScoreBreakdown] for explanation UI.
+List<({HomeCandidate item, ScoreBreakdown breakdown})> rankHomeBatch(
   Iterable<HomeCandidate> pool,
   HomeTaste taste,
   math.Random random, {
+  TasteLedger? ledger,
+  RecommendationFlavor flavor = RecommendationFlavor.balanced,
+  DateTime? now,
   required int limit,
   Set<String> exclude = const {},
   Set<String> recent = const {},
@@ -293,58 +259,62 @@ List<HomeCandidate> pickHomeBatch(
   String? previousFirst,
   bool spotlight = false,
 }) {
-  final seen = <String>{};
-  final options = <({HomeCandidate item, double score, double affinity})>[];
+  final byId = <String, HomeCandidate>{};
+  final candidates = <RecommendCandidate>[];
   for (final item in pool) {
-    if (item.id.isEmpty ||
-        exclude.contains(item.id) ||
-        !seen.add(item.id) ||
-        taste.known(item)) {
-      continue;
-    }
-    final affinity = taste.affinity(item);
-    final score =
-        item.quality * .28 +
-        item.trend * .32 +
-        (item.seasonal ? .17 : 0) +
-        affinity * .42 +
-        random.nextDouble() * (spotlight ? .22 : .36) -
-        (recent.contains(item.id)
-            ? 5
-            : older.contains(item.id)
-            ? 2.5
-            : 0);
-    options.add((item: item, score: score, affinity: affinity));
+    if (item.id.isEmpty || byId.containsKey(item.id)) continue;
+    byId[item.id] = item;
+    candidates.add(item.candidate);
   }
-  final result = <HomeCandidate>[];
-  final families = <String>{}, topics = <String>{};
-  while (result.length < limit && options.isNotEmpty) {
-    final explore = !spotlight && result.length % 5 == 4;
-    var best = 0, highest = double.negativeInfinity;
-    for (int i = 0; i < options.length; i++) {
-      final row = options[i], item = row.item;
-      if (result.isEmpty && options.length > 1 && item.id == previousFirst) {
-        continue;
-      }
-      int overlap = 0;
-      for (final tag in item.topics) {
-        if (topics.contains(tag)) overlap++;
-      }
-      final similar = overlap / math.max(1, item.topics.length);
-      var score = row.score - similar * (explore ? .5 : .18);
-      if (families.contains(item.family)) score -= .85;
-      if (explore && row.affinity >= 0 && row.affinity < .25) {
-        score += .38 + (1 - item.trend) * .2 + (item.seasonal ? 0 : .22);
-      }
-      if (score > highest) {
-        highest = score;
-        best = i;
-      }
-    }
-    final chosen = options.removeAt(best).item;
-    result.add(chosen);
-    families.add(chosen.family);
-    topics.addAll(chosen.topics);
-  }
-  return result;
+  final picks = RecommendationEngine.rankBatch(
+    candidates,
+    taste.profile,
+    random,
+    ledger: ledger,
+    flavor: flavor,
+    now: now ?? taste._now,
+    limit: limit,
+    exclude: exclude,
+    recent: recent,
+    older: older,
+    previousFirst: previousFirst,
+    spotlight: spotlight,
+  );
+  return [
+    for (final pick in picks)
+      if (byId[pick.candidate.id] case final item?)
+        (item: item, breakdown: pick.breakdown),
+  ];
 }
+
+/// Small, bounded, without-replacement batches delegating to [rankHomeBatch].
+List<HomeCandidate> pickHomeBatch(
+  Iterable<HomeCandidate> pool,
+  HomeTaste taste,
+  math.Random random, {
+  TasteLedger? ledger,
+  RecommendationFlavor flavor = RecommendationFlavor.balanced,
+  DateTime? now,
+  required int limit,
+  Set<String> exclude = const {},
+  Set<String> recent = const {},
+  Set<String> older = const {},
+  String? previousFirst,
+  bool spotlight = false,
+}) => [
+  for (final pick in rankHomeBatch(
+    pool,
+    taste,
+    random,
+    ledger: ledger,
+    flavor: flavor,
+    now: now,
+    limit: limit,
+    exclude: exclude,
+    recent: recent,
+    older: older,
+    previousFirst: previousFirst,
+    spotlight: spotlight,
+  ))
+    pick.item,
+];

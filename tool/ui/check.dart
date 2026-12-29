@@ -194,6 +194,15 @@ class _UiVisitor extends RecursiveAstVisitor<void> {
         value.contains('shiori-ui/lib/')) {
       report(uri.offset, value, 'package:shiori_ui/shiori_ui.dart');
     }
+    if ((value.startsWith('package:shiori_recommend/') &&
+            value != 'package:shiori_recommend/shiori_recommend.dart') ||
+        value.contains('shiori-recommend/lib/')) {
+      report(
+        uri.offset,
+        value,
+        'package:shiori_recommend/shiori_recommend.dart',
+      );
+    }
   }
 
   @override
@@ -326,29 +335,35 @@ List<String> checkSource(String path, String source) {
 List<String> checkDependency(String manifest, String lockfile) {
   final spec = loadYaml(manifest);
   final lock = loadYaml(lockfile);
-  final dependency = spec['dependencies']?['shiori_ui'];
-  final git = dependency is Map ? dependency['git'] : null;
-  final pin = lock['packages']?['shiori_ui'];
-  final resolved = pin?['description'];
-  const repo = 'https://github.com/SXP-Simon/shiori-ui.git';
-  if (dependency is! Map ||
-      dependency.containsKey('path') ||
-      git is! Map ||
-      (git['path'] ?? '.') != '.' ||
-      git['url'] != repo ||
-      !RegExp(r'^[0-9a-f]{40}$').hasMatch('${git['ref']}') ||
-      spec['dependency_overrides']?['shiori_ui'] != null ||
-      pin?['source'] != 'git' ||
-      resolved is! Map ||
-      (resolved['path'] ?? '.') != '.' ||
-      resolved['url'] != repo ||
-      resolved['ref'] != git['ref'] ||
-      resolved['resolved-ref'] != git['ref']) {
-    return [
-      'pubspec.yaml / pubspec.lock  shiori_ui → pin the same full Git commit in both files',
-    ];
+  final findings = <String>[];
+  const pinnedPackages = [
+    ('shiori_ui', 'https://github.com/SXP-Simon/shiori-ui.git'),
+    ('shiori_recommend', 'https://github.com/SXP-Simon/shiori-recommend.git'),
+  ];
+  for (final (name, repo) in pinnedPackages) {
+    final dependency = spec['dependencies']?[name];
+    final git = dependency is Map ? dependency['git'] : null;
+    final pin = lock['packages']?[name];
+    final resolved = pin?['description'];
+    if (dependency is! Map ||
+        dependency.containsKey('path') ||
+        git is! Map ||
+        (git['path'] ?? '.') != '.' ||
+        git['url'] != repo ||
+        !RegExp(r'^[0-9a-f]{40}$').hasMatch('${git['ref']}') ||
+        spec['dependency_overrides']?[name] != null ||
+        pin?['source'] != 'git' ||
+        resolved is! Map ||
+        (resolved['path'] ?? '.') != '.' ||
+        resolved['url'] != repo ||
+        resolved['ref'] != git['ref'] ||
+        resolved['resolved-ref'] != git['ref']) {
+      findings.add(
+        'pubspec.yaml / pubspec.lock  $name → pin the same full Git commit in both files',
+      );
+    }
   }
-  return [];
+  return findings;
 }
 
 void main() {

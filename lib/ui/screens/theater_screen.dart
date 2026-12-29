@@ -542,7 +542,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     }
     _autoPip = widget.controller.store.loadAutoPip();
     _skipSettings = ValueNotifier(widget.controller.store.loadSkipSettings());
-    _timings = SectionSession(_skips, widget._lookup);
+    _timings = SectionSession(
+      _skips,
+      widget._lookup,
+      onConfigured: _resampleSectionsIfLive,
+    );
     unawaited(_window.initialize().then((_) => _syncWindow()));
     final provided = widget._providedVideo;
     if (provided == null) {
@@ -553,6 +557,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _player = provided.player;
       _videoController = provided;
     }
+    _swipeSeek.visible.addListener(_resampleSectionsIfLive);
+    _showPlayerInfo.addListener(_resampleSectionsIfLive);
+    _screenLocked.addListener(_resampleSectionsIfLive);
     _window.addListener(_onWindowModeChanged);
     _bindPlayerStreams();
     _syncControlNotifiers();
@@ -888,6 +895,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _webTransition.dispose();
     _window.removeListener(_onWindowModeChanged);
     _window.dispose();
+    _swipeSeek.visible.removeListener(_resampleSectionsIfLive);
+    _showPlayerInfo.removeListener(_resampleSectionsIfLive);
+    _screenLocked.removeListener(_resampleSectionsIfLive);
     _swipeSeek.dispose();
     _captionStyle.dispose();
     _rateNotifier.dispose();
@@ -978,7 +988,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
     final generation = ++_mediaGeneration;
     _timings.close();
     _skips.reset();
-    _timings = SectionSession(_skips, widget._lookup);
+    _timings = SectionSession(
+      _skips,
+      widget._lookup,
+      onConfigured: _resampleSectionsIfLive,
+    );
     _finishStartCheck(false);
     _openedAtTarget = _resumeSeekSent = false;
     _preparingNative?.cancel();
@@ -3408,10 +3422,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
       !_suspendProbe &&
       !_screenLocked.value &&
       !_showPlayerInfo.value &&
-      !_swipeSeek.previewing &&
+      !_swipeSeek.dragging &&
       _videoRoute?.isCurrent == true &&
       _startCheck == null &&
       _pendingResume == null;
+
+  void _resampleSectionsIfLive() {
+    if (!mounted || !_liveNative || !_hasFrame) return;
+    _sampleSections();
+  }
 
   void _sampleSections() {
     final state = _player.state;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
@@ -707,12 +708,31 @@ class _Statistics extends StatelessWidget {
           ],
         ),
         BgmLabel(context.tr('收藏状态', 'Collection status')),
-        for (final s in BangumiStatus.values)
-          _countBar(
-            label: bangumiStatusLabel(context, s),
-            value: statuses[s.index],
-            total: entries.length,
-          ),
+        Builder(
+          builder: (context) {
+            final palette = context.nouveau;
+            final scheme = palette.scheme;
+            Color statusColor(BangumiStatus status) => switch (status) {
+              BangumiStatus.watching => palette.compositionAnchor,
+              BangumiStatus.completed => palette.compositionMomentum,
+              BangumiStatus.wish => palette.compositionSpark,
+              BangumiStatus.onHold => palette.compositionSupport,
+              BangumiStatus.dropped => scheme.error.withValues(alpha: 0.78),
+            };
+            return NouveauStatusLegend(
+              gap: 2.5,
+              segments: [
+                for (final s in BangumiStatus.values)
+                  NouveauStatusSegment(
+                    label:
+                        '${bangumiStatusLabel(context, s)} · ${statuses[s.index]}',
+                    value: statuses[s.index],
+                    color: statusColor(s),
+                  ),
+              ],
+            );
+          },
+        ),
         if (rated > 0) ...[
           BgmLabel(context.tr('我的评分', 'My ratings'), count: rated),
           BgmScoreBars(ratings: scores),
@@ -735,28 +755,49 @@ class _Statistics extends StatelessWidget {
 class BgmScoreBars extends StatelessWidget {
   const BgmScoreBars({super.key, required this.ratings});
   final Map<int, int> ratings;
+
   @override
   Widget build(BuildContext context) {
-    int peak = 0;
-    for (final n in ratings.values) {
-      if (n > peak) peak = n;
+    var total = 0;
+    var weighted = 0.0;
+    for (var i = 10; i >= 1; i--) {
+      final n = ratings[i] ?? 0;
+      if (n <= 0) continue;
+      total += n;
+      weighted += i * n;
     }
-    return Column(
-      children: [
-        for (int i = 10; i >= 1; i--)
-          _countBar(label: '$i', value: ratings[i] ?? 0, total: peak),
+    double? sd;
+    if (total >= 5) {
+      final mean = weighted / total;
+      var variance = 0.0;
+      for (var i = 10; i >= 1; i--) {
+        final n = ratings[i] ?? 0;
+        if (n <= 0) continue;
+        final diff = i - mean;
+        variance += n * diff * diff;
+      }
+      sd = math.sqrt(variance / total);
+    }
+
+    return NouveauScoreHistogram(
+      trailingLabel: sd == null
+          ? null
+          : context.tr(
+              '标准差 ${sd.toStringAsFixed(2)}',
+              'SD ${sd.toStringAsFixed(2)}',
+            ),
+      summaryBuilder: (bucket, share, isPeak) => context.tr(
+        '${isPeak ? "最多 " : ""}${bucket.detailLabel ?? bucket.label} · ${bucket.count} 人 (${(share * 100).toStringAsFixed(1)}%)',
+        '${isPeak ? "Peak " : ""}${bucket.detailLabel ?? bucket.label} · ${bucket.count} (${(share * 100).toStringAsFixed(1)}%)',
+      ),
+      buckets: [
+        for (var i = 10; i >= 1; i--)
+          NouveauScoreBucket(
+            label: '$i',
+            detailLabel: context.tr('$i 分', 'Score $i'),
+            count: ratings[i] ?? 0,
+          ),
       ],
     );
   }
 }
-
-Widget _countBar({
-  required String label,
-  required int value,
-  required int total,
-}) => NouveauDistributionRow(
-  label: label,
-  value: '$value',
-  fraction: total > 0 ? value / total : 0,
-  dense: true,
-);

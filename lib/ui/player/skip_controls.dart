@@ -61,6 +61,7 @@ class CinemaSkipHint extends StatelessWidget {
       label: label,
       actionLabel: action,
       icon: icon,
+      emphasized: interactive,
       onTap: !interactive
           ? null
           : prompt.notice == SkipNotice.countdown

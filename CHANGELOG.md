@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.9-pre.5
+
+- Integrate the standalone on-device `shiori_recommend` engine (`0.2.2`) with 85 canonical topical anime tags, AniList/Bangumi aliases, exposure → click → conversion funnel tracking, lifecycle stages, and protective cold-start/diversity guardrails.
+- Add the open-canvas **Taste Profile** subpage and compact **Preferences** quick sheet with an interactive weighted Voronoi pebble map (`NouveauTasteMap`), botanical composition ring, searchable 85-tag catalog modal, one-tap presets, and theme-aligned 1/3/6 semantic tones.
+- Redesign the **Shiori Spirit** mascot (`NouveauBookmarkMascot`) in `shiori-ui` `0.3.0-pre.13` as a clean modern mochi-blob with an upper-right dual-petal botanical clip matching the Shiori mark, four mood expressions, and tap-to-wink interaction.
+- Update the shareable taste poster with the organic pebble mosaic, composition ring, left-aligned prompt note, and bottom-right `Shiori` wordmark signature.
+- Replace long score-distribution lists on Bangumi and AniList detail/stats pages with compact interactive `NouveauScoreHistogram` charts.
+- Stabilize OP/ED skip prompts when scrubbing back before an intro or ending and reposition the skip prompt to the lower-left above the play/pause control.
+
 ## v0.0.9-pre.4
 
 - Both home feeds showcase seasonal and popular titles. Go straight to discovery, shuffle picks, hide individual titles or turn off personalization.

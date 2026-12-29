@@ -507,9 +507,7 @@ class _CinemaControlsState extends State<CinemaControls> {
   Widget _captions(
     bool pip, {
     required bool locked,
-    required double top,
-    required double bottom,
-    required double previewTop,
+    required NouveauCinemaLayout layout,
   }) {
     final player = widget.player;
     return StreamBuilder<List<String>>(
@@ -524,20 +522,35 @@ class _CinemaControlsState extends State<CinemaControls> {
             listenable: Listenable.merge([
               _visibleBars,
               widget.swipeSeek?.visible,
+              widget.skips,
+              widget.showInfo,
             ]),
             builder: (context, _) {
               final previewing =
                   !pip && !locked && widget.swipeSeek?.visible.value == true;
               final bars = !pip && !locked && !previewing && _visibleBars.value;
+              final hint = widget.skips?.value;
+              final noticeVisible =
+                  !pip &&
+                  !locked &&
+                  !previewing &&
+                  widget.showInfo?.value != true &&
+                  hint != null &&
+                  (!hint.controlsOnly || bars);
               return NouveauCinemaCaption(
                 cue: cue,
                 style: style,
                 pip: pip,
-                controlsHeight: bars ? bottom : 0,
+                controlsHeight: previewing
+                    ? 0
+                    : layout.captionBottomFor(
+                        barsVisible: bars,
+                        noticeVisible: noticeVisible,
+                      ),
                 controlsTop: previewing
-                    ? previewTop
+                    ? layout.previewCaptionTop
                     : bars
-                    ? top
+                    ? layout.captionTop
                     : 0,
               );
             },
@@ -868,13 +881,7 @@ class _CinemaControlsState extends State<CinemaControls> {
             // the video. Otherwise the entire player is labelled as a cue.
             Semantics(
               explicitChildNodes: true,
-              child: _captions(
-                pip,
-                locked: locked,
-                top: layout.captionTop,
-                bottom: layout.captionBottom,
-                previewTop: layout.previewCaptionTop,
-              ),
+              child: _captions(pip, locked: locked, layout: layout),
             ),
             if (!pip && !locked && widget.skips != null)
               Positioned.fill(
@@ -894,10 +901,14 @@ class _CinemaControlsState extends State<CinemaControls> {
                         widget.showInfo?.value == true) {
                       return const SizedBox.shrink();
                     }
-                    return Padding(
+                    return AnimatedPadding(
+                      duration: NouveauCinemaControlsStyle.transitionDuration(
+                        host,
+                      ),
+                      curve: NouveauMotion.ease,
                       padding: layout.noticeInsets(barsVisible: bars),
                       child: Align(
-                        alignment: Alignment.topRight,
+                        alignment: layout.noticeAlignment,
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Listener(

@@ -244,31 +244,85 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                       padding: EdgeInsets.fromLTRB(inset, 8, inset, 32),
                       children: [
                         if (data.statuses.isNotEmpty)
-                          AniListDistribution(
-                            title: media.kind == AniListKind.manga
-                                ? context.tr('阅读状态', 'Reading status')
-                                : context.tr('追番状态', 'Watch status'),
-                            values: {
-                              for (final entry in data.statuses.entries)
-                                AniListMediaStatus.fromApi(entry.key)?.labelFor(
-                                          media.kind,
-                                          chinese: context.isChinese,
-                                        ) ??
-                                        entry.key:
-                                    entry.value,
+                          Builder(
+                            builder: (context) {
+                              final palette = context.nouveau;
+                              final scheme = palette.scheme;
+                              Color statusColor(AniListMediaStatus? status) =>
+                                  switch (status) {
+                                    AniListMediaStatus.current =>
+                                      palette.compositionAnchor,
+                                    AniListMediaStatus.completed =>
+                                      palette.compositionMomentum,
+                                    AniListMediaStatus.planning =>
+                                      palette.compositionSpark,
+                                    AniListMediaStatus.paused =>
+                                      palette.compositionSupport,
+                                    AniListMediaStatus.dropped =>
+                                      scheme.error.withValues(alpha: 0.78),
+                                    AniListMediaStatus.repeating => Color.lerp(
+                                      palette.compositionAnchor,
+                                      palette.compositionSpark,
+                                      0.42,
+                                    )!,
+                                    null => palette.compositionSupport,
+                                  };
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  PrismSectionHeader(
+                                    title: media.kind == AniListKind.manga
+                                        ? context.tr('阅读状态', 'Reading status')
+                                        : context.tr('追番状态', 'Watch status'),
+                                    icon: Icons.bar_chart_rounded,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  AniListPanel(
+                                    child: NouveauStatusLegend(
+                                      gap: 2.5,
+                                      segments: [
+                                        for (final entry
+                                            in data.statuses.entries)
+                                          NouveauStatusSegment(
+                                            label:
+                                                '${AniListMediaStatus.fromApi(entry.key)?.labelFor(media.kind, chinese: context.isChinese) ?? entry.key} · ${entry.value}',
+                                            value: entry.value,
+                                            color: statusColor(
+                                              AniListMediaStatus.fromApi(
+                                                entry.key,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              );
                             },
                           ),
                         if (data.scores.isNotEmpty) ...[
                           const SizedBox(height: 22),
-                          AniListDistribution(
+                          PrismSectionHeader(
                             title: context.tr('评分分布', 'Score distribution'),
-                            values: {
-                              for (final key
-                                  in data.scores.keys.toList()
-                                    ..sort((a, b) => b.compareTo(a)))
-                                (context.isChinese ? '$key 分' : '$key'):
-                                    data.scores[key]!,
-                            },
+                            icon: Icons.bar_chart_rounded,
+                          ),
+                          const SizedBox(height: 12),
+                          AniListPanel(
+                            child: NouveauScoreHistogram(
+                              buckets: [
+                                for (final key
+                                    in data.scores.keys.toList()
+                                      ..sort((a, b) => b.compareTo(a)))
+                                  NouveauScoreBucket(
+                                    label: '$key',
+                                    detailLabel: context.tr(
+                                      '$key 分',
+                                      'Score $key',
+                                    ),
+                                    count: data.scores[key]!,
+                                  ),
+                              ],
+                            ),
                           ),
                         ],
                       ],

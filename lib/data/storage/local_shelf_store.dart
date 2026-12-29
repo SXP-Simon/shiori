@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori_recommend/shiori_recommend.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
@@ -301,6 +302,57 @@ class LocalShelfStore {
     if (!await _store.setStringList(_hidden, ids.toList())) {
       throw StateError(_hidden);
     }
+  }
+
+  static const _recommendFlavor = 'shiori_recommend_flavor_v1';
+  static const _tasteLedgerPrefix = 'shiori_taste_ledger_v1_';
+  static const _tasteGuideDismissedPrefix = 'shiori_taste_guide_dismissed_v1_';
+  static const int _maxTasteLedgerBytes = 192 * 1024;
+
+  RecommendationFlavor loadRecommendationFlavor() =>
+      RecommendationFlavor.fromName(_read<String>(_recommendFlavor));
+
+  Future<void> saveRecommendationFlavor(RecommendationFlavor flavor) async {
+    if (!await _store.setString(_recommendFlavor, flavor.name)) {
+      throw StateError(_recommendFlavor);
+    }
+  }
+
+  bool loadTasteGuideDismissed(String scope) =>
+      _read<bool>('$_tasteGuideDismissedPrefix$scope') ?? false;
+
+  Future<void> saveTasteGuideDismissed(String scope, bool value) async {
+    final key = '$_tasteGuideDismissedPrefix$scope';
+    if (!await _store.setBool(key, value)) {
+      throw StateError(key);
+    }
+  }
+
+  TasteLedger loadTasteLedger(String scope) {
+    final key = '$_tasteLedgerPrefix$scope';
+    final raw = _read<String>(key);
+    if (raw == null || raw.isEmpty || raw.length > _maxTasteLedgerBytes) {
+      return TasteLedger();
+    }
+    try {
+      return TasteLedger.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return TasteLedger();
+    }
+  }
+
+  Future<void> saveTasteLedger(String scope, TasteLedger ledger) async {
+    final key = '$_tasteLedgerPrefix$scope';
+    final encoded = jsonEncode(ledger.toJson());
+    if (encoded.length > _maxTasteLedgerBytes) return;
+    if (!await _store.setString(key, encoded)) {
+      throw StateError(key);
+    }
+  }
+
+  Future<void> clearTasteLedger(String scope) async {
+    await _store.remove('$_tasteLedgerPrefix$scope');
+    await _store.remove('$_tasteGuideDismissedPrefix$scope');
   }
 
   // Public seasonal cards only. No ranked results, account IDs or history.

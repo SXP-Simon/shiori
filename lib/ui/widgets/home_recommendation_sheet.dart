@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/services/home_recommendations.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/screens/home_taste_screen.dart';
+import 'package:shiori/ui/widgets/home_taste_copy.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
+import 'package:shiori_recommend/shiori_recommend.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-/// Open from the feed header, or from a poster to dismiss that title.
+/// Compact quick-settings sheet opened from the Home feed header or by
+/// long-pressing, right-clicking, or pressing Shift+F10 on a recommended card.
 Future<void> showHomeRecommendationSheet(
   BuildContext context,
   AppController app, {
   String? id,
   String? title,
+  HomeCandidate? candidate,
+  ScoreBreakdown? breakdown,
+  TastePortrait? Function()? portraitBuilder,
 }) async {
+  final outerNavigator = Navigator.of(context);
   var saving = false;
+
   await showNouveauGlassBottomSheet<void>(
     context: context,
     title: context.tr('推荐偏好', 'Recommendation preferences'),
@@ -52,6 +62,11 @@ Future<void> showHomeRecommendationSheet(
         }
 
         final hidden = app.hiddenRecommendations.length;
+        final portrait = portraitBuilder?.call();
+        final zh = sheet.isChinese;
+        final text = Theme.of(sheet).textTheme;
+        final scheme = sheet.nouveau.scheme;
+
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -61,8 +76,10 @@ Future<void> showHomeRecommendationSheet(
                 title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(sheet).textTheme.titleMedium,
+                style: text.titleMedium,
               ),
+              // Keep "Not interested" as the first focusable control for
+              // Shift+F10 -> Tab -> Enter keyboard dismissal.
               PrismListRow(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 leading: const PrismGlyphBadge(
@@ -76,7 +93,10 @@ Future<void> showHomeRecommendationSheet(
                 onTap: saving
                     ? null
                     : () => save(
-                        () => app.hideRecommendation(id),
+                        () => app.hideRecommendation(
+                          id,
+                          facets: candidate?.facets ?? const {},
+                        ),
                         close: true,
                         confirmation: sheet.tr(
                           '已从推荐中隐藏',
@@ -84,6 +104,29 @@ Future<void> showHomeRecommendationSheet(
                         ),
                       ),
               ),
+              if (candidate != null &&
+                  breakdown != null &&
+                  app.personalizeHome) ...[
+                const SizedBox(height: 2),
+                Text(
+                  tasteReasonSummary(sheet, breakdown.reasonKind),
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                if (breakdown.matchedFacets.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final facet in breakdown.matchedFacets)
+                        NouveauTokenPill(label: facet.facet.label(chinese: zh)),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+              ],
               const NouveauDivider(),
             ],
             NouveauSwitchTile(
@@ -105,43 +148,123 @@ Future<void> showHomeRecommendationSheet(
             Text(
               app.personalizeHome
                   ? sheet.tr(
-                      '在本机参考观看记录、书签和追番偏好。喜欢的题材会靠前，也会穿插不常看的作品。',
-                      'Shiori ranks shows on this device using your history, bookmarks and list preferences. Familiar genres are mixed with new ones.',
+                      '根据观看、收藏和口味预设排序。',
+                      'Ranks picks by watches, bookmarks, and presets.',
                     )
                   : sheet.tr(
-                      '只参考当季片单、热度和评分，随机穿插不同题材。',
-                      'Picks use the season, popularity and ratings, with a random mix of genres.',
+                      '只按当季热度和评分排序。',
+                      'Ranks picks by season popularity and ratings.',
                     ),
+              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
-            const SizedBox(height: 12),
-            if (id == null)
-              Text(
-                sheet.tr(
-                  '长按或右键点击推荐海报，也可以聚焦海报后按 Shift+F10 或菜单键，再选择「不感兴趣」即可隐藏。',
-                  'Long-press or right-click a recommended poster, or focus it and press Shift+F10 or the Menu key. Choose “Not interested” to hide it.',
-                ),
-                style: Theme.of(sheet).textTheme.bodySmall,
-              ),
             if (hidden > 0)
-              NouveauButton(
-                variant: NouveauButtonVariant.text,
-                onPressed: saving
-                    ? null
-                    : () => save(
-                        app.restoreRecommendations,
-                        confirmation: sheet.tr(
-                          '已恢复 $hidden 部作品的推荐资格',
-                          '$hidden hidden titles can appear again',
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: NouveauButton(
+                  variant: NouveauButtonVariant.text,
+                  onPressed: saving
+                      ? null
+                      : () => save(
+                          app.restoreRecommendations,
+                          confirmation: sheet.tr(
+                            '已恢复 $hidden 部作品的推荐资格',
+                            '$hidden hidden titles can appear again',
+                          ),
                         ),
-                      ),
-                icon: const Icon(Icons.restore_rounded),
-                label: Text(
-                  sheet.tr(
-                    '恢复 $hidden 部已隐藏的作品',
-                    'Restore hidden titles ($hidden)',
+                  icon: const Icon(Icons.restore_rounded),
+                  label: Text(
+                    sheet.tr(
+                      '恢复 $hidden 部已隐藏的作品',
+                      'Restore hidden titles ($hidden)',
+                    ),
                   ),
                 ),
               ),
+            if (app.personalizeHome && portrait != null) ...[
+              const SizedBox(height: 20),
+              Text(sheet.tr('口味预设', 'Presets'), style: text.groupHeading),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final preset in AnimeTaxonomy.presets)
+                    NouveauChip.choice(
+                      size: NouveauControlSize.compact,
+                      label: Text(tastePresetLabel(sheet, preset.kind)),
+                      selected: portrait.activePresets.contains(preset.kind),
+                      onSelected: saving
+                          ? null
+                          : (_) {
+                              final label = tastePresetLabel(
+                                sheet,
+                                preset.kind,
+                              );
+                              final active = portrait.activePresets.contains(
+                                preset.kind,
+                              );
+                              save(
+                                () => app.toggleTastePreset(preset),
+                                confirmation: active
+                                    ? sheet.tr('已取消「$label」', 'Removed $label')
+                                    : sheet.tr('已选中「$label」', 'Added $label'),
+                              );
+                            },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(sheet.tr('推荐节奏', 'Pacing'), style: text.groupHeading),
+              const SizedBox(height: 10),
+              PrismSegmentedPill<RecommendationFlavor>(
+                compact: true,
+                adaptToWidth: true,
+                enabled: !saving,
+                selected: app.recommendationFlavor,
+                options: [
+                  for (final flavor in RecommendationFlavor.values)
+                    PillOption(
+                      value: flavor,
+                      label: tasteFlavorLabel(sheet, flavor),
+                    ),
+                ],
+                onChanged: (flavor) => save(
+                  () => app.setRecommendationFlavor(flavor),
+                  confirmation: sheet.tr(
+                    '已切到「${tasteFlavorLabel(sheet, flavor)}」',
+                    'Switched to ${tasteFlavorLabel(sheet, flavor)}',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const NouveauDivider(),
+              PrismListRow(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                leading: const PrismGlyphBadge(icon: Icons.tune_rounded),
+                title: sheet.tr('追番口味', 'Watching taste'),
+                subtitle: portrait.topicalFacets.isEmpty
+                    ? sheet.tr(
+                        '挑题材、看推荐比例、分享海报',
+                        'Pick genres, view mix, share poster',
+                      )
+                    : tasteSummaryTitle(sheet, portrait),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                onTap: saving || portraitBuilder == null
+                    ? null
+                    : () {
+                        Navigator.of(sheet).pop();
+                        outerNavigator.push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => HomeTasteScreen(
+                              controller: app,
+                              portraitBuilder: () =>
+                                  portraitBuilder() ?? portrait,
+                            ),
+                          ),
+                        );
+                      },
+              ),
+            ],
           ],
         );
       },

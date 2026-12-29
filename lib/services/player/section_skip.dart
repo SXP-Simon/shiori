@@ -45,6 +45,8 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
       value?.notice == SkipNotice.undo ? _lastSkip?.origin : null;
   Duration _shown = Duration.zero;
   bool _seeking = false;
+  bool _manualSeekPending = false;
+  Duration? _undoTarget;
 
   @override
   void dispose() {
@@ -65,6 +67,8 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
     _lastSkip = null;
     _shown = Duration.zero;
     _seeking = false;
+    _manualSeekPending = false;
+    _undoTarget = null;
   }
 
   void configure({
@@ -129,8 +133,9 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
 
   void manualSeek({int? forwardSeconds}) {
     _lastSkip = null;
-    if (_active != null) _manualOnly.add(_key(_active!));
+    _undoTarget = null;
     _seeking = true;
+    _manualSeekPending = true;
     if (forwardSeconds != null && forwardSeconds > 0) {
       _acknowledge(SkipNotice.forwarded, seconds: forwardSeconds);
     } else {
@@ -148,11 +153,12 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
       _lastSkip?.end == duration ? _lastSkip?.origin : null;
 
   /// Use the actual position for undo, including a manual jump in the middle
-  /// of a song. Never rearm that section after seeking back.
+  /// of a song. Rewinding before [section.start] later will re-arm it.
   Duration? activate(Duration position) {
     final section = _active;
     if (section == null) return null;
     if (_returnTo case final target?) {
+      _undoTarget = target;
       _lastSkip = null;
       _clear();
       return target;
@@ -175,6 +181,8 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
 
   void seekFailed() {
     _lastSkip = null;
+    _undoTarget = null;
+    _manualSeekPending = false;
     if (_active != null) {
       _dismissed.remove(_key(_active!));
       _manualOnly.add(_key(_active!));
@@ -199,19 +207,47 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
       _lastSkip = null;
       if (value?.notice == SkipNotice.undo) _clear();
     }
-    if (_sections.isEmpty && _cuts.isEmpty && value == null) return null;
+    if (_sections.isEmpty && _cuts.isEmpty && value == null) {
+      _manualSeekPending = false;
+      _seeking = false;
+      _undoTarget = null;
+      return null;
+    }
 
     final elapsed = clock == null ? Duration.zero : now - clock;
     final delta = previous == null ? Duration.zero : position - previous;
     final validRate = rate.isFinite && rate > 0 && rate <= 4;
+    final rewound = delta < const Duration(milliseconds: -200);
+    final wasManualSeek = _manualSeekPending;
     final jumped =
         _seeking ||
-        delta < const Duration(milliseconds: -200) ||
+        rewound ||
         (delta > const Duration(seconds: 1) &&
             (clock == null ||
                 !validRate ||
                 delta > elapsed * rate + const Duration(milliseconds: 450)));
     _seeking = false;
+    _manualSeekPending = false;
+
+    final isUndoLanding =
+        _undoTarget != null &&
+        (position - _undoTarget!).abs() <= const Duration(seconds: 2);
+    if (jumped || rewound) {
+      _undoTarget = null;
+    }
+    if ((wasManualSeek || rewound) && !isUndoLanding) {
+      for (final section in _sections) {
+        final key = _key(section);
+        if (position < section.start) {
+          _dismissed.remove(key);
+          _manualOnly.remove(key);
+        } else if (position + const Duration(seconds: 1) < section.end) {
+          _dismissed.remove(key);
+          _manualOnly.add(key);
+        }
+      }
+    }
+
     final moving =
         playing &&
         visible &&
@@ -268,11 +304,13 @@ class SectionSkip extends ValueNotifier<SkipPrompt?> {
       if (!inRange && (!eligible || !validRate || until > _wait * rate)) {
         continue;
       }
-      if (jumped ||
+      if ((jumped && inRange) ||
           (_active != section && until < const Duration(seconds: -1))) {
         // Late identification, an explicit seek or a resume inside a song
         // must never pull the viewer out of it.
         _manualOnly.add(_key(section));
+      } else if (jumped && _active == section) {
+        _shown = Duration.zero;
       }
       final auto = eligible && !_manualOnly.contains(_key(section));
       if (!inRange && !auto) continue;

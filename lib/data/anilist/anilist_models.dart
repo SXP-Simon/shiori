@@ -393,6 +393,14 @@ class AniListMediaInfo {
   final List<AniListRelatedItem> relations;
   final List<AniListRelatedItem> recommendations;
 
+  /// High-confidence, non-spoiler tags suitable for local taste profiling.
+  List<String> get recommendationTags => details.tags.isNotEmpty
+      ? [
+          for (final tag in details.tags)
+            if (!tag.spoiler && (tag.rank == 0 || tag.rank >= 60)) tag.name,
+        ]
+      : tags;
+
   String get bestTitle => preferredTitle.isNotEmpty
       ? preferredTitle
       : englishTitle.isNotEmpty

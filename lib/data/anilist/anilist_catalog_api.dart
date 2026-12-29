@@ -35,13 +35,20 @@ mixin _CatalogQueries on _AniListTransport {
           media(type:ANIME,seasonYear:$year,season:$season,sort:[POPULARITY_DESC],isAdult:false) {
             id idMal type seasonYear format genres averageScore bannerImage coverImage { large }
             isAdult isRecommendationBlocked
+            studios(isMain:true) { nodes { name } }
+            tags { name rank isMediaSpoiler isGeneralSpoiler isAdult }
             title { english romaji native }
           }
         }
         recent:Page(perPage:50) @include(if:$signed) {
           mediaList(userId:$viewer,type:ANIME,sort:[UPDATED_TIME_DESC]) {
             id mediaId status private score(format:POINT_10_DECIMAL)
-            media { id type isAdult genres title { english romaji native } }
+            media {
+              id type isAdult format seasonYear genres
+              studios(isMain:true) { nodes { name } }
+              tags { name rank isMediaSpoiler isGeneralSpoiler isAdult }
+              title { english romaji native }
+            }
           }
         }
       }

@@ -977,54 +977,90 @@ class _Ratings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = subject.collection;
+    final palette = context.nouveau;
+    final scheme = palette.scheme;
+    final text = Theme.of(context).textTheme;
+    final meta = [
+      if (subject.votes > 0)
+        context.tr('${subject.votes} 人评分', '${subject.votes} votes'),
+      if (subject.popularity > 0)
+        context.tr('${subject.popularity} 人收藏', '${subject.popularity} lists'),
+    ].join(' · ');
+
     return NouveauCard(
-      child: NouveauExpansionTile(
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-        leading: const Icon(Icons.bar_chart_rounded),
-        title: Text(
-          subject.score > 0
-              ? context.tr(
-                  '社区评分  ${subject.score.toStringAsFixed(1)}',
-                  'Score  ${subject.score.toStringAsFixed(1)}',
-                )
-              : context.tr('社区统计', 'Community stats'),
-        ),
-        subtitle: Text(
-          [
-            if (subject.votes > 0)
-              context.tr('${subject.votes} 人评分', '${subject.votes} votes'),
-            if (subject.popularity > 0)
-              context.tr(
-                '${subject.popularity} 人收藏',
-                '${subject.popularity} lists',
-              ),
-          ].join(' · '),
-        ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (subject.ratings.isNotEmpty)
-            BgmScoreBars(ratings: subject.ratings),
-          if (c.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  for (final (key, state) in [
-                    ('wish', BangumiStatus.wish),
-                    ('doing', BangumiStatus.watching),
-                    ('collect', BangumiStatus.completed),
-                    ('on_hold', BangumiStatus.onHold),
-                    ('dropped', BangumiStatus.dropped),
-                  ])
-                    if (c[key] != null)
-                      NouveauChip(
-                        label: Text(
-                          '${bangumiStatusLabel(context, state, type: subject.type)} ${c[key]}',
-                        ),
-                      ),
-                ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const Icon(Icons.bar_chart_rounded, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      subject.score > 0
+                          ? context.tr(
+                              '社区评分  ${subject.score.toStringAsFixed(1)}',
+                              'Score  ${subject.score.toStringAsFixed(1)}',
+                            )
+                          : context.tr('社区统计', 'Community stats'),
+                      style: text.titleSmall,
+                    ),
+                    if (subject.rank > 0)
+                      NouveauTokenPill(label: '#${subject.rank}'),
+                  ],
+                ),
               ),
+            ],
+          ),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              meta,
+              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
+          ],
+          if (subject.ratings.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            BgmScoreBars(ratings: subject.ratings),
+          ],
+          if (c.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            NouveauStatusLegend(
+              gap: 2.5,
+              segments: [
+                for (final (key, state, color) in [
+                  ('doing', BangumiStatus.watching, palette.compositionAnchor),
+                  (
+                    'collect',
+                    BangumiStatus.completed,
+                    palette.compositionMomentum,
+                  ),
+                  ('wish', BangumiStatus.wish, palette.compositionSpark),
+                  ('on_hold', BangumiStatus.onHold, palette.compositionSupport),
+                  (
+                    'dropped',
+                    BangumiStatus.dropped,
+                    scheme.error.withValues(alpha: 0.78),
+                  ),
+                ])
+                  if ((c[key] ?? 0) > 0)
+                    NouveauStatusSegment(
+                      label:
+                          '${bangumiStatusLabel(context, state, type: subject.type)} ${c[key]}',
+                      value: c[key]!,
+                      color: color,
+                    ),
+              ],
+            ),
+          ],
         ],
       ),
     );

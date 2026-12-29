@@ -8,7 +8,9 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/models/anime_models.dart' show EpisodeItem;
+import 'package:shiori/models/playback_sections.dart';
 import 'package:shiori/services/player/cinema_host.dart';
+import 'package:shiori/services/player/section_skip.dart';
 import 'package:shiori/ui/player/caption_controls.dart';
 import 'package:shiori/ui/player/cinema_controls.dart';
 import 'package:shiori/ui/player/cinema_swipe_seek.dart';
@@ -1135,6 +1137,142 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CinemaControls), findsNothing);
       expect(find.text('Open Player'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'OP/ED skip hint anchors bottom-left above timeline and lifts captions cleanly',
+    (tester) async {
+      final backend = _Player();
+      final controller = _Video(Player(platformPlayer: backend));
+      final mode = ValueNotifier(CinemaMode.inline);
+      final title = ValueNotifier('EP 01');
+      final style = ValueNotifier(const NouveauCaptionStyle());
+      final skips = SectionSkip()
+        ..configure(
+          duration: const Duration(minutes: 24),
+          settings: const SkipSettings(songs: SkipMode.automatic),
+          sections: [
+            (
+              kind: SectionKind.opening,
+              start: const Duration(seconds: 10),
+              end: const Duration(seconds: 100),
+              source: SectionSource.chapter,
+            ),
+          ],
+        );
+      addTearDown(backend.dispose);
+      addTearDown(controller.notifier.dispose);
+      addTearDown(mode.dispose);
+      addTearDown(title.dispose);
+      addTearDown(style.dispose);
+      addTearDown(skips.dispose);
+
+      var activated = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNouveauTheme(BotanicalPalette.coralRose, Brightness.dark),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 640,
+                height: 360,
+                child: Video(
+                  controller: controller,
+                  wakelock: false,
+                  subtitleViewConfiguration: const SubtitleViewConfiguration(
+                    visible: false,
+                  ),
+                  controls: (state) => CinemaControls(
+                    video: state,
+                    player: controller.player,
+                    window: mode,
+                    style: style,
+                    title: title,
+                    speed: NouveauCinemaSpeedPopupButton(
+                      currentRate: 1.0,
+                      onSelected: (_) {},
+                    ),
+                    subtitles: NouveauCinemaSubtitlePopupButton(
+                      tracks: const [],
+                      activeIndex: 0,
+                      onSelected: (_) {},
+                      onStyle: () {},
+                    ),
+                    next: NouveauCinemaNextButton(onPressed: () {}),
+                    skips: skips,
+                    onSection: () => activated++,
+                    seek: (_) {},
+                    seekTo: controller.player.seek,
+                    capture: (_) {},
+                    float: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Trigger countdown prompt with bars hidden first.
+      skips.sample(
+        now: const Duration(seconds: 6),
+        position: const Duration(seconds: 6),
+        visible: true,
+        playing: true,
+        rate: 1,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final videoRect = tester.getRect(find.byType(Video));
+      final hintHidden = find.text('Skipping intro in 5s');
+      expect(hintHidden, findsOneWidget);
+      final hintRectHidden = tester.getRect(hintHidden);
+      final captionFinder = find.text('Shiori · 字幕 · テスト');
+      final captionHiddenRect = tester.getRect(captionFinder);
+      expect(hintRectHidden.left, lessThan(videoRect.center.dx));
+      expect(hintRectHidden.top, greaterThan(videoRect.center.dy));
+      expect(captionHiddenRect.bottom, lessThanOrEqualTo(hintRectHidden.top));
+
+      // Reveal bars -> skip hint moves above seek bar / play-pause button.
+      await tester.tapAt(videoRect.center);
+      await tester.pump(const Duration(milliseconds: 380));
+      await tester.pump(const Duration(milliseconds: 250));
+      final hintRectShown = tester.getRect(hintHidden);
+      final scrubRect = tester.getRect(find.byType(NouveauCinemaSeekBar));
+      final playRect = tester.getRect(
+        find.byType(NouveauCinemaPlayPauseButton),
+      );
+      final captionShownRect = tester.getRect(captionFinder);
+      expect(hintRectShown.bottom, lessThan(scrubRect.top));
+      expect(hintRectShown.bottom, lessThan(playRect.top));
+      expect(hintRectShown.bottom, lessThan(hintRectHidden.bottom));
+      expect(hintRectShown.left, lessThan(videoRect.center.dx));
+      expect(captionShownRect.bottom, lessThanOrEqualTo(hintRectShown.top));
+
+      // Tap countdown -> dismisses it.
+      await tester.tap(hintHidden);
+      await tester.pump();
+      expect(skips.value, isNull);
+
+      // Re-arm and switch to manual offer -> tap triggers onSection.
+      skips.manualSeek();
+      skips.sample(
+        now: const Duration(seconds: 20),
+        position: const Duration(seconds: 20),
+        visible: true,
+        playing: true,
+        rate: 1,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      final offer = find.text('Skip intro');
+      expect(offer, findsOneWidget);
+      await tester.tap(offer);
+      expect(activated, 1);
       expect(tester.takeException(), isNull);
     },
   );

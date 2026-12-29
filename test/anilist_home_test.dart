@@ -10,6 +10,41 @@ AniListJson _media(int id) => {
   'seasonYear': 2026,
   'format': 'TV',
   'genres': ['Comedy'],
+  'studios': {
+    'nodes': [
+      {'name': 'Studio A'},
+    ],
+  },
+  'tags': [
+    {
+      'name': 'Iyashikei',
+      'rank': 85,
+      'isMediaSpoiler': false,
+      'isGeneralSpoiler': false,
+      'isAdult': false,
+    },
+    {
+      'name': 'LowRankTag',
+      'rank': 45,
+      'isMediaSpoiler': false,
+      'isGeneralSpoiler': false,
+      'isAdult': false,
+    },
+    {
+      'name': 'SpoilerTag',
+      'rank': 92,
+      'isMediaSpoiler': true,
+      'isGeneralSpoiler': false,
+      'isAdult': false,
+    },
+    {
+      'name': 'AdultTag',
+      'rank': 90,
+      'isMediaSpoiler': false,
+      'isGeneralSpoiler': false,
+      'isAdult': true,
+    },
+  ],
   'averageScore': 81,
   'title': {'english': 'A seasonal show $id', 'romaji': 'Title $id'},
 };
@@ -62,8 +97,12 @@ void main() {
         expect(api.calls.last.headers.containsKey('Authorization'), isFalse);
         expect(api.query, contains(r'@include(if:$signed)'));
         expect(api.query, contains('isAdult:false'));
+        expect(api.query, contains('studios(isMain:true)'));
+        expect(api.query, contains('tags { name rank'));
         expect(data.season.single.id, 1);
         expect(data.season.single.genres, ['Comedy']);
+        expect(data.season.single.studios, ['Studio A']);
+        expect(data.season.single.recommendationTags, ['Iyashikei']);
         expect(data.recent, isEmpty);
       }
     },
@@ -112,6 +151,7 @@ void main() {
       expect(media.mediaListEntry?.id, 102);
       expect(media.mediaListEntry?.score, 8.5);
       expect(media.mediaListEntry?.status, AniListMediaStatus.completed);
+      expect(media.recommendationTags, ['Iyashikei']);
     },
   );
 }

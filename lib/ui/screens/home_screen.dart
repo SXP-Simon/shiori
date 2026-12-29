@@ -25,6 +25,7 @@ import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/home_recommendation_sheet.dart';
+import 'package:shiori_recommend/shiori_recommend.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -54,7 +55,8 @@ enum _BangumiShortcut { upNext, ranking, releases, offline }
 
 class _HomeScreenState extends State<HomeScreen> {
   final _random = math.Random();
-  late final _scroll = ScrollController()..addListener(_nearBottom);
+  late final _scroll = ScrollController()..addListener(_onScroll);
+  final Map<String, BuildContext> _cardContexts = {};
   AppController get app => widget.controller;
   bool get mainland => widget.mainland;
   ViewingMode get mode => mainland ? ViewingMode.mainland : ViewingMode.english;
@@ -65,9 +67,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String _audio = 'ALL';
   int _roll = 0;
   bool _appending = false;
+  bool _exposureCheckPending = false;
 
   @override
   void dispose() {
+    _cardContexts.clear();
     _scroll.dispose();
     super.dispose();
   }
@@ -98,6 +102,8 @@ class _HomeScreenState extends State<HomeScreen> {
       catalog.recent,
       app.preferredAudio,
       app.libraryRevision,
+      app.recommendationFlavor,
+      app.tasteRevision,
       app.useBangumi ? app.bangumi.collectionRevision : 0,
     );
     if (_scope == scope &&
@@ -140,6 +146,71 @@ class _HomeScreenState extends State<HomeScreen> {
     _archive = archive;
     _preferences = preferences;
     _scope = scope;
+    _scheduleViewportExposureCheck();
+  }
+
+  void _onScroll() {
+    _nearBottom();
+    _scheduleViewportExposureCheck();
+  }
+
+  void _registerCardContext(String id, BuildContext ctx) {
+    _cardContexts[id] = ctx;
+  }
+
+  void _unregisterCardContext(String id, BuildContext ctx) {
+    if (identical(_cardContexts[id], ctx)) {
+      _cardContexts.remove(id);
+    }
+  }
+
+  void _scheduleViewportExposureCheck() {
+    if (_exposureCheckPending ||
+        !app.personalizeHome ||
+        _selection.picks.isEmpty) {
+      return;
+    }
+    _exposureCheckPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _exposureCheckPending = false;
+      if (!mounted ||
+          !app.personalizeHome ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          !_scroll.hasClients ||
+          _cardContexts.isEmpty) {
+        return;
+      }
+      final viewportObject = _scroll.position.context.storageContext
+          .findRenderObject();
+      if (viewportObject is! RenderBox || !viewportObject.attached) return;
+      final viewportOrigin = viewportObject.localToGlobal(Offset.zero);
+      final viewportTop = viewportOrigin.dy;
+      final viewportBottom = viewportTop + viewportObject.size.height;
+      final byId = {for (final item in _selection.picks) item.id: item};
+      final visible = <RecommendCandidate>[];
+      for (final entry in _cardContexts.entries.toList(growable: false)) {
+        final ctx = entry.value;
+        if (!ctx.mounted) {
+          _cardContexts.remove(entry.key);
+          continue;
+        }
+        final box = ctx.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+        final cardHeight = box.size.height;
+        if (cardHeight <= 0) continue;
+        final top = box.localToGlobal(Offset.zero).dy;
+        final bottom = top + cardHeight;
+        final overlap =
+            math.min(bottom, viewportBottom) - math.max(top, viewportTop);
+        if (overlap >= cardHeight * 0.55) {
+          final match = byId[entry.key];
+          if (match != null) visible.add(match.candidate);
+        }
+      }
+      if (visible.isNotEmpty) {
+        app.recordHomeExposures(visible);
+      }
+    });
   }
 
   void _shuffle() {
@@ -148,6 +219,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _roll++;
     });
     app.homeCatalog.primeArchive();
+    _scheduleViewportExposureCheck();
   }
 
   Future<void> _refresh() async {
@@ -192,7 +264,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _detail(HomeCandidate item) {
+  void _detail(HomeCandidate item, {bool recommended = false}) {
+    if (recommended) {
+      app.recordHomeClick(
+        item.candidate,
+        driver: _selection.breakdownFor(item.id)?.dominantComponent,
+      );
+    }
     if (item.subject case final subject?) {
       openBgmSubject(context, app, subject);
     } else if (item.aniList case final media?) {
@@ -212,7 +290,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _watch(HomeCandidate item) {
+  void _watch(HomeCandidate item, {bool recommended = false}) {
+    if (recommended) {
+      app.recordHomeClick(
+        item.candidate,
+        driver: _selection.breakdownFor(item.id)?.dominantComponent,
+      );
+    }
     if (item.aniList case final media?) {
       pushAniListPage(
         context,
@@ -231,7 +315,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final card = item.card;
-    if (card.directWatchUrl.trim().isEmpty) return _detail(item);
+    if (card.directWatchUrl.trim().isEmpty) {
+      return _detail(item, recommended: false);
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TheaterScreen(
@@ -461,7 +547,7 @@ class _HomeScreenState extends State<HomeScreen> {
           : subject.score > 0
           ? '★ ${subject.score.toStringAsFixed(1)}'
           : subject.platform,
-      onTap: () => _detail(item),
+      onTap: () => _detail(item, recommended: recommended),
       secondaryActionLabel: recommended
           ? context.tr('推荐偏好', 'Recommendation preferences')
           : null,
@@ -471,6 +557,9 @@ class _HomeScreenState extends State<HomeScreen> {
               app,
               id: item.id,
               title: title,
+              candidate: item,
+              breakdown: _selection.breakdownFor(item.id),
+              portraitBuilder: () => _selection.buildPortrait(),
             )
           : null,
     );
@@ -767,8 +856,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               '推荐偏好',
                               'Recommendation preferences',
                             ),
-                            onPressed: () =>
-                                showHomeRecommendationSheet(context, app),
+                            onPressed: () => showHomeRecommendationSheet(
+                              context,
+                              app,
+                              portraitBuilder: () => _selection.buildPortrait(),
+                            ),
                             icon: const Icon(Icons.tune_rounded, size: 20),
                           ),
                           NouveauButton(
@@ -789,8 +881,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     gridDelegate: layout.grid,
                     addAutomaticKeepAlives: false,
                     itemCount: rows.length,
-                    itemBuilder: (context, i) =>
-                        _poster(rows[i], layout.cardWidth, recommended: true),
+                    itemBuilder: (context, i) {
+                      final item = rows[i];
+                      return _TrackedPosterTile(
+                        id: item.id,
+                        onRegister: _registerCardContext,
+                        onUnregister: _unregisterCardContext,
+                        child: _poster(
+                          item,
+                          layout.cardWidth,
+                          recommended: true,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 if (extra.loadingMore)
@@ -839,4 +942,47 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     ),
   );
+}
+
+class _TrackedPosterTile extends StatefulWidget {
+  const _TrackedPosterTile({
+    required this.id,
+    required this.onRegister,
+    required this.onUnregister,
+    required this.child,
+  });
+
+  final String id;
+  final void Function(String id, BuildContext context) onRegister;
+  final void Function(String id, BuildContext context) onUnregister;
+  final Widget child;
+
+  @override
+  State<_TrackedPosterTile> createState() => _TrackedPosterTileState();
+}
+
+class _TrackedPosterTileState extends State<_TrackedPosterTile> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    widget.onRegister(widget.id, context);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TrackedPosterTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id) {
+      oldWidget.onUnregister(oldWidget.id, context);
+    }
+    widget.onRegister(widget.id, context);
+  }
+
+  @override
+  void dispose() {
+    widget.onUnregister(widget.id, context);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -3,11 +3,11 @@ import 'package:shiori/models/playback_sections.dart';
 // Only a chapter boundary or a complete labelled range supplies an endpoint.
 // A scene called "Operation", "End of battle" or "After ED" is not a song.
 final _opening = RegExp(
-  r'^(?:op(?:\d{1,2})?|opening(?: (?:theme|credits|song))?|intro|片[头頭](?:曲)?|オープニング)(?:\s+\d{1,2}|\s*[-–—:：「"].*)?$',
+  r'^(?:op(?:\d{1,2})?|opening(?: (?:theme|credits|song))?|intro|片[头頭](?:曲)?|オープニング)(?:\s+\d{1,2}|\s*[-–—:：/／(（\[【「"].*)?$',
   caseSensitive: false,
 );
 final _ending = RegExp(
-  r'^(?:ed(?:\d{1,2})?|ending(?: (?:theme|credits|song))?|end credits|outro|片尾(?:曲)?|エンディング)(?:\s+\d{1,2}|\s*[-–—:：「"].*)?$',
+  r'^(?:ed(?:\d{1,2})?|ending(?: (?:theme|credits|song))?|end credits|outro|片尾(?:曲)?|エンディング)(?:\s+\d{1,2}|\s*[-–—:：/／(（\[【「"].*)?$',
   caseSensitive: false,
 );
 final _numbered = RegExp(
@@ -69,11 +69,18 @@ List<PlaybackSection> chapterSections(
     final chapter = chapters[i];
     final start = chapter.time;
     final last = i == chapters.length - 1;
-    if (last && start == duration) break;
-    final end = last ? duration : chapters[i + 1].time;
+    if (last &&
+        start >= duration &&
+        start - duration <= const Duration(seconds: 2)) {
+      break;
+    }
+    var end = last ? duration : chapters[i + 1].time;
+    if (end > duration && end - duration <= const Duration(seconds: 2)) {
+      end = duration;
+    }
     if (start.isNegative || end <= start || end > duration) return const [];
     final label = sectionLabel(chapter.title);
-    if (last && label != SectionKind.ending) continue;
+    if (last && label != SectionKind.ending && chapters.length < 3) continue;
     var kind = label;
     if (kind == null && _numbered.hasMatch(chapter.title.trim())) {
       final seconds = (end - start).inMilliseconds / 1000;
@@ -105,7 +112,7 @@ List<PlaybackSection> chapterSections(
 /// Some embeds declare intervals directly on the selected video. Accept
 /// numeric, paired endpoints in seconds only. Never treat an isolated
 /// "start", a next-episode countdown or an ad configuration as an intro.
-List<PlaybackSection> sourceSections(Map data) {
+List<PlaybackSection> sourceSections(Map data, {Duration? duration}) {
   final result = <PlaybackSection>[];
   for (final (key, kind) in const [
     ('intro', SectionKind.opening),
@@ -120,7 +127,15 @@ List<PlaybackSection> sourceSections(Map data) {
     final a = raw['start'] ?? raw['startTime'];
     final b = raw['end'] ?? raw['endTime'];
     if (a is! num || b is! num) continue;
-    final start = mediaTime(a), end = mediaTime(b);
+    final start = mediaTime(a);
+    var end = mediaTime(b);
+    if (start != null &&
+        end != null &&
+        duration != null &&
+        end > duration &&
+        end - duration <= const Duration(seconds: 2)) {
+      end = duration;
+    }
     if (start != null && end != null && end > start) {
       result.add((
         kind: kind,

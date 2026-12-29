@@ -653,15 +653,24 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.1"
+  shiori_recommend:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: "91fd1675a4c35b74c1c4fd16b01d709084165601"
+      resolved-ref: "91fd1675a4c35b74c1c4fd16b01d709084165601"
+      url: "https://github.com/SXP-Simon/shiori-recommend.git"
+    source: git
+    version: "0.2.2"
   shiori_ui:
     dependency: "direct main"
     description:
       path: "."
-      ref: "5ad1518e5402d0b57a2aea1a8ba579041dde30fd"
-      resolved-ref: "5ad1518e5402d0b57a2aea1a8ba579041dde30fd"
+      ref: e5b405be501eb8e32b33f762f5c63c63479d8d2f
+      resolved-ref: e5b405be501eb8e32b33f762f5c63c63479d8d2f
       url: "https://github.com/SXP-Simon/shiori-ui.git"
     source: git
-    version: "0.3.0-pre.3"
+    version: "0.3.0-pre.13"
   sky_engine:
     dependency: transitive
     description: flutter

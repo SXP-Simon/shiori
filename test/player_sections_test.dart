@@ -448,4 +448,179 @@ void main() {
       expect(skip.value, isNull);
     },
   );
+
+  test(
+    'extended chapter delimiters, 2s clamping, and 3+ chapter ED estimates',
+    () {
+      for (final text in ['OP (Song)', 'OP（曲名）', 'OP/Theme', 'OP [Opening]']) {
+        expect(sectionLabel(text), SectionKind.opening);
+      }
+      for (final text in ['ED [Credits]', 'ED【片尾】', 'ED (Theme)', 'ED/Outro']) {
+        expect(sectionLabel(text), SectionKind.ending);
+      }
+      final clampedChapters = [
+        (time: _s(0), title: 'OP: Intro'),
+        (time: _s(90), title: 'Main'),
+        (time: _s(1380), title: 'ED (Song)'),
+        (time: _s(1471.5), title: 'Tail'),
+      ];
+      final parsed = chapterSections(clampedChapters, _s(1470));
+      expect(parsed.map((s) => (s.kind, s.start, s.end)), [
+        (SectionKind.opening, _s(0), _s(90)),
+        (SectionKind.ending, _s(1380), _s(1470)),
+      ]);
+      final clampedSource = sourceSections({
+        'outro': {'start': 1380, 'end': 1471.5},
+      }, duration: _s(1470));
+      expect(clampedSource.single.end, _s(1470));
+
+      final trailingUnnamed = [
+        (time: _s(0), title: 'Chapter 1'),
+        (time: _s(90), title: 'Chapter 2'),
+        (time: _s(1380), title: 'Chapter 3'),
+      ];
+      final estimated = chapterSections(trailingUnnamed, _s(1470));
+      expect(estimated.map((s) => (s.kind, s.source)), [
+        (SectionKind.opening, SectionSource.estimate),
+        (SectionKind.ending, SectionSource.estimate),
+      ]);
+    },
+  );
+
+  group('OP/ED re-arming', () {
+    late SectionSkip skip;
+    Duration? tick(
+      num position, {
+      num? wall,
+      bool visible = true,
+      bool playing = true,
+      double speed = 1,
+    }) => skip.sample(
+      now: _s(wall ?? position),
+      position: _s(position),
+      visible: visible,
+      playing: playing,
+      rate: speed,
+    );
+
+    setUp(() {
+      skip = SectionSkip()
+        ..configure(duration: _s(1470), settings: _auto, sections: [_op, _ed]);
+    });
+    tearDown(() => skip.dispose());
+
+    test('auto-skipping OP and rewinding before start or pre-roll re-arms', () {
+      for (var i = 0; i < 10; i++) {
+        expect(tick(39 + i * .5), isNull);
+        expect(skip.value!.notice, SkipNotice.countdown);
+      }
+      expect(tick(44), _op.end);
+      expect(tick(134, wall: 44.5), isNull);
+
+      // Scrub back before OP into the 5-second pre-roll window.
+      skip.manualSeek();
+      expect(tick(40, wall: 46), isNull);
+      expect(skip.value!.notice, SkipNotice.countdown);
+      for (var i = 1; i <= 4; i++) {
+        expect(tick(40 + i, wall: 46 + i), isNull);
+      }
+      expect(tick(45, wall: 51), _op.end);
+    });
+
+    test('auto-skipping ED and rewinding before start re-arms', () {
+      for (var i = 1375; i < 1380; i++) {
+        expect(tick(i), isNull);
+      }
+      expect(tick(1380), _ed.end);
+      skip.manualSeek();
+      expect(tick(1375, wall: 1382), isNull);
+      expect(skip.value!.notice, SkipNotice.countdown);
+      for (var i = 1; i <= 4; i++) {
+        expect(tick(1375 + i, wall: 1382 + i), isNull);
+      }
+      expect(tick(1380, wall: 1387), _ed.end);
+    });
+
+    test('undo stays suppressed on current pass, then re-arms on rewind', () {
+      for (var i = 0; i < 10; i++) {
+        tick(39 + i * .5);
+      }
+      expect(tick(44), _op.end);
+      expect(tick(134, wall: 44.2), isNull);
+      expect(skip.activate(_s(134)), _s(44));
+      expect(tick(44, wall: 45), isNull);
+      expect(skip.value, isNull);
+      expect(tick(46, wall: 47), isNull);
+      expect(skip.value, isNull);
+
+      // Rewinding before OP start re-arms it for the next pass.
+      skip.manualSeek();
+      expect(tick(39, wall: 49), isNull);
+      expect(skip.value!.notice, SkipNotice.countdown);
+    });
+
+    test(
+      'dismissed section and skipped section offer manual skip when scrubbed inside',
+      () {
+        tick(39);
+        skip.dismiss();
+        expect(tick(44), isNull);
+        expect(skip.value, isNull);
+
+        // Scrub back inside OP -> shows manual offer without forcing auto-jump.
+        skip.manualSeek();
+        expect(tick(60, wall: 46), isNull);
+        expect(skip.value!.notice, SkipNotice.offer);
+        for (var i = 1; i <= 6; i++) {
+          expect(tick(60 + i, wall: 46 + i), isNull);
+          expect(skip.value!.notice, SkipNotice.offer);
+        }
+      },
+    );
+
+    test('prompt mode re-arms when rewinding before OP start', () {
+      skip.configure(
+        duration: _s(1470),
+        settings: const SkipSettings(songs: SkipMode.prompt),
+        sections: [_op, _ed],
+      );
+      tick(44);
+      expect(skip.value!.notice, SkipNotice.offer);
+      expect(skip.activate(_s(44)), _op.end);
+      expect(tick(134, wall: 44.5), isNull);
+
+      skip.manualSeek();
+      expect(tick(35, wall: 46), isNull);
+      expect(skip.value, isNull);
+      expect(tick(45, wall: 56), isNull);
+      expect(skip.value!.notice, SkipNotice.offer);
+    });
+  });
+
+  test(
+    'SectionSession invokes onConfigured when settings or timings update',
+    () {
+      final skip = SectionSkip();
+      addTearDown(skip.dispose);
+      var configured = 0;
+      final session = SectionSession(
+        skip,
+        (id, ep, length, token) async => const [],
+        onConfigured: () => configured++,
+      );
+      final index = TitleIndex(load: () async => '');
+      session.update(
+        settings: _auto,
+        duration: _s(1470),
+        player: null,
+        index: index,
+        episode: 1,
+        mal: null,
+        bangumi: null,
+        aniList: null,
+        local: true,
+      );
+      expect(configured, 1);
+    },
+  );
 }
