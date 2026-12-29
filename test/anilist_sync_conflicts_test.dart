@@ -86,9 +86,10 @@ class _Reader {
     AniListJson changes, {
     bool creating = false,
     AniListJson initial = _row,
+    AniListJson title = _series,
   }) {
     final media = AniListMediaInfo.fromGraphQl({
-      ..._series,
+      ...title,
       'mediaListEntry': creating ? null : initial,
     });
     final draft = AniListMediaListEntry.fromGraphQl({
@@ -213,6 +214,56 @@ void main() {
       c.format = 'POINT_5';
       await c.edit({'viewerScore': 4});
       expect(c.written.single, {'entryId': 90, 'viewerScore': 4});
+    },
+  );
+
+  test('A partial check cannot authorize a progress edit', () async {
+    final c = _Reader();
+    await c.boot();
+    for (final field in ['progress', 'progressVolumes']) {
+      const title = {'id': 22, 'type': 'MANGA'};
+      final empty = {..._row, field: 0};
+      final started = {..._row, field: 2};
+      for (final broken in [
+        {..._row}..remove(field),
+        {..._row, field: '0'},
+      ]) {
+        c.online = broken;
+        await expectLater(
+          c.edit({field: 1}, initial: empty, title: title),
+          throwsStateError,
+        );
+        await expectLater(
+          c.edit({field: 0}, initial: started, title: title),
+          throwsStateError,
+        );
+      }
+      c.online = {..._row, field: null};
+      await expectLater(
+        c.edit({field: 0}, initial: started, title: title),
+        throwsStateError,
+      );
+    }
+    expect(c.written, isEmpty);
+  });
+
+  test(
+    'An empty count can start at null or zero, and notes stay independent',
+    () async {
+      for (final field in ['progress', 'progressVolumes']) {
+        const title = {'id': 22, 'type': 'MANGA'};
+        final empty = {..._row, field: 0};
+        for (final value in [null, 0]) {
+          final c = _Reader()..online = {..._row, field: value};
+          await c.boot();
+          await c.edit({field: 1}, initial: empty, title: title);
+          expect(c.written.single, {'entryId': 90, field: 1});
+        }
+      }
+      final c = _Reader()..online = ({..._row}..remove('progress'));
+      await c.boot();
+      await c.edit({'notes': 'new'}, initial: {..._row, 'progress': 0});
+      expect(c.written.single, {'entryId': 90, 'notes': 'new'});
     },
   );
 

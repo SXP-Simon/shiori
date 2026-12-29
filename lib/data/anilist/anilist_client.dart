@@ -498,6 +498,16 @@ class AniListClient extends _AniListTransport
           value == null ||
           value is List && value.isEmpty ||
           value is Map && value.values.every((item) => item is T);
+      // Both counts are nullable. An explicit null can start an empty
+      // count, but a missing field must never authorize an edit as zero.
+      bool unverifiedCount(String key, int before, int? wanted) {
+        if (wanted == null || wanted == before) return false;
+        final value = row[key];
+        return value == null
+            ? before != 0 || !row.containsKey(key)
+            : value is! int;
+      }
+
       final latest = AniListMediaListEntry.fromGraphQl(row);
       // Never submit a private draft into a record made public elsewhere.
       // Likewise, publishing an entry must not expose a newer unseen note.
@@ -513,6 +523,12 @@ class AniListClient extends _AniListTransport
       if (row['userId'] != userId ||
           latest.id != verify.id ||
           latest.mediaId != verify.mediaId ||
+          unverifiedCount('progress', verify.progress, draft?.progress) ||
+          unverifiedCount(
+            'progressVolumes',
+            verify.progressVolumes,
+            draft?.progressVolumes,
+          ) ||
           draft != null && latest.conflictsWith(verify, draft) ||
           loadSettings &&
               (!row.containsKey('customLists') ||
