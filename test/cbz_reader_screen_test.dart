@@ -23,6 +23,7 @@ ui.Image _image({int width = 100, int height = 150}) {
 class _Book implements CbzBook {
   int count = 5;
   bool closed = false;
+  void Function()? onClose;
   CbzFailure? failure;
   final requested = <int>[];
   final images = <ui.Image>[];
@@ -45,7 +46,10 @@ class _Book implements CbzBook {
   }
 
   @override
-  void close() => closed = true;
+  void close() {
+    closed = true;
+    onClose?.call();
+  }
 }
 
 class _Harness {
@@ -181,12 +185,16 @@ void main() {
     expect(app.book.requested.last, 4);
     app.nav.currentState!.pop();
     await tester.pumpAndSettle();
+    final other = _Harness();
+    await other.show(tester, initial: 2);
     final late = _image();
     last.complete(late);
     await tester.pumpAndSettle();
     expect(late.debugDisposed, isTrue);
     expect(app.book.closed, isTrue);
     expect(app.writes, [0, 3]);
+    expect(other.writes, [2]);
+    expect(find.text('3 / 5'), findsOneWidget);
   });
 
   testWidgets('clearing follows the in-flight save and pauses until resumed', (
@@ -511,6 +519,106 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(next.offsets, [offset, 0]);
+  });
+
+  testWidgets('an unreadable next page keeps the last panel on exit', (
+    tester,
+  ) async {
+    final app = strip();
+    app.book.damaged.addAll([1, 2]);
+    await app.show(tester, initial: 0, offset: 100000);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    final panel = top(tester) / tester.getSize(find.byType(RawImage)).height;
+    await _key(tester, LogicalKeyboardKey.pageDown);
+    await _key(tester, LogicalKeyboardKey.pageDown);
+    expect(app.writes, [0]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(app.writes, [0, 0]);
+    expect(app.offsets.last, (panel * 1000000).round());
+  });
+
+  testWidgets(
+    'returning from a failed turn restores the last displayed strip',
+    (tester) async {
+      final app = strip();
+      app.book.damaged.add(1);
+      await app.show(tester, initial: 0, offset: 100000);
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      final panel = top(tester);
+      await _key(tester, LogicalKeyboardKey.pageDown);
+      expect(app.book.images.single.debugDisposed, isTrue);
+      app.book.pending[0] = Completer<ui.Image>()
+        ..complete(_image(width: 100, height: 500));
+      await _key(tester, LogicalKeyboardKey.pageUp);
+      expect(top(tester), closeTo(panel, .01));
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      await _key(tester, LogicalKeyboardKey.pageDown);
+      await _key(tester, LogicalKeyboardKey.pageDown);
+      expect(app.writes, [0, 0, 2]);
+      expect(app.offsets.last, 0);
+    },
+  );
+
+  testWidgets('closing during decode can synchronously cancel the worker', (
+    tester,
+  ) async {
+    final app = strip();
+    final pending = app.book.pending[1] = Completer<ui.Image>.sync();
+    app.book.onClose = () => pending.completeError(CbzFailure.closed);
+    await app.show(tester, initial: 0, offset: 100000);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(app.writes, [0, 0]);
+    expect(app.offsets.last, greaterThan(100000));
+    expect(app.book.closed, isTrue);
+  });
+
+  testWidgets('clearing on an error never revives a previous panel', (
+    tester,
+  ) async {
+    final app = strip();
+    app.book.damaged.add(1);
+    await app.show(tester, initial: 0, offset: 100000);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await _key(tester, LogicalKeyboardKey.pageDown);
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Clear position and pause saving'));
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Resume saving'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(app.writes, [0, null]);
+  });
+
+  testWidgets('an interrupted turn saves once and still respects fit page', (
+    tester,
+  ) async {
+    final app = strip();
+    app.book.damaged.add(1);
+    await app.show(tester, initial: 0, offset: 100000);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await _key(tester, LogicalKeyboardKey.pageDown);
+    try {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+    } finally {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    expect(app.writes, [0, 0]);
+    expect(app.offsets.last, greaterThan(100000));
+    await _tap(tester, find.byTooltip('Reader settings'));
+    await _tap(tester, find.text('Fit page'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(app.writes, [0, 0, 0]);
+    expect(app.offsets.last, 0);
   });
 
   testWidgets('invalid strip positions and paused saves stay out of history', (

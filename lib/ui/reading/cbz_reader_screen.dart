@@ -56,12 +56,13 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
   final _transform = TransformationController();
   final _page = GlobalKey<_PageViewState>();
   int _count = 0, _index = 0, _offset = 0;
+  LocalReadingPosition? _turnOrigin;
   int? _preview;
   ui.Image? _image;
   CbzFailure? _error;
   bool _reading = false, _controls = true, _rtl = false;
   bool _paused = false, _saveFailed = false;
-  bool _fitWidth = false;
+  bool _fitWidth = false, _closing = false;
   Future<void> _writes = Future.value();
   int _revision = 0;
 
@@ -74,6 +75,8 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    // Closing the worker may synchronously finish a pending page request.
+    _closing = true;
     WidgetsBinding.instance.removeObserver(this);
     _book.close();
     _image?.dispose();
@@ -81,22 +84,27 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  bool get _active => mounted && (ModalRoute.of(context)?.isActive ?? true);
+  bool get _active => !_closing && (ModalRoute.of(context)?.isActive ?? true);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed && _active) _snapshot();
   }
 
+  LocalReadingPosition? get _position {
+    if (_turnOrigin != null) return _turnOrigin;
+    final page = _page.currentState;
+    if (_image == null || page == null) return null;
+    return LocalReadingPosition(section: _index, offset: page.stripOffset);
+  }
+
   // Capture a strip on exit or interruption, never on each pan frame.
   void _snapshot({bool resume = false}) {
-    if (_paused || _image == null) return;
-    final page = _page.currentState;
-    if (page == null) return;
-    final offset = page.stripOffset;
-    if (!resume && offset == _offset) return;
-    _offset = offset;
-    _remember(_index);
+    if (_paused) return;
+    final position = _position;
+    if (position == null || (!resume && position.offset == _offset)) return;
+    _offset = position.offset;
+    _remember(position.section);
   }
 
   Future<void> _open() async {
@@ -146,6 +154,13 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
         if (image != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (_active && identical(_image, image)) {
+              final origin = _turnOrigin;
+              if (origin != null) {
+                _offset = _fitWidth && origin.section == requested
+                    ? origin.offset
+                    : 0;
+                _turnOrigin = null;
+              }
               if (_offset > 0) _page.currentState?.restore(_offset);
               if (!_paused) _remember(requested);
             }
@@ -205,6 +220,10 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
 
   void _jump(int index) {
     if (index < 0 || index >= _count || index == _index) return;
+    // Keep just the last displayed panel until another page actually paints.
+    // Failed or skipped requests must not replace it or trigger extra writes.
+    _turnOrigin = _paused ? null : _position;
+    if (_turnOrigin == null) _offset = 0;
     _image?.dispose();
     _transform.value = Matrix4.identity();
     setState(() {
@@ -212,7 +231,6 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
       _error = null;
       _preview = null;
       _index = index;
-      _offset = 0;
     });
     _read();
   }
@@ -311,6 +329,8 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       setState(() => _paused = !_paused);
       if (_paused) {
+        _turnOrigin = null;
+        _offset = 0;
         _remember(null);
       } else {
         _snapshot(resume: true);
@@ -318,6 +338,9 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     } else if (choice == _Option.fitWidth || choice == _Option.fitPage) {
       final fitWidth = choice == _Option.fitWidth;
       if (fitWidth == _fitWidth) return;
+      if (!fitWidth && _turnOrigin != null) {
+        _turnOrigin = LocalReadingPosition(section: _turnOrigin!.section);
+      }
       _transform.value = Matrix4.identity();
       setState(() => _fitWidth = fitWidth);
     } else {
@@ -436,20 +459,15 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
     }
     final image = _image;
     if (image == null) return const Center(child: CircularProgressIndicator());
-    return PopScope<void>(
-      onPopInvokedWithResult: (popped, _) {
-        if (popped) _snapshot();
-      },
-      child: _PageView(
-        key: _page,
-        image: image,
-        fitWidth: _fitWidth,
-        transform: _transform,
-        label: _pageLabel(_index),
-        controls: _controls,
-        toggle: () => setState(() => _controls = !_controls),
-        move: _move,
-      ),
+    return _PageView(
+      key: _page,
+      image: image,
+      fitWidth: _fitWidth,
+      transform: _transform,
+      label: _pageLabel(_index),
+      controls: _controls,
+      toggle: () => setState(() => _controls = !_controls),
+      move: _move,
     );
   }
 
@@ -518,7 +536,12 @@ class _ReaderState extends State<_Reader> with WidgetsBindingObserver {
                   ],
                 )
               : null,
-          body: SafeArea(child: SizedBox.expand(child: _body())),
+          body: PopScope<void>(
+            onPopInvokedWithResult: (popped, _) {
+              if (popped) _snapshot();
+            },
+            child: SafeArea(child: SizedBox.expand(child: _body())),
+          ),
           bottomNavigationBar: _controls && _count > 1 ? _navigation() : null,
         ),
       ),
