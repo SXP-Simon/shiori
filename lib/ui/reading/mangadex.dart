@@ -743,8 +743,8 @@ class _ResultsState<T> extends State<_Results<T>> {
           _ResultRow(
             title: publisher.name,
             subtitle: context.tr(
-              '查看英文版作品页，章节与地区限制以原站为准',
-              'View the English edition. Chapter availability varies by region.',
+              '查看英文版作品页，分卷、章节与地区限制以原站为准',
+              'View the English edition. Volumes and chapters vary by region.',
             ),
             trailing: Icons.open_in_new_rounded,
             onTap: () => ShioriShare.openWithFeedback(context, publisher.url),

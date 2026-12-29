@@ -245,6 +245,46 @@ void main() {
     ]);
   });
 
+  test(
+    'English volume listings accept only the publisher series slug',
+    () async {
+      final links = [
+        'https://yenpress.com/series/delicious-in-dungeon',
+        'https://kodansha.us/series/blue-lock/',
+        'https://j-novel.club/series/the-faraway-paladin-manga',
+        'https://sevenseasentertainment.com/series/my-senpai-is-annoying/',
+        'https://yenpress.com/titles/123-book',
+        'https://j-novel.club/series/',
+        'https://j-novel.club/series/book?token=x',
+        'https://kodansha.us/series/book//',
+        'https://sevenseasentertainment.com/series/../books',
+        'https://yenpress.com/series/file%2Fbook',
+        'https://kodansha.us/series/book/chapter',
+        'https://j-novel.club.example.org/series/book',
+        'https://yenpress.com/series/book#chapter',
+      ];
+      final client = _client(
+        (request) async => _page([
+          for (final link in links)
+            _title(
+              'Edition',
+              attrs: {
+                'links': {'engtl': link},
+              },
+            ),
+        ]),
+      );
+      final result = await client.search('Edition');
+      expect(result.items.map((item) => item.englishPublisher), [
+        (name: 'Yen Press', url: links[0]),
+        (name: 'Kodansha', url: links[1]),
+        (name: 'J-Novel Club', url: links[2]),
+        (name: 'Seven Seas', url: links[3]),
+        ...List.filled(links.length - 4, null),
+      ]);
+    },
+  );
+
   test('series keys never introduce a host, credentials or query', () async {
     final keys = [
       'series/206645',
