@@ -21,6 +21,39 @@ Widget example() => const Column(children: [
 ''', reject: false);
   verify('final c = context.nouveau.scheme.primary;', reject: false);
   verify(
+    "import 'package:flutter/material.dart' hide Card, Badge;",
+    reject: false,
+  );
+  verify(
+    "export 'package:flutter/material.dart' hide IconButton;",
+    reject: false,
+  );
+  verify(
+    "import 'package:flutter/material.dart' hide Card; final v = m.Card();",
+  );
+  verify("import 'package:flutter/material.dart' show IconButton;");
+  verify('final c = Color.lerp(a, b, 0.5);', reject: false);
+  verify('final c = ui.Color.lerp(a, b, 0.5);', reject: false);
+  verify('final c = Color.lerp(a, const Color(0xFFFFFFFF), 0.5);');
+  verify(
+    'final text = Theme.of(c).textTheme.bodySmall?.copyWith(fontSize: 11);',
+  );
+  verify("final text = style.copyWith(fontFamily: 'Fixed');");
+  verify("final text = style.apply(fontFamilyFallback: const ['Fixed']);");
+  verify(
+    'final text = style.copyWith(fontSize: entry.fontSize);',
+    reject: false,
+  );
+  verify('final text = style.copyWith(color: scheme.primary);', reject: false);
+  verify('final area = SelectionArea(child: page);');
+  verify('final area = const m.SelectionContainer.disabled(child: page);');
+  verify('final area = NouveauSelectionArea(child: page);', reject: false);
+  verify('final control = const ui.CupertinoListTile();');
+  verify('final control = const SliverAppBar();');
+  verify('final control = RangeSlider();');
+  verify('void example() => showTimePicker(context: context);');
+  verify('final picker = showDatePicker;');
+  verify(
     'Color fromHex(String value) => Color(int.parse(value));',
     reject: false,
   );
@@ -47,6 +80,8 @@ Widget example() => const Column(children: [
   );
   verify('final color = ui.Color.fromRGBO(13, 24, 36, 1);');
   verify('final label = TextStyle(fontSize: 11);');
+  verify('final label = title.copyWith(fontWeight: FontWeight.w600);');
+  verify('final label = theme.textTheme.sectionHeading;', reject: false);
   verify(
     'TextStyle? style(BuildContext c) => Theme.of(c).textTheme.bodySmall;',
     reject: false,

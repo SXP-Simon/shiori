@@ -30,12 +30,15 @@
 | 主要、次要和危险操作 | `NouveauButton` 的 `variant`、`loading`、`destructive`，图标用 `NouveauIconButton` 并提供本地化提示 |
 | 下拉刷新、分类、横向滚动 | `NouveauRefreshIndicator`、`NouveauTabs`、`NouveauHeadingBar`、`NouveauScrollStrip` |
 | 表单、校验和选项 | `NouveauTextField`、`NouveauFormMessage.error`、`NouveauDropdown`、`NouveauSelectPill`、`NouveauChoiceCard` |
+| 文本样式和选择 | `Theme.of(context).textTheme.sectionHeading`、`groupHeading`、`itemTitle`、`metadataLabel`、`metadataValue`、`inlineAction`、`helpParagraph`。单个字符串用 `NouveauSelectableText`，跨段选择用 `NouveauSelectionArea` |
 | 行、开关、标签与排序 | `NouveauListTile`、`PrismListRow`、`NouveauSwitchTile`、`NouveauCheckboxTile`、`NouveauChip`、`NouveauReorderableList` |
 | 菜单与浮层 | `NouveauMenu`、`showNouveauDialog`、`showNouveauConfirmation`、`showNouveauModalSheet` |
 | 空状态、离线和重试 | `NouveauCrestEmptyState`、`NouveauNoticeBanner`、`NouveauSpinner`、`NouveauProgressBar` |
 | 番剧、分享和播放 | `NouveauPosterCard`、`NouveauShareCard`、`ShioriWordmark`、`NouveauCinemaTransport`、`NouveauCinemaSeekBar` |
 
 例如，保存按钮向父级请求保存。调用方持有忙碌状态，直到写入结束。父级执行权限检查，决定当前账号和路由能否显示结果。
+
+忙碌时用组件的 `enabled` 或空回调同时禁用触摸、键盘和读屏操作。只包 `IgnorePointer` 或在回调内提前返回，仍可能让用户听到或触发无效操作。长按打开的菜单要提供键盘和语义入口。异步校验失败时在操作处用 `NouveauFormMessage.error`，它默认触发读屏通知。
 
 ```dart
 Widget saveAction(BuildContext context, bool saving, VoidCallback save) {

@@ -33,21 +33,46 @@ const _replacements = <String, String>{
   'showCupertinoModalPopup': 'showNouveauModalSheet',
   'CupertinoActivityIndicator': 'NouveauSpinner',
   'CupertinoPageScaffold': 'NouveauPage',
+  'CupertinoNavigationBar': 'NouveauAppBar',
+  'CupertinoSliverNavigationBar': 'extend NouveauAppBar in shiori-ui',
+  'CupertinoTabScaffold': 'NouveauAdaptiveShell',
+  'CupertinoTabBar': 'PrismGlassDock',
+  'CupertinoListSection': 'PrismGroupedCard',
+  'CupertinoListTile': 'NouveauListTile / PrismListRow',
+  'CupertinoSearchTextField': 'NouveauSearchBar',
+  'CupertinoTextFormFieldRow': 'NouveauTextField',
+  'CupertinoSlidingSegmentedControl': 'PrismSegmentedPill / NouveauTabs',
+  'CupertinoSegmentedControl': 'PrismSegmentedPill / NouveauTabs',
+  'CupertinoCheckbox': 'NouveauCheckboxTile',
+  'CupertinoRadio': 'NouveauChoiceCard',
+  'CupertinoSliverRefreshControl': 'NouveauRefreshIndicator',
+  'CupertinoPicker': 'NouveauDropdown / NouveauSelectPill',
+  'CupertinoDatePicker': 'a calendar component in shiori-ui',
+  'CupertinoTimerPicker': 'a time picker in shiori-ui',
   'Material': 'NouveauCard / NouveauContentPanel',
   'Ink': 'NouveauCard',
   'InkWell': 'PrismPress / NouveauButton',
   'InkResponse': 'PrismPress / NouveauButton',
   'Tooltip': 'NouveauTooltip',
   'SelectableText': 'NouveauSelectableText',
+  'SelectableRegion': 'NouveauSelectionArea',
+  'SelectionArea': 'NouveauSelectionArea',
+  'SelectionContainer': 'NouveauSelectionArea',
   'Scaffold': 'NouveauPage',
   'RefreshIndicator': 'NouveauRefreshIndicator',
+  'ReorderableList': 'NouveauReorderableList',
+  'SliverReorderableList': 'NouveauReorderableList',
   'ReorderableListView': 'NouveauReorderableList',
   'ReorderableDragStartListener': 'NouveauReorderableRow',
+  'ReorderableDelayedDragStartListener': 'NouveauReorderableRow',
   'showLicensePage': 'NouveauLicensePage',
   'LicensePage': 'NouveauLicensePage',
   'MaterialBanner': 'NouveauNoticeBanner',
   'NavigationBar': 'NouveauAdaptiveShell',
   'NavigationRail': 'NouveauAdaptiveShell',
+  'NavigationDrawer': 'NouveauAdaptiveShell',
+  'Drawer': 'NouveauAdaptiveShell',
+  'BottomAppBar': 'PrismGlassDock',
   'BottomNavigationBar': 'PrismGlassDock',
   'SearchAnchor': 'NouveauSearchBar',
   'TextField': 'NouveauTextField',
@@ -70,6 +95,12 @@ const _replacements = <String, String>{
   'PopupMenuButton': 'NouveauMenu',
   'PopupMenuItem': 'NouveauMenuItem',
   'PopupMenuDivider': 'NouveauMenu',
+  'MenuAnchor': 'NouveauMenu',
+  'SubmenuButton': 'NouveauMenu',
+  'MenuItemButton': 'NouveauMenuItem',
+  'BackButton': 'NouveauIconButton / NouveauAppBar',
+  'CloseButton': 'NouveauIconButton / NouveauAppBar',
+  'SliverAppBar': 'extend NouveauAppBar in shiori-ui',
   'AppBar': 'NouveauAppBar',
   'ListTile': 'NouveauListTile / PrismListRow',
   'Switch': 'NouveauSwitch',
@@ -79,6 +110,13 @@ const _replacements = <String, String>{
   'Radio': 'NouveauChoiceCard',
   'RadioListTile': 'NouveauChoiceCard',
   'Slider': 'NouveauSlider',
+  'RangeSlider': 'extend NouveauSlider in shiori-ui',
+  'showDatePicker': 'a date picker in shiori-ui',
+  'showDateRangePicker': 'a date picker in shiori-ui',
+  'CalendarDatePicker': 'a date picker in shiori-ui',
+  'DatePickerDialog': 'a date picker in shiori-ui',
+  'showTimePicker': 'a time picker in shiori-ui',
+  'TimePickerDialog': 'a time picker in shiori-ui',
   'ExpansionTile': 'NouveauExpansionTile',
   'Chip': 'NouveauChip',
   'ActionChip': 'NouveauChip.action',
@@ -94,6 +132,7 @@ const _replacements = <String, String>{
   'VerticalDivider': 'NouveauDivider / NouveauTabs',
   'Badge': 'NouveauBadge',
   'SnackBar': 'showToast / showNouveauToast',
+  'SnackBarAction': 'showToast / showNouveauToast',
   'showSnackBar': 'showToast / showNouveauToast',
   'showDialog': 'showNouveauDialog / showNouveauConfirmation',
   'showGeneralDialog': 'showNouveauDialog',
@@ -114,6 +153,7 @@ const _replacements = <String, String>{
   'BoxShadow': 'a surface in shiori-ui',
   'CustomPaint': 'a painter in shiori-ui',
   'CustomPainter': 'a painter in shiori-ui',
+  'FontWeight': 'NouveauTypography on Theme.of(context).textTheme',
   'Colors': 'context.nouveau / NouveauColors',
   'CupertinoColors': 'context.nouveau / NouveauColors',
   'MaterialSeekBar': 'NouveauCinemaSeekBar',
@@ -174,6 +214,10 @@ class _UiVisitor extends RecursiveAstVisitor<void> {
     super.visitExportDirective(node);
   }
 
+  // 'hide' removes identifiers from scope. Keep checking every actual use.
+  @override
+  void visitHideCombinator(HideCombinator node) {}
+
   // An unresolved Dart parse represents many constructor calls as method
   // invocations. Cover identifiers as well as explicit const/new and types.
   @override
@@ -226,6 +270,31 @@ class _UiVisitor extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation node) {
     final name = node.methodName;
     _constructor(name.name, node.argumentList, name.offset);
+    if (name.name == 'copyWith' || name.name == 'apply') {
+      for (final arg
+          in node.argumentList.arguments.whereType<NamedExpression>()) {
+        final key = arg.name.label.name;
+        final value = arg.expression;
+        if (key == 'fontSize' &&
+                (value is IntegerLiteral || value is DoubleLiteral) ||
+            key == 'fontFamily' &&
+                value is StringLiteral &&
+                value.stringValue != null ||
+            key == 'fontFamilyFallback' && value is ListLiteral) {
+          report(
+            arg.offset,
+            key,
+            'Theme.of(context).textTheme or a role in shiori-ui',
+          );
+        }
+      }
+    }
+    // The numeric fraction in Color.lerp is an interpolation parameter.
+    // Recurse into arguments so any literal endpoint is still checked.
+    if (name.name == 'lerp' || name.name == 'estimateBrightnessForColor') {
+      super.visitMethodInvocation(node);
+      return;
+    }
     final target = node.target;
     if (target is SimpleIdentifier) {
       _constructor(target.name, node.argumentList, target.offset);
