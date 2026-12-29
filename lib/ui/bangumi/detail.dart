@@ -341,7 +341,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               (available < 540 ? 110 : 136) * dpr * 1.2,
             );
       return Scaffold(
-        body: RefreshIndicator(
+        body: NouveauRefreshIndicator(
           onRefresh: () => _load(force: true),
           child: CustomScrollView(
             cacheExtent: 600,

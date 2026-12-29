@@ -362,7 +362,7 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
         return widget.skeleton;
       }
 
-      return RefreshIndicator(
+      return NouveauRefreshIndicator(
         onRefresh: () async {
           await widget.onRefresh?.call();
           if (mounted) await _load(reset: true);

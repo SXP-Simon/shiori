@@ -221,7 +221,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
               builder: (context, data, refresh) => LayoutBuilder(
                 builder: (context, box) {
                   final inset = aniListInset(box.maxWidth);
-                  return RefreshIndicator(
+                  return NouveauRefreshIndicator(
                     onRefresh: refresh,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),

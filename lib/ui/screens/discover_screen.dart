@@ -843,8 +843,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   Widget _buildGridArea(BuildContext context, TitleLanguage lang) {
-    final palette = context.nouveau;
-
     if (_input.keyword == null &&
         BangumiLink.fromText(_queryController.text) != null) {
       return NouveauCrestEmptyState(
@@ -897,9 +895,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       builder: (context, constraints) {
         final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
         final hPad = layout.padding;
-        return RefreshIndicator(
-          color: palette.scheme.primary,
-          backgroundColor: palette.scheme.surfaceContainerLow,
+        return NouveauRefreshIndicator(
           onRefresh: () => _fetch(reset: true),
           child: CustomScrollView(
             controller: _scrollController,

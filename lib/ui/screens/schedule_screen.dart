@@ -566,9 +566,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 960),
               child: LayoutBuilder(
-                builder: (context, bounds) => RefreshIndicator(
-                  color: scheme.primary,
-                  backgroundColor: scheme.surfaceContainerLow,
+                builder: (context, bounds) => NouveauRefreshIndicator(
                   onRefresh: _tab == _ScheduleTab.recent
                       ? () => _loadForDay(selectedDate, forceRefresh: true)
                       : () => _loadSeason(forceRefresh: true),

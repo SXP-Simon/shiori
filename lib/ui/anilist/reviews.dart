@@ -411,7 +411,7 @@ class _AniListReviewScreenState extends State<AniListReviewScreen> {
               icon: icon,
               onTap: _busy ? null : () => _vote(review, value),
             );
-        return RefreshIndicator(
+        return NouveauRefreshIndicator(
           onRefresh: refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),

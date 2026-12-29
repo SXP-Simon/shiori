@@ -354,7 +354,7 @@ class _BgmPagedState<T> extends State<BgmPaged<T>> {
   Widget build(BuildContext context) {
     Widget wrap(Widget child) => SliverToBoxAdapter(child: child);
     final error = _error;
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: () => _fetch(reset: true),
       child: CustomScrollView(
         controller: _scroll,

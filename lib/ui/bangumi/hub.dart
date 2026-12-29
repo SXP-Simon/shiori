@@ -398,7 +398,7 @@ class _LibraryState extends State<_Library> {
     late final hints = _titleHints(items);
     final x = bgmInset(context);
     final more = session.hasMoreFor(type);
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: _load,
       child: ListView.builder(
         padding: EdgeInsets.fromLTRB(x, 8, x, 132),

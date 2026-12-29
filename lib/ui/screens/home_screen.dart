@@ -716,9 +716,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 )
               : child,
         );
-        return RefreshIndicator(
+        return NouveauRefreshIndicator(
           onRefresh: _refresh,
-          color: context.nouveau.scheme.primary,
           child: CustomScrollView(
             key: const ValueKey('home-content'),
             controller: _scroll,

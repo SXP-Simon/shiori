@@ -566,7 +566,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       name: user.name,
       imageUrl: user.avatarUrl,
     );
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       key: ValueKey(_section),
       onRefresh: refresh,
       child: ListView(

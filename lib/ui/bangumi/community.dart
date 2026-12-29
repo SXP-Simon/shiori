@@ -330,7 +330,7 @@ class _DiscussionState extends State<_Discussion> {
           label: context.tr('在 Bangumi 回复', 'Reply on Bangumi'),
         ),
       ],
-      child: RefreshIndicator(
+      child: NouveauRefreshIndicator(
         onRefresh: _load,
         child: CustomScrollView(
           cacheExtent: 600,

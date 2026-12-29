@@ -432,7 +432,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                       results.add(item);
                     }
                     if (_sort != 'updated' || changed) results.sort(_compare);
-                    return RefreshIndicator(
+                    return NouveauRefreshIndicator(
                       onRefresh: reload,
                       child: ListView.separated(
                         key: ValueKey((_sort, query)),

@@ -241,7 +241,7 @@ class _StatsViewState extends State<_StatsView> {
           ],
         );
         final pinned = box.maxHeight >= 180;
-        final body = RefreshIndicator(
+        final body = NouveauRefreshIndicator(
           onRefresh: () => _load(_Load.refresh),
           child: ListView(
             key: ValueKey(kind),

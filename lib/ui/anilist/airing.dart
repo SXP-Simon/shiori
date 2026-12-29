@@ -191,7 +191,7 @@ class _CalendarState extends State<_Calendar> with WidgetsBindingObserver {
             aniListInset(box.maxWidth),
             (box.maxWidth - 800) / 2,
           );
-          return RefreshIndicator(
+          return NouveauRefreshIndicator(
             onRefresh: _load,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),

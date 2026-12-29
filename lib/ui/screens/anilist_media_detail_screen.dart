@@ -423,7 +423,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       top: 22,
       bottom: 10,
     );
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: refresh,
       child: ListView(
         padding: EdgeInsets.zero,

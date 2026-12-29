@@ -328,7 +328,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   .toList();
       }
 
-      return RefreshIndicator(
+      return NouveauRefreshIndicator(
         onRefresh: _mode == _BgmCalendarMode.recent
             ? app.refreshHome
             : () => _loadSeason(forceRefresh: true),

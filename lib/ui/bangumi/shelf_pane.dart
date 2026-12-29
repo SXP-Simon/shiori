@@ -264,7 +264,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
     required bool hasMore,
   }) {
     final statusName = bangumiStatusLabel(context, status, type: 2);
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: _load,
       child: LayoutBuilder(
         builder: (context, bounds) {
