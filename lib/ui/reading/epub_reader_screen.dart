@@ -5,6 +5,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/ui/reading/preceding_sliver_list.dart';
 
 /// A text-only reader for the currently selected local book. No account or
 /// tracker identifiers are needed to remember a place in this edition.
@@ -131,13 +132,25 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 
   Future<void> _contents() async {
+    final searchable = _sectionCount > 8;
+    // Even a few long titles can scroll off screen in landscape or large type.
+    final current = GlobalKey();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = current.currentContext;
+      if (row == null) return;
+      Scrollable.ensureVisible(
+        row,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
     final section = await showNouveauGlassBottomSheet<int>(
       context: context,
-      title: context.tr('目录', 'Contents'),
+      title: searchable ? null : context.tr('目录', 'Contents'),
       titleIcon: Icons.format_list_bulleted_rounded,
       child: Builder(
         builder: (sheet) {
           Widget option(int index) => Padding(
+            key: index == _section ? current : null,
             padding: const EdgeInsets.only(bottom: 8),
             child: NouveauSelectOptionTile<int>(
               option: NouveauSelectOption(
@@ -150,19 +163,22 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
               onTap: () => Navigator.of(sheet).pop(index),
             ),
           );
-          if (_sectionCount <= 8) {
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(_sectionCount, option),
+          final size = MediaQuery.sizeOf(sheet);
+          final height = size.height - MediaQuery.viewInsetsOf(sheet).bottom;
+          if (searchable) {
+            return _LongContents(
+              viewport: Size(size.width, height),
+              start: _section,
+              count: _sectionCount,
+              name: _name,
+              row: option,
             );
           }
-          return SizedBox(
-            height: MediaQuery.sizeOf(sheet).height * .6,
-            child: _AnchoredList(
-              start: _section,
-              anchor: _section == 0 ? 0 : .35,
-              count: _sectionCount,
-              row: option,
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: height * .6),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(children: List.generate(_sectionCount, option)),
             ),
           );
         },
@@ -250,6 +266,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
     final number = extra ? _section - _mainCount + 1 : _section + 1;
     final count = extra ? widget.book.supplements.length : _mainCount;
     final progress = '$number / $count';
+    final scaler = MediaQuery.textScalerOf(context);
     return Scaffold(
       appBar: AppBar(
         title: Tooltip(
@@ -273,7 +290,7 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: LayoutBuilder(
               builder: (context, bounds) => _AnchoredList(
-                key: ValueKey((_revision, _fontSize, bounds.maxWidth)),
+                key: ValueKey((_revision, _fontSize, bounds.maxWidth, scaler)),
                 start: _offset,
                 count: _current.paragraphs.length,
                 row: _paragraph,
@@ -394,6 +411,94 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
   }
 }
 
+class _LongContents extends StatefulWidget {
+  const _LongContents({
+    required this.viewport,
+    required this.start,
+    required this.count,
+    required this.name,
+    required this.row,
+  });
+
+  final Size viewport;
+  final int start;
+  final int count;
+  final String Function(int) name;
+  final Widget Function(int) row;
+
+  @override
+  State<_LongContents> createState() => _LongContentsState();
+}
+
+class _LongContentsState extends State<_LongContents> {
+  final _search = TextEditingController();
+  List<int>? _matches;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _filter(String input) {
+    final query = input.trim().toLowerCase();
+    setState(() {
+      _matches = query.isEmpty
+          ? null
+          : [
+              for (var i = 0; i < widget.count; i++)
+                if (widget.name(i).toLowerCase().contains(query)) i,
+            ];
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _matches;
+    final start = matches == null ? widget.start : 0;
+    // Leave room for a result next to the input above a landscape keyboard.
+    // Keep the field mounted when the keyboard changes the available height.
+    final compact = widget.viewport.height < 300;
+    final wide = compact && widget.viewport.width >= 560;
+    return SizedBox(
+      height: (widget.viewport.height * .6).clamp(
+        wide ? 82.0 : 160.0,
+        double.infinity,
+      ),
+      child: Flex(
+        direction: wide ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: wide ? 200 : null,
+            child: NouveauSearchBar(
+              controller: _search,
+              hintText: context.tr('搜索目录', 'Search contents'),
+              onChanged: _filter,
+            ),
+          ),
+          const SizedBox(width: 12, height: 8),
+          Expanded(
+            child: matches != null && matches.isEmpty
+                ? Center(
+                    child: Text(context.tr('没有匹配的章节', 'No matching chapters')),
+                  )
+                : _AnchoredList(
+                    // A new filter starts at the first match. Clearing it
+                    // restores the active chapter, even after scrolling results.
+                    key: ObjectKey(matches),
+                    start: start,
+                    anchor: start == 0 || compact ? 0 : .35,
+                    count: matches?.length ?? widget.count,
+                    row: (index) => widget.row(matches?[index] ?? index),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Give the saved paragraph a zero scroll offset. The preceding sliver grows
 /// upwards, so restoring a late chapter never builds or measures its prefix.
 class _AnchoredList extends StatefulWidget {
@@ -416,24 +521,53 @@ class _AnchoredList extends StatefulWidget {
   State<_AnchoredList> createState() => _AnchoredListState();
 }
 
-class _AnchoredListState extends State<_AnchoredList> {
+class _AnchoredListState extends State<_AnchoredList>
+    with WidgetsBindingObserver {
   final _viewport = GlobalKey();
   final _before = GlobalKey();
   final _after = GlobalKey();
   final _scroll = ScrollController(keepScrollOffset: false);
   late final _start = widget.start;
+  bool _exiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.onStopped != null) WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _interrupted();
+  }
+
+  // Capture the current paragraph before the new viewport reflows the text.
+  @override
+  void didChangeMetrics() => _interrupted();
+
+  @override
+  void didChangeTextScaleFactor() => _interrupted();
+
+  // A fling can outlive its route. Sample the last painted frame on interruption,
+  // without measuring or saving every frame of ordinary scrolling.
+  void _interrupted() {
+    if (_scroll.hasClients && _scroll.position.isScrollingNotifier.value) {
+      _measure();
+    }
+  }
+
   void _measure() {
-    if (!mounted) return;
+    if (!mounted || _exiting) return;
     final viewport = _viewport.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
-    var first = _start;
+    int? first;
     var best = viewport.size.height;
     for (final key in [_before, _after]) {
       final list = key.currentContext?.findRenderObject();
@@ -451,11 +585,24 @@ class _AnchoredListState extends State<_AnchoredList> {
         }
       }
     }
-    widget.onStopped?.call(first);
+    if (first != null) widget.onStopped?.call(first);
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox.expand(
+  Widget build(BuildContext context) {
+    final view = _view();
+    if (widget.onStopped == null) return view;
+    return PopScope<void>(
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) return;
+        _interrupted();
+        _exiting = true;
+      },
+      child: view,
+    );
+  }
+
+  Widget _view() => SizedBox.expand(
     key: _viewport,
     child: NotificationListener<ScrollEndNotification>(
       onNotification: (event) {
@@ -468,16 +615,19 @@ class _AnchoredListState extends State<_AnchoredList> {
         controller: _scroll,
         center: _after,
         anchor: widget.anchor,
+        semanticChildCount: widget.count,
+        paintOrder: SliverPaintOrder.lastIsTop,
         slivers: [
           if (_start > 0)
-            SliverList.builder(
+            PrecedingSliverList(
               key: _before,
               itemCount: _start,
-              itemBuilder: (_, index) => widget.row(_start - index - 1),
+              itemBuilder: (_, index) => widget.row(index),
             ),
           SliverList.builder(
             key: _after,
             itemCount: widget.count - _start,
+            semanticIndexOffset: _start,
             itemBuilder: (_, index) => widget.row(_start + index),
           ),
         ],

@@ -34,6 +34,7 @@ void main() {
     EpubBook? book,
     bool compact = false,
     bool english = true,
+    bool pushed = false,
     Future<bool> Function()? save,
     Future<bool> Function()? forget,
   }) async {
@@ -54,6 +55,11 @@ void main() {
         return await forget?.call() ?? true;
       },
     );
+    final reader = EpubReaderScreen(
+      key: UniqueKey(),
+      book: book ?? _book,
+      session: session,
+    );
     await tester.pumpWidget(
       MaterialApp(
         locale: english ? AppLanguage.en.locale : AppLanguage.zh.locale,
@@ -63,19 +69,23 @@ void main() {
           BotanicalPalette.coralRose,
           compact ? Brightness.dark : Brightness.light,
         ),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(compact ? 1.8 : 1)),
-          child: child!,
-        ),
-        home: EpubReaderScreen(
-          key: UniqueKey(),
-          book: book ?? _book,
-          session: session,
-        ),
+        builder: (context, child) => compact
+            ? MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.8)),
+                child: child!,
+              )
+            : child!,
+        home: pushed ? const Scaffold() : reader,
       ),
     );
+    if (pushed) {
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(MaterialPageRoute(builder: (_) => reader)),
+      );
+    }
     await tester.pumpAndSettle();
   }
 
@@ -183,6 +193,149 @@ void main() {
     },
   );
 
+  int firstVisible(WidgetTester tester) {
+    final viewport = tester.getRect(find.byType(CustomScrollView));
+    final visible = <int>[];
+    for (final element in find.byType(Text).evaluate()) {
+      final text = (element.widget as Text).data ?? '';
+      if (!text.startsWith('Paragraph ')) continue;
+      final box = tester.getRect(find.byWidget(element.widget));
+      if (box.bottom > viewport.top && box.top < viewport.bottom) {
+        visible.add(int.parse(text.substring('Paragraph '.length)));
+      }
+    }
+    return (visible..sort()).first;
+  }
+
+  void expectReadingOrder(
+    WidgetTester tester,
+    Finder item,
+    int index,
+    int count,
+  ) {
+    final row = tester.getSemantics(item);
+    expect(row.indexInParent, index);
+    final list = row.parent!;
+    expect(list.scrollChildCount, count);
+    var next = list.scrollIndex!;
+    list.visitChildren((child) {
+      if (!child.flagsCollection.isHidden) expect(child.indexInParent, next++);
+      return true;
+    });
+  }
+
+  testWidgets('exposes paragraph positions on both sides of a saved place', (
+    tester,
+  ) async {
+    await mount(tester, initial: start);
+    expectReadingOrder(tester, paragraph(850), 850, 1000);
+    for (final offset in [-180.0, -1600.0, 560.0]) {
+      await scroll(tester, offset);
+      final first = firstVisible(tester);
+      expectReadingOrder(tester, paragraph(first), first, 1000);
+    }
+  });
+
+  Future<int> fling(WidgetTester tester, {bool back = false}) async {
+    final scrollable = find.byType(CustomScrollView);
+    await tester.fling(scrollable, Offset(0, back ? 440 : -440), 2400);
+    await tester.pump(const Duration(milliseconds: 70));
+    final list = tester.widget<CustomScrollView>(scrollable);
+    expect(list.controller!.position.isScrollingNotifier.value, isTrue);
+    return firstVisible(tester);
+  }
+
+  testWidgets(
+    'popping mid-fling saves what was visible before the transition',
+    (tester) async {
+      await mount(tester, initial: start, pushed: true);
+      await scroll(tester, 500);
+      final stopped = saved.single.offset;
+      final visible = await fling(tester);
+      expect(visible, greaterThan(stopped));
+      expect(saved, hasLength(1));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(EpubReaderScreen), findsNothing);
+      expect(saved.last.section, start.section);
+      expect(saved.last.offset, visible);
+      expect(saved, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'backgrounding a backward fling records the paragraph immediately',
+    (tester) async {
+      await mount(tester, initial: start);
+      final visible = await fling(tester, back: true);
+      expect(visible, lessThan(start.offset));
+      expect(saved, isEmpty);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      try {
+        await tester.pump();
+        expect(saved.single.offset, visible);
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(saved.last.offset, firstVisible(tester));
+    },
+  );
+
+  testWidgets('leaving cannot create an untouched or cleared position', (
+    tester,
+  ) async {
+    await mount(tester, initial: start, pushed: true);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(saved, isEmpty);
+
+    await mount(tester, initial: start, pushed: true);
+    await tap(tester, find.byTooltip('Reading settings'));
+    await tap(tester, find.text('Clear saved position'));
+    await fling(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(forgotten, 1);
+    expect(saved, isEmpty);
+  });
+
+  testWidgets('system text scaling keeps the first visible paragraph', (
+    tester,
+  ) async {
+    await mount(tester, initial: start);
+    await scroll(tester, 2100);
+    final position = firstVisible(tester);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final factor in [1.6, 2.0, 1.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = factor;
+      await tester.pumpAndSettle();
+      expect(firstVisible(tester), position);
+    }
+    expect(saved.single.offset, position);
+  });
+
+  for (final scale in [true, false]) {
+    final change = scale ? 'system text scaling' : 'window resizing';
+    testWidgets('mid-fling $change reflows around the painted paragraph', (
+      tester,
+    ) async {
+      await mount(tester, initial: start);
+      final position = await fling(tester, back: scale);
+      if (scale) {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      } else {
+        await tester.binding.setSurfaceSize(const Size(320, 680));
+      }
+      await tester.pumpAndSettle();
+      expect(firstVisible(tester), position);
+      expect(saved.single.offset, position);
+    });
+  }
+
   testWidgets(
     'changing text size and width preserves the last visible paragraph',
     (tester) async {
@@ -201,28 +354,181 @@ void main() {
   );
 
   testWidgets(
+    'short contents reveal the active extra in landscape and large type',
+    (tester) async {
+      final book = EpubBook(
+        title: 'Sea post',
+        author: '',
+        sections: [
+          for (var i = 0; i < 4; i++)
+            EpubSection(title: 'Letter $i', paragraphs: ['Note $i']),
+        ],
+        supplements: const [
+          EpubSection(title: 'Map', paragraphs: ['The pier.']),
+          EpubSection(title: 'Postscript', paragraphs: ['Thank you.']),
+        ],
+      );
+      for (final compact in [false, true]) {
+        await mount(
+          tester,
+          book: book,
+          compact: compact,
+          initial: const LocalReadingPosition(section: 5),
+        );
+        if (compact) {
+          tester.view.viewInsets = FakeViewPadding(
+            bottom: 110 * tester.view.devicePixelRatio,
+          );
+          addTearDown(tester.view.resetViewInsets);
+        } else {
+          await tester.binding.setSurfaceSize(const Size(740, 340));
+        }
+        await tester.pumpAndSettle();
+        await tap(tester, find.byTooltip('Contents'));
+        expect(find.byType(NouveauSearchBar), findsNothing);
+        final sheet = find.byType(NouveauGlassBottomSheet);
+        final current = find.descendant(
+          of: sheet,
+          matching: find.text('Postscript'),
+        );
+        expect(current.hitTestable(), findsOneWidget);
+        expect(saved, isEmpty);
+        await tap(
+          tester,
+          find.descendant(of: sheet, matching: find.text('Letter 0')),
+        );
+        expect(saved.single.section, 0);
+      }
+    },
+  );
+
+  testWidgets(
     'a long contents list opens at the active chapter without building its prefix',
     (tester) async {
       await mount(
         tester,
-        initial: const LocalReadingPosition(section: 450),
+        initial: const LocalReadingPosition(section: 2046),
         book: EpubBook(
           title: 'Tide',
           author: '',
           sections: [
-            for (var i = 0; i < 500; i++)
+            for (var i = 0; i < 2048; i++)
               EpubSection(title: 'Chapter $i', paragraphs: ['Body $i']),
           ],
         ),
       );
       await tap(tester, find.byTooltip('Contents'));
       expect(find.text('Chapter 0'), findsNothing);
-      expect(find.text('Chapter 449').hitTestable(), findsOneWidget);
-      await tap(tester, find.text('Chapter 449'));
-      expect(find.text('Body 449'), findsOneWidget);
-      expect(saved.single.section, 449);
+      final built = find.byType(
+        NouveauSelectOptionTile<int>,
+        skipOffstage: false,
+      );
+      expect(built.evaluate().length, lessThan(30));
+      final active = find.text('Chapter 2046').hitTestable();
+      expect(active, findsOneWidget);
+      expect(find.text('Chapter 2045').hitTestable(), findsOneWidget);
+      expectReadingOrder(tester, active, 2046, 2048);
+      final previous = tester.getRect(
+        find.ancestor(of: find.text('Chapter 2045'), matching: built),
+      );
+      await tester.tapAt(previous.bottomCenter - const Offset(0, 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Body 2045'), findsOneWidget);
+      expect(saved.single.section, 2045);
     },
   );
+
+  testWidgets('filter titles locally and reset to the active chapter', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      initial: const LocalReadingPosition(section: 1999),
+      book: EpubBook(
+        title: 'Tide',
+        author: '',
+        sections: [
+          for (var i = 0; i < 2047; i++)
+            EpubSection(title: 'Letter $i', paragraphs: ['Body $i']),
+        ],
+        supplements: const [
+          EpubSection(title: 'Night map', paragraphs: ['By the lighthouse.']),
+        ],
+      ),
+    );
+    await tap(tester, find.byTooltip('Contents'));
+    final field = find.byType(TextField);
+    Future<void> search(String query) async {
+      await tester.enterText(field, query);
+      await tester.pumpAndSettle();
+    }
+
+    await search('letter');
+    final tiles = find.byType(
+      NouveauSelectOptionTile<int>,
+      skipOffstage: false,
+    );
+    expect(tiles.evaluate().length, lessThan(30));
+    expectReadingOrder(tester, find.text('Letter 0'), 0, 2047);
+    await search('snow');
+    expect(find.text('No matching chapters'), findsOneWidget);
+    await tap(tester, find.byTooltip('Clear'));
+    final active = find.text('Letter 1999').hitTestable();
+    expect(active, findsOneWidget);
+    expectReadingOrder(tester, active, 1999, 2048);
+    await search('  niGHT  ');
+    expect(find.text('Extra').hitTestable(), findsOneWidget);
+    expect(saved, isEmpty);
+    await tap(tester, find.text('Night map'));
+    expect(find.text('By the lighthouse.'), findsOneWidget);
+    expect(saved.single.section, 2047);
+    await tap(tester, find.byTooltip('Contents'));
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.text('Letter 2046').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a landscape keyboard keeps both filter and match reachable', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      compact: true,
+      english: false,
+      book: EpubBook(
+        title: '潮汐驿站',
+        author: '',
+        sections: [
+          for (var i = 1; i <= 12; i++)
+            EpubSection(title: '第$i话', paragraphs: ['信件 $i']),
+          const EpubSection(title: '雪夜来客', paragraphs: ['灯塔的雪停了。']),
+        ],
+      ),
+    );
+    tester.view.physicalSize =
+        const Size(640, 320) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.binding.setSurfaceSize(null);
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('目录'));
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: 220 * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(field.hitTestable(), findsOneWidget);
+    await tester.enterText(field, '雪夜');
+    await tester.pumpAndSettle();
+    final match = find.text('雪夜来客').hitTestable();
+    expect(match, findsOneWidget);
+    await tester.tap(match);
+    await tester.pumpAndSettle();
+    expect(saved.single.section, 12);
+    expect(find.text('灯塔的雪停了。'), findsOneWidget);
+  });
 
   testWidgets(
     'keeps only the latest queued paragraph even if the reader closes',
