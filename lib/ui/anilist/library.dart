@@ -156,6 +156,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
   String get _group =>
       _selection?.$1 == controller.aniListSession.epoch ? _selection!.$2 : '';
   final _writing = <(AppController, int, int)>{};
+  bool _sortByVolumes = false;
+  bool get _bookList => _kind == AniListKind.manga;
+  String get _selectedSort => _bookList && _sortByVolumes ? 'volumes' : _sort;
   AppController get controller => widget.controller;
   bool get _mine =>
       controller.isAniListAuthenticated &&
@@ -297,11 +300,12 @@ class _AniListLibraryState extends State<AniListLibrary> {
   }
 
   int _compare(AniListListItem a, AniListListItem b) {
-    final primary = switch (_sort) {
+    final primary = switch (_selectedSort) {
       'name' => a.title.compareTo(b.title),
       'score' => b.score.compareTo(a.score),
       'priority' => b.priority.compareTo(a.priority),
       'progress' => b.progress.compareTo(a.progress),
+      'volumes' => b.progressVolumes.compareTo(a.progressVolumes),
       _ => 0,
     };
     if (primary != 0) return primary;
@@ -346,16 +350,26 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   },
                 ),
                 AniListPicker(
+                  key: ValueKey(_kind),
                   title: context.tr('列表排序', 'Sort list'),
                   values: {
                     'updated': context.tr('最近更新', 'Recently updated'),
-                    'name': context.tr('按片名', 'Title'),
+                    'name': context.tr(_bookList ? '按书名' : '按片名', 'Title'),
                     'score': context.tr('按评分', 'Score'),
-                    'progress': context.tr('按进度', 'Progress'),
+                    'progress': _bookList
+                        ? context.tr('按已读话数', 'Chapters read')
+                        : context.tr('按进度', 'Progress'),
+                    if (_bookList)
+                      'volumes': context.tr('按已读卷数', 'Volumes read'),
                     'priority': context.tr('按优先级', 'Priority'),
                   },
-                  selected: _sort,
-                  onChanged: (v) => setState(() => _sort = v),
+                  selected: _selectedSort,
+                  onChanged: (v) => setState(() {
+                    // Only books support volumes. Keep the previous shared
+                    // sort for anime and restore volumes on return.
+                    if (_bookList) _sortByVolumes = v == 'volumes';
+                    if (v != 'volumes') _sort = v;
+                  }),
                 ),
               ],
             ),
@@ -428,11 +442,13 @@ class _AniListLibraryState extends State<AniListLibrary> {
                       if (item.updatedAt != original.updatedAt) changed = true;
                       results.add(item);
                     }
-                    if (_sort != 'updated' || changed) results.sort(_compare);
+                    if (_selectedSort != 'updated' || changed) {
+                      results.sort(_compare);
+                    }
                     return RefreshIndicator(
                       onRefresh: reload,
                       child: ListView.separated(
-                        key: ValueKey((_sort, query)),
+                        key: ValueKey((_selectedSort, query)),
                         padding: EdgeInsets.only(bottom: widget.bottom),
                         physics: const AlwaysScrollableScrollPhysics(),
                         keyboardDismissBehavior:
@@ -581,7 +597,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                       '${item.progressVolumes}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',
                     if (score > 0) '★ ${scale.label(context, score)}',
                     if (item.priority > 0 &&
-                        (_sort == 'priority' ||
+                        (_selectedSort == 'priority' ||
                             item.status == AniListMediaStatus.planning))
                       '${context.tr('优先级', 'Priority')} ${item.priority}',
                     if (item.hiddenFromStatusLists)

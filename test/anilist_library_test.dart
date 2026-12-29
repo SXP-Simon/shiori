@@ -229,7 +229,7 @@ void main() {
       expect(find.textContaining('3 / 23 话'), findsOneWidget);
       expect(find.byTooltip('进度 +1'), findsNothing);
       await _tap(tester, find.text('最近更新'));
-      await _tap(tester, find.text('按进度'));
+      await _tap(tester, find.text('按已读话数'));
       expect(
         tester.getTopLeft(find.text('Sky')).dy,
         lessThan(tester.getTopLeft(find.text('Moon')).dy),
@@ -253,6 +253,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await _tap(tester, find.text('动画'));
+      expect(find.text('按进度'), findsOneWidget);
       expect(find.textContaining('3 / 12 集'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'sho');
       await tester.pumpAndSettle();
@@ -575,6 +576,63 @@ void main() {
       expect(await switched, isNull);
     },
   );
+
+  testWidgets('Sorting by volumes is local and keeps the anime sort separate', (
+    t,
+  ) async {
+    AniListJson novel(int id, String title, int volumes, int updated) => {
+      ..._entry(id, title, progress: 0, updated: updated),
+      'progressVolumes': volumes,
+      'media': {
+        'title': {'native': title},
+        'volumes': 10,
+      },
+    };
+    final api = AniListFixture()
+      ..respond = (_, vars) => vars['type'] == 'ANIME'
+          ? _collection([_entry(7, 'Show')])
+          : _collection([
+              novel(11, '夏日海风', 8, 1),
+              novel(12, '春日车站', 1, 3),
+              novel(13, '北方来信', 4, 2),
+            ]);
+    final controller = await _boot(t, api, size: const Size(420, 740));
+    await t.pumpWidget(
+      _app(
+        Scaffold(
+          body: AniListLibrary(
+            controller: controller,
+            userId: 42,
+            initialManga: true,
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    List<String> order() => t
+        .widgetList<Text>(find.textContaining(' / 10 卷'))
+        .map((row) => row.data!)
+        .toList();
+    const recent = ['在读 · 1 / 10 卷', '在读 · 4 / 10 卷', '在读 · 8 / 10 卷'];
+    expect(order(), recent);
+    await _tap(t, find.text('最近更新'));
+    await _tap(t, find.text('按已读卷数'));
+    expect(order(), recent.reversed.toList());
+    expect(api.calls, hasLength(1));
+
+    await _tap(t, find.text('动画'));
+    await _tap(t, find.text('最近更新'));
+    expect(find.text('按已读卷数'), findsNothing);
+    expect(find.text('按进度'), findsOneWidget);
+    await _tap(t, find.text('按评分'));
+    await _tap(t, find.text('漫画'));
+    expect(find.text('按已读卷数'), findsOneWidget);
+    expect(order(), recent.reversed.toList());
+    await _tap(t, find.text('按已读卷数'));
+    await _tap(t, find.text('按已读话数'));
+    expect(order(), recent);
+    expect(api.calls, hasLength(3));
+  });
 
   testWidgets(
     'A new login can update private rereads while the previous progress write is in flight',

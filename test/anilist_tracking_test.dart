@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
+import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/library.dart';
 import 'package:shiori/ui/anilist/tracking_score.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
@@ -521,6 +522,37 @@ void main() {
     await login;
     await _tap(t, find.text('Add 1 volume'));
     expect(c.saved, isEmpty);
+  });
+
+  testWidgets('Volume sorting keeps group, status and query at large text', (
+    t,
+  ) async {
+    final c = _Library();
+    await c.open(t, fromList: true, size: const Size(320, 680), scale: 1.6);
+    final calls = c.api.calls.length;
+    await _tap(t, find.text('Book club'));
+    await _tap(t, find.text('Reading · 1'));
+    await t.enterText(find.byType(TextField), 'paper');
+    await _tap(t, find.text('Recently updated'));
+    expect(find.text('Chapters read'), findsOneWidget);
+    await _tap(t, find.text('Volumes read'));
+    expect(find.text('Volumes read'), findsOneWidget);
+    expect(find.text('The paper garden'), findsOneWidget);
+    expect(find.text('paper'), findsOneWidget);
+    expect(
+      t.widget<AniListTabs<String>>(find.byType(AniListTabs<String>)).value,
+      'Book club',
+    );
+    expect(
+      t
+          .widget<AniListTabs<AniListMediaStatus?>>(
+            find.byType(AniListTabs<AniListMediaStatus?>),
+          )
+          .value,
+      AniListMediaStatus.current,
+    );
+    expect(c.api.calls, hasLength(calls));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets(
