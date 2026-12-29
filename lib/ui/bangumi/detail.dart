@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/reading/adaptation_cutoff.dart';
+import 'package:shiori/data/reading/cross_tracker_links.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -27,6 +28,7 @@ import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/reading/anime_source_handoff_card.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
+import 'package:shiori/ui/widgets/cross_tracker_align_sheet.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -37,11 +39,13 @@ class BangumiDetailScreen extends StatefulWidget {
     required this.id,
     this.initial,
     this.cutoffClient,
+    this.bookLinks,
   });
   final AppController controller;
   final int id;
   final BangumiSubject? initial;
   final AdaptationCutoffClient? cutoffClient;
+  final CrossTrackerBookLinks? bookLinks;
   @override
   State<BangumiDetailScreen> createState() => _BangumiDetailScreenState();
 }
@@ -493,6 +497,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     subject: s,
                     detail: detail,
                     cached: cached.length,
+                    bookLinks: widget.bookLinks,
                     community: () => _openCommunity(s),
                     episodes: episodes.isEmpty
                         ? null
@@ -594,7 +599,15 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     ),
                 ],
                 if (expanded) ...[
-                  block(_Links(app: app, subject: s, row: row), top: 12),
+                  block(
+                    _Links(
+                      app: app,
+                      subject: s,
+                      row: row,
+                      bookLinks: widget.bookLinks,
+                    ),
+                    top: 12,
+                  ),
                   if (s.tags.isNotEmpty || s.metaTags.isNotEmpty)
                     block(_Tags(app: app, subject: s)),
                   if (s.ratings.isNotEmpty ||
@@ -669,6 +682,7 @@ class _Actions extends StatelessWidget {
     required this.cached,
     required this.community,
     this.episodes,
+    this.bookLinks,
   });
   final AppController app;
   final BangumiSubject subject;
@@ -676,12 +690,14 @@ class _Actions extends StatelessWidget {
   final int cached;
   final VoidCallback community;
   final VoidCallback? episodes;
+  final CrossTrackerBookLinks? bookLinks;
 
   @override
   Widget build(BuildContext context) {
     final n = app.downloads.activeCountFor(subject.slug);
-    Widget button(IconData icon, String text, VoidCallback open) =>
+    Widget button(IconData icon, String text, VoidCallback open, {Key? key}) =>
         NouveauTheaterRoutePill(
+          key: key,
           icon: icon,
           label: text,
           onTap: open,
@@ -723,6 +739,18 @@ class _Actions extends StatelessWidget {
                 );
               }
             },
+          ),
+        if ((subject.type == 1 || subject.type == 2) && !subject.nsfw)
+          button(
+            Icons.sync_alt_rounded,
+            context.tr('双站进度核对', 'Align trackers'),
+            () => showCrossTrackerAlignSheet(
+              context,
+              app,
+              bangumiSubject: subject,
+              bookLinks: bookLinks,
+            ),
+            key: const ValueKey('bgm-align-trackers'),
           ),
         button(Icons.forum_outlined, context.tr('讨论', 'Discuss'), community),
         button(
@@ -871,13 +899,20 @@ class _EpisodeGrid extends StatelessWidget {
 }
 
 class _Links extends StatelessWidget {
-  const _Links({required this.app, required this.subject, required this.row});
+  const _Links({
+    required this.app,
+    required this.subject,
+    required this.row,
+    this.bookLinks,
+  });
   final AppController app;
   final BangumiSubject subject;
   final TitleRow? row;
+  final CrossTrackerBookLinks? bookLinks;
   @override
   Widget build(BuildContext context) {
     final sites = row?.platforms ?? const <String, String>{};
+    final links = bookLinks ?? CrossTrackerBookLinks.shared;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -916,14 +951,35 @@ class _Links extends StatelessWidget {
               onPressed: () =>
                   ShioriShare.openWithFeedback(context, subject.siteUrl),
             ),
-            if (row?.aniList case final int id)
+            if (subject.type == 2 && row?.aniList != null)
               NouveauChip.action(
                 avatar: const Icon(Icons.link_rounded, size: 17),
                 label: const Text('AniList'),
                 onPressed: () => openAniListUrl(
                   context,
                   app,
-                  'https://anilist.co/anime/$id',
+                  'https://anilist.co/anime/${row!.aniList}',
+                ),
+              ),
+            if (subject.type == 1 && !subject.nsfw)
+              ListenableBuilder(
+                listenable: links,
+                builder: (ctx, _) => FutureBuilder<CrossTrackerBookLink?>(
+                  future: links.findByBangumi(subject.id),
+                  builder: (ctx, snap) {
+                    final paired = snap.data;
+                    if (paired == null) return const SizedBox.shrink();
+                    return NouveauChip.action(
+                      key: const ValueKey('bgm-paired-anilist-chip'),
+                      avatar: const Icon(Icons.link_rounded, size: 17),
+                      label: const Text('AniList'),
+                      onPressed: () => openAniListUrl(
+                        ctx,
+                        app,
+                        'https://anilist.co/manga/${paired.aniListMangaId}',
+                      ),
+                    );
+                  },
                 ),
               ),
             if (subject.type == 2)
