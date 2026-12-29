@@ -47,11 +47,12 @@ final class KomgaBook extends KomgaEntry {
     super.id,
     super.title,
     this.series,
+    this.number,
     this.format,
     this.sizeBytes,
   ) : super._();
 
-  final String series;
+  final String series, number;
   final LocalBookFormat? format;
   final int sizeBytes;
 
@@ -279,6 +280,7 @@ class KomgaClient {
       id,
       title,
       _text(row['seriesTitle']),
+      _text(meta['number']),
       format,
       size,
     );
