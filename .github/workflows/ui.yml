@@ -1,0 +1,55 @@
+name: Shiori UI integration
+
+on:
+  pull_request:
+    paths: &ui-paths
+      - .github/workflows/ui.yml
+      - AGENTS.md
+      - docs/ui.zh-CN.md
+      - lib/**
+      - test/**
+      - tool/ui/**
+      - pubspec*.yaml
+      - pubspec.lock
+      - analysis_options.yaml
+  push:
+    branches: [main]
+    paths: *ui-paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shiori-ui-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the same Flutter SDK as the mobile build
+        run: |
+          git clone --branch 3.44.8 --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics
+      - name: Check public components and the pinned Shiori UI commit
+        working-directory: tool/ui
+        run: |
+          test ! -f ../../pubspec_overrides.yaml
+          dart pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed .
+          dart analyze --fatal-infos
+          dart run check_test.dart
+          dart run check.dart
+      - name: Exercise the host against its remote UI dependency
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded --dart-define=SHIORI_HLS_FFMPEG=true \
+            test/app_language_test.dart test/home_discovery_test.dart \
+            test/source_loading_test.dart test/shiori_toast_test.dart \
+            test/anime_share_test.dart test/cinema_controls_test.dart
