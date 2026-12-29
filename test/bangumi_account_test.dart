@@ -24,6 +24,7 @@ const _testToken = 'test-only-credential';
 
 class _MockClient extends BangumiClient {
   Completer<void>? signIn;
+  BangumiEntry? record;
   @override
   Future<BangumiUser> me({String? verifying}) async {
     if (verifying != _testToken) {
@@ -34,7 +35,8 @@ class _MockClient extends BangumiClient {
   }
 
   @override
-  Future<BangumiEntry?> collection(int subjectId) async => null;
+  Future<BangumiEntry?> collection(int subjectId) async =>
+      record?.subjectId == subjectId ? record : null;
 }
 
 Future<BangumiSession> _mount(
@@ -371,6 +373,30 @@ void main() {
       expect(session.entries, isEmpty);
     },
   );
+
+  testWidgets('Book review previews the progress that Keep local will save', (
+    t,
+  ) async {
+    final api = _MockClient()
+      ..record = const BangumiEntry(
+        subject: _novel,
+        progress: 12,
+        volumeProgress: 3,
+      );
+    final session = await _mount(t, client: api);
+    await session.login(_testToken);
+    await session.refreshSubject(16, manual: true);
+    await session.save(session.entry(16)!, chaptersRead: 0);
+    api.record = api.record!.copyWith(progress: 17, volumeProgress: 4);
+    await t.pumpAndSettle();
+    await _tap(t, find.text('Manage account'));
+    await _tap(t, find.text('Review changes'));
+    expect(find.textContaining('Ch. 0 · Vol. 3'), findsOneWidget);
+    expect(find.textContaining('Ch. 17 · Vol. 4'), findsOneWidget);
+    expect(find.textContaining('Ch. 0 · Vol. 4'), findsOneWidget);
+    expect(session.entry(16)!.volumeProgress, 3);
+    expect(session.pendingCount, 1);
+  });
 
   testWidgets(
     'Pending changes show the actual differing episode and can be discarded',

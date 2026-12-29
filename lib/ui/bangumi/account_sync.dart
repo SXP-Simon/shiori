@@ -129,6 +129,7 @@ extension on _AccountState {
   Future<void> _resolve(BangumiEntry item) async {
     final comparison = await session.compare(item.subjectId);
     final remote = comparison.remote;
+    final merged = comparison.mergedBook;
     final marks = comparison.localStates.entries
         .where((e) => e.value != comparison.remoteStates[e.key])
         .toList();
@@ -254,9 +255,20 @@ extension on _AccountState {
                 ),
               ],
               const SizedBox(height: 12),
+              if (merged != null &&
+                  (merged.progress != item.progress ||
+                      merged.volumeProgress != item.volumeProgress)) ...[
+                Text(
+                  '${ctx.tr('保留本机后', 'If you keep local edits')} · ${bangumiBookProgress(ctx, merged)}',
+                  style: text.labelLarge?.copyWith(
+                    color: ctx.nouveau.accentInk,
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
               Text(
                 ctx.tr(
-                  '保留本机会上传这部番的修改。使用云端会舍弃这部番尚未同步的修改。',
+                  '保留本机会上传修改。使用云端会舍弃这些修改。',
                   'Keep local to upload your changes for this title. Use Bangumi to discard these unsynced changes.',
                 ),
                 style: text.bodySmall,
