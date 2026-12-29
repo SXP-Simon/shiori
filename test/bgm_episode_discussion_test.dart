@@ -162,6 +162,87 @@ void _links(WidgetTester t, BangumiEpisode e) {
 
 void main() {
   testWidgets(
+    'Numbered episode queries honor display numbers and duplicate editions',
+    (t) async {
+      final a = _Api();
+      final episodes = [
+        _one,
+        _two,
+        _three,
+        _sp,
+        for (final (i, n) in <double>[10, 11, 12, 12.5, 100, 112, 120].indexed)
+          BangumiEpisode(id: 300 + i, subjectId: 15, ep: n, sort: n + 24),
+        const BangumiEpisode(
+          id: 400,
+          subjectId: 15,
+          ep: 12,
+          sort: 37,
+          nameCn: '另一版本',
+        ),
+        const BangumiEpisode(
+          id: 401,
+          subjectId: 15,
+          ep: 5,
+          sort: 29,
+          name: 'EP12 revisited',
+        ),
+        const BangumiEpisode(id: 402, subjectId: 15, type: 2, sort: 1),
+      ];
+      await a.open(
+        t,
+        BgmEpisodeList(controller: a.app, subject: _show, episodes: episodes),
+      );
+      Future<void> search(String text, int count) async {
+        await t.enterText(find.byType(TextField), text);
+        await t.pumpAndSettle();
+        expect(
+          t.widget<BgmLabel>(find.byType(BgmLabel)).count,
+          count,
+          reason: text,
+        );
+      }
+
+      await search('1', 10);
+      await search('10', 2);
+      await search('12', 6);
+      await search('12.5', 1);
+      await search('EP 12.5', 1);
+      await search('EP 120', 1);
+      for (final q in [
+        '第十二话',
+        '第１２話',
+        '12集',
+        '第 12 话',
+        'Episode 012',
+        '＃１２',
+        'ＥＰ１２',
+        'EP.12',
+        'EP 12',
+      ]) {
+        await search(q, 2);
+        expect(find.text('另一版本'), findsOneWidget);
+      }
+      await search('EP12', 3);
+      expect(find.text('EP12 revisited'), findsOneWidget);
+      await search('版本', 1);
+      await search('第12话 桥', 0);
+      await search('第36集', 0);
+      await search('第1话', 1);
+      expect(find.text('Start'), findsOneWidget);
+      await _tap(t, find.text('Specials'));
+      await search('第1话', 0);
+      await search('SP 1', 1);
+      await _tap(t, find.text('OP'));
+      await search('EP 1', 0);
+      await search('OP 1', 1);
+      expect(find.byType(BgmEpisodePage), findsNothing);
+      expect(a.calls, isEmpty);
+      expect(a.subjectRequests, 0);
+      a.unchanged();
+    },
+  );
+
+  testWidgets(
     'Late replies cannot replace a new episode, its share URL or spoiler settings',
     (t) async {
       final a = _Api()..pending = Completer<void>();
