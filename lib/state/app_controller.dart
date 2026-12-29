@@ -876,6 +876,7 @@ class AppController extends ChangeNotifier {
       final epoch = aniListSession.epoch;
       final token = _anilistToken;
       AniListMediaListEntry? original;
+      AniListListItem? verifiedRow;
       if (incrementFrom != null) {
         // A tap can wait behind a playback update or an edit. Never apply
         // +1 to a title a second time or rewind the new progress.
@@ -906,6 +907,10 @@ class AppController extends ChangeNotifier {
         }
         original = remote;
         totalEpisodes = media.total;
+        if (!media.isManga &&
+            (totalEpisodes ?? 0) == (latest.totalEpisodes ?? 0)) {
+          verifiedRow = latest;
+        }
         if ((totalEpisodes ?? 0) > 0 && episodeNumber > totalEpisodes!) {
           throw LocalizedStateError(
             '集数已变更，请刷新列表',
@@ -985,7 +990,19 @@ class AppController extends ChangeNotifier {
         repeat: repeat,
       );
       if (epoch != aniListSession.epoch) return null;
-      aniListSession.recordEntry(mediaId, saved, epoch);
+      // A confirmed +1 updates the existing anime row via listItem. Re-read
+      // the collection for other writes, changed totals or stale receipts.
+      aniListSession.recordEntry(
+        mediaId,
+        saved,
+        epoch,
+        reloadList:
+            verifiedRow == null ||
+            saved.id != verifiedRow.entryId ||
+            saved.updatedAt <= 0 ||
+            saved.updatedAt < verifiedRow.updatedAt ||
+            saved.updatedAt < (original?.updatedAt ?? 0),
+      );
       return saved;
     });
   }

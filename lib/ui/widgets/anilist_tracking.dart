@@ -84,7 +84,9 @@ class _EntryCounter extends StatelessWidget {
     final value = int.tryParse(controller.text) ?? 0;
     final max = limit ?? 999999;
     void set(int next) {
-      controller.text = '${next.clamp(0, max)}';
+      // Existing progress can exceed a revised total. Each enabled button
+      // moves one step, and the editor checks limits before saving.
+      controller.text = '$next';
       onChanged();
     }
 

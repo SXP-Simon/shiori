@@ -108,6 +108,57 @@ Future<void> _reconnect(WidgetTester tester, AppController controller) async {
 
 void main() {
   setUp(mockCredentials);
+
+  for (final (episodes, stamp, requests) in [
+    (12, 12, 1),
+    (13, 12, 2),
+    (12, 9, 2),
+    (12, 0, 2),
+  ]) {
+    testWidgets(
+      'Anime +1 validates the receipt ($episodes episodes, updated $stamp)',
+      (t) async {
+        final api = AniListFixture();
+        final row = {..._entry(5, 'Sky', updated: 10), 'private': true};
+        var reads = 0, checks = 0, writes = 0;
+        api.respond = (query, vars) {
+          if (query.contains('Viewer')) return {'Viewer': _reader};
+          if (query.contains('ProgressTarget')) {
+            checks++;
+            return {
+              'Media': {
+                'id': 5,
+                'type': 'ANIME',
+                'episodes': episodes,
+                'mediaListEntry': row,
+              },
+            };
+          }
+          if (query.contains('SaveMediaListEntry')) {
+            writes++;
+            expect(vars['private'], isTrue);
+            return {
+              'SaveMediaListEntry': {...row, 'progress': 4, 'updatedAt': stamp},
+            };
+          }
+          reads++;
+          return _collection([
+            writes == 0 ? row : {...row, 'progress': 4, 'updatedAt': 14},
+          ]);
+        };
+        final controller = await _boot(t, api, login: true);
+        await t.pumpWidget(
+          _app(
+            Scaffold(body: AniListLibrary(controller: controller, userId: 42)),
+          ),
+        );
+        await t.pumpAndSettle();
+        await _tap(t, find.byTooltip('进度 +1'));
+        expect((checks, writes, reads), (1, 1, requests));
+        expect(find.textContaining('4 / 12'), findsOneWidget);
+      },
+    );
+  }
   test(
     'All chunks share filters and credentials and merge custom lists by latest update',
     () async {

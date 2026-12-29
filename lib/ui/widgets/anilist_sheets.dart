@@ -554,6 +554,31 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     );
   }
 
+  void _selectStatus(AniListMediaStatus status) {
+    // Filling or restarting progress requires a change of status.
+    if (_status == status) return;
+    setState(() {
+      _error = null;
+      _status = status;
+      if (status == AniListMediaStatus.completed) {
+        // Old episode progress can exceed a revised catalog total.
+        final total = _total;
+        if (total != null && _value < total) _setProgress(total);
+        if (_manga && _totalVolumes != null) {
+          _volumes.text = '$_totalVolumes';
+        }
+      }
+      if (status == AniListMediaStatus.repeating) {
+        if (_value == _total) _setProgress(0);
+        if (_manga &&
+            _totalVolumes != null &&
+            int.tryParse(_volumes.text) == _totalVolumes) {
+          _volumes.text = '0';
+        }
+      }
+    });
+  }
+
   Future<_ListOptions> _loadOptions() async {
     _checkAccount();
     return widget.controller.anilist.fetchEntryOptions(
@@ -984,24 +1009,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                         chinese: context.isChinese,
                       ),
                       selected: _status == st,
-                      onTap: () => setState(() {
-                        _error = null;
-                        _status = st;
-                        if (st == AniListMediaStatus.completed) {
-                          if (_total != null) _setProgress(_total!);
-                          if (_manga && _totalVolumes != null) {
-                            _volumes.text = '$_totalVolumes';
-                          }
-                        }
-                        if (st == AniListMediaStatus.repeating) {
-                          if (_value == _total) _setProgress(0);
-                          if (_manga &&
-                              _totalVolumes != null &&
-                              int.tryParse(_volumes.text) == _totalVolumes) {
-                            _volumes.text = '0';
-                          }
-                        }
-                      }),
+                      onTap: () => _selectStatus(st),
                     ),
                 ],
               ),
