@@ -47,11 +47,13 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
   CbzException? _openError;
   bool _opening = false;
 
+  CbzReaderPrefs _prefs = const CbzReaderPrefs();
   CbzReadMode _mode = CbzReadMode.flip;
   int _pageIndex = 0;
   double _stripOffsetFraction = 0.0;
   Size? _lastViewportSize;
   bool _restoringScroll = false;
+  bool _isLandscapeSpread = false;
 
   final Map<int, Uint8List> _pageCache = {};
   final Map<int, String> _pageErrors = {};
@@ -66,10 +68,48 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     super.initState();
     _history = widget.history ?? CbzHistory();
     _stripController = ScrollController();
-    _loadRecent();
+    unawaited(_loadPrefsAndRecent());
     if (widget.initialArchive != null) {
-      _attachArchive(widget.initialArchive!, checkHistory: true);
+      unawaited(_attachArchive(widget.initialArchive!, checkHistory: true));
     }
+  }
+
+  Future<void> _loadPrefsAndRecent() async {
+    try {
+      final prefs = await _history.loadPrefs();
+      final list = await _history.loadAll();
+      if (!mounted) return;
+      setState(() {
+        _prefs = prefs;
+        _recent = list;
+        if (_archive == null) {
+          _mode = prefs.defaultMode;
+        }
+      });
+    } catch (_) {
+      // Unreadable preferences never block opening a local archive.
+    }
+  }
+
+  Future<void> _updatePrefs(CbzReaderPrefs next) async {
+    final archive = _archive;
+    setState(() {
+      _prefs = next;
+      if (archive != null && _mode != CbzReadMode.strip) {
+        final spreads = CbzSpreadLayout.buildSpreads(
+          archive.pageCount,
+          coverAlone: next.coverAlone,
+        );
+        final initial = _isLandscapeSpread && next.landscapeSpread
+            ? CbzSpreadLayout.spreadIndexForPage(spreads, _pageIndex)
+            : _pageIndex;
+        _pageController?.dispose();
+        _pageController = PageController(initialPage: initial);
+      }
+    });
+    try {
+      await _history.savePrefs(next);
+    } catch (_) {}
   }
 
   @override
@@ -79,16 +119,6 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     _pageController?.dispose();
     _stripController?.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadRecent() async {
-    try {
-      final list = await _history.loadAll();
-      if (!mounted) return;
-      setState(() => _recent = list);
-    } catch (_) {
-      // Unreadable preferences never block opening a local archive.
-    }
   }
 
   Future<void> _pickArchive() async {
@@ -119,8 +149,10 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     required bool checkHistory,
   }) async {
     CbzProgress? saved;
+    CbzReaderPrefs loadedPrefs = _prefs;
     if (checkHistory) {
       try {
+        loadedPrefs = await _history.loadPrefs();
         saved = await _history.lookup(archive.digest);
       } catch (_) {}
     }
@@ -131,12 +163,13 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     final resumeFraction = saved == null
         ? 0.0
         : saved.stripOffsetFraction.clamp(0.0, 1.0);
-    final resumeMode = saved?.mode ?? CbzReadMode.flip;
+    final resumeMode = saved?.mode ?? loadedPrefs.defaultMode;
 
     _pageController?.dispose();
     _pageController = PageController(initialPage: resumeIndex);
 
     setState(() {
+      _prefs = loadedPrefs;
       _opening = false;
       _openError = null;
       _archive = archive;
@@ -176,19 +209,28 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     if (archive == null || next == _mode) return;
     setState(() {
       _mode = next;
+      _prefs = _prefs.copyWith(defaultMode: next);
       if (next == CbzReadMode.strip) {
         _stripOffsetFraction = archive.pageCount <= 1
             ? 0.0
             : (_pageIndex / (archive.pageCount - 1)).clamp(0.0, 1.0);
       } else {
+        final spreads = CbzSpreadLayout.buildSpreads(
+          archive.pageCount,
+          coverAlone: _prefs.coverAlone,
+        );
+        final initial = _isLandscapeSpread && _prefs.landscapeSpread
+            ? CbzSpreadLayout.spreadIndexForPage(spreads, _pageIndex)
+            : _pageIndex;
         _pageController?.dispose();
-        _pageController = PageController(initialPage: _pageIndex);
+        _pageController = PageController(initialPage: initial);
       }
     });
     if (next == CbzReadMode.strip) {
       _scheduleStripRestore();
     }
     unawaited(_saveProgress());
+    unawaited(_history.savePrefs(_prefs));
   }
 
   void _scheduleStripRestore() {
@@ -215,17 +257,24 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     final archive = _archive;
     if (archive == null) return;
     final clamped = target.clamp(0, archive.pageCount - 1);
-    if (clamped == _pageIndex && _mode == CbzReadMode.flip) return;
+    if (clamped == _pageIndex && _mode != CbzReadMode.strip) return;
     setState(() {
       _pageIndex = clamped;
       _stripOffsetFraction = archive.pageCount <= 1
           ? 0.0
           : clamped / (archive.pageCount - 1);
     });
-    if (_mode == CbzReadMode.flip) {
+    if (_mode != CbzReadMode.strip) {
       final controller = _pageController;
       if (controller != null && controller.hasClients) {
-        controller.jumpToPage(clamped);
+        final spreads = CbzSpreadLayout.buildSpreads(
+          archive.pageCount,
+          coverAlone: _prefs.coverAlone,
+        );
+        final pageTarget = _isLandscapeSpread
+            ? CbzSpreadLayout.spreadIndexForPage(spreads, clamped)
+            : clamped;
+        controller.jumpToPage(pageTarget);
       }
     } else {
       _scheduleStripRestore();
@@ -246,6 +295,19 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
         return;
       }
     }
+    if (_isLandscapeSpread) {
+      final spreads = CbzSpreadLayout.buildSpreads(
+        archive.pageCount,
+        coverAlone: _prefs.coverAlone,
+      );
+      final currentSpread = CbzSpreadLayout.spreadIndexForPage(
+        spreads,
+        _pageIndex,
+      );
+      if (currentSpread >= spreads.length - 1) return;
+      _jumpToPage(spreads[currentSpread + 1].first);
+      return;
+    }
     if (_pageIndex >= archive.pageCount - 1) return;
     _jumpToPage(_pageIndex + 1);
   }
@@ -263,6 +325,19 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
         return;
       }
     }
+    if (_isLandscapeSpread) {
+      final spreads = CbzSpreadLayout.buildSpreads(
+        archive.pageCount,
+        coverAlone: _prefs.coverAlone,
+      );
+      final currentSpread = CbzSpreadLayout.spreadIndexForPage(
+        spreads,
+        _pageIndex,
+      );
+      if (currentSpread <= 0) return;
+      _jumpToPage(spreads[currentSpread - 1].first);
+      return;
+    }
     if (_pageIndex <= 0) return;
     _jumpToPage(_pageIndex - 1);
   }
@@ -272,15 +347,29 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.pageDown ||
-        key == LogicalKeyboardKey.arrowRight ||
-        key == LogicalKeyboardKey.space) {
+    final isRtl = _mode == CbzReadMode.rtl;
+    if (key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.space) {
       _stepForward();
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.pageUp ||
-        key == LogicalKeyboardKey.arrowLeft) {
+    if (key == LogicalKeyboardKey.pageUp) {
       _stepBackward();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (isRtl) {
+        _stepBackward();
+      } else {
+        _stepForward();
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      if (isRtl) {
+        _stepForward();
+      } else {
+        _stepBackward();
+      }
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -289,7 +378,17 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
   void _onFlipPageChanged(int index) {
     final archive = _archive;
     if (archive == null) return;
-    final clamped = index.clamp(0, archive.pageCount - 1);
+    final int clamped;
+    if (_isLandscapeSpread) {
+      final spreads = CbzSpreadLayout.buildSpreads(
+        archive.pageCount,
+        coverAlone: _prefs.coverAlone,
+      );
+      final spreadIdx = index.clamp(0, spreads.length - 1);
+      clamped = spreads[spreadIdx].first.clamp(0, archive.pageCount - 1);
+    } else {
+      clamped = index.clamp(0, archive.pageCount - 1);
+    }
     setState(() {
       _pageIndex = clamped;
       _stripOffsetFraction = archive.pageCount <= 1
@@ -389,7 +488,7 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
   }
 
   Future<void> _openHistorySheet() async {
-    await _loadRecent();
+    await _loadPrefsAndRecent();
     if (!mounted) return;
     await showNouveauGlassBottomSheet<void>(
       context: context,
@@ -508,6 +607,13 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     );
   }
 
+  Future<void> _openLayoutSheet() async {
+    await showNouveauModalSheet<void>(
+      context: context,
+      builder: (_) => _CbzLayoutSheet(initial: _prefs, onChanged: _updatePrefs),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final archive = _archive;
@@ -530,6 +636,13 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
               icon: const Icon(Icons.cloud_done_outlined),
               onPressed: _openSyncSheet,
             ),
+          if (archive != null)
+            NouveauIconButton(
+              key: const ValueKey('cbz_layout_prefs'),
+              tooltip: context.tr('阅读排版与双页', 'Layout & spread'),
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: _openLayoutSheet,
+            ),
           NouveauIconButton(
             tooltip: context.tr('打开本机 CBZ', 'Open local CBZ'),
             icon: const Icon(Icons.folder_open_outlined),
@@ -551,16 +664,35 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
               child: LayoutBuilder(
                 builder: (context, bounds) {
                   final viewport = bounds.biggest;
-                  if (_lastViewportSize != null &&
-                      _lastViewportSize != viewport) {
+                  final isLandscape = bounds.maxWidth > bounds.maxHeight;
+                  final nextSpread =
+                      _mode != CbzReadMode.strip &&
+                      isLandscape &&
+                      _prefs.landscapeSpread;
+                  final spreadChanged = nextSpread != _isLandscapeSpread;
+                  _isLandscapeSpread = nextSpread;
+
+                  if (spreadChanged ||
+                      (_lastViewportSize != null &&
+                          _lastViewportSize != viewport)) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (!mounted) return;
                       if (_mode == CbzReadMode.strip) {
                         _scheduleStripRestore();
                       } else {
+                        final spreads = CbzSpreadLayout.buildSpreads(
+                          archive.pageCount,
+                          coverAlone: _prefs.coverAlone,
+                        );
+                        final target = nextSpread
+                            ? CbzSpreadLayout.spreadIndexForPage(
+                                spreads,
+                                _pageIndex,
+                              )
+                            : _pageIndex;
                         final controller = _pageController;
                         if (controller != null && controller.hasClients) {
-                          controller.jumpToPage(_pageIndex);
+                          controller.jumpToPage(target);
                         }
                       }
                     });
@@ -577,31 +709,76 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
                           14,
                           compactChrome ? 4 : 8,
                         ),
-                        child: PrismSegmentedPill<CbzReadMode>(
-                          compact: true,
-                          adaptToWidth: true,
-                          selected: _mode,
-                          onChanged: _switchMode,
-                          options: [
-                            PillOption(
-                              value: CbzReadMode.flip,
-                              label: context.tr('单页翻阅', 'Flip'),
-                              shortLabel: context.tr('翻页', 'Flip'),
-                              icon: Icons.menu_book_rounded,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            PrismSegmentedPill<CbzReadMode>(
+                              compact: true,
+                              adaptToWidth: true,
+                              selected: _mode,
+                              onChanged: _switchMode,
+                              options: [
+                                PillOption(
+                                  value: CbzReadMode.rtl,
+                                  label: context.tr('右翻', 'RTL'),
+                                  shortLabel: context.tr('右翻', 'RTL'),
+                                  icon:
+                                      Icons.format_textdirection_r_to_l_rounded,
+                                ),
+                                PillOption(
+                                  value: CbzReadMode.flip,
+                                  label: context.tr('左翻', 'LTR'),
+                                  shortLabel: context.tr('左翻', 'LTR'),
+                                  icon: Icons.menu_book_rounded,
+                                ),
+                                PillOption(
+                                  value: CbzReadMode.strip,
+                                  label: context.tr('条漫适宽', 'Strip'),
+                                  shortLabel: context.tr('条漫', 'Strip'),
+                                  icon: Icons.view_day_outlined,
+                                ),
+                              ],
                             ),
-                            PillOption(
-                              value: CbzReadMode.strip,
-                              label: context.tr('条漫适宽', 'Strip'),
-                              shortLabel: context.tr('条漫', 'Strip'),
-                              icon: Icons.view_day_outlined,
-                            ),
+                            if (isLandscape && _mode != CbzReadMode.strip)
+                              NouveauChip.choice(
+                                key: const ValueKey('cbz_spread_chip'),
+                                size: NouveauControlSize.compact,
+                                selected: _prefs.landscapeSpread,
+                                label: Text(context.tr('双页并排', 'Spread')),
+                                onSelected: (selected) => unawaited(
+                                  _updatePrefs(
+                                    _prefs.copyWith(landscapeSpread: selected),
+                                  ),
+                                ),
+                              ),
+                            if (isLandscape &&
+                                _mode != CbzReadMode.strip &&
+                                _prefs.landscapeSpread)
+                              NouveauChip.choice(
+                                key: const ValueKey('cbz_cover_alone_chip'),
+                                size: NouveauControlSize.compact,
+                                selected: _prefs.coverAlone,
+                                label: Text(context.tr('首页单占', 'Cover alone')),
+                                onSelected: (selected) => unawaited(
+                                  _updatePrefs(
+                                    _prefs.copyWith(coverAlone: selected),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
                       Expanded(
-                        child: _mode == CbzReadMode.flip
-                            ? _buildFlipReader(archive)
-                            : _buildStripReader(archive),
+                        child: _mode == CbzReadMode.strip
+                            ? _buildStripReader(archive)
+                            : _buildFlipReader(
+                                archive,
+                                reverse: _mode == CbzReadMode.rtl,
+                                doublePage: nextSpread,
+                              ),
                       ),
                       if (isFinalPage && _canSync)
                         Padding(
@@ -674,8 +851,8 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
           child: NouveauCrestEmptyState(
             title: context.tr('打开本机 CBZ 漫画', 'Open a local CBZ archive'),
             subtitle: context.tr(
-              '支持自然数字排序、单页翻阅、条漫适宽滚动与续读定位，单包上限 48 MiB。',
-              'Natural page sorting, flip or fit-width strip mode, and resume tracking (up to 48 MiB per archive).',
+              '支持日漫右翻、左翻、条漫适宽与横屏双页并排，单包上限 48 MiB。',
+              'RTL/LTR flip, fit-width strip, landscape double-page spread and resume (48 MiB limit).',
             ),
             actionLabel: context.tr('选择 CBZ 文件', 'Choose CBZ file'),
             actionIcon: Icons.folder_open_outlined,
@@ -687,31 +864,78 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
     );
   }
 
-  Widget _buildFlipReader(CbzArchive archive) {
-    final controller = _pageController ??= PageController(
-      initialPage: _pageIndex,
+  Widget _buildSinglePage(CbzArchive archive, int index) {
+    final bytes = _loadPageBytes(index);
+    if (bytes == null) {
+      return _pageFailureView(
+        context,
+        index,
+        _pageErrors[index] ?? context.tr('页面读取失败', 'Could not read this page.'),
+        keepPrevious: true,
+      );
+    }
+    return _buildPageImage(
+      context,
+      index,
+      bytes,
+      fit: BoxFit.contain,
+      keepPreviousOnError: true,
     );
+  }
+
+  Widget _buildFlipReader(
+    CbzArchive archive, {
+    required bool reverse,
+    required bool doublePage,
+  }) {
+    final spreads = doublePage
+        ? CbzSpreadLayout.buildSpreads(
+            archive.pageCount,
+            coverAlone: _prefs.coverAlone,
+          )
+        : const <List<int>>[];
+    final initial = doublePage
+        ? CbzSpreadLayout.spreadIndexForPage(spreads, _pageIndex)
+        : _pageIndex;
+    final controller = _pageController ??= PageController(initialPage: initial);
     return PageView.builder(
+      key: ValueKey('cbz_page_view_${reverse}_$doublePage'),
       controller: controller,
-      itemCount: archive.pageCount,
+      reverse: reverse,
+      itemCount: doublePage ? spreads.length : archive.pageCount,
       onPageChanged: _onFlipPageChanged,
       itemBuilder: (context, index) {
-        final bytes = _loadPageBytes(index);
-        if (bytes == null) {
-          return _pageFailureView(
-            context,
-            index,
-            _pageErrors[index] ??
-                context.tr('页面读取失败', 'Could not read this page.'),
-            keepPrevious: true,
+        if (!doublePage) {
+          return InteractiveViewer(
+            minScale: 1.0,
+            maxScale: 4.0,
+            child: _buildSinglePage(archive, index),
           );
         }
-        return _buildPageImage(
-          context,
-          index,
-          bytes,
-          fit: BoxFit.contain,
-          keepPreviousOnError: true,
+        final spread = spreads[index];
+        if (spread.length == 1) {
+          return InteractiveViewer(
+            minScale: 1.0,
+            maxScale: 4.0,
+            child: _buildSinglePage(archive, spread.first),
+          );
+        }
+        final first = spread[0];
+        final second = spread[1];
+        // In Japanese RTL double-page spreads, the earlier page sits on the right.
+        final leftIdx = reverse ? second : first;
+        final rightIdx = reverse ? first : second;
+        return InteractiveViewer(
+          key: ValueKey('cbz_spread_viewer_$index'),
+          minScale: 1.0,
+          maxScale: 4.0,
+          child: Row(
+            key: ValueKey('cbz_spread_row_$index'),
+            children: [
+              Expanded(child: _buildSinglePage(archive, leftIdx)),
+              Expanded(child: _buildSinglePage(archive, rightIdx)),
+            ],
+          ),
         );
       },
     );
@@ -891,6 +1115,68 @@ class _CbzReaderScreenState extends State<CbzReaderScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _CbzLayoutSheet extends StatefulWidget {
+  const _CbzLayoutSheet({required this.initial, required this.onChanged});
+
+  final CbzReaderPrefs initial;
+  final Future<void> Function(CbzReaderPrefs next) onChanged;
+
+  @override
+  State<_CbzLayoutSheet> createState() => _CbzLayoutSheetState();
+}
+
+class _CbzLayoutSheetState extends State<_CbzLayoutSheet> {
+  late CbzReaderPrefs _prefs = widget.initial;
+
+  void _update(CbzReaderPrefs next) {
+    setState(() => _prefs = next);
+    unawaited(widget.onChanged(next));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NouveauGlassBottomSheet(
+      title: context.tr('阅读排版与双页', 'Layout & spread'),
+      titleIcon: Icons.tune_rounded,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NouveauSwitchTile(
+            key: const ValueKey('cbz_spread_switch'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.tr('横屏双页并排', 'Landscape double-page spread')),
+            subtitle: Text(
+              context.tr(
+                '宽于高且非条漫模式下并排显示两页，自动遵循右翻/左翻顺序。',
+                'Pairs two pages side-by-side in landscape while respecting RTL/LTR order.',
+              ),
+            ),
+            value: _prefs.landscapeSpread,
+            onChanged: (value) =>
+                _update(_prefs.copyWith(landscapeSpread: value)),
+          ),
+          NouveauSwitchTile(
+            key: const ValueKey('cbz_cover_alone_switch'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.tr('首页单占（封面偏移）', 'Cover alone offset')),
+            subtitle: Text(
+              context.tr(
+                '第 1 页单独成跨页，从第 2–3 页开始配对展开。',
+                'Keeps page 1 alone before pairing pages 2–3, 4–5, etc.',
+              ),
+            ),
+            value: _prefs.coverAlone,
+            onChanged: _prefs.landscapeSpread
+                ? (value) => _update(_prefs.copyWith(coverAlone: value))
+                : null,
+          ),
+        ],
       ),
     );
   }
