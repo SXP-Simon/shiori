@@ -12,13 +12,19 @@ class AnimeShare {
   const AnimeShare._({
     required this.title,
     required this.alternative,
-    required this.facts,
+    required this.release,
+    required this.rating,
     required this.credits,
     required this.summary,
     required this.cover,
   });
 
-  final String title, alternative, facts, credits, summary, cover;
+  final String title, alternative, release, rating, credits, summary, cover;
+
+  String get facts => [
+    if (release.isNotEmpty) release,
+    if (rating.isNotEmpty) '★ $rating',
+  ].join(' · ');
 
   /// Keep this in the same reading order as the preview. The one public
   /// link goes on its own line so chat apps can recognize the whole link.
@@ -136,7 +142,6 @@ class AnimeShare {
           '$count ${manga ? "话" : "集"}'
         else
           '$count ${manga ? "chapter" : "episode"}${count == 1 ? "" : "s"}',
-      if (score.isNotEmpty) '★ $score',
     ];
 
     final labels = <String>{};
@@ -179,7 +184,8 @@ class AnimeShare {
     return AnimeShare._(
       title: episodeLabel.isEmpty ? heading : '$heading · $episodeLabel',
       alternative: _clip(alternative, 64),
-      facts: facts.join(' · '),
+      release: facts.join(' · '),
+      rating: score,
       credits: credits.join(' · '),
       summary: _summary(description ?? ''),
       cover:
@@ -214,7 +220,10 @@ String _sourceRating(String? value) {
 
 String _plain(String value) => value
     .replaceAll(
-      RegExp(r'(?:https?://|www\.|shiori://)\S+', caseSensitive: false),
+      RegExp(
+        r'(?:(?:https?|shiori)://|www\.|(?:m\.|next\.)?(?:bgm\.tv|bangumi\.tv|chii\.in|anilist\.co)/)[^\s<>，。！？「」《》（）]*',
+        caseSensitive: false,
+      ),
       '',
     )
     .replaceAll(RegExp(r'[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]'), ' ')
