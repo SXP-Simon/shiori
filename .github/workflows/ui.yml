@@ -52,4 +52,7 @@ jobs:
           flutter test --no-pub --reporter expanded --dart-define=SHIORI_HLS_FFMPEG=true \
             test/app_language_test.dart test/home_discovery_test.dart \
             test/source_loading_test.dart test/shiori_toast_test.dart \
-            test/anime_share_test.dart test/cinema_controls_test.dart
+            test/anime_share_test.dart test/cinema_controls_test.dart \
+            test/player_input_settings_test.dart test/cinema_device_controls_test.dart \
+            test/anilist_tracking_test.dart test/anilist_community_test.dart \
+            test/theater_aggregation_test.dart

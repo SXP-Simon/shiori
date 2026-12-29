@@ -55,7 +55,7 @@ Widget saveAction(BuildContext context, bool saving, VoidCallback save) {
 
 - 可粘贴令牌一律使用 `NouveauTextField(sensitive: true, keyboardType: TextInputType.text)`。组件负责请求禁用自动填充、自动纠错和输入法个性化学习，Android 可见令牌保留普通键盘以支持粘贴。需要遮罩时显式使用 `obscureText`。敏感与普通输入框使用不同的键，以免复用旧键盘连接。页面负责退出时清空控制器、切换账号后丢弃旧回执和安全存储。
 - 推荐海报同时传 `onSecondaryAction` 与本地化 `secondaryActionLabel`。通过长按、右键、Shift+F10、菜单键或读屏操作打开同一菜单。保持返回时的焦点。骨架和实图使用 `NouveauPosterLayout` 的同一组布局参数。
-
+- 追番集数、日期和优先级使用 `NouveauTextField`。数字键盘只提示输入方式。保留用户粘贴的内容和输入法组合状态，按完整字段校验。测试小数、负号、全角数字、换行和超长文本。非法输入留在原处供纠正，禁止静默删掉分隔符、拼接多行或截断后同步。
 - 用户主动操作成功、失败或可撤销时，使用[应用反馈入口](../lib/ui/widgets/shiori_toast.dart)的 `showToast`、`showSuccessToast`、`showErrorToast` 或 `reportAction`。后台刷新、分页和仅改变选择的操作避免连续弹提示。需保留的信息用行内错误或重试横幅。相同结果只提示一次。
 - 只有写入成功后才显示成功提示。跨 `await` 核对 `context.mounted`、当前路由、操作代次和账号。用 `reportAction` 时通过 `isRelevant` 判断上下文。失败可重试，撤销须对准原记录。禁止将访问令牌、私信、播放地址、原始异常或调试信息展示在提示和分享图中。
 - 播放器只在确认的片段与用户配置允许时跳过。保留取消或撤销，暂停时不能因拖动、过滤广告或跳过片尾而自行切集。单击、双击、长按、拖动、快捷键和菜单的优先级需要一起测试。应用裁决音频焦点、播放源、身份与播放状态。
