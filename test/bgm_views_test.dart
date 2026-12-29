@@ -807,6 +807,77 @@ void main() {
     expect(f.api.calls, isEmpty);
   });
 
+  testWidgets('Duplicate localized anime titles keep ratings and progress', (
+    t,
+  ) async {
+    final f = _Fixture(
+      loadTitles: () async => [
+        for (final id in [5, 6, 7])
+          '$id\t\t\t20250101\ttv\t\t\t\t星之日记\t\tStar Diary\t',
+      ].join('\n'),
+    );
+    await f.setup(t, mainland: false, size: const Size(320, 920));
+    final session = f.app.bangumi;
+    await f.app.catalog.index.prepare();
+    await session.save(
+      const BangumiEntry(
+        subject: BangumiSubject(id: 5, nameCn: '星之日记', eps: 12),
+        progress: 7,
+        rate: 8,
+      ),
+    );
+    await session.save(
+      const BangumiEntry(
+        subject: BangumiSubject(id: 6, nameCn: '星之日记 第二部分', eps: 13),
+        progress: 3,
+        rate: 9,
+      ),
+    );
+    await t.pumpWidget(
+      f.host(BangumiHub(controller: f.app, embedded: true), scale: 1.3),
+    );
+    await _frames(t);
+    String line(String progress) =>
+        t.widget<Text>(find.textContaining(progress)).data!;
+    Future<void> search(String query) async {
+      await t.enterText(find.byType(TextField), query);
+      await _frames(t);
+    }
+
+    final extra = find.byWidgetPredicate((w) => w is Text && w.data == '第二部分');
+    expect(extra, findsNothing);
+    await search('星之日记');
+    expect(find.text('Star Diary'), findsNWidgets(2));
+    expect(line('7 / 12'), contains('★ 8'));
+    expect(line('7 / 12'), isNot(contains('星之日记')));
+    expect(line('3 / 13'), contains('★ 9'));
+    expect(extra, findsOneWidget);
+    await search('第二部分');
+    expect(find.text('Star Diary'), findsOneWidget);
+    expect(extra, findsNothing);
+    await search('星之日记');
+    for (final alternative in ['星之日记', '']) {
+      await session.save(
+        BangumiEntry(
+          subject: BangumiSubject(id: 7, name: '星之日记 新作', nameCn: alternative),
+        ),
+      );
+      await _frames(t);
+      expect(find.text('Star Diary'), findsNWidgets(3));
+      expect(line('7 / 12'), isNot(contains('星之日记')));
+      expect(extra, findsNothing);
+    }
+    await session.save(
+      const BangumiEntry(
+        subject: BangumiSubject(id: 7, name: '星之日记 新作', nameCn: '星空手札'),
+      ),
+    );
+    await _frames(t);
+    expect(find.text('星空手札'), findsOneWidget);
+    expect(find.text('星之日记 第二部分'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Public group links keep their own directory and topic routes', (
     t,
   ) async {
