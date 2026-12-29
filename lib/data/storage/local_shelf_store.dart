@@ -13,6 +13,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/models/player_inputs.dart';
+import 'package:shiori/models/playback_sections.dart';
 
 /// Persistent local store backed by [SharedPreferences] for bookmarks,
 /// watch progress, cached home feed, custom KazumiRules, and user settings.
@@ -29,6 +30,7 @@ class LocalShelfStore {
   static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kCaptionStyle = 'shiori_caption_style_v1';
+  static const _kSkipSettings = 'shiori_skip_settings_v1';
   static const _kPlayerInputs = 'shiori_player_inputs_v1';
   static const String _kPlaybackRate = 'shiori_playback_rate_v1';
   static const String _kAutoPip = 'shiori_auto_pip_v1';
@@ -385,6 +387,19 @@ class LocalShelfStore {
         : 1.0;
     await _store.setDouble(_kPlaybackRate, clamped);
   }
+
+  SkipSettings loadSkipSettings() {
+    final value = _read<String>(_kSkipSettings);
+    if (value == null) return const SkipSettings();
+    try {
+      return SkipSettings.fromJson(jsonDecode(value));
+    } on FormatException {
+      return const SkipSettings();
+    }
+  }
+
+  Future<bool> saveSkipSettings(SkipSettings value) =>
+      _store.setString(_kSkipSettings, jsonEncode(value.toJson()));
 
   bool loadAutoPip() => _read<bool>(_kAutoPip) ?? true;
 

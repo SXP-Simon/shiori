@@ -17,6 +17,8 @@ import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/services/player/hls_sections.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
@@ -69,6 +71,7 @@ class _Backend extends Fake implements NativePlayer {
   final seeks = <Duration>[];
   final starts = <Duration?>[];
   bool ignoreStart = false;
+  bool omitTerminalTick = false;
   Duration length = const Duration(seconds: 100);
   final subtitles = <SubtitleTrack>[];
   final audio = <native.AudioTrack>[];
@@ -161,7 +164,7 @@ class _Backend extends Fake implements NativePlayer {
   @override
   Future<void> seek(Duration duration, {bool synchronized = true}) async {
     seeks.add(duration);
-    tick(duration);
+    if (!omitTerminalTick || duration < length) tick(duration);
   }
 
   @override
@@ -442,6 +445,8 @@ class _Controller extends AppController {
 
 class _Theater {
   final library = _Library();
+  final timelines = <String, void Function(HlsTimeline)>{};
+  final filters = <bool>[];
   final transports = <String, (CancelToken, GatewayFailure)>{};
   final backend = _Backend();
   late final video = _Video(Player(platformPlayer: backend));
@@ -465,9 +470,13 @@ class _Theater {
     AppLanguage language = AppLanguage.en,
     String? watchUrl,
     AnimeDetail? metadata,
+    SkipSettings? skipSettings,
   }) async {
     SharedPreferences.setMockInitialValues({'shiori_autoplay_next_v1': true});
     await controller.store.init();
+    if (skipSettings != null) {
+      await controller.store.saveSkipSettings(skipSettings);
+    }
     if (english) {
       await controller.setViewingMode(
         ViewingMode.english,
@@ -521,10 +530,19 @@ class _Theater {
             animeDetail: detail,
             initialAudio: audio,
             video: video,
-            gateway: (source, cancel, failure) async {
-              transports[source.id] = (cancel, failure);
-              return Uri.parse('http://127.0.0.1:12345/${source.id}.m3u8');
-            },
+            gateway:
+                (
+                  source,
+                  cancel,
+                  failure, {
+                  required filterAds,
+                  required onTimeline,
+                }) async {
+                  timelines[source.id] = onTimeline;
+                  filters.add(filterAds);
+                  transports[source.id] = (cancel, failure);
+                  return Uri.parse('http://127.0.0.1:12345/${source.id}.m3u8');
+                },
             elapsed: () => tester.binding.clock.now().difference(start),
             sampleNetwork: sampleNetwork,
           ),
@@ -666,6 +684,217 @@ class _CinemaBridge {
 }
 
 void main() {
+  group('playback sections', () {
+    void chapters(_Backend backend) {
+      backend.length = const Duration(seconds: 1470);
+      backend.properties.addAll({
+        'chapters': '4',
+        'chapter-list/0/title': 'Cold open',
+        'chapter-list/0/time': '0',
+        'chapter-list/1/title': 'OP',
+        'chapter-list/1/time': '8',
+        'chapter-list/2/title': 'Episode',
+        'chapter-list/2/time': '98.75',
+        'chapter-list/3/title': 'ED',
+        'chapter-list/3/time': '1380',
+      });
+    }
+
+    const automatic = SkipSettings(songs: SkipMode.automatic);
+
+    Future<void> play(_Theater app, int from, int through) async {
+      for (int i = from * 2; i <= through * 2; i++) {
+        app.backend.tick(Duration(milliseconds: i * 500));
+        await app.tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    testWidgets(
+      'default offer is small, then leaves the screen until controls reopen',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        await app.show(width: 320, scale: 1.7);
+        await play(app, 0, 8);
+        final video = tester.getRect(find.byType(CinemaControls));
+        final hint = find.text('Skip intro');
+        expect(hint.hitTestable(), findsOneWidget);
+        expect(tester.getRect(hint).bottom, lessThan(video.center.dy));
+        expect(find.byType(CinemaTransport), findsNothing);
+        await play(app, 9, 15);
+        expect(hint, findsNothing);
+        await app.showControls();
+        expect(hint.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(hint).top,
+          greaterThan(tester.getRect(find.text('85')).bottom),
+        );
+        await tester.tap(hint);
+        await app.drain();
+        expect(app.backend.seeks, [const Duration(milliseconds: 98750)]);
+        expect(find.text('Skipped intro'), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await app.drain();
+        expect(app.backend.seeks.last, const Duration(seconds: 15));
+        expect(hint, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'a cancellable automatic OP, a terminal ED and normal autoplay',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        await app.show(skipSettings: automatic);
+        await play(app, 0, 4);
+        expect(find.text('Cancel').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await play(app, 5, 12);
+        expect(app.backend.seeks, isEmpty);
+        await play(app, 1374, 1380);
+        expect(app.backend.seeks, [app.backend.length]);
+        app.backend.finish();
+        await app.drain();
+        expect(app.library.attempts, ['A1', 'A2']);
+        expect(find.text('Undo'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'terminal ED waits for EOF and respects sleep even without a final position',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        app.backend.omitTerminalTick = true;
+        await app.show(skipSettings: automatic);
+        await app.sleep('After ep');
+        await play(app, 1372, 1380);
+        expect(app.backend.seeks, [app.backend.length]);
+        expect(app.backend.state.playing, isTrue);
+        expect(app.library.attempts, ['A1']);
+        app.backend._events.complete();
+        await app.drain();
+        expect(app.backend.state.playing, isFalse);
+        expect(app.library.attempts, ['A1']);
+      },
+    );
+
+    testWidgets(
+      'delayed chapter metadata is read once more after playback starts',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(seconds: 1470);
+        await app.show(skipSettings: automatic);
+        chapters(app.backend);
+        await play(app, 0, 13);
+        expect(app.backend.seeks, [const Duration(milliseconds: 98750)]);
+      },
+    );
+
+    testWidgets(
+      'auto skip lands on a fractional boundary and the keyboard undoes once',
+      (tester) async {
+        final app = _Theater(tester);
+        chapters(app.backend);
+        await app.show(skipSettings: automatic);
+        await play(app, 0, 8);
+        expect(app.backend.seeks, [const Duration(milliseconds: 98750)]);
+        expect(find.text('Undo').hitTestable(), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+        await app.drain();
+        expect(app.backend.seeks.last, const Duration(seconds: 8));
+        await play(app, 9, 16);
+        expect(app.backend.seeks, hasLength(2));
+        expect(find.text('Cancel'), findsNothing);
+        expect(find.text('Undo'), findsNothing);
+      },
+    );
+
+    testWidgets('a menu over the player prevents automatic seeking', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      chapters(app.backend);
+      await app.show(skipSettings: automatic);
+      await play(app, 0, 5);
+      await app.openMore();
+      await play(app, 6, 10);
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      await play(app, 11, 18);
+      expect(app.backend.seeks, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'a filtered ad receives one passive hint, stale timelines cannot change a new episode',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(minutes: 20);
+        await app.show(skipSettings: automatic);
+        final old = app.timelines['A1']!;
+        old((
+          duration: app.backend.length,
+          sections: [],
+          cuts: [const Duration(seconds: 3)],
+        ));
+        await play(app, 0, 3);
+        expect(find.text('Ad filtered'), findsOneWidget);
+        expect(app.backend.seeks, isEmpty);
+        await play(app, 4, 6);
+        expect(find.text('Ad filtered'), findsNothing);
+        await app.nextEpisode();
+        old((
+          duration: app.backend.length,
+          sections: [],
+          cuts: [const Duration(seconds: 3)],
+        ));
+        await play(app, 0, 3);
+        expect(find.text('Ad filtered'), findsNothing);
+        expect(app.backend.seeks, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'long press edits quick forward, persists one OP/ED mode and disables filtering',
+      (tester) async {
+        final app = _Theater(tester);
+        app.backend.length = const Duration(minutes: 24);
+        await app.show();
+        await app.showControls();
+        await tester.longPress(find.text('85'));
+        await app.drain();
+        expect(find.text('Skip settings'), findsOneWidget);
+        await app.tap('Auto-skip');
+        await app.tap('Filter HLS ads');
+        await tester.ensureVisible(find.byTooltip('One second more'));
+        await tester.pump();
+        await tester.tap(find.byTooltip('One second more'));
+        await app.drain();
+        expect(app.controller.store.loadSkipSettings().forwardSeconds, 86);
+        expect(
+          app.controller.store.loadSkipSettings().songs,
+          SkipMode.automatic,
+        );
+        expect(app.controller.store.loadSkipSettings().filterAds, isFalse);
+        await tester.ensureVisible(find.byTooltip('Close').last);
+        await tester.pump();
+        await tester.tap(find.byTooltip('Close').last);
+        await app.drain();
+        await app.showControls();
+        expect(find.text('86').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('86'));
+        await app.drain();
+        expect(app.backend.seeks, [const Duration(seconds: 86)]);
+        expect(find.text('Forward 86s'), findsOneWidget);
+        await app.nextEpisode();
+        expect(app.filters, [true, false]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
   testWidgets(
     'Home keeps one playing stream in PiP and interruption pauses it',
     (tester) async {

@@ -16,6 +16,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/ani_skip.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/downloads/download_models.dart';
@@ -25,12 +26,15 @@ import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
 import 'package:shiori/services/player/cinema_host.dart';
 import 'package:shiori/services/player/media_tracks.dart';
 import 'package:shiori/services/player/playback_environment.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/services/player/playback_proxy.dart';
 import 'package:shiori/services/player/playback_session.dart';
+import 'package:shiori/services/player/section_session.dart';
+import 'package:shiori/services/player/section_skip.dart';
 import 'package:shiori/services/player/series_sources.dart';
 import 'package:shiori/services/player/subscription_probe.dart';
 import 'package:shiori/services/player/video_frame.dart';
@@ -113,6 +117,7 @@ class TheaterScreen extends StatefulWidget {
     this.initialAudio,
   }) : _providedVideo = null,
        _gateway = PlaybackGateway.open,
+       _lookup = lookupAniSkip,
        _elapsed = null,
        _sampleNetwork = null;
 
@@ -124,6 +129,7 @@ class TheaterScreen extends StatefulWidget {
     required this.watchUrl,
     required VideoController video,
     PlaybackLink gateway = PlaybackGateway.open,
+    SkipLookup lookup = lookupAniSkip,
     Duration Function()? elapsed,
     Future<String?> Function()? sampleNetwork,
     this.infoUrl,
@@ -133,10 +139,12 @@ class TheaterScreen extends StatefulWidget {
     this.initialAudio,
   }) : _providedVideo = video,
        _gateway = gateway,
+       _lookup = lookup,
        _elapsed = elapsed,
        _sampleNetwork = sampleNetwork;
 
   final PlaybackLink _gateway;
+  final SkipLookup _lookup;
 
   final Duration Function()? _elapsed;
   final Future<String?> Function()? _sampleNetwork;
@@ -335,6 +343,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     onInterrupt: _interruptPlayback,
   );
   late bool _autoPip;
+  final _skips = SectionSkip();
+  late final ValueNotifier<SkipSettings> _skipSettings;
+  late SectionSession _timings;
   bool _chineseControls = false;
   ModalRoute<Object?>? _videoRoute;
   ({Rect rect, Size viewSize})? _windowHint;
@@ -514,6 +525,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _rateNotifier.value = _playbackRate;
     }
     _autoPip = widget.controller.store.loadAutoPip();
+    _skipSettings = ValueNotifier(widget.controller.store.loadSkipSettings());
+    _timings = SectionSession(_skips, widget._lookup);
     unawaited(_window.initialize().then((_) => _syncWindow()));
     final provided = widget._providedVideo;
     if (provided == null) {
@@ -802,6 +815,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _detail = fetched;
       });
       _syncControlNotifiers();
+      _updateTimings();
       _loadAniListRecommendations();
     } catch (_) {
       // Playback can still continue with a resolved watch session.
@@ -860,6 +874,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _episodesNotifier.dispose();
     _showPlayerInfo.dispose();
     _screenLocked.dispose();
+    _timings.close();
+    _skips.dispose();
+    _skipSettings.dispose();
     _moreActiveNotifier.dispose();
     _videoFit.dispose();
     _sleepTimer.dispose();
@@ -932,6 +949,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   int _beginMediaChange() {
     _swipeSeek.cancel();
     final generation = ++_mediaGeneration;
+    _timings.close();
+    _skips.reset();
+    _timings = SectionSession(_skips, widget._lookup);
     _finishStartCheck(false);
     _openedAtTarget = _resumeSeekSent = false;
     _preparingNative?.cancel();
@@ -1105,6 +1125,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           rate: _player.state.rate,
         );
         _maybeAutoSync();
+        _sampleSections();
       }),
     );
     _subs.add(
@@ -1114,6 +1135,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _nativeHasPlayed |= playing;
         _sourceRevision.value++;
         if (!playing) {
+          _skips.pause();
           _selection.active?.motion.interrupt();
           _probe?.suspend();
           _errorTimer?.cancel();
@@ -1130,6 +1152,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
         if (!_liveNative) return;
         _sourceRevision.value++;
         if (buffering) {
+          _skips.pause();
           _selection.active?.motion.interrupt();
         }
       }),
@@ -1173,6 +1196,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onDuration(Duration duration) {
     if (!_liveNative) return;
     _duration = duration;
+    _updateTimings();
     final target = _pendingResume;
     if (duration.inSeconds <= 0 || target == null || _resumeSeekSent) return;
     if (target.position + const Duration(seconds: 4) >= duration) {
@@ -1258,6 +1282,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _finishStartCheck(true);
     }
     if (confirmed) {
+      if (_liveNative) _timings.retryChapters(_player.platform);
       // Web and live streams may never emit a finite native duration. After
       // sustained playback the new clock supersedes the old resume target.
       _pendingResume = null;
@@ -1350,6 +1375,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _onCompleted() {
     // Some backends report end-of-media more than once. Only act on the
     // current episode, including when the previous stream has just closed.
+    // After an exact terminal seek mpv can emit EOF without a final time-pos.
+    if (_liveNative && _skips.targetsEnd(_duration)) _position = _duration;
     if (_autoplayPaused || !_atEnd) {
       return;
     }
@@ -2185,14 +2212,18 @@ class _TheaterScreenState extends State<TheaterScreen> {
               !_selection.isCurrent(attempt)) {
             return;
           }
-          final local = await widget._gateway(media, token, (
-            issue, {
-            required startup,
-          }) {
-            if (!_isCurrentMedia(generation) || token.isCancelled) return;
-            _gatewayIssue = (issue: issue, startup: startup);
-            _checkGatewayStartup(generation);
-          });
+          _timings.source = media;
+          final local = await widget._gateway(
+            media,
+            token,
+            (issue, {required startup}) {
+              if (!_isCurrentMedia(generation) || token.isCancelled) return;
+              _gatewayIssue = (issue: issue, startup: startup);
+              _checkGatewayStartup(generation);
+            },
+            filterAds: _skipSettings.value.filterAds,
+            onTimeline: _timings.playlist,
+          );
           if (!_isCurrentMedia(generation) ||
               !_isEnabled(option) ||
               !_selection.isCurrent(attempt)) {
@@ -2252,6 +2283,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     DownloadTaskRecord task,
     int generation,
   ) async {
+    unawaited(_timings.offline(task.localPlaylistPath));
     if (!await _openNativeMedia(Media(task.localPlaylistPath), generation)) {
       return;
     }
@@ -2300,6 +2332,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _preparingNative = null;
       url = source.m3u8Url;
     }
+    if (_selected?.road == null) _timings.source = source;
     final media = Media(url, httpHeaders: source.headers);
     if (!await _openNativeMedia(media, generation, timeout: probeTimeout)) {
       return;
@@ -3246,18 +3279,80 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _resolveAndPlay(preservePosition: null);
   }
 
-  void _seekBy(int deltaSeconds) {
+  void _updateTimings() {
+    if (!_liveNative) return;
+    _timings.update(
+      settings: _skipSettings.value,
+      duration: _duration,
+      player: _player.platform,
+      index: widget.controller.catalog.index,
+      episode: _currentEpisodeNumber,
+      mal: _detail?.malId,
+      bangumi: bangumiIdFromSlug(_effectiveSlug),
+      aniList: _session?.anilistId ?? _detail?.anilistId,
+      local: _selected?.local == true,
+    );
+  }
+
+  bool get _canShowSections =>
+      _liveNative &&
+      _duration > Duration.zero &&
+      !_resolving &&
+      !_suspendProbe &&
+      !_screenLocked.value &&
+      !_showPlayerInfo.value &&
+      !_swipeSeek.visible.value &&
+      _videoRoute?.isCurrent == true &&
+      _startCheck == null &&
+      _pendingResume == null;
+
+  void _sampleSections() {
+    final state = _player.state;
+    final target = _skips.sample(
+      now: _selection.elapsed,
+      position: _position,
+      playing: state.playing && !state.buffering && !state.completed,
+      visible: _canShowSections,
+      rate: state.rate,
+    );
+    if (target != null) _seekTo(target, section: true);
+  }
+
+  void _activateSection() {
+    if (!_canShowSections) return;
+    final target = _skips.activate(_position);
+    if (target != null) _seekTo(target, section: true);
+  }
+
+  Future<void> _changeSkipSettings(SkipSettings next) async {
+    if (!mounted) return;
+    _skipSettings.value = next;
+    _updateTimings();
+    try {
+      if (await widget.controller.store.saveSkipSettings(next)) return;
+    } on PlatformException {
+      // The active player can keep using a session-only choice.
+    }
+    if (mounted && _skipSettings.value == next) {
+      _notice(
+        context.tr('跳过设置仅本次有效', 'Skip settings apply to this session only.'),
+      );
+    }
+  }
+
+  void _seekBy(int deltaSeconds, {bool quick = false}) {
     if (_webViewActive) return;
     final target = _position + Duration(seconds: deltaSeconds);
     if (target.isNegative) return _seekTo(Duration.zero);
-    if (_duration > Duration.zero && target > _duration) {
-      return _seekTo(_duration);
-    }
-    _seekTo(target);
+    final end = _duration > Duration.zero && target > _duration
+        ? _duration
+        : target;
+    _seekTo(end, forward: quick ? (end - _position).inSeconds : null);
   }
 
-  void _seekTo(Duration target) {
+  void _seekTo(Duration target, {bool section = false, int? forward}) {
     if (!_liveNative || _startCheck != null) return;
+    if (!section) _skips.manualSeek(forwardSeconds: forward);
     // The first clock from a new mirror may still be outstanding. An
     // explicit choice must supersede automatic resume, even back to zero.
     _pendingResume = null;
@@ -3269,6 +3364,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     unawaited(
       _player.seek(target).catchError((_) {
         if (mounted && _isCurrentMedia(generation) && _liveNative) {
+          if (section || forward != null) _skips.seekFailed();
           _notice(context.tr('暂时无法跳转到此处', 'Could not seek to this position.'));
         }
       }),
@@ -3760,6 +3856,16 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
   }
 
+  void _openSkipSettings(BuildContext host) {
+    unawaited(
+      showCinemaSkipSettings(
+        host,
+        settings: _skipSettings,
+        onChanged: _changeSkipSettings,
+      ),
+    );
+  }
+
   void _openMoreSheet(BuildContext host) {
     unawaited(
       showCinemaMoreSheet(
@@ -3801,6 +3907,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                 lock: () => _setScreenLocked(true),
               )
             : null,
+        onSkips: _openSkipSettings,
         onInputs: (sheet) =>
             showPlayerInputSettings(sheet, widget.controller.store),
         audioTracksMenu: ValueListenableBuilder(
@@ -3845,6 +3952,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
           onNext: () => _switchEpisode(_nextUrlNotifier.value),
           onSpeedStep: _stepPlaybackRate,
           seek: _seekBy,
+          skipSettings: _skipSettings,
+          onSkipSettings: _openSkipSettings,
+          onForward: (seconds) => _seekBy(seconds, quick: true),
+          skips: _skips,
+          onSection: _activateSection,
           capture: _capture,
           float: _enterSmallWindow,
           sources: _openServerSheet,

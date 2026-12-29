@@ -9,6 +9,7 @@ import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_models.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
+import 'package:shiori/services/player/hls_sections.dart';
 
 /// Keep real DNS screening and gateway HTTP behavior. Only the final socket
 /// points to an owned, local fixture instead of the addressed CDN.
@@ -114,21 +115,32 @@ void main() {
     await server.close(force: true);
   });
 
-  Future<Uri> open(String path, {Map<String, String> headers = const {}}) =>
-      PlaybackGateway.openForTesting(
-        HlsStreamSource(
-          id: 'a',
-          name: 'media',
-          m3u8Url: 'https://entry.example/$path',
-          headers: headers,
-        ),
-        token,
-        (issue, {required startup}) {
-          if (startup) startupErrors.add(issue);
-          issues.add(issue);
-        },
-        _factory(server.port),
-      );
+  Future<Uri> open(
+    String path, {
+    Map<String, String> headers = const {},
+    bool filterAds = true,
+    bool sidecars = false,
+    void Function(HlsTimeline)? onTimeline,
+  }) => PlaybackGateway.openForTesting(
+    HlsStreamSource(
+      id: 'a',
+      name: 'media',
+      m3u8Url: 'https://entry.example/$path',
+      headers: headers,
+      subtitles: [
+        if (sidecars)
+          const SubtitleItem(label: 'EN', lang: 'en', url: 'captions.vtt'),
+      ],
+    ),
+    token,
+    (issue, {required startup}) {
+      if (startup) startupErrors.add(issue);
+      issues.add(issue);
+    },
+    _factory(server.port),
+    filterAds: filterAds,
+    onTimeline: onTimeline,
+  );
 
   Future<_Reply> fetch(
     Uri uri, {
@@ -692,4 +704,244 @@ ${++sequence}.ts
       expect(reply.data, _ts.sublist(188, 376));
     },
   );
+  const spliced = '''#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:30
+#EXTINF:30,
+a.ts
+#EXT-X-DISCONTINUITY
+#EXT-X-CUE-OUT:8
+#EXTINF:8,
+mid.ts
+#EXT-X-CUE-IN
+#EXT-X-DISCONTINUITY
+#EXTINF:30,
+b.ts
+#EXT-X-ENDLIST
+''';
+
+  test(
+    'the gateway sends one clock and keeps its VOD splice on a second open',
+    () async {
+      handle = (r) => r.response.write(spliced);
+      final timelines = <HlsTimeline>[];
+      final uri = await open('movie.m3u8', onTimeline: timelines.add);
+      final reply = await fetch(uri);
+      await _until(() => timelines.isNotEmpty);
+      expect(_links(reply), hasLength(2));
+      expect(timelines.single.cuts, [const Duration(seconds: 30)]);
+      expect(timelines.single.duration, const Duration(seconds: 60));
+      expect(utf8.decode(reply.data), isNot(contains('CUE-OUT')));
+      expect((await fetch(uri)).data, reply.data);
+      expect(hits, hasLength(1));
+      expect(issues, isEmpty);
+    },
+  );
+
+  test(
+    'unaltered VODs refresh expiring segment URLs after the probe cache',
+    () async {
+      handle = (r) => r.response.write(
+        '#EXTM3U\n#EXT-X-TARGETDURATION:30\n#EXTINF:30,\n'
+        'story.ts?token=${hits.length}\n#EXT-X-ENDLIST\n',
+      );
+      final uri = await open('movie.m3u8');
+      final first = _links(await fetch(uri)).single;
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      expect(_links(await fetch(uri)).single, isNot(first));
+      expect(hits, hasLength(2));
+    },
+  );
+
+  test(
+    'sidecars stay on the original timebase and receive a manual cue',
+    () async {
+      handle = (r) => r.response.write(spliced);
+      final timelines = <HlsTimeline>[];
+      final uri = await open(
+        'movie.m3u8',
+        onTimeline: timelines.add,
+        sidecars: true,
+      );
+      final reply = await fetch(uri);
+      await _until(() => timelines.isNotEmpty);
+      expect(_links(reply), hasLength(3));
+      expect(timelines.single.cuts, isEmpty);
+      expect(timelines.single.sections.single.end, const Duration(seconds: 38));
+      expect(timelines.single.duration, const Duration(seconds: 68));
+    },
+  );
+
+  test(
+    'multiple variant clocks and optional filters never delete segments',
+    () async {
+      handle = (r) {
+        if (r.uri.path.endsWith('master.m3u8')) {
+          r.response.write(
+            '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300\nhigh.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=120\nlow.m3u8\n',
+          );
+        } else {
+          r.response.write(spliced);
+        }
+      };
+      final timelines = <HlsTimeline>[];
+      final master = await open('master.m3u8', onTimeline: timelines.add);
+      for (final path in _links(await fetch(master))) {
+        expect(_links(await fetch(path)), hasLength(3));
+      }
+      expect(timelines, isEmpty);
+      final disabled = await open(
+        'disabled.m3u8',
+        onTimeline: timelines.add,
+        filterAds: false,
+      );
+      expect(_links(await fetch(disabled)), hasLength(3));
+      expect(timelines, isEmpty);
+      expect(issues, isEmpty);
+    },
+  );
+
+  test(
+    'probe failures never count as playback failures and reuse DNS screening',
+    () async {
+      handle = (r) {
+        if (r.uri.path.endsWith('.m3u8')) {
+          r.response.write(
+            spliced
+                .replaceAll(RegExp(r'#EXT-X-CUE-[^\n]+\n'), '')
+                .replaceFirst('mid.ts', 'https://private.example/ad.ts'),
+          );
+        } else {
+          r.response.statusCode = 403;
+        }
+      };
+      final uri = await open('movie.m3u8');
+      final reply = await fetch(uri);
+      expect(reply.status, 200);
+      expect(_links(reply), hasLength(3));
+      expect(hits.any((r) => r.uri.path.contains('private.example')), isFalse);
+      expect(issues, isEmpty);
+      expect(startupErrors, isEmpty);
+      expect(
+        hits
+            .where((r) => r.uri.path.endsWith('.ts'))
+            .map((r) => r.headers.value('range')),
+        everyElement('bytes=0-4095'),
+      );
+    },
+  );
+
+  if (const bool.fromEnvironment('SHIORI_HLS_FFMPEG')) {
+    test(
+      'FFmpeg through the gateway decodes exactly the unspliced video frames',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('shiori-hls-');
+        addTearDown(() => dir.delete(recursive: true));
+        Future<void> generate(String name, String input) async {
+          final result = await Process.run('ffmpeg', [
+            '-v',
+            'error',
+            '-nostdin',
+            '-f',
+            'lavfi',
+            '-i',
+            input,
+            '-an',
+            '-c:v',
+            'libx264',
+            '-threads',
+            '1',
+            '-preset',
+            'ultrafast',
+            '-g',
+            '16',
+            '-sc_threshold',
+            '0',
+            '-pix_fmt',
+            'yuv420p',
+            '-f',
+            'hls',
+            '-hls_time',
+            '2',
+            '-hls_playlist_type',
+            'vod',
+            '$name.m3u8',
+          ], workingDirectory: dir.path);
+          expect(result.exitCode, 0, reason: result.stderr.toString());
+        }
+
+        Future<List<String>> frames(String url) async {
+          final result = await Process.run('ffmpeg', [
+            '-v',
+            'error',
+            '-nostdin',
+            '-threads',
+            '1',
+            '-protocol_whitelist',
+            'file,http,tcp',
+            '-i',
+            url,
+            '-map',
+            '0:v:0',
+            '-f',
+            'framecrc',
+            '-',
+          ], workingDirectory: dir.path);
+          expect(result.exitCode, 0, reason: result.stderr.toString());
+          return const LineSplitter()
+              .convert(result.stdout.toString())
+              .where((line) => line.startsWith('0,'))
+              .toList();
+        }
+
+        await generate('movie', 'testsrc2=size=160x90:rate=8:duration=18');
+        await generate('insert', 'color=c=red:size=160x90:rate=8:duration=2');
+        final movie = await File.fromUri(
+          dir.uri.resolve('movie.m3u8'),
+        ).readAsString();
+        final normal = await frames('movie.m3u8');
+        expect(normal, hasLength(144));
+        final patched = movie.replaceFirst(
+          'movie3.ts\n',
+          'movie3.ts\n'
+              '#EXT-X-DISCONTINUITY\n#EXTINF:2,\ninsert0.ts\n#EXT-X-DISCONTINUITY\n',
+        );
+        expect(patched, isNot(movie));
+        handle = (r) async {
+          final name = r.uri.pathSegments.last;
+          if (name == 'movie.m3u8') {
+            r.response.write(patched);
+            return;
+          }
+          final data = await File.fromUri(dir.uri.resolve(name)).readAsBytes();
+          if (r.headers.value('range') == 'bytes=0-4095' &&
+              data.length > 4096) {
+            r.response.statusCode = 206;
+            r.response.headers.set(
+              'content-range',
+              'bytes 0-4095/${data.length}',
+            );
+            r.response.add(Uint8List.sublistView(data, 0, 4096));
+          } else {
+            r.response.add(data);
+          }
+        };
+        final timelines = <HlsTimeline>[];
+        final uri = await open('movie.m3u8', onTimeline: timelines.add);
+        final output = await frames(uri.toString());
+        expect(issues, isEmpty);
+        expect(timelines.single.cuts, [const Duration(seconds: 8)]);
+        expect(output, normal);
+        expect(
+          hits.where((h) => h.uri.path.endsWith('insert0.ts')),
+          hasLength(1),
+        );
+        expect(
+          hits.where((h) => h.headers.value('range') == 'bytes=0-4095'),
+          hasLength(3),
+        );
+      },
+    );
+  }
 }

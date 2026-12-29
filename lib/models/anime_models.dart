@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:shiori/models/playback_sections.dart';
+
 enum TitleLanguage { en, jp }
 
 enum AudioTrack { sub, dub }
@@ -397,6 +399,7 @@ class HlsStreamSource {
     this.headers = const {},
     this.subtitles = const [],
     this.durationSeconds,
+    this.sections = const [],
   });
 
   final String id;
@@ -406,6 +409,7 @@ class HlsStreamSource {
   final Map<String, String> headers;
   final List<SubtitleItem> subtitles;
   final double? durationSeconds;
+  final List<PlaybackSection> sections;
 
   /// Only the exact signed URL or an origin announced by this same source.
   bool hasPlaylist(String url) =>
@@ -424,6 +428,7 @@ class HlsStreamSource {
           : [previous, ...altOrigins.where((item) => item != origin)],
       headers: headers,
       subtitles: captions ?? subtitles,
+      sections: sections,
       durationSeconds: durationSeconds,
     );
   }

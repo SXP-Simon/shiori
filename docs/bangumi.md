@@ -66,7 +66,13 @@ The page may request third-party resources and use existing first-party cookies 
 
 Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
 
-On mobile, play/pause, next episode and time sit on the left. Speed, subtitles and fullscreen sit on the right. The 85-second button at the top always advances by a fixed amount. Choose episodes below the inline player or from the fullscreen bar. Screenshots and screen lock are in **More & playback** inline and on the right in fullscreen. Wide desktop windows also show 10-second seek buttons.
+On mobile, play/pause, next episode and time sit on the left. Speed, subtitles and fullscreen sit on the right. The top button advances 85 seconds by default. Long-press it to choose a step from 5 to 180 seconds. Choose episodes below the inline player or from the fullscreen bar. Screenshots and screen lock are in **More & playback** inline and on the right in fullscreen. Wide desktop windows also show 10-second seek buttons.
+
+Long-press the forward button or open **More & playback → Skip settings**. Intros and endings share one setting, **Off**, **Ask** (default) or **Auto-skip**. Automatic skips allow five seconds to cancel and a brief undo while the episode is open. Playback continues into any post-credits scene. If the marker reaches the end, the sleep timer and autoplay settings apply. Length estimates, manual seeks and resuming inside a song only show a button.
+
+The player prefers chapters and explicit source intervals. **Community timings** is off by default. Enabling it allows online playback to send the MyAnimeList ID, episode number and duration to AniSkip for missing timings. Offline playback skips the lookup. Results for different cuts are ignored.
+
+**Filter HLS ads** is on by default and takes effect when opening a subscription stream. On single-timeline VOD streams, the player removes inserts verified by matching cue markers and durations or by segment timestamps. When external captions or encryption require the original timeline, tap the prompt to skip a marked ad. Downloaded files stay intact.
 
 On Android 8 or later, going Home while a native video plays opens picture-in-picture if the device supports it and permission is granted. Pause, resume or jump 10 seconds in either direction in the floating window. Turn off **More & playback → Automatic picture-in-picture** to keep only the manual button. Paused videos, videos awaiting a frame and open menus do not trigger automatic entry. If the window cannot open, playback pauses in the background.
 
@@ -83,6 +89,7 @@ On desktop, move the mouse to show controls, click to pause or resume, double-cl
 | `↑` / `↓` or `M` | Adjust volume or toggle mute |
 | `A` / `S` / `D` | Slow down one step / reset to 1× / speed up one step |
 | `N` | Play the next episode if available |
+| `O` | Skip the offered section, cancel a countdown or undo a skip |
 | `F` / `Esc` | Toggle fullscreen / exit fullscreen |
 | `I` | Show or hide player info |
 | `L` | Lock or unlock the player. Only unlock works while locked. |
