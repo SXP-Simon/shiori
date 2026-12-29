@@ -588,6 +588,42 @@ void main() {
     },
   );
 
+  for (final screen in ['detail', 'spotlight']) {
+    testWidgets('A repeated remove on $screen cannot create a wish', (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      await app.setPersonalizeHome(false);
+      await app.toggleBookmark(_sample.toCard());
+      app.catalog.trending = [_sample];
+      await t.pumpWidget(
+        f.host(
+          screen == 'detail'
+              ? BangumiDetailScreen(controller: app, id: _sample.id)
+              : BangumiFront(
+                  controller: app,
+                  today: DateTime(2026, 1, 5),
+                  onHistory: () {},
+                  onSearch: () {},
+                ),
+          zh: true,
+        ),
+      );
+      await _frames(t);
+      final remove = find.byTooltip('移除 Shiori 书签');
+      await t.tap(remove);
+      await t.idle();
+      await t.tap(remove);
+      await _frames(t);
+      expect(app.isBookmarked(_sample.slug), isFalse);
+      expect(app.bangumi.entry(_sample.id), isNull);
+
+      await _tap(t, find.byTooltip('加入 Shiori 书签'));
+      expect(app.isBookmarked(_sample.slug), isTrue);
+      expect(app.bangumi.entry(_sample.id)?.status, BangumiStatus.wish);
+    });
+  }
+
   testWidgets(
     'Spotlight keeps the visible title on refresh, bookmarks locally, and opens details',
     (t) async {

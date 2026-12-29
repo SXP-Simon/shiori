@@ -21,6 +21,12 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 const _localTab = -1;
 
+/// The subject, account and action shown by a bookmark button.
+typedef BangumiBookmarkState = ({String slug, int epoch, bool marked});
+
+BangumiBookmarkState bangumiBookmarkState(AppController app, String slug) =>
+    (slug: slug, epoch: app.bangumi.epoch, marked: app.isBookmarked(slug));
+
 /// Toggles the local bookmark for [subject] and, when adding an anime not yet
 /// in [AppController.bangumi], automatically adds it to Bangumi's "想看" (wish)
 /// collection so quick-bookmarking stays unified with Bangumi tracking.
@@ -28,10 +34,14 @@ Future<void> toggleBangumiBookmark(
   AppController app,
   BangumiSubject subject, {
   BuildContext? context,
+  BangumiBookmarkState? expected,
 }) async {
-  final adding = !app.isBookmarked(subject.slug);
-  final epoch = app.bangumi.epoch;
-  bool addedToList = false;
+  // A second tap can reach the old remove button before the next frame.
+  final current = bangumiBookmarkState(app, subject.slug);
+  if (expected != null && expected != current) return;
+  final adding = !current.marked;
+  final epoch = current.epoch;
+  bool addedToList = false, failed = false;
   try {
     await app.toggleBookmark(subject.toCard());
     if (app.isBookmarked(subject.slug) != adding) return;
@@ -53,7 +63,15 @@ Future<void> toggleBangumiBookmark(
     }
   } catch (_) {
     if (context == null) rethrow;
-    if (!context.mounted) return;
+    failed = true;
+  }
+  if (context == null ||
+      !context.mounted ||
+      epoch != app.bangumi.epoch ||
+      ModalRoute.isCurrentOf(context) == false) {
+    return;
+  }
+  if (failed) {
     showErrorToast(
       context,
       adding && app.isBookmarked(subject.slug)
@@ -68,11 +86,7 @@ Future<void> toggleBangumiBookmark(
     );
     return;
   }
-  if (context == null ||
-      !context.mounted ||
-      app.isBookmarked(subject.slug) != adding) {
-    return;
-  }
+  if (app.isBookmarked(subject.slug) != adding) return;
   final tracked = app.bangumi.entry(subject.id) != null;
   showSuccessToast(
     context,
