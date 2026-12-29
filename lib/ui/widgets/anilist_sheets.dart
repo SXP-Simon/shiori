@@ -816,7 +816,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           variant: NouveauButtonVariant.text,
           key: _optionsKey,
           alignment: AlignmentDirectional.centerStart,
-          onPressed: _toggleDetails,
+          onPressed: _saving ? null : _toggleDetails,
           icon: Icon(
             _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
           ),
@@ -835,12 +835,12 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           _EntryDate(
             context.tr('开始日期', 'Start date'),
             _extras.started,
-            _changed,
+            _saving ? null : _changed,
           ),
           _EntryDate(
             context.tr('完成日期', 'Finish date'),
             _extras.finished,
-            _changed,
+            _saving ? null : _changed,
           ),
           const SizedBox(height: 16),
           _EntryCounter(
@@ -849,7 +849,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
             increase: context.tr('提高优先级', 'Raise priority'),
             controller: _extras.priority,
             limit: 255,
-            onChanged: _changed,
+            onChanged: _saving ? null : _changed,
           ),
           const SizedBox(height: 16),
           FutureBuilder<_ListOptions>(
@@ -898,9 +898,11 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                       label: Text(
                         context.tr('重试加载列表设置', 'Retry list settings'),
                       ),
-                      onPressed: () => setState(() {
-                        _options = _loadOptions();
-                      }),
+                      onPressed: _saving
+                          ? null
+                          : () => setState(() {
+                              _options = _loadOptions();
+                            }),
                     ),
                   ],
                 );
@@ -909,18 +911,22 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 options: state.requireData,
                 extras: _extras,
                 scale: _scale,
-                onCreate: () => _createGroup(state.requireData),
-                onChanged: _changed,
-                onAverage: (v) {
-                  setState(() => _score = v);
-                  showSuccessToast(
-                    context,
-                    context.tr(
-                      '已填入总分，保存后同步',
-                      'Overall score filled in. Save to sync.',
-                    ),
-                  );
-                },
+                onCreate: _saving
+                    ? null
+                    : () => _createGroup(state.requireData),
+                onChanged: _saving ? null : _changed,
+                onAverage: _saving
+                    ? null
+                    : (v) {
+                        setState(() => _score = v);
+                        showSuccessToast(
+                          context,
+                          context.tr(
+                            '已填入总分，保存后同步',
+                            'Overall score filled in. Save to sync.',
+                          ),
+                        );
+                      },
               );
             },
           ),
@@ -940,224 +946,232 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _leave();
       },
-      child: AbsorbPointer(
-        absorbing: _saving,
-        child: NouveauGlassBottomSheet(
-          showDragHandle: false,
-          title: _manga
-              ? context.tr('AniList 阅读记录', 'AniList reading progress')
-              : context.tr('AniList 追番记录', 'AniList watch progress'),
-          titleIcon: Icons.bookmark_added_rounded,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      media.bestTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleSmall,
-                    ),
-                  ),
-                  AniListFavouriteButton(
-                    controller: widget.controller,
-                    ref: media.ref,
-                    compact: true,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final st in AniListMediaStatus.values)
-                    NouveauSelectablePill(
-                      enabled: !_saving,
-                      label: st.labelFor(
-                        media.kind,
-                        chinese: context.isChinese,
+      child: ExcludeFocus(
+        excluding: _saving,
+        child: AbsorbPointer(
+          absorbing: _saving,
+          child: NouveauGlassBottomSheet(
+            showDragHandle: false,
+            title: _manga
+                ? context.tr('AniList 阅读记录', 'AniList reading progress')
+                : context.tr('AniList 追番记录', 'AniList watch progress'),
+            titleIcon: Icons.bookmark_added_rounded,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        media.bestTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleSmall,
                       ),
-                      selected: _status == st,
-                      onTap: () => _selectStatus(st),
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _EntryCounter(
-                label: _manga
-                    ? context.tr('阅读进度', 'Reading progress')
-                    : context.tr('观看进度', 'Watch progress'),
-                decrease: context.tr('减少进度', 'Decrease progress'),
-                increase: context.tr('增加进度', 'Increase progress'),
-                controller: _progress,
-                limit: _total,
-                unit: _unit,
-                onChanged: _changed,
-              ),
-              if (_manga) ...[
-                const SizedBox(height: 8),
+                    AniListFavouriteButton(
+                      controller: widget.controller,
+                      ref: media.ref,
+                      compact: true,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final st in AniListMediaStatus.values)
+                      NouveauSelectablePill(
+                        enabled: !_saving,
+                        label: st.labelFor(
+                          media.kind,
+                          chinese: context.isChinese,
+                        ),
+                        selected: _status == st,
+                        onTap: () => _selectStatus(st),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
                 _EntryCounter(
-                  label: context.tr('已读卷数', 'Volumes read'),
-                  decrease: context.tr('减少卷数', 'Decrease volumes'),
-                  increase: context.tr('增加卷数', 'Increase volumes'),
-                  controller: _volumes,
-                  limit: _totalVolumes,
-                  unit: context.tr('卷', 'vol'),
-                  onChanged: _changed,
+                  label: _manga
+                      ? context.tr('阅读进度', 'Reading progress')
+                      : context.tr('观看进度', 'Watch progress'),
+                  decrease: context.tr('减少进度', 'Decrease progress'),
+                  increase: context.tr('增加进度', 'Increase progress'),
+                  controller: _progress,
+                  limit: _total,
+                  unit: _unit,
+                  onChanged: _saving ? null : _changed,
                 ),
-              ],
-              if (local != null && local > _value && local <= _max)
-                NouveauButton(
-                  variant: NouveauButtonVariant.text,
-                  onPressed: () => setState(() => _setProgress(local)),
-                  label: Text(
-                    (context.isChinese
-                        ? '填入本地进度 EP $local'
-                        : 'Use local progress · EP $local'),
+                if (_manga) ...[
+                  const SizedBox(height: 8),
+                  _EntryCounter(
+                    label: context.tr('已读卷数', 'Volumes read'),
+                    decrease: context.tr('减少卷数', 'Decrease volumes'),
+                    increase: context.tr('增加卷数', 'Increase volumes'),
+                    controller: _volumes,
+                    limit: _totalVolumes,
+                    unit: context.tr('卷', 'vol'),
+                    onChanged: _saving ? null : _changed,
                   ),
-                  icon: const Icon(Icons.sync_rounded, size: 16),
-                ),
-              if (_repeat > 0 ||
-                  _status == AniListMediaStatus.repeating ||
-                  _status == AniListMediaStatus.completed)
-                SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        _manga
-                            ? context.tr('重读次数', 'Rereads')
-                            : context.tr('重温次数', 'Rewatches'),
-                        style: text.labelLarge,
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          NouveauIconButton(
-                            tooltip: context.tr('减少次数', 'Decrease repeats'),
-                            onPressed: _repeat > 0
-                                ? () => setState(() => _repeat--)
-                                : null,
-                            icon: const Icon(Icons.remove_rounded),
-                          ),
-                          Text('$_repeat'),
-                          NouveauIconButton(
-                            tooltip: context.tr('增加次数', 'Increase repeats'),
-                            onPressed: _repeat < 1000
-                                ? () => setState(() => _repeat++)
-                                : null,
-                            icon: const Icon(Icons.add_rounded),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 12),
-              AniListTrackingScore(
-                title: context.tr('我的评分', 'My score'),
-                scale: _scale,
-                value: _score,
-                onChanged: (v) => setState(() => _score = v),
-              ),
-              const SizedBox(height: 4),
-              NouveauEditorSurface(
-                height: null,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: NouveauTextField(
-                  controller: _notes,
-                  minLines: 1,
-                  maxLines: 5,
-                  onChanged: (_) => _changed(),
-                  style: text.bodyMedium,
-                  variant: NouveauFieldStyle.embedded,
-                  hint: context.tr('笔记（可选）', 'Notes (optional)'),
-                ),
-              ),
-              PrismListRow(
-                title: context.tr('私密记录', 'Private entry'),
-                subtitle: context.tr(
-                  '仅自己可见，适用于本条记录',
-                  'Only you can see this entry',
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                trailing: NouveauSwitch(
-                  value: _private,
-                  onChanged: (v) => setState(() => _private = v),
-                ),
-              ),
-              _advancedFields(),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: NouveauFormMessage.error(_error!),
-                ),
-              SizedBox(
-                width: double.infinity,
-                child: NouveauVineButton(
-                  onPressed: _saving || (_entry != null && !_dirty)
-                      ? null
-                      : _save,
-                  icon: _saving ? null : Icons.check_rounded,
-                  label: _saving
-                      ? context.tr('同步中…', 'Syncing…')
-                      : context.tr('保存并同步', 'Save & sync'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
+                ],
+                if (local != null && local > _value && local <= _max)
                   NouveauButton(
                     variant: NouveauButtonVariant.text,
-                    icon: const Icon(Icons.campaign_outlined),
-                    label: Text(context.tr('发公开动态', 'Share publicly')),
                     onPressed: _saving
                         ? null
-                        : () async {
-                            final posted = await showAniListPostActivitySheet(
-                              context,
-                              widget.controller,
-                              defaultText:
-                                  '[${media.bestTitle}](${media.siteUrl})${_value > 0 ? (context.isChinese ? ' · 第 $_value $_unit' : ' · $_unit $_value') : ''}',
-                            );
-                            if (posted == true && context.mounted) {
-                              showSuccessToast(
-                                context,
-                                context.tr(
-                                  '已发布到 AniList 公开动态',
-                                  'Posted publicly on AniList',
-                                ),
-                              );
-                            }
-                          },
+                        : () => setState(() => _setProgress(local)),
+                    label: Text(
+                      (context.isChinese
+                          ? '填入本地进度 EP $local'
+                          : 'Use local progress · EP $local'),
+                    ),
+                    icon: const Icon(Icons.sync_rounded, size: 16),
                   ),
-                  NouveauButton(
-                    variant: NouveauButtonVariant.text,
-                    onPressed: _saving ? null : _leave,
-                    label: Text(context.tr('取消', 'Cancel')),
+                if (_repeat > 0 ||
+                    _status == AniListMediaStatus.repeating ||
+                    _status == AniListMediaStatus.completed)
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          _manga
+                              ? context.tr('重读次数', 'Rereads')
+                              : context.tr('重温次数', 'Rewatches'),
+                          style: text.labelLarge,
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            NouveauIconButton(
+                              tooltip: context.tr('减少次数', 'Decrease repeats'),
+                              onPressed: !_saving && _repeat > 0
+                                  ? () => setState(() => _repeat--)
+                                  : null,
+                              icon: const Icon(Icons.remove_rounded),
+                            ),
+                            Text('$_repeat'),
+                            NouveauIconButton(
+                              tooltip: context.tr('增加次数', 'Increase repeats'),
+                              onPressed: !_saving && _repeat < 1000
+                                  ? () => setState(() => _repeat++)
+                                  : null,
+                              icon: const Icon(Icons.add_rounded),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  if (_entry != null)
+                const SizedBox(height: 12),
+                AniListTrackingScore(
+                  title: context.tr('我的评分', 'My score'),
+                  scale: _scale,
+                  value: _score,
+                  onChanged: _saving ? null : (v) => setState(() => _score = v),
+                ),
+                const SizedBox(height: 4),
+                NouveauEditorSurface(
+                  height: null,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: NouveauTextField(
+                    controller: _notes,
+                    enabled: !_saving,
+                    minLines: 1,
+                    maxLines: 5,
+                    onChanged: (_) => _changed(),
+                    style: text.bodyMedium,
+                    variant: NouveauFieldStyle.embedded,
+                    hint: context.tr('笔记（可选）', 'Notes (optional)'),
+                  ),
+                ),
+                PrismListRow(
+                  title: context.tr('私密记录', 'Private entry'),
+                  subtitle: context.tr(
+                    '仅自己可见，适用于本条记录',
+                    'Only you can see this entry',
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  trailing: NouveauSwitch(
+                    value: _private,
+                    onChanged: _saving
+                        ? null
+                        : (v) => setState(() => _private = v),
+                  ),
+                ),
+                _advancedFields(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: NouveauFormMessage.error(_error!),
+                  ),
+                SizedBox(
+                  width: double.infinity,
+                  child: NouveauVineButton(
+                    onPressed: _saving || (_entry != null && !_dirty)
+                        ? null
+                        : _save,
+                    icon: _saving ? null : Icons.check_rounded,
+                    label: _saving
+                        ? context.tr('同步中…', 'Syncing…')
+                        : context.tr('保存并同步', 'Save & sync'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
                     NouveauButton(
                       variant: NouveauButtonVariant.text,
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: _saving ? null : _delete,
-                      destructive: true,
-                      label: Text(context.tr('移出列表', 'Remove from list')),
+                      icon: const Icon(Icons.campaign_outlined),
+                      label: Text(context.tr('发公开动态', 'Share publicly')),
+                      onPressed: _saving
+                          ? null
+                          : () async {
+                              final posted = await showAniListPostActivitySheet(
+                                context,
+                                widget.controller,
+                                defaultText:
+                                    '[${media.bestTitle}](${media.siteUrl})${_value > 0 ? (context.isChinese ? ' · 第 $_value $_unit' : ' · $_unit $_value') : ''}',
+                              );
+                              if (posted == true && context.mounted) {
+                                showSuccessToast(
+                                  context,
+                                  context.tr(
+                                    '已发布到 AniList 公开动态',
+                                    'Posted publicly on AniList',
+                                  ),
+                                );
+                              }
+                            },
                     ),
-                ],
-              ),
-            ],
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
+                      onPressed: _saving ? null : _leave,
+                      label: Text(context.tr('取消', 'Cancel')),
+                    ),
+                    if (_entry != null)
+                      NouveauButton(
+                        variant: NouveauButtonVariant.text,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: _saving ? null : _delete,
+                        destructive: true,
+                        label: Text(context.tr('移出列表', 'Remove from list')),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

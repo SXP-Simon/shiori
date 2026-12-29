@@ -55,4 +55,6 @@ jobs:
             test/anime_share_test.dart test/cinema_controls_test.dart \
             test/player_input_settings_test.dart test/cinema_device_controls_test.dart \
             test/anilist_tracking_test.dart test/anilist_community_test.dart \
-            test/theater_aggregation_test.dart
+            test/theater_aggregation_test.dart \
+            test/bgm_empty_geometry_test.dart test/library_empty_geometry_test.dart \
+            test/anilist_empty_layout_test.dart test/detail_empty_geometry_test.dart

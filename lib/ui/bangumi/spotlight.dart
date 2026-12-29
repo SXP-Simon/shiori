@@ -28,7 +28,7 @@ class BangumiSpotlight extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => NouveauPosterSpotlight(
-    key: ValueKey(fromChart),
+    key: ValueKey((fromChart, app.bangumi.epoch)),
     slides: [for (final subject in items) _slide(context, subject)],
     label:
         seasonLabel ??
@@ -49,7 +49,7 @@ class BangumiSpotlight extends StatelessWidget {
   NouveauPosterSlide _slide(BuildContext context, BangumiSubject subject) {
     final title = bgmTitle(app, subject);
     final secondary = title == subject.name ? subject.nameCn : subject.name;
-    final bookmarked = app.isBookmarked(subject.slug);
+    final bookmark = bangumiBookmarkState(app, subject.slug);
     // The trending feed puts the episode count and date in a short info
     // line. Use these as display hints only, never as playback episode IDs.
     final brief = _trendingInfo.firstMatch(subject.summary);
@@ -70,12 +70,17 @@ class BangumiSpotlight extends StatelessWidget {
       posterUrl: subject.coverUrl,
       rating: subject.score > 0 ? subject.score.toStringAsFixed(1) : '',
       metadata: details,
-      bookmarked: bookmarked,
-      bookmarkLabel: bookmarked
+      bookmarked: bookmark.marked,
+      bookmarkLabel: bookmark.marked
           ? context.tr('移除 Shiori 书签', 'Remove Shiori bookmark')
           : context.tr('加入 Shiori 书签', 'Bookmark in Shiori'),
       onOpen: () => openBgmSubject(context, app, subject),
-      onBookmark: () => toggleBangumiBookmark(app, subject, context: context),
+      onBookmark: () => toggleBangumiBookmark(
+        app,
+        subject,
+        context: context,
+        expected: bookmark,
+      ),
     );
   }
 }

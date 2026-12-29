@@ -2,16 +2,16 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
-## v0.0.9-pre.3
+## v0.0.9-pre.4
 
 - Both home feeds showcase seasonal and popular titles. Go straight to discovery, shuffle picks, hide individual titles or turn off personalization.
-- Double-tap the center to pause or resume and tap near the edges to reveal controls. Customize gestures and keyboard shortcuts. Supported Android devices can enter picture-in-picture on Home and pause for audio interruptions.
+- Double-tap the center to pause or resume and tap near the edges to reveal controls. Customize gestures and keyboard shortcuts. Supported Android devices can enter picture-in-picture on Home, pause for audio interruptions without reclaiming focus and resume cleanly after screenshot previews.
 - Playback and Next sit together on the left. The inline player keeps the adjustable 85-second skip. Intros and endings share one preference with countdown and undo controls. Subscription streams can filter confirmed HLS ad breaks.
 - Preview Bangumi and AniList titles with a short synopsis, rating, genres and credits. Copy the text or share a card with cover art and a QR code for the public catalog page.
 - Action feedback follows your theme and identifies failed or session-only changes. Removing a history entry now offers Undo.
 - Resume opens the correct episode. Seeking to the end while paused keeps you on that episode. Skipping the credits uses the position before the jump to decide whether to mark it watched.
 - Episode search reuses loaded episodes. Long shelves load rows on demand. Recommendations exclude private entries and keep the last usable feed when a refresh returns no valid titles.
-- Improved narrow layouts, large text and keyboard access. Quick taps and account switches no longer submit duplicate AniList favorites or likes.
+- Empty, retry and sign-in states balance between headers and navigation across home, shelves and detail pages. Improved narrow layouts, large text, whole-value AniList progress and date validation, pending-save form locks and rapid-tap guards across Bangumi bookmarks and AniList actions.
 - Shiori UI now provides shared playback controls, forms, menus, sharing and feedback. Both repositories include UI guidelines, examples and automated checks.
 
 ## v0.0.9-pre.2

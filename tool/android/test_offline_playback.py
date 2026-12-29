@@ -66,6 +66,29 @@ class PlayerAcceptanceTest(unittest.TestCase):
         self.assertEqual(playback._bounds(xml, ["Take screenshot"]), (50, 80, 98, 128))
         self.assertIsNone(playback._bounds(xml, ["Screenshot"]))
 
+    def test_confirm_mainland_accepts_current_and_legacy_source_labels(self):
+        for label in ("添加追番动漫源", "添加聚合片源"):
+            xml = f"""<hierarchy>
+              <node package="{playback.PACKAGE}" enabled="true" text="使用此模式" bounds="[0,0][10,10]"/>
+              <node package="{playback.PACKAGE}" enabled="true" text="{label}" bounds="[0,20][10,30]"/>
+            </hierarchy>"""
+            with self.subTest(label=label):
+                calls = []
+
+                def tap(stage, *labels, required=(), **kwargs):
+                    calls.append((stage, labels, required))
+                    if stage == "confirm-mainland":
+                        self.assertIsNotNone(playback._bounds(xml, labels))
+                        self.assertIsNotNone(playback._bounds(xml, required))
+                    return 0.0
+
+                with patch.object(playback, "_watch", return_value=5):
+                    playback._check_bangumi(
+                        Mock(), Mock(), tap, Path("."), "launch", discovery=True
+                    )
+                confirm = next(c for c in calls if c[0] == "confirm-mainland")
+                self.assertEqual(confirm[2], ("添加追番动漫源", "添加聚合片源"))
+
 
 if __name__ == "__main__":
     unittest.main()

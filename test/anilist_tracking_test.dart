@@ -1122,4 +1122,62 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'Pending save disables focus and controls while preserving the draft on failure',
+    (t) async {
+      final c = _Library()..response = Completer();
+      await c.open(t);
+      await _tap(t, find.byTooltip('Increase progress'), settle: false);
+      expect(find.text('15'), findsOneWidget);
+      await _tap(t, find.text('Save & sync'), settle: false);
+      expect(c.saved, hasLength(1));
+
+      final increaseButton = find.ancestor(
+        of: find.byTooltip('Increase progress'),
+        matching: find.byType(NouveauIconButton),
+      );
+      final increase = t.widget<NouveauIconButton>(increaseButton);
+      expect(increase.onPressed, isNull);
+      final notes = t.widget<NouveauTextField>(
+        find.byWidgetPredicate(
+          (w) => w is NouveauTextField && w.hint == 'Notes (optional)',
+        ),
+      );
+      expect(notes.enabled, isFalse);
+      final toggle = t.widget<NouveauSwitch>(find.byType(NouveauSwitch).first);
+      expect(toggle.onChanged, isNull);
+      final advanced = t.widget<NouveauButton>(
+        find.byWidgetPredicate((w) => w is NouveauButton && w.key is GlobalKey),
+      );
+      expect(advanced.onPressed, isNull);
+      final slider = t.widget<NouveauSlider>(find.byType(NouveauSlider));
+      expect(slider.onChanged, isNull);
+      final exclude = t.widget<ExcludeFocus>(
+        find
+            .ancestor(
+              of: find.byType(NouveauGlassBottomSheet),
+              matching: find.byType(ExcludeFocus),
+            )
+            .first,
+      );
+      expect(exclude.excluding, isTrue);
+
+      c.response!.completeError(StateError('network lost'));
+      await t.pumpAndSettle();
+      expect(find.text('15'), findsOneWidget);
+      expect(t.widget<NouveauIconButton>(increaseButton).onPressed, isNotNull);
+      expect(
+        t
+            .widget<NouveauTextField>(
+              find.byWidgetPredicate(
+                (w) => w is NouveauTextField && w.hint == 'Notes (optional)',
+              ),
+            )
+            .enabled,
+        isTrue,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
 }

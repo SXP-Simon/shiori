@@ -10,7 +10,7 @@ class _EntryNumber extends StatelessWidget {
 
   final String label;
   final TextEditingController controller;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
   final String? hint;
 
   @override
@@ -25,6 +25,7 @@ class _EntryNumber extends StatelessWidget {
         label: label,
         child: NouveauTextField(
           controller: controller,
+          enabled: onChanged != null,
           style: hint == null ? null : Theme.of(context).textTheme.bodyMedium,
           keyboardType: TextInputType.number,
           // Flutter's single-line formatter joins digits on pasted lines.
@@ -38,7 +39,7 @@ class _EntryNumber extends StatelessWidget {
           variant: NouveauFieldStyle.embedded,
           size: NouveauControlSize.compact,
           hint: hint,
-          onChanged: (_) => onChanged(),
+          onChanged: onChanged == null ? null : (_) => onChanged!(),
         ),
       ),
     ),
@@ -62,7 +63,7 @@ class _EntryCounter extends StatelessWidget {
   final String increase;
   final TextEditingController controller;
   final int? limit;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +74,7 @@ class _EntryCounter extends StatelessWidget {
       // Existing progress can exceed a revised total. Each enabled button
       // moves one step, and the editor checks limits before saving.
       controller.text = '$next';
-      onChanged();
+      onChanged?.call();
     }
 
     return Column(
@@ -102,7 +103,7 @@ class _EntryCounter extends StatelessWidget {
           children: [
             NouveauIconButton(
               tooltip: decrease,
-              onPressed: value != null && value > 0
+              onPressed: onChanged != null && value != null && value > 0
                   ? () => set(value - 1)
                   : null,
               icon: const Icon(Icons.remove_circle_outline_rounded),
@@ -116,7 +117,7 @@ class _EntryCounter extends StatelessWidget {
             ),
             NouveauIconButton(
               tooltip: increase,
-              onPressed: value != null && value < max
+              onPressed: onChanged != null && value != null && value < max
                   ? () => set(value + 1)
                   : null,
               icon: const Icon(Icons.add_circle_outline_rounded),
@@ -192,7 +193,7 @@ class _EntryDate extends StatelessWidget {
   const _EntryDate(this.label, this.fields, this.onChanged);
   final String label;
   final _DateFields fields;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -221,17 +222,19 @@ class _EntryDate extends StatelessWidget {
               children: [
                 NouveauButton(
                   variant: NouveauButtonVariant.text,
-                  onPressed: () {
-                    final today = DateTime.now();
-                    fields.set(
-                      AniListDate(
-                        year: today.year,
-                        month: today.month,
-                        day: today.day,
-                      ),
-                    );
-                    onChanged();
-                  },
+                  onPressed: onChanged == null
+                      ? null
+                      : () {
+                          final today = DateTime.now();
+                          fields.set(
+                            AniListDate(
+                              year: today.year,
+                              month: today.month,
+                              day: today.day,
+                            ),
+                          );
+                          onChanged!();
+                        },
                   label: Text(context.tr('今天', 'Today')),
                 ),
                 NouveauIconButton(
@@ -239,11 +242,11 @@ class _EntryDate extends StatelessWidget {
                       ? '清除$label'
                       : 'Clear ${label.toLowerCase()}',
                   icon: const Icon(Icons.close_rounded, size: 17),
-                  onPressed: fields.empty
+                  onPressed: onChanged == null || fields.empty
                       ? null
                       : () {
                           fields.set(const AniListDate());
-                          onChanged();
+                          onChanged!();
                         },
                 ),
               ],
@@ -345,9 +348,9 @@ class _CustomListsAndScores extends StatelessWidget {
   final _ListOptions options;
   final _EntryExtras extras;
   final AniListScoreScale scale;
-  final VoidCallback onCreate;
-  final VoidCallback onChanged;
-  final ValueChanged<double> onAverage;
+  final VoidCallback? onCreate;
+  final VoidCallback? onChanged;
+  final ValueChanged<double>? onAverage;
 
   @override
   Widget build(BuildContext context) {
@@ -411,12 +414,14 @@ class _CustomListsAndScores extends StatelessWidget {
                 NouveauTooltip(
                   message: group,
                   child: NouveauSelectablePill(
+                    enabled: onChanged != null,
                     label: group,
                     selected: groups.contains(group),
                     icon: groups.contains(group) ? Icons.check_rounded : null,
                     onTap: () {
+                      if (onChanged == null) return;
                       if (!groups.remove(group)) groups.add(group);
-                      onChanged();
+                      onChanged!();
                     },
                   ),
                 ),
@@ -433,11 +438,11 @@ class _CustomListsAndScores extends StatelessWidget {
             ),
             trailing: NouveauSwitch(
               value: extras.hidden,
-              onChanged: groups.isEmpty && !extras.hidden
+              onChanged: onChanged == null || (groups.isEmpty && !extras.hidden)
                   ? null
                   : (v) {
                       extras.hidden = v;
-                      onChanged();
+                      onChanged!();
                     },
             ),
           ),
@@ -459,15 +464,17 @@ class _CustomListsAndScores extends StatelessWidget {
                 scale: scale,
                 title: name,
                 value: scores[name] ?? 0,
-                onChanged: (value) {
-                  // Send the entire array in the order declared by the user,
-                  // even if the entry returned a differently ordered map.
-                  extras.scores = {
-                    for (final key in dimensions)
-                      key: key == name ? value : (scores[key] ?? 0),
-                  };
-                  onChanged();
-                },
+                onChanged: onChanged == null
+                    ? null
+                    : (value) {
+                        // Send the entire array in the order declared by the user,
+                        // even if the entry returned a differently ordered map.
+                        extras.scores = {
+                          for (final key in dimensions)
+                            key: key == name ? value : (scores[key] ?? 0),
+                        };
+                        onChanged!();
+                      },
               ),
             if (mean > 0)
               NouveauButton(
@@ -476,7 +483,7 @@ class _CustomListsAndScores extends StatelessWidget {
                 label: Text(
                   '${context.tr('采用分项平均分', 'Use average')} · ${scale.label(context, mean)}',
                 ),
-                onPressed: () => onAverage(mean),
+                onPressed: onAverage == null ? null : () => onAverage!(mean),
               ),
           ],
         ],

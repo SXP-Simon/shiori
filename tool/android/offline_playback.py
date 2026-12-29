@@ -608,7 +608,7 @@ def _check_bangumi(adb, shell, tap, output, launch, *, discovery):
     tap("back-to-home", "首页", required=("偏好设置",))
     tap("switch-mode", "切换追番模式 · 英配动漫", required=("首页",), snapshot=True)
     tap("choose-mainland", "大陆追番", required=("英配动漫",), snapshot=True)
-    tap("confirm-mainland", "使用此模式", required=("添加聚合片源",))
+    tap("confirm-mainland", "使用此模式", required=("添加追番动漫源", "添加聚合片源"))
     tap("mainland-home", "Bangumi", required=("首页",), dark=True)
     tap("mainland-library", "首页", required=("探索",), dark=True)
 

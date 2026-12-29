@@ -55,7 +55,7 @@ class AniListTrackingScore extends StatelessWidget {
   final AniListScoreScale scale;
   final String title;
   final double value;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -107,13 +107,17 @@ class AniListTrackingScore extends StatelessWidget {
                         ? Icons.star_rounded
                         : Icons.star_border_rounded,
                   ),
-                  onPressed: () => onChanged(i.toDouble()),
+                  onPressed: onChanged == null
+                      ? null
+                      : () => onChanged!(i.toDouble()),
                 ),
               NouveauIconButton(
                 tooltip: context.tr('清除评分', 'Clear score'),
                 size: NouveauControlSize.compact,
                 icon: const Icon(Icons.close_rounded, size: 17),
-                onPressed: rating > 0 ? () => onChanged(0) : null,
+                onPressed: onChanged != null && rating > 0
+                    ? () => onChanged!(0)
+                    : null,
               ),
             ],
           )
@@ -126,7 +130,9 @@ class AniListTrackingScore extends StatelessWidget {
               divisions: scale.fractional ? 100 : scale.max.toInt(),
               semanticFormatterCallback: (value) =>
                   scale.label(context, scale.snap(value)),
-              onChanged: (value) => onChanged(scale.snap(value)),
+              onChanged: onChanged == null
+                  ? null
+                  : (value) => onChanged!(scale.snap(value)),
             ),
           ),
       ],

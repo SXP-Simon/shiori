@@ -8,6 +8,7 @@ import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
+import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/cast.dart';
@@ -54,7 +55,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   Object? _aniListError;
   bool _matching = false;
   bool _loading = true;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -83,15 +84,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _loadDetail() async {
+  Future<void> _loadDetail({bool refresh = false}) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final fetched =
-          widget.initialDetail ??
-          await widget.controller.client.fetchDetail(widget.infoUrl);
+          (!refresh || widget.infoUrl.isEmpty) && widget.initialDetail != null
+          ? widget.initialDetail!
+          : await widget.controller.client.fetchDetail(widget.infoUrl);
       if (!mounted) return;
       setState(() {
         _detail = fetched;
@@ -110,7 +112,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e;
         _loading = false;
       });
     }
@@ -360,8 +362,6 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final palette = context.nouveau;
-        final scheme = palette.scheme;
         final lang = widget.controller.titleLanguage;
 
         final detail = _detail;
@@ -370,6 +370,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         final slug = _effectiveSlug;
         final isBookmarked = widget.controller.isBookmarked(slug);
         final progress = widget.controller.progressFor(slug);
+        final bookmarkPayload = _bookmarkPayload();
+        final initialFailure = _error != null && detail == null;
 
         final title = detail?.titleFor(lang) ?? initial?.titleFor(lang) ?? '';
         final posterUrl = (detail?.posterUrl.isNotEmpty ?? false)
@@ -396,284 +398,321 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                   ? 16.0
                   : 20.0;
 
-              return CustomScrollView(
-                cacheExtent: 600,
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: RepaintBoundary(
-                      child: NouveauDetailHeroHeader(
-                        loading: pending,
-                        title: title,
-                        backdropUrl: backdropUrl,
-                        posterUrl: posterUrl,
-                        horizontalPadding: hPad,
-                        backdropHeight: viewportWidth < 620 ? 228 : 306,
-                        factChips: _buildFactChips(detail, initial),
-                        primaryActionLabel:
-                            pending && primaryAction.watchUrl.isEmpty
-                            ? null
-                            : primaryAction.label,
-                        onPrimaryAction: primaryAction.watchUrl.isEmpty
-                            ? null
-                            : () => _openTheater(
-                                watchUrl: primaryAction.watchUrl,
-                                initialProgress: progress,
-                                initialAudio:
-                                    progress?.audio ??
-                                    widget.controller.preferredAudio,
-                              ),
-                        actionTrailing: PrismSegmentedPill<TitleLanguage>(
-                          compact: true,
-                          selected: widget.controller.titleLanguage,
-                          onChanged: widget.controller.setTitleLanguage,
-                          options: [
-                            const PillOption(
-                              value: TitleLanguage.en,
-                              label: 'EN',
-                            ),
-                            PillOption(
-                              value: TitleLanguage.jp,
-                              label: context.tr('日本語', 'Romaji'),
-                            ),
-                          ],
-                        ),
-                        onBack: () => Navigator.of(context).maybePop(),
-                        isBookmarked: isBookmarked,
-                        onToggleBookmark: () async {
-                          final payload = _bookmarkPayload();
-                          if (payload == null) return;
-                          try {
-                            await widget.controller.toggleBookmark(payload);
-                            if (!context.mounted ||
-                                widget.controller.isBookmarked(payload.slug) ==
-                                    isBookmarked) {
-                              return;
-                            }
-                            showSuccessToast(
-                              context,
-                              isBookmarked
-                                  ? context.tr('已移除书签', 'Bookmark removed')
-                                  : context.tr('已加入书签匣', 'Bookmark added'),
-                              icon: isBookmarked
-                                  ? Icons.bookmark_remove_rounded
-                                  : Icons.bookmark_added_rounded,
-                            );
-                          } catch (_) {
-                            if (context.mounted) {
-                              showErrorToast(
-                                context,
-                                context.tr(
-                                  '未能保存书签更改，请重试',
-                                  'Could not update bookmarks. Try again.',
+              return NouveauRefreshIndicator(
+                onRefresh: () => _loadDetail(refresh: true),
+                child: CustomScrollView(
+                  cacheExtent: 600,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: RepaintBoundary(
+                        child: NouveauDetailHeroHeader(
+                          loading: pending,
+                          title: title.isEmpty && initialFailure
+                              ? context.tr('番剧详情', 'Anime')
+                              : title,
+                          backdropUrl: backdropUrl,
+                          posterUrl: posterUrl,
+                          horizontalPadding: hPad,
+                          backdropHeight: viewportWidth < 620 ? 228 : 306,
+                          factChips: _buildFactChips(detail, initial),
+                          primaryActionLabel:
+                              detail == null && primaryAction.watchUrl.isEmpty
+                              ? null
+                              : primaryAction.label,
+                          onPrimaryAction: primaryAction.watchUrl.isEmpty
+                              ? null
+                              : () => _openTheater(
+                                  watchUrl: primaryAction.watchUrl,
+                                  initialProgress: progress,
+                                  initialAudio:
+                                      progress?.audio ??
+                                      widget.controller.preferredAudio,
                                 ),
-                              );
-                            }
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 2),
-                      child: _buildEcosystemActionRow(
-                        context,
-                        detail: detail,
-                        title: title,
-                        progress: progress,
-                      ),
-                    ),
-                  ),
-                  if (pending ||
-                      (detail != null &&
-                          detail.synopsis.trim().isNotEmpty)) ...[
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                        child: PrismSectionHeader(
-                          title: context.tr('剧情简介', 'Synopsis'),
-                          icon: Icons.auto_stories_rounded,
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 4),
-                        child: detail == null
-                            ? const NouveauParagraphSkeleton()
-                            : NouveauExpandableText(
-                                text: detail.synopsis.trim(),
-                              ),
-                      ),
-                    ),
-                  ],
-                  if (_error != null && detail == null)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 42),
-                        child: Center(
-                          child: NouveauGlassCircleButton(
-                            icon: Icons.refresh_rounded,
-                            onTap: _loadDetail,
-                            tooltip: context.tr('重试', 'Retry'),
-                            iconColor: scheme.primary,
-                            size: 24,
-                            padding: const EdgeInsets.all(14),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (pending || episodes.isNotEmpty) ...[
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 14),
-                        child: const NouveauWaveDivider(blossom: true),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: hPad),
-                        child: pending
-                            ? const NouveauEpisodeGridSkeleton()
-                            : NouveauEpisodePillGrid(
-                                episodes: episodes
-                                    .map(
-                                      (ep) => NouveauEpisodeItem(
-                                        number: ep.number,
-                                        title: ep.title,
-                                        data: ep,
-                                      ),
-                                    )
-                                    .toList(),
-                                currentEpisodeNumber: progress?.episodeNumber,
-                                watchedEpisodes:
-                                    progress?.watchedEpisodes ?? const <int>{},
-                                onSelectEpisode: (item) {
-                                  final ep = item.data as EpisodeItem;
-                                  _openTheater(
-                                    watchUrl: ep.watchUrl,
-                                    initialProgress: progress,
-                                    initialAudio:
-                                        progress?.audio ??
-                                        widget.controller.preferredAudio,
-                                  );
+                          actionTrailing: detail == null && initial == null
+                              ? null
+                              : PrismSegmentedPill<TitleLanguage>(
+                                  compact: true,
+                                  selected: widget.controller.titleLanguage,
+                                  onChanged: widget.controller.setTitleLanguage,
+                                  options: [
+                                    const PillOption(
+                                      value: TitleLanguage.en,
+                                      label: 'EN',
+                                    ),
+                                    PillOption(
+                                      value: TitleLanguage.jp,
+                                      label: context.tr('日本語', 'Romaji'),
+                                    ),
+                                  ],
+                                ),
+                          onBack: () => Navigator.of(context).maybePop(),
+                          isBookmarked: isBookmarked,
+                          onToggleBookmark: bookmarkPayload == null
+                              ? null
+                              : () async {
+                                  if (widget.controller.isBookmarked(
+                                        bookmarkPayload.slug,
+                                      ) !=
+                                      isBookmarked) {
+                                    return;
+                                  }
+                                  try {
+                                    await widget.controller.toggleBookmark(
+                                      bookmarkPayload,
+                                    );
+                                    if (!context.mounted ||
+                                        widget.controller.isBookmarked(
+                                              bookmarkPayload.slug,
+                                            ) ==
+                                            isBookmarked) {
+                                      return;
+                                    }
+                                    showSuccessToast(
+                                      context,
+                                      isBookmarked
+                                          ? context.tr(
+                                              '已移除书签',
+                                              'Bookmark removed',
+                                            )
+                                          : context.tr(
+                                              '已加入书签匣',
+                                              'Bookmark added',
+                                            ),
+                                      icon: isBookmarked
+                                          ? Icons.bookmark_remove_rounded
+                                          : Icons.bookmark_added_rounded,
+                                    );
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      showErrorToast(
+                                        context,
+                                        context.tr(
+                                          '未能保存书签更改，请重试',
+                                          'Could not update bookmarks. Try again.',
+                                        ),
+                                      );
+                                    }
+                                  }
                                 },
-                              ),
-                      ),
-                    ),
-                  ],
-                  if (!_bangumi && _anilistMedia?.characters.isNotEmpty == true)
-                    SliverToBoxAdapter(
-                      child: AniListCastSection(
-                        controller: widget.controller,
-                        media: _anilistMedia!,
-                        inset: hPad,
-                      ),
-                    )
-                  else if (_matching && detail != null)
-                    SliverToBoxAdapter(child: AniListCastSkeleton(inset: hPad))
-                  else if (!_bangumi && _aniListError != null && detail != null)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 18, hPad, 0),
-                        child: PrismListRow(
-                          title: context.tr(
-                            '角色与声优暂未加载',
-                            'Couldn’t load the cast',
-                          ),
-                          subtitle: aniListError(context, _aniListError!),
-                          leading: const PrismGlyphBadge(
-                            icon: Icons.people_outline_rounded,
-                          ),
-                          trailing: const Icon(Icons.refresh_rounded),
-                          onTap: () {
-                            setState(() => _aniListError = null);
-                            _loadAniListInfo(detail);
-                          },
                         ),
                       ),
                     ),
-                  if (detail != null && detail.watchOrder.length > 1) ...[
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                        child: PrismSectionHeader(
-                          title: context.tr('系列观看顺序', 'Watch order'),
-                          icon: Icons.playlist_play_rounded,
-                          badge: (context.isChinese
-                              ? '共 ${detail.watchOrder.length} 部'
-                              : '${detail.watchOrder.length} titles'),
+                    if (detail != null || initial != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 2),
+                          child: _buildEcosystemActionRow(
+                            context,
+                            detail: detail,
+                            title: title,
+                            progress: progress,
+                          ),
                         ),
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: NouveauSeasonStrip(
-                        horizontalPadding: hPad,
-                        items: detail.watchOrder
-                            .map(
-                              (season) => NouveauSeasonItem(
-                                order: season.order,
-                                title: season.title,
-                                caption: season.year.isNotEmpty
-                                    ? season.year
-                                    : season.title,
-                                posterUrl: season.posterUrl,
-                                isCurrent: season.isCurrent,
-                              ),
-                            )
-                            .toList(),
-                        onSelect: (index) =>
-                            _openDetail(detail.watchOrder[index].infoUrl),
+                    if (pending ||
+                        (detail != null &&
+                            detail.synopsis.trim().isNotEmpty)) ...[
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
+                          child: PrismSectionHeader(
+                            title: context.tr('剧情简介', 'Synopsis'),
+                            icon: Icons.auto_stories_rounded,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
-                  if (detail != null)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 4),
-                        child: _buildMetadataArchive(
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 4),
+                          child: detail == null
+                              ? const NouveauParagraphSkeleton()
+                              : NouveauExpandableText(
+                                  text: detail.synopsis.trim(),
+                                ),
+                        ),
+                      ),
+                    ],
+                    if (initialFailure)
+                      NouveauCrestEmptyState.sliver(
+                        title: context.tr('加载失败', 'Could not load'),
+                        subtitle:
+                            _error is LocalizedStateError ||
+                                _error is LocalizedArgumentError
+                            ? localizedErrorMessage(
+                                _error!,
+                                chinese: context.isChinese,
+                              )!
+                            : context.tr(
+                                '暂时无法加载番剧详情，请检查网络后重试',
+                                'Could not load anime details. Check your connection and try again.',
+                              ),
+                        actionLabel: context.tr('重试', 'Retry'),
+                        actionIcon: Icons.refresh_rounded,
+                        onAction: () => _loadDetail(refresh: true),
+                        bottomPadding: NouveauAdaptiveShell.bottomInsetOf(
                           context,
-                          detail: detail,
-                          anilist: _anilistMedia,
+                        ),
+                        crestSize: 56,
+                      ),
+                    if (pending || episodes.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 14),
+                          child: const NouveauWaveDivider(blossom: true),
                         ),
                       ),
-                    ),
-                  if (detail != null && _bangumi)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: hPad),
-                        child: BangumiSourcePanel(
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: hPad),
+                          child: pending
+                              ? const NouveauEpisodeGridSkeleton()
+                              : NouveauEpisodePillGrid(
+                                  episodes: episodes
+                                      .map(
+                                        (ep) => NouveauEpisodeItem(
+                                          number: ep.number,
+                                          title: ep.title,
+                                          data: ep,
+                                        ),
+                                      )
+                                      .toList(),
+                                  currentEpisodeNumber: progress?.episodeNumber,
+                                  watchedEpisodes:
+                                      progress?.watchedEpisodes ??
+                                      const <int>{},
+                                  onSelectEpisode: (item) {
+                                    final ep = item.data as EpisodeItem;
+                                    _openTheater(
+                                      watchUrl: ep.watchUrl,
+                                      initialProgress: progress,
+                                      initialAudio:
+                                          progress?.audio ??
+                                          widget.controller.preferredAudio,
+                                    );
+                                  },
+                                ),
+                        ),
+                      ),
+                    ],
+                    if (!_bangumi &&
+                        _anilistMedia?.characters.isNotEmpty == true)
+                      SliverToBoxAdapter(
+                        child: AniListCastSection(
                           controller: widget.controller,
-                          detail: detail,
-                          slug: slug,
+                          media: _anilistMedia!,
+                          inset: hPad,
+                        ),
+                      )
+                    else if (_matching && detail != null)
+                      SliverToBoxAdapter(
+                        child: AniListCastSkeleton(inset: hPad),
+                      )
+                    else if (!_bangumi &&
+                        _aniListError != null &&
+                        detail != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 18, hPad, 0),
+                          child: PrismListRow(
+                            title: context.tr(
+                              '角色与声优暂未加载',
+                              'Couldn’t load the cast',
+                            ),
+                            subtitle: aniListError(context, _aniListError!),
+                            leading: const PrismGlyphBadge(
+                              icon: Icons.people_outline_rounded,
+                            ),
+                            trailing: const Icon(Icons.refresh_rounded),
+                            onTap: () {
+                              setState(() => _aniListError = null);
+                              _loadAniListInfo(detail);
+                            },
+                          ),
                         ),
                       ),
-                    )
-                  else if (detail != null)
-                    SliverToBoxAdapter(
-                      child: AniListSourceRecommendations(
-                        controller: widget.controller,
-                        media: _anilistMedia,
-                        fallback: detail.similar,
-                        sourceTitle: title,
-                        resolving: _matching,
-                        inset: hPad,
-                        onOpenSource: (item) =>
-                            _openDetail(item.infoUrl, initialItem: item),
-                        onRetry: _aniListError == null
-                            ? null
-                            : () => setState(() => _loadAniListInfo(detail)),
+                    if (detail != null && detail.watchOrder.length > 1) ...[
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
+                          child: PrismSectionHeader(
+                            title: context.tr('系列观看顺序', 'Watch order'),
+                            icon: Icons.playlist_play_rounded,
+                            badge: (context.isChinese
+                                ? '共 ${detail.watchOrder.length} 部'
+                                : '${detail.watchOrder.length} titles'),
+                          ),
+                        ),
                       ),
-                    ),
-                  SliverToBoxAdapter(
-                    child: SizedBox(
-                      height: MediaQuery.paddingOf(context).bottom + 36,
-                    ),
-                  ),
-                ],
+                      SliverToBoxAdapter(
+                        child: NouveauSeasonStrip(
+                          horizontalPadding: hPad,
+                          items: detail.watchOrder
+                              .map(
+                                (season) => NouveauSeasonItem(
+                                  order: season.order,
+                                  title: season.title,
+                                  caption: season.year.isNotEmpty
+                                      ? season.year
+                                      : season.title,
+                                  posterUrl: season.posterUrl,
+                                  isCurrent: season.isCurrent,
+                                ),
+                              )
+                              .toList(),
+                          onSelect: (index) =>
+                              _openDetail(detail.watchOrder[index].infoUrl),
+                        ),
+                      ),
+                    ],
+                    if (detail != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 4),
+                          child: _buildMetadataArchive(
+                            context,
+                            detail: detail,
+                            anilist: _anilistMedia,
+                          ),
+                        ),
+                      ),
+                    if (detail != null && _bangumi)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: hPad),
+                          child: BangumiSourcePanel(
+                            controller: widget.controller,
+                            detail: detail,
+                            slug: slug,
+                          ),
+                        ),
+                      )
+                    else if (detail != null)
+                      SliverToBoxAdapter(
+                        child: AniListSourceRecommendations(
+                          controller: widget.controller,
+                          media: _anilistMedia,
+                          fallback: detail.similar,
+                          sourceTitle: title,
+                          resolving: _matching,
+                          inset: hPad,
+                          onOpenSource: (item) =>
+                              _openDetail(item.infoUrl, initialItem: item),
+                          onRetry: _aniListError == null
+                              ? null
+                              : () => setState(() => _loadAniListInfo(detail)),
+                        ),
+                      ),
+                    if (!initialFailure)
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: MediaQuery.paddingOf(context).bottom + 36,
+                        ),
+                      ),
+                  ],
+                ),
               );
             },
           ),

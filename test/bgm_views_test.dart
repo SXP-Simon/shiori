@@ -39,6 +39,8 @@ import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'support/shiori_fonts.dart';
+
 const _sample = BangumiSubject(
   id: 15,
   nameCn: '夏日列车与海边的图书馆',
@@ -481,15 +483,16 @@ Future<void> _tap(WidgetTester t, Finder find) async {
 }
 
 void main() {
-  setUpAll(
-    () => PackageInfo.setMockInitialValues(
+  setUpAll(() async {
+    await loadShioriFonts();
+    PackageInfo.setMockInitialValues(
       appName: 'Shiori',
       packageName: 'io.shiori.nouveau.shiori',
       version: '0.0.6',
       buildNumber: '9',
       buildSignature: '',
-    ),
-  );
+    );
+  });
 
   const cover = 'https://lain.bgm.tv/pic/cover/l/13/c5/400602_ZI8Y9.jpg';
   test('Only original public Bangumi covers get a width variant', () {
@@ -2555,4 +2558,55 @@ void main() {
       },
     );
   }
+
+  for (final screen in ['detail', 'spotlight']) {
+    testWidgets('A repeated remove on $screen cannot create a wish', (t) async {
+      final f = _Fixture();
+      await f.setup(t);
+      final app = f.app;
+      await app.setPersonalizeHome(false);
+      await app.toggleBookmark(_sample.toCard());
+      app.catalog.trending = [_sample];
+      await t.pumpWidget(
+        f.host(
+          screen == 'detail'
+              ? BangumiDetailScreen(controller: app, id: _sample.id)
+              : BangumiFront(
+                  controller: app,
+                  today: DateTime(2026, 1, 5),
+                  onHistory: () {},
+                  onSearch: () {},
+                ),
+          zh: true,
+        ),
+      );
+      await _frames(t);
+      final remove = find.byTooltip('移除 Shiori 书签');
+      await t.tap(remove);
+      await t.idle();
+      await t.tap(remove);
+      await _frames(t);
+      expect(app.isBookmarked(_sample.slug), isFalse);
+      expect(app.bangumi.entry(_sample.id), isNull);
+      expect(t.takeException(), isNull);
+
+      // Once the updated button renders, a new tap can intentionally add again.
+      await _tap(t, find.byTooltip('加入 Shiori 书签'));
+      expect(app.isBookmarked(_sample.slug), isTrue);
+    });
+  }
+
+  testWidgets('Stale Bangumi bookmark action ignores switched account epoch', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    final app = f.app;
+    await app.toggleBookmark(_sample.toCard());
+    final oldState = bangumiBookmarkState(app, _sample.slug);
+    await app.bangumi.logout();
+    await toggleBangumiBookmark(app, _sample, expected: oldState);
+    expect(app.isBookmarked(_sample.slug), isTrue);
+    expect(app.bangumi.entry(_sample.id), isNull);
+  });
 }

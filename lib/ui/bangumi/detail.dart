@@ -272,6 +272,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               schedule.add(const Duration(hours: 9)).weekday == plannedDay);
       final progress = app.progressFor(slug);
       final cached = app.downloads.cachedEpisodesFor(slug, AudioTrack.sub);
+      final bookmark = bangumiBookmarkState(app, slug);
       if (cached.isNotEmpty) {
         final known = playbackEpisodes(id, episodes);
         cached.removeWhere(
@@ -350,8 +351,11 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               SliverToBoxAdapter(
                 child: RepaintBoundary(
                   child: NouveauDetailHeroHeader(
+                    key: ValueKey((bookmark.slug, bookmark.epoch)),
                     loading: loading && (!metadata || noEpisode && isAnime),
-                    title: title,
+                    title: title.isEmpty && failed
+                        ? context.tr('条目详情', 'Subject')
+                        : title,
                     posterUrl: heroPosterUrl,
                     backdropUrl: heroBackdropUrl,
                     horizontalPadding: x,
@@ -404,10 +408,15 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                             subject: s,
                           ),
                     onBack: () => Navigator.maybePop(context),
-                    isBookmarked: app.isBookmarked(slug),
+                    isBookmarked: bookmark.marked,
                     onToggleBookmark: s == null
                         ? null
-                        : () => toggleBangumiBookmark(app, s, context: context),
+                        : () => toggleBangumiBookmark(
+                            app,
+                            s,
+                            context: context,
+                            expected: bookmark,
+                          ),
                     bookmarkTooltip: context.tr(
                       '加入 Shiori 书签',
                       'Bookmark in Shiori',
@@ -419,15 +428,13 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   ),
                 ),
               ),
-              if (failed)
+              if (failed && s != null)
                 block(
                   BgmMessage(
-                    s == null
-                        ? context.tr('条目加载失败', 'Could not load the title.')
-                        : context.tr(
-                            '部分资料未能更新，已保留可用内容',
-                            'Some data is unavailable. Showing what’s saved.',
-                          ),
+                    context.tr(
+                      '部分资料未能更新，已保留可用内容',
+                      'Some data is unavailable. Showing what’s saved.',
+                    ),
                     retry: () => _load(force: true),
                     icon: Icons.cloud_off_outlined,
                   ),
@@ -435,8 +442,15 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               if (s == null) ...[
                 if (loading) block(const NouveauParagraphSkeleton(), top: 22),
                 if (failed)
-                  block(
-                    NouveauButton(
+                  NouveauCrestEmptyState.sliver(
+                    title: context.tr('条目加载失败', 'Could not load the title.'),
+                    subtitle: bgmError(context, null),
+                    actionLabel: context.tr('重试', 'Retry'),
+                    actionIcon: Icons.refresh_rounded,
+                    onAction: () => _load(force: true),
+                    bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                    crestSize: 56,
+                    footer: NouveauButton(
                       variant: NouveauButtonVariant.outlined,
                       onPressed: () =>
                           ShioriShare.openWithFeedback(context, url),
@@ -620,7 +634,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     ),
                 ],
               ],
-              SliverToBoxAdapter(child: SizedBox(height: space)),
+              if (!(s == null && failed))
+                SliverToBoxAdapter(child: SizedBox(height: space)),
             ],
           ),
         ),
