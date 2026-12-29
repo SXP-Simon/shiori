@@ -53,6 +53,9 @@ Widget saveAction(BuildContext context, bool saving, VoidCallback save) {
 
 ## 反馈、播放与隐私
 
+- 可粘贴令牌一律使用 `NouveauTextField(sensitive: true, keyboardType: TextInputType.text)`。组件负责请求禁用自动填充、自动纠错和输入法个性化学习，Android 可见令牌保留普通键盘以支持粘贴。需要遮罩时显式使用 `obscureText`。敏感与普通输入框使用不同的键，以免复用旧键盘连接。页面负责退出时清空控制器、切换账号后丢弃旧回执和安全存储。
+- 推荐海报同时传 `onSecondaryAction` 与本地化 `secondaryActionLabel`。通过长按、右键、Shift+F10、菜单键或读屏操作打开同一菜单。保持返回时的焦点。骨架和实图使用 `NouveauPosterLayout` 的同一组布局参数。
+
 - 用户主动操作成功、失败或可撤销时，使用[应用反馈入口](../lib/ui/widgets/shiori_toast.dart)的 `showToast`、`showSuccessToast`、`showErrorToast` 或 `reportAction`。后台刷新、分页和仅改变选择的操作避免连续弹提示。需保留的信息用行内错误或重试横幅。相同结果只提示一次。
 - 只有写入成功后才显示成功提示。跨 `await` 核对 `context.mounted`、当前路由、操作代次和账号。用 `reportAction` 时通过 `isRelevant` 判断上下文。失败可重试，撤销须对准原记录。禁止将访问令牌、私信、播放地址、原始异常或调试信息展示在提示和分享图中。
 - 播放器只在确认的片段与用户配置允许时跳过。保留取消或撤销，暂停时不能因拖动、过滤广告或跳过片尾而自行切集。单击、双击、长按、拖动、快捷键和菜单的优先级需要一起测试。应用裁决音频焦点、播放源、身份与播放状态。
@@ -69,7 +72,7 @@ dependency_overrides:
 ```
 
 1. 检查组件库、示例和应用。覆盖中英文、浅深色、触控和键鼠。检查 320 宽手机、280 宽弹层、横屏/桌面、两倍字号、减弱动效、读屏、返回、禁用和忙碌状态。检查异步失败、空列表、快速重复操作和切换账号。
-2. 组件库测试通过后先推送其提交。去掉自己添加的本地覆盖。把应用 `pubspec.yaml` 的 `shiori_ui.git.ref` 写成远程可访问的完整 40 位提交哈希。运行 `flutter pub get` 并审查 `pubspec.lock`，确保 `ref` 和 `resolved-ref` 一致且没有无关依赖变化。
+2. 组件库测试通过后先推送其提交。去掉自己添加的本地覆盖。把应用 `pubspec.yaml` 的 `shiori_ui.git.ref` 写成远程可访问的完整 40 位提交哈希。运行 `flutter pub get` 并审查 `pubspec.lock`，确保 `ref` 和 `resolved-ref` 一致且没有无关依赖变化。切换联调覆盖会临时改写锁文件，不要把它随其他文件暂存。
 3. 确认 `git status` 中没有本机路径、凭据、截图测试注入或构建产物。执行下列检查后提交。发版前再次确认远程主干、锁定版本、平台测试和截图。预发布与正式版分开。
 
 ```sh
