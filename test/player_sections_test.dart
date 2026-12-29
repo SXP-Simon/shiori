@@ -176,6 +176,15 @@ void main() {
     });
     tearDown(() => skip.dispose());
 
+    void skipEnding() {
+      for (int i = 1375; i < 1380; i++) {
+        expect(tick(i), isNull);
+      }
+      expect(tick(1380), _ed.end);
+      expect(skip.value!.kind, SectionKind.ending);
+      expect(skip.terminalOrigin(_ed.end), _s(1380));
+    }
+
     test('five visible seconds before an exact jump, undo will not loop', () {
       for (int i = 0; i < 10; i++) {
         expect(tick(39 + i * .5), isNull);
@@ -192,14 +201,39 @@ void main() {
     });
 
     test('the same mode includes an ED ending at EOF', () {
-      for (int i = 1375; i < 1380; i++) {
-        expect(tick(i), isNull);
-      }
-      expect(tick(1380), _ed.end);
-      expect(skip.value!.kind, SectionKind.ending);
-      expect(skip.targetsEnd(_ed.end), isTrue);
+      skipEnding();
+      expect(skip.terminalOrigin(_s(1471)), isNull);
       skip.manualSeek();
-      expect(skip.targetsEnd(_ed.end), isFalse);
+      expect(skip.terminalOrigin(_ed.end), isNull);
+    });
+
+    test('hiding the prompt keeps the true position until a reset', () {
+      skipEnding();
+      tick(1380, visible: false);
+      expect(skip.value, isNull);
+      expect(skip.terminalOrigin(_ed.end), _s(1380));
+      skip.reset();
+      expect(skip.terminalOrigin(_ed.end), isNull);
+    });
+
+    test('undoing a terminal jump releases the tracking position', () {
+      skipEnding();
+      expect(skip.activate(_ed.end), _s(1380));
+      expect(skip.terminalOrigin(_ed.end), isNull);
+    });
+
+    test('a failed skip cannot block normal tracking', () {
+      skipEnding();
+      skip.seekFailed();
+      expect(skip.terminalOrigin(_ed.end), isNull);
+    });
+
+    test('a replay of the same file releases the pre-skip position', () {
+      skipEnding();
+      tick(1470);
+      tick(0, wall: 1471);
+      expect(skip.terminalOrigin(_ed.end), isNull);
+      expect(skip.value, isNull);
     });
 
     test('late source refinements cannot rearm a cancelled song', () {
@@ -245,7 +279,7 @@ void main() {
         expect(tick(i), isNull);
       }
       expect(tick(1375), _s(1438));
-      expect(skip.targetsEnd(_s(1464.083)), isFalse);
+      expect(skip.terminalOrigin(_s(1464.083)), isNull);
     });
 
     test(

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -212,8 +213,12 @@ void main() {
       final input = t.widget<TextField>(token);
       expect(input.obscureText, isFalse);
       expect(input.autocorrect, isFalse);
-      expect(input.enableSuggestions, isTrue);
-      expect(input.enableIMEPersonalizedLearning, isTrue);
+      expect(input.autofillHints, isNull);
+      expect(input.enableIMEPersonalizedLearning, isFalse);
+      expect(
+        input.enableSuggestions,
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+      );
       expect(input.keyboardType, TextInputType.text);
       await t.enterText(token, 'https://example.invalid/secret');
       await _tap(t, find.text('Connect'));
@@ -236,6 +241,10 @@ void main() {
       expect(session.pendingCount, 0);
       expect(t.takeException(), isNull);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   testWidgets('A dismissed verification cannot sign into an account later', (

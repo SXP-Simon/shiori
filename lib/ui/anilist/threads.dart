@@ -146,10 +146,10 @@ class _AniListThreadsState extends State<AniListThreads> {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        AniListPicker(
+                        NouveauOptionPicker<String>(
                           title: context.tr('主题排序', 'Sort threads'),
                           icon: Icons.sort_rounded,
-                          values: {
+                          options: {
                             'REPLIED_AT_DESC': context.tr(
                               '最近活跃',
                               'Last active',
@@ -164,14 +164,14 @@ class _AniListThreadsState extends State<AniListThreads> {
                               'subscribed': context.tr('已订阅', 'Subscribed'),
                           },
                           selected: subscribed ? _sort : sort,
-                          onChanged: (v) => setState(() => _sort = v),
+                          onSelect: (v) => setState(() => _sort = v),
                         ),
-                        AniListPicker(
+                        NouveauOptionPicker<String>(
                           title: context.tr('讨论分类', 'Category'),
                           icon: Icons.category_outlined,
-                          values: _forumCategories(context),
+                          options: _forumCategories(context),
                           selected: _category,
-                          onChanged: (v) => setState(() => _category = v),
+                          onSelect: (v) => setState(() => _category = v),
                         ),
                         NouveauTheaterRoutePill(
                           label: context.tr('发起讨论', 'New thread'),

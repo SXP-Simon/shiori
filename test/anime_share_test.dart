@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr/qr.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
@@ -55,6 +58,67 @@ Future<void> _export(WidgetTester t, String label) async {
     await (action.onPressed as Future<void> Function())();
   });
   await t.pumpAndSettle();
+}
+
+typedef _CodeLayout = ({double canvasWidth, Rect bounds});
+
+_CodeLayout _codeLayout(WidgetTester tester) {
+  final card = tester.widget<NouveauShareCard>(find.byType(NouveauShareCard));
+  final boundary = tester.renderObject<RenderBox>(find.byKey(card.captureKey!));
+  final code = tester.renderObject<RenderBox>(find.byType(NouveauMatrixCode));
+  final offset = code.localToGlobal(Offset.zero, ancestor: boundary);
+  return (canvasWidth: boundary.size.width, bounds: offset & code.size);
+}
+
+// Inspect the actual bytes sent to the OS. Sampling the rendered modules also
+// catches a clipped quiet zone, transposed matrix or accidentally encoded token.
+Future<void> _expectPublicCode(
+  WidgetTester tester,
+  _CodeLayout layout,
+  Uint8List png,
+  String url,
+) async {
+  final offset = layout.bounds.topLeft;
+  final width = ByteData.sublistView(png).getUint32(16);
+  final scale = width / layout.canvasWidth;
+  final qr = QrImage(
+    QrCode.fromData(data: url, errorCorrectLevel: QrErrorCorrectLevel.M),
+  );
+  final pitch = layout.bounds.width * scale / (qr.moduleCount + 8);
+  expect(pitch, greaterThanOrEqualTo(3));
+  final pixels = await tester.runAsync(() async {
+    final codec = await ui.instantiateImageCodec(png);
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        return await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  });
+  bool inside(int index) => index >= 0 && index < qr.moduleCount;
+  final colors = <int>{};
+  for (var row = -4; row < qr.moduleCount + 4; row++) {
+    for (var column = -4; column < qr.moduleCount + 4; column++) {
+      if (!inside(row) && !inside(column)) continue; // Rounded outer corners.
+      final y = (offset.dy * scale + (row + 4.5) * pitch).floor();
+      final x = (offset.dx * scale + (column + 4.5) * pitch).floor();
+      final rgba = pixels!.getUint32((y * width + x) * 4);
+      colors.add(rgba);
+      final dark = inside(row) && inside(column) && qr.isDark(row, column);
+      final rgb = [rgba >> 24, rgba >> 16 & 255, rgba >> 8 & 255];
+      if ((rgba & 255) != 255 ||
+          rgb.any((value) => dark ? value > 40 : value < 245)) {
+        fail(
+          'Unexpected QR pixel at ($row, $column) = ${rgba.toRadixString(16)}',
+        );
+      }
+    }
+  }
+  expect(colors, hasLength(2));
 }
 
 void main() {
@@ -210,7 +274,13 @@ https://9anime.ms/info/s''');
 
   const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
   String? copied, shared, draft;
-  Future<void> open(WidgetTester t, {String? url, bool small = false}) async {
+  Future<void> open(
+    WidgetTester t, {
+    String? url,
+    bool small = false,
+    AnimeShare? anime,
+  }) async {
+    final intro = anime ?? _intro;
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
@@ -251,7 +321,7 @@ https://9anime.ms/info/s''');
                 context,
                 title: '乒乓',
                 primaryUrl: url ?? _show.siteUrl,
-                anime: _intro,
+                anime: intro,
                 onPostToAniList: (text) => draft = text,
               ),
               child: const Text('Open'),
@@ -262,8 +332,8 @@ https://9anime.ms/info/s''');
     );
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
-    expect(find.text(_intro.facts), findsOneWidget);
-    expect(find.text(_intro.summary), findsOneWidget);
+    expect(find.text(intro.facts), findsOneWidget);
+    expect(find.text(intro.summary), findsOneWidget);
     expect(t.takeException(), isNull);
   }
 
@@ -330,6 +400,7 @@ https://9anime.ms/info/s''');
       final header = ByteData.sublistView(bytes);
       expect(header.getUint32(16), 1080);
       expect(header.getUint32(20), inInclusiveRange(420, 2700));
+      await _expectPublicCode(t, _codeLayout(t), bytes, _show.siteUrl);
       expect(art, findsOneWidget);
       await send();
       expect(art, findsOneWidget);
@@ -356,12 +427,68 @@ https://9anime.ms/info/s''');
     await t.pumpAndSettle();
     expect(find.text('发送图片'), findsOneWidget);
     expect(find.textContaining('hidden'), findsNothing);
+    expect(find.byType(NouveauMatrixCode), findsNothing);
     expect(find.byKey(const ValueKey('shiori-share-artwork')), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.tap(find.text('返回').last);
     await t.pumpAndSettle();
     expect(find.text('分享图卡'), findsOneWidget);
   });
+
+  for (final available in [true, false]) {
+    testWidgets('a pending cover keeps its metadata (loaded: $available)', (
+      t,
+    ) async {
+      const cover = 'https://example.invalid/share-cover.jpg';
+      final intro = AnimeShare(
+        title: '乒乓',
+        chinese: true,
+        bangumi: const BangumiSubject(
+          id: 93739,
+          platform: 'TV',
+          score: 8.7,
+          summary: '从小一起练球。',
+          coverUrl: cover,
+        ),
+      );
+      const key = NetworkImage(cover);
+      final frame = Completer<ImageInfo>();
+      final cache = PaintingBinding.instance.imageCache;
+      cache.putIfAbsent(key, () => OneFrameImageStreamCompleter(frame.future));
+      addTearDown(() => cache.evict(key));
+      await open(t, small: true, anime: intro);
+      final action = find.text('分享图卡');
+      await t.ensureVisible(action);
+      await t.tap(action);
+      await t.pumpAndSettle();
+      final card = find.byType(NouveauShareCard);
+      Finder onCard(Finder target) =>
+          find.descendant(of: card, matching: target);
+      expect(onCard(find.text(intro.facts)), findsOneWidget);
+      if (available) {
+        final image = await t.runAsync(() => createTestImage(cache: false));
+        frame.complete(ImageInfo(image: image!));
+      } else {
+        frame.completeError(StateError('offline'));
+      }
+      await t.pumpAndSettle();
+      if (available) {
+        expect(onCard(find.text(intro.release)), findsOneWidget);
+        expect(onCard(find.text('★ 8.7')), findsOneWidget);
+        expect(onCard(find.text(intro.facts)), findsNothing);
+        final frames = t.widgetList<RawImage>(onCard(find.byType(RawImage)));
+        expect(frames, hasLength(2));
+        expect(frames.first.image, same(frames.last.image));
+      } else {
+        expect(onCard(find.text(intro.facts)), findsOneWidget);
+        expect(onCard(find.byType(RawImage)), findsNothing);
+      }
+      expect(onCard(find.text(intro.summary)), findsOneWidget);
+      expect(onCard(find.byType(NouveauMatrixCode)), findsOneWidget);
+      expect(onCard(find.byType(ShioriWordmark)), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'Linux offers a local file chooser and cancellation leaves no exported file',
@@ -374,18 +501,28 @@ https://9anime.ms/info/s''');
         FileSelectorPlatform.instance = before;
         dir.deleteSync(recursive: true);
       });
-      await open(t);
+      // Exercise the densest accepted code on a narrow, dark preview.
+      const prefix = 'https://9anime.ms/info/';
+      final url = '$prefix${'a' * (180 - prefix.length)}';
+      await open(t, small: true, url: '$url?token=private');
+      await t.ensureVisible(find.text('分享图卡'));
       await t.tap(find.text('分享图卡'));
       await t.pumpAndSettle();
+      expect(find.textContaining('private'), findsNothing);
       await _export(t, '保存图片');
       expect(picker.name, 'Shiori-card.png');
       expect(dir.listSync(), isEmpty);
       expect(find.text('保存图片'), findsOneWidget);
       final file = File('${dir.path}/preview.png');
       picker.destination = file.path;
+      final artwork = t.widget<NouveauShareCard>(find.byType(NouveauShareCard));
+      expect(artwork.content.linkLabel, url);
+      final layout = _codeLayout(t);
       await _export(t, '保存图片');
       expect(find.text('图卡已保存'), findsOneWidget);
-      expect(file.readAsBytesSync().take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      final bytes = file.readAsBytesSync();
+      expect(bytes.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      await _expectPublicCode(t, layout, bytes, url);
       expect(find.text('保存图片'), findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),

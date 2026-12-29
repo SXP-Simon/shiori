@@ -137,13 +137,11 @@ Widget _editorScaffold(
       if (saving)
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 18),
-          child: SizedBox.square(
-            dimension: 19,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
+          child: NouveauSpinner(size: 19),
         )
       else
-        TextButton.icon(
+        NouveauButton(
+          variant: NouveauButtonVariant.text,
           onPressed: onSave,
           icon: small ? null : const Icon(Icons.check_rounded, size: 18),
           label: Text(context.tr('保存', 'Save')),
@@ -152,16 +150,15 @@ Widget _editorScaffold(
     child: LayoutBuilder(
       builder: (context, box) {
         final inset = _inset(box.maxWidth);
-        final tabs = AniListTabs(
-          segmented: true,
-          value: tab,
-          values: {
+        final tabs = NouveauTabs.segmented(
+          selected: tab,
+          options: {
             AniListEditTab.profile: context.tr('主页', 'Profile'),
             AniListEditTab.preferences: context.tr('偏好', 'Options'),
             AniListEditTab.notifications: context.tr('通知', 'Alerts'),
           },
           padding: EdgeInsets.fromLTRB(inset, 3, inset, 12),
-          onChanged: onTab ?? (_) {},
+          onSelect: onTab ?? (_) {},
         );
         final content = Column(
           children: [
@@ -380,9 +377,10 @@ class _ProfileFormState extends State<_ProfileForm> {
               label: context.tr('继续编辑', 'Keep editing'),
               onPressed: () => Navigator.pop(sheet, false),
             ),
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => Navigator.pop(sheet, true),
-              child: Text(context.tr('放弃修改', 'Discard changes')),
+              label: Text(context.tr('放弃修改', 'Discard changes')),
             ),
           ],
         ),
@@ -439,9 +437,10 @@ class _ProfileFormState extends State<_ProfileForm> {
                 label: sheet.tr('保留我的草稿', 'Keep my draft'),
                 onPressed: () => Navigator.pop(sheet, true),
               ),
-              TextButton(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => Navigator.pop(sheet, false),
-                child: Text(sheet.tr('采用线上值', 'Use online values')),
+                label: Text(sheet.tr('采用线上值', 'Use online values')),
               ),
             ],
           );
@@ -533,9 +532,8 @@ class _ProfileFormState extends State<_ProfileForm> {
               padding: const EdgeInsets.only(bottom: 14),
               child: Semantics(
                 liveRegion: true,
-                child: Text(
+                child: NouveauFormMessage.error(
                   aniListError(context, _failure!),
-                  style: TextStyle(color: context.nouveau.scheme.error),
                 ),
               ),
             ),
@@ -554,10 +552,6 @@ class _ProfileFormState extends State<_ProfileForm> {
     final text = Theme.of(context).textTheme;
     final color = _draft[_Field.profileColor] as String? ?? '';
     void updateBio() => _change(() => _draft.set(_Field.about, _about.text));
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
-      borderSide: BorderSide(color: palette.hairline),
-    );
     return [
       AniListIdentityCard(
         user: _draft.base.viewer,
@@ -575,8 +569,8 @@ class _ProfileFormState extends State<_ProfileForm> {
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
         child: Column(
           children: [
-            TextField(
-              key: const ValueKey('anilist-about'),
+            NouveauTextField(
+              fieldKey: const ValueKey('anilist-about'),
               controller: _about,
               focusNode: _focus,
               minLines: 4,
@@ -584,19 +578,12 @@ class _ProfileFormState extends State<_ProfileForm> {
               keyboardType: TextInputType.multiline,
               onChanged: (_) => updateBio(),
               enabled: !_saving,
-              decoration: InputDecoration(
-                hintText: context.tr(
-                  '写下想让访客看到的内容…',
-                  'Tell visitors a little about yourself…',
-                ),
-                hintMaxLines: 3,
-                contentPadding: const EdgeInsets.all(12),
-                border: border,
-                enabledBorder: border,
-                focusedBorder: border.copyWith(
-                  borderSide: BorderSide(color: palette.scheme.primary),
-                ),
+              variant: NouveauFieldStyle.editor,
+              hint: context.tr(
+                '写下想让访客看到的内容…',
+                'Tell visitors a little about yourself…',
               ),
+              hintMaxLines: 3,
             ),
             AniListEditorTools(
               controller: _controller,
@@ -611,14 +598,12 @@ class _ProfileFormState extends State<_ProfileForm> {
       ),
       if (_draft.base.supporter && _draft[_Field.donatorBadge] != null) ...[
         const SizedBox(height: 18),
-        TextField(
+        NouveauTextField(
           controller: _badge,
           maxLength: 24,
           enabled: !_saving,
           onChanged: (v) => _change(() => _draft.set(_Field.donatorBadge, v)),
-          decoration: InputDecoration(
-            labelText: _fieldName(context, _Field.donatorBadge),
-          ),
+          label: _fieldName(context, _Field.donatorBadge),
         ),
       ],
       if (_draft[_Field.profileColor] != null) ...[
@@ -650,10 +635,11 @@ class _ProfileFormState extends State<_ProfileForm> {
                   null)
                 _draft.base.values[_Field.profileColor] as String,
             })
-              _ProfileSwatch(
-                color: key,
+              NouveauColorSwatch(
+                color: aniListProfileColor(key)!,
+                label: _colorName(context, key),
                 selected: key == color,
-                onTap: () =>
+                onPressed: () =>
                     _change(() => _draft.set(_Field.profileColor, key)),
               ),
           ],
@@ -695,48 +681,3 @@ Widget _website(
     'https://anilist.co/settings/$page',
   ),
 );
-
-class _ProfileSwatch extends StatelessWidget {
-  const _ProfileSwatch({
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-  final String color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final swatch = aniListProfileColor(color)!;
-    final ink = swatch.computeLuminance() > .179 ? Colors.black : Colors.white;
-    return Semantics(
-      selected: selected,
-      child: IconButton(
-        padding: const EdgeInsets.all(4),
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        onPressed: onTap,
-        tooltip: _colorName(context, color),
-        icon: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              width: 1.6,
-              color: selected ? context.nouveau.accentInk : Colors.transparent,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: CircleAvatar(
-              radius: 14,
-              backgroundColor: swatch,
-              child: selected
-                  ? Icon(Icons.check_rounded, size: 19, color: ink)
-                  : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

@@ -50,6 +50,8 @@ class HomeScreen extends StatefulWidget {
 
 enum _Tray { season, trending, updates, allTime }
 
+enum _BangumiShortcut { upNext, ranking, releases, offline }
+
 class _HomeScreenState extends State<HomeScreen> {
   final _random = math.Random();
   late final _scroll = ScrollController()..addListener(_nearBottom);
@@ -214,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (item.aniList case final media?) {
       pushAniListPage(
         context,
-        Scaffold(
+        NouveauPage(
           body: SafeArea(
             bottom: false,
             child: DiscoverScreen(
@@ -298,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
+        builder: (_) => NouveauPage(
           body: SafeArea(
             bottom: false,
             child: DiscoverScreen(
@@ -336,34 +338,36 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           if (compact)
-            IconButton(
+            NouveauIconButton(
               tooltip: label,
               icon: const Icon(Icons.explore_outlined),
               onPressed: _explore,
             )
           else
-            Tooltip(
+            NouveauTooltip(
               message: label,
-              child: TextButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.text,
                 icon: const Icon(Icons.explore_outlined, size: 20),
                 label: Text(context.tr('探索', 'Explore')),
                 onPressed: _explore,
               ),
             ),
           if (mainland)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('追番动漫源', 'Playback sources'),
               icon: const Icon(Icons.dynamic_feed_rounded),
               onPressed: () => openSources(context, app),
             ),
           if (widget.onNavigateTab != null)
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('观看历史', 'Watch history'),
               onPressed: widget.onNavigateTab,
               icon: const Icon(Icons.history_rounded),
             ),
           if (widget.onSearch != null)
-            IconButton.filledTonal(
+            NouveauIconButton(
+              tonal: true,
               tooltip: context.tr('搜索番剧', 'Search anime'),
               onPressed: widget.onSearch,
               icon: const Icon(Icons.search_rounded),
@@ -418,17 +422,16 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    final scaler = MediaQuery.textScalerOf(context);
-    final height = width < 620 && scaler.scale(14) <= 18
-        ? (width * .72).clamp(248.0, 284.0)
-        : NouveauPosterLayout.spotlightHeight(width, textScaler: scaler);
     return NouveauHeroSpotlightCarousel(
       key: ValueKey('home-spotlight-$_roll'),
       slides: items.map(slide).toList(),
       primaryActionLabel: items.any((item) => item.aniList != null)
           ? context.tr('搜索片源', 'Find a source')
           : null,
-      height: height,
+      height: NouveauPosterLayout.spotlightHeight(
+        width,
+        textScaler: MediaQuery.textScalerOf(context),
+      ),
       onWatch: (i) => _watch(items[i]),
       onDetail: (i) => _detail(items[i]),
     );
@@ -440,8 +443,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final title = subject == null
         ? card.titleFor(app.titleLanguage)
         : bgmTitle(app, subject);
-    final poster = NouveauPosterCard(
-      key: ValueKey(item.id),
+    return NouveauPosterCard(
+      key: ValueKey(recommended ? 'recommended-${item.id}' : item.id),
       title: title,
       posterUrl: subject == null
           ? card.posterUrl
@@ -459,50 +462,39 @@ class _HomeScreenState extends State<HomeScreen> {
           ? '★ ${subject.score.toStringAsFixed(1)}'
           : subject.platform,
       onTap: () => _detail(item),
-    );
-    if (!recommended) return poster;
-    void preferences() =>
-        showHomeRecommendationSheet(context, app, id: item.id, title: title);
-    return GestureDetector(
-      key: ValueKey('recommended-${item.id}'),
-      onLongPress: preferences,
-      onSecondaryTap: preferences,
-      child: poster,
+      secondaryActionLabel: recommended
+          ? context.tr('推荐偏好', 'Recommendation preferences')
+          : null,
+      onSecondaryAction: recommended
+          ? () => showHomeRecommendationSheet(
+              context,
+              app,
+              id: item.id,
+              title: title,
+            )
+          : null,
     );
   }
 
   Widget _shelf(double padding, bool loading) {
-    final feed = app.homeFeed;
     final categories = <_Tray, String>{
       if (_selection.season.isNotEmpty || loading)
         _Tray.season: context.tr('当季新番', 'This season'),
-      if (mainland && _selection.trending.isNotEmpty)
-        _Tray.trending: context.tr('热门番剧', 'Trending'),
-      if (!mainland && feed?.topWeek.isNotEmpty == true)
-        _Tray.trending: context.tr('本周热门', 'This week'),
+      if (_selection.trending.isNotEmpty)
+        _Tray.trending: mainland
+            ? context.tr('热门番剧', 'Trending')
+            : context.tr('本周热门', 'This week'),
       if (_selection.updates.isNotEmpty || !mainland && loading)
         _Tray.updates: mainland
             ? app.catalog.bundledWeek
                   ? context.tr('内置放送表', 'Local schedule')
                   : context.tr('今日放送', 'Airing today')
             : context.tr('最新更新', 'Latest updates'),
-      if (!mainland && feed?.topAll.isNotEmpty == true)
+      if (_selection.allTime.isNotEmpty)
         _Tray.allTime: context.tr('总榜', 'All time'),
     };
     if (categories.isEmpty) return const SizedBox.shrink();
-    // Keep all four shortcuts visible on phones at the normal text size.
-    // BgmStrip still scrolls for larger accessibility text.
-    final compactLabels =
-        !context.isChinese &&
-        !mainland &&
-        categories.length == 4 &&
-        MediaQuery.sizeOf(context).width < 520;
-    String shortLabel(_Tray tab) => switch (tab) {
-      _Tray.season => 'Season',
-      _Tray.trending => 'Weekly',
-      _Tray.updates => 'Latest',
-      _Tray.allTime => 'All time',
-    };
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final active = categories.containsKey(_tray)
         ? _tray!
         : _selection.season.isEmpty && _selection.updates.isNotEmpty
@@ -511,16 +503,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final isFresh = active == _Tray.updates && !mainland;
     final items = switch (active) {
       _Tray.season => _selection.season,
-      _Tray.trending =>
-        mainland
-            ? _selection.trending
-            : _selection.trending
-                  .where((r) => feed!.topWeek.any((c) => c.slug == r.id))
-                  .toList(),
-      _Tray.allTime => [
-        for (final card in feed!.topAll)
-          if (HomeCatalog.validCard(card)) HomeCandidate(card),
-      ],
+      _Tray.trending => _selection.trending,
+      _Tray.allTime => _selection.allTime,
       _Tray.updates =>
         _selection.updates
             .where(
@@ -531,92 +515,12 @@ class _HomeScreenState extends State<HomeScreen> {
             )
             .toList(),
     };
-    final width = MediaQuery.sizeOf(context).width >= 780 ? 152.0 : 112.0;
-    final accent = context.nouveau.accentInk;
+    final width = screenWidth >= 780 ? 152.0 : 112.0;
     return Column(
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(padding, 8, padding, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: BgmStrip(
-                  children: [
-                    for (final tab in categories.entries)
-                      Semantics(
-                        selected: active == tab.key,
-                        button: true,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => setState(() => _tray = tab.key),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: compactLabels ? 2 : 5,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(height: 10),
-                                Text(
-                                  compactLabels
-                                      ? shortLabel(tab.key)
-                                      : tab.value,
-                                  semanticsLabel: tab.value,
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(
-                                        fontSize: compactLabels ? 14 : null,
-                                        color: active == tab.key
-                                            ? accent
-                                            : Theme.of(
-                                                context,
-                                              ).colorScheme.onSurfaceVariant,
-                                        fontWeight: active == tab.key
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                      ),
-                                ),
-                                const SizedBox(height: 5),
-                                Container(
-                                  width: 22,
-                                  height: 3,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(2),
-                                    color: active == tab.key
-                                        ? accent
-                                        : Colors.transparent,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (mainland && !loading) ...[
-                      const SizedBox(height: 18, child: VerticalDivider()),
-                      ..._shortcuts(),
-                    ],
-                  ],
-                ),
-              ),
-              if (active == _Tray.updates && mainland)
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * .36,
-                  ),
-                  child: Text(
-                    '${bgmWeekday(context, day.weekday)} · JST',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                )
-              else
-                IconButton(
-                  tooltip: context.tr('查看全部', 'View all'),
-                  icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: () => _all(active),
-                ),
-            ],
-          ),
+          child: _shelfHeading(categories, active, loading),
         ),
         if (isFresh)
           Padding(
@@ -666,42 +570,79 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<Widget> _shortcuts() {
-    Widget link(String label, IconData icon, VoidCallback action) =>
-        TextButton.icon(
-          icon: Icon(icon, size: 17),
-          label: Text(label),
-          onPressed: action,
-        );
-    return [
-      if (_selection.watching)
-        link(
-          context.tr('追番更新', 'Up next'),
-          Icons.upcoming_rounded,
-          () => pushBgm<void>(context, BgmUpNextPage(app: app)),
-        ),
-      link(
-        context.tr('排行榜', 'Top rated'),
-        Icons.leaderboard_outlined,
-        () => _all(_Tray.allTime),
+  Widget _shelfHeading(
+    Map<_Tray, String> categories,
+    _Tray active,
+    bool loading,
+  ) => NouveauHeadingBar<_Tray, _BangumiShortcut>(
+    options: categories,
+    selected: active,
+    onSelect: (value) => setState(() => _tray = value),
+    shortLabels: {
+      if (mainland) ...{
+        _Tray.season: context.tr('新番', 'Season'),
+        _Tray.trending: context.tr('热门', 'Trending'),
+        _Tray.updates: app.catalog.bundledWeek
+            ? context.tr('内置', 'Local')
+            : context.tr('今日', 'Today'),
+      } else if (!context.isChinese && categories.length >= 3) ...{
+        _Tray.season: 'Season',
+        _Tray.trending: 'Weekly',
+        _Tray.updates: 'Latest',
+        _Tray.allTime: 'All time',
+      },
+    },
+    actions: mainland && !loading ? _shortcuts() : const [],
+    actionsTooltip: context.tr('Bangumi 快捷入口', 'Bangumi shortcuts'),
+    onAction: _openShortcut,
+    onViewAll: _all,
+    trailingLabels: {
+      if (mainland && categories.containsKey(_Tray.updates))
+        _Tray.updates: '${bgmWeekday(context, day.weekday)} · JST',
+    },
+  );
+
+  List<NouveauMenuItem<_BangumiShortcut>> _shortcuts() => [
+    if (_selection.watching)
+      NouveauMenuItem(
+        value: _BangumiShortcut.upNext,
+        label: context.tr('追番更新', 'Up next'),
+        icon: Icons.upcoming_rounded,
       ),
-      link(
-        context.tr('新作', 'New releases'),
-        Icons.calendar_month_rounded,
-        () => openBangumiSearch(
+    NouveauMenuItem(
+      value: _BangumiShortcut.ranking,
+      label: context.tr('排行榜', 'Top rated'),
+      icon: Icons.leaderboard_outlined,
+    ),
+    NouveauMenuItem(
+      value: _BangumiShortcut.releases,
+      label: context.tr('新作', 'New releases'),
+      icon: Icons.calendar_month_rounded,
+    ),
+    NouveauMenuItem(
+      value: _BangumiShortcut.offline,
+      label: context.tr('离线番库', 'Offline catalog'),
+      icon: Icons.offline_bolt_outlined,
+    ),
+  ];
+
+  void _openShortcut(_BangumiShortcut shortcut) {
+    switch (shortcut) {
+      case _BangumiShortcut.upNext:
+        pushBgm<void>(context, BgmUpNextPage(app: app));
+      case _BangumiShortcut.ranking:
+        _all(_Tray.allTime);
+      case _BangumiShortcut.releases:
+        openBangumiSearch(
           context,
           app,
           focus: false,
           year: day.year,
           sort: 'date',
-        ),
-      ),
-      link(
-        context.tr('离线番库', 'Offline catalog'),
-        Icons.offline_bolt_outlined,
-        () => openBangumiSearch(context, app, offline: true),
-      ),
-    ];
+        );
+      case _BangumiShortcut.offline:
+        openBangumiSearch(context, app, offline: true);
+    }
   }
 
   Widget _empty() => Column(
@@ -726,12 +667,14 @@ class _HomeScreenState extends State<HomeScreen> {
         Wrap(
           alignment: WrapAlignment.center,
           children: [
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => showViewingPreferences(context, app),
               icon: const Icon(Icons.swap_horiz_rounded),
               label: Text(context.tr('切换追番模式', 'Switch viewing mode')),
             ),
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => openConnections(context, app),
               icon: const Icon(Icons.network_check_rounded),
               label: Text(context.tr('连接与诊断', 'Connections')),
@@ -754,10 +697,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _sync();
         final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
         final padding = layout.padding;
-        final width = constraints.maxWidth - 2 * padding;
-        final columns = layout.grid.crossAxisCount;
-        final cardWidth =
-            (width - layout.grid.crossAxisSpacing * (columns - 1)) / columns;
+        final width = layout.contentWidth;
         final extra = app.homeCatalog;
         final loading =
             _selection.empty &&
@@ -772,9 +712,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 )
               : child,
         );
-        return RefreshIndicator(
+        return NouveauRefreshIndicator(
           onRefresh: _refresh,
-          color: context.nouveau.scheme.primary,
           child: CustomScrollView(
             key: const ValueKey('home-content'),
             controller: _scroll,
@@ -789,13 +728,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 block(widget.offlineNotice!),
               if (!mainland && app.homeError != null && !_selection.empty)
                 block(
-                  PrismListRow(
-                    title: context.tr(
-                      '无法刷新首页，正在显示上次内容',
-                      'Could not refresh Home. Showing previous content.',
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: NouveauNoticeBanner(
+                      showLeading: false,
+                      message: context.tr(
+                        '无法刷新首页，正在显示上次内容',
+                        'Could not refresh Home. Showing previous content.',
+                      ),
+                      actionTooltip: context.tr('重试', 'Retry'),
+                      onTap: app.refreshHome,
                     ),
-                    trailing: const Icon(Icons.refresh_rounded),
-                    onTap: app.refreshHome,
                   ),
                 ),
               if (loading || _selection.spotlight.isNotEmpty)
@@ -805,11 +748,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 block(_shelf(padding, loading), inset: false),
               if (mainland && !loading && _selection.empty)
                 block(
-                  BgmStrip(
-                    padding: EdgeInsets.symmetric(horizontal: padding),
-                    children: _shortcuts(),
+                  NouveauActionButtons<_BangumiShortcut>(
+                    alignment: WrapAlignment.center,
+                    items: _shortcuts(),
+                    onSelect: _openShortcut,
                   ),
-                  inset: false,
                 ),
               if (rows.isNotEmpty ||
                   !_selection.empty &&
@@ -826,7 +769,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       trailing: Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: context.tr(
                               '推荐偏好',
                               'Recommendation preferences',
@@ -835,7 +778,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 showHomeRecommendationSheet(context, app),
                             icon: const Icon(Icons.tune_rounded, size: 20),
                           ),
-                          TextButton.icon(
+                          NouveauButton(
+                            variant: NouveauButtonVariant.text,
                             key: const ValueKey('home-shuffle'),
                             onPressed: _shuffle,
                             icon: const Icon(Icons.shuffle_rounded, size: 18),
@@ -853,7 +797,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     addAutomaticKeepAlives: false,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _poster(rows[i], cardWidth, recommended: true),
+                        _poster(rows[i], layout.cardWidth, recommended: true),
                   ),
                 ),
                 if (extra.loadingMore)
@@ -861,10 +805,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Center(
                       child: Padding(
                         padding: EdgeInsets.all(20),
-                        child: SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        child: NouveauSpinner(size: 20),
                       ),
                     ),
                   )
@@ -873,7 +814,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _selection.canAppend)
                   block(
                     Center(
-                      child: TextButton.icon(
+                      child: NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         onPressed: _append,
                         icon: Icon(
                           extra.failedMore

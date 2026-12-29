@@ -26,6 +26,17 @@ class _Player extends PlatformPlayer {
   }
 
   void clearCue() => subtitleController.add(['', '']);
+
+  void updateTimeline() {
+    state = state.copyWith(
+      duration: const Duration(hours: 3),
+      position: const Duration(minutes: 70),
+      buffer: const Duration(minutes: 75),
+    );
+    durationController.add(state.duration);
+    bufferController.add(state.buffer);
+    positionController.add(state.position);
+  }
 }
 
 class _Video extends Fake implements VideoController {
@@ -89,6 +100,7 @@ void main() {
             next: NouveauCinemaNextButton(onPressed: () {}),
             onEpisodes: (_) {},
             seek: seeks.add,
+            seekTo: controller.player.seek,
             capture: (_) => captures++,
             float: (_) => floated++,
             onToggleInfo: () {},
@@ -144,22 +156,12 @@ void main() {
           expect(tester.takeException(), isNull);
           final videoRect = tester.getRect(find.byType(Video));
           final mobile = platform != TargetPlatform.windows;
-          final play = find.byType(
-            mobile
-                ? MaterialPlayOrPauseButton
-                : MaterialDesktopPlayOrPauseButton,
-          );
-          final time = find.byType(
-            mobile
-                ? MaterialPositionIndicator
-                : MaterialDesktopPositionIndicator,
-          );
-          final full = find.byType(
-            mobile ? MaterialFullscreenButton : MaterialDesktopFullscreenButton,
-          );
-          final scrub = tester.getRect(
-            find.byType(mobile ? MaterialSeekBar : MaterialDesktopSeekBar),
-          );
+          final play = find.byType(NouveauCinemaPlayPauseButton);
+          final time = find.byType(NouveauCinemaPositionIndicator);
+          final full = find.byType(NouveauCinemaFullscreenButton);
+          expect(full.hitTestable(), findsOneWidget);
+          expect(find.text('01:02:03 / 02:15:12'), findsOneWidget);
+          final scrub = tester.getRect(find.byType(NouveauCinemaSeekBar));
           final transport = tester.getRect(find.byType(CinemaTransport));
           final next = tester.getCenter(find.byIcon(Icons.skip_next_rounded));
           expect(play.hitTestable(), findsOneWidget);
@@ -181,14 +183,12 @@ void main() {
           expect(transport.height, lessThanOrEqualTo(44));
           if (mobile && width >= 600) {
             final theme = tester
-                .widget<MaterialVideoControlsTheme>(
-                  find.byType(MaterialVideoControlsTheme).first,
-                )
-                .normal;
+                .widget<NouveauCinemaSeekBar>(find.byType(NouveauCinemaSeekBar))
+                .style!;
             final track =
                 scrub.center.dy +
-                theme.seekBarAlignment.y *
-                    (scrub.height - theme.seekBarHeight) /
+                theme.touchTrackAlignment.y *
+                    (scrub.height - theme.trackHeight) /
                     2;
             expect(scrub.height, greaterThanOrEqualTo(36));
             expect(transport.center.dy - track, lessThanOrEqualTo(31));
@@ -422,128 +422,93 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('seekbar colors follow active palette instead of cinemaGold', (
-    tester,
-  ) async {
-    final backend = _Player();
-    final controller = _Video(Player(platformPlayer: backend));
-    final mode = ValueNotifier(CinemaMode.inline);
-    final style = ValueNotifier(const NouveauCaptionStyle());
-    final title = ValueNotifier('Frieren');
-    addTearDown(backend.dispose);
-    addTearDown(controller.notifier.dispose);
-    addTearDown(mode.dispose);
-    addTearDown(style.dispose);
-    addTearDown(title.dispose);
+  testWidgets(
+    'seekbar follows playback and palette without rebuilding the transport',
+    (tester) async {
+      final backend = _Player();
+      final controller = _Video(Player(platformPlayer: backend));
+      final mode = ValueNotifier(CinemaMode.inline);
+      final style = ValueNotifier(const NouveauCaptionStyle());
+      final title = ValueNotifier('Frieren');
+      addTearDown(backend.dispose);
+      addTearDown(controller.notifier.dispose);
+      addTearDown(mode.dispose);
+      addTearDown(style.dispose);
+      addTearDown(title.dispose);
 
-    Widget buildWith(BotanicalPalette palette) => MaterialApp(
-      theme: buildNouveauTheme(palette, Brightness.dark),
-      home: Scaffold(
-        body: SizedBox(
-          width: 640,
-          height: 360,
-          child: Video(
-            controller: controller,
-            wakelock: false,
-            subtitleViewConfiguration: const SubtitleViewConfiguration(
-              visible: false,
-            ),
-            controls: (state) => CinemaControls(
-              video: state,
-              player: controller.player,
-              window: mode,
-              style: style,
-              title: title,
-              speed: const SizedBox.shrink(),
-              subtitles: const SizedBox.shrink(),
-              next: const SizedBox.shrink(),
-              seek: (_) {},
-              capture: (_) {},
-              float: (_) {},
+      Widget buildWith(BotanicalPalette palette) => MaterialApp(
+        theme: buildNouveauTheme(palette, Brightness.dark),
+        home: Scaffold(
+          body: SizedBox(
+            width: 640,
+            height: 360,
+            child: Video(
+              controller: controller,
+              wakelock: false,
+              subtitleViewConfiguration: const SubtitleViewConfiguration(
+                visible: false,
+              ),
+              controls: (state) => CinemaControls(
+                video: state,
+                player: controller.player,
+                window: mode,
+                style: style,
+                title: title,
+                speed: const SizedBox.shrink(),
+                subtitles: const SizedBox.shrink(),
+                next: const SizedBox.shrink(),
+                seek: (_) {},
+                seekTo: controller.player.seek,
+                capture: (_) {},
+                float: (_) {},
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    final celadonAccent = NouveauPalette.of(
-      BotanicalPalette.celadon,
-      Brightness.dark,
-    ).cinemaAccent;
-    final azureAccent = NouveauPalette.of(
-      BotanicalPalette.azure,
-      Brightness.dark,
-    ).cinemaAccent;
-    expect(celadonAccent, isNot(equals(azureAccent)));
+      final celadonAccent = NouveauPalette.of(
+        BotanicalPalette.celadon,
+        Brightness.dark,
+      ).cinemaAccent;
+      final azureAccent = NouveauPalette.of(
+        BotanicalPalette.azure,
+        Brightness.dark,
+      ).cinemaAccent;
+      expect(celadonAccent, isNot(equals(azureAccent)));
 
-    final mobileThemeFinder = find.descendant(
-      of: find.byType(CinemaControls),
-      matching: find.byType(MaterialVideoControlsTheme),
-    );
-    final desktopThemeFinder = find.descendant(
-      of: find.byType(CinemaControls),
-      matching: find.byType(MaterialDesktopVideoControlsTheme),
-    );
+      final bar = find.byType(NouveauCinemaSeekBar);
+      await tester.pumpWidget(buildWith(BotanicalPalette.celadon));
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(find.byType(Video)));
+      await tester.pump(const Duration(milliseconds: 380));
+      await tester.pumpAndSettle();
+      final celadon = tester.widget<NouveauCinemaSeekBar>(bar).style!;
+      expect(celadon.accent, celadonAccent);
+      expect(celadon.buffered, celadonAccent.withValues(alpha: .30));
+      expect(celadon.accent, isNot(equals(NouveauColors.cinemaGold)));
 
-    await tester.pumpWidget(buildWith(BotanicalPalette.celadon));
-    await tester.pump();
-    final mobileCeladon = tester.widget<MaterialVideoControlsTheme>(
-      mobileThemeFinder.first,
-    );
-    final desktopCeladon = tester.widget<MaterialDesktopVideoControlsTheme>(
-      desktopThemeFinder.first,
-    );
-    expect(mobileCeladon.normal.seekBarPositionColor, celadonAccent);
-    expect(desktopCeladon.normal.seekBarPositionColor, celadonAccent);
-    expect(
-      tester
-          .widget<MaterialVideoControlsTheme>(mobileThemeFinder.last)
-          .normal
-          .seekBarPositionColor,
-      celadonAccent,
-    );
-    expect(
-      tester
-          .widget<MaterialDesktopVideoControlsTheme>(desktopThemeFinder.last)
-          .normal
-          .seekBarPositionColor,
-      celadonAccent,
-    );
-    expect(
-      mobileCeladon.normal.seekBarPositionColor,
-      isNot(equals(NouveauColors.cinemaGold)),
-    );
+      final transport = tester.widget(find.byType(CinemaTransport));
+      backend.updateTimeline();
+      await tester.pump();
+      await tester.pump();
+      final updated = tester.widget<NouveauCinemaSeekBar>(bar);
+      expect(updated.duration, backend.state.duration);
+      expect(updated.position, backend.state.position);
+      expect(updated.buffered, backend.state.buffer);
+      expect(find.text('01:10:00 / 03:00:00'), findsOneWidget);
+      expect(tester.widget(find.byType(CinemaTransport)), same(transport));
 
-    await tester.pumpWidget(buildWith(BotanicalPalette.azure));
-    await tester.pumpAndSettle();
-    final mobileAzure = tester.widget<MaterialVideoControlsTheme>(
-      mobileThemeFinder.first,
-    );
-    final desktopAzure = tester.widget<MaterialDesktopVideoControlsTheme>(
-      desktopThemeFinder.first,
-    );
-    expect(mobileAzure.normal.seekBarPositionColor, azureAccent);
-    expect(desktopAzure.normal.seekBarPositionColor, azureAccent);
-    expect(
-      tester
-          .widget<MaterialVideoControlsTheme>(mobileThemeFinder.last)
-          .normal
-          .seekBarPositionColor,
-      azureAccent,
-    );
-    expect(
-      tester
-          .widget<MaterialDesktopVideoControlsTheme>(desktopThemeFinder.last)
-          .normal
-          .seekBarPositionColor,
-      azureAccent,
-    );
-    expect(
-      desktopAzure.normal.seekBarPositionColor,
-      isNot(equals(NouveauColors.cinemaGold)),
-    );
-    expect(tester.takeException(), isNull);
-  });
+      await tester.pumpWidget(buildWith(BotanicalPalette.azure));
+      await tester.pumpAndSettle();
+      final azure = tester.widget<NouveauCinemaSeekBar>(bar).style!;
+      expect(azure.accent, azureAccent);
+      expect(azure.buffered, azureAccent.withValues(alpha: .30));
+      expect(azure.accent, isNot(equals(NouveauColors.cinemaGold)));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'mobile fullscreen shows title, subtitle, clock, episodes button, and active more dot',
@@ -596,6 +561,7 @@ void main() {
                     subtitles: const SizedBox.shrink(),
                     next: const SizedBox.shrink(),
                     seek: (_) {},
+                    seekTo: controller.player.seek,
                     capture: (_) {},
                     float: (_) {},
                     onEpisodes: (_) => episodesOpened++,
@@ -714,6 +680,7 @@ void main() {
                     subtitles: const SizedBox.shrink(),
                     next: const SizedBox.shrink(),
                     seek: (_) {},
+                    seekTo: controller.player.seek,
                     capture: (_) {},
                     float: (_) {},
                     deviceControls: deviceControls,
@@ -818,6 +785,7 @@ void main() {
                 subtitles: const SizedBox.shrink(),
                 next: const SizedBox.shrink(),
                 seek: (_) {},
+                seekTo: controller.player.seek,
                 capture: (_) {},
                 float: (_) {},
                 showInfo: showInfo,
@@ -1042,6 +1010,7 @@ void main() {
                                     subtitles: const SizedBox.shrink(),
                                     next: const SizedBox.shrink(),
                                     seek: (_) {},
+                                    seekTo: controller.player.seek,
                                     capture: (_) => captures++,
                                     float: (_) {},
                                     deviceControls: deviceControls,

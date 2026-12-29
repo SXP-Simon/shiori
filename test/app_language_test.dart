@@ -12,6 +12,8 @@ import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'support/shiori_fonts.dart';
+
 class _Catalog extends NineAnimeClient {
   static const _show = AnimeCardItem(
     slug: 'demo',
@@ -100,6 +102,7 @@ Future<void> _tap(WidgetTester tester, String label) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadShioriFonts);
 
   test('Missing or unrecognized app language falls back to English', () async {
     for (final value in [null, '', 'other', 1]) {
@@ -205,7 +208,9 @@ void main() {
     (tester) async {
       final catalog = _Catalog();
       final app = await _start(tester, catalog: catalog);
-      expect(find.text('Latest updates'), findsOneWidget);
+      final updates = find.text('Latest');
+      expect(updates.hitTestable(), findsOneWidget);
+      expect(tester.getSemantics(updates).label, 'Latest updates');
       expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Details'), findsOneWidget);
       await tester.tap(find.text('Dub'));
@@ -234,6 +239,7 @@ void main() {
       expect(catalog.filters.last.genres, {'Action'});
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.text('最新更新'), findsOneWidget);
       expect(find.text('当前筛选暂无更新'), findsOneWidget);
 
       await _dock(tester, '放送表');

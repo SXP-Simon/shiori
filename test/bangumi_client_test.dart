@@ -124,6 +124,43 @@ void main() {
     'nameCN': '第 $sort 集',
   };
 
+  for (final fallback in [false, true]) {
+    test(
+      'Relations require an explicit media type (web fallback: $fallback)',
+      () async {
+        final f = _Probe();
+        final records = [
+          {...card, 'id': 31, 'type': 1},
+          {...card, 'id': 32},
+          {...card, 'id': 33}..remove('type'),
+          {...card, 'id': 34, 'type': null},
+          {...card, 'id': 35, 'type': 0},
+          {...card, 'id': 36, 'type': 1.7},
+        ];
+        f.handle = (r) {
+          if (!fallback) return records;
+          if (r.uri.host == 'api.bgm.tv') {
+            f.status = 503;
+            return 'Not available';
+          }
+          f.status = 200;
+          return {
+            'data': [
+              for (final item in records)
+                {
+                  'subject': item,
+                  'relation': {'cn': '其他'},
+                },
+            ],
+            'total': records.length,
+          };
+        };
+        final items = await f.client.relations(15);
+        expect(items.map((s) => (s.id, s.type)), [(31, 1), (32, 2)]);
+      },
+    );
+  }
+
   test(
     'After a temporary outage only equivalent anonymous reads move to the web API',
     () async {

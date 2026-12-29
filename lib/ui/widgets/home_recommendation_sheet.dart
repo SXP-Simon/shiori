@@ -84,26 +84,23 @@ Future<void> showHomeRecommendationSheet(
                         ),
                       ),
               ),
-              const Divider(),
+              const NouveauDivider(),
             ],
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(sheet.tr('个性化推荐', 'Personalized picks')),
-                value: app.personalizeHome,
-                onChanged: saving
-                    ? null
-                    : (value) => save(
-                        () => app.setPersonalizeHome(value),
-                        confirmation: value
-                            ? sheet.tr('已开启个性化推荐', 'Personalized picks enabled')
-                            : sheet.tr(
-                                '推荐将不再参考个人记录',
-                                'Picks will no longer use your activity',
-                              ),
-                      ),
-              ),
+            NouveauSwitchTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(sheet.tr('个性化推荐', 'Personalized picks')),
+              value: app.personalizeHome,
+              onChanged: saving
+                  ? null
+                  : (value) => save(
+                      () => app.setPersonalizeHome(value),
+                      confirmation: value
+                          ? sheet.tr('已开启个性化推荐', 'Personalized picks enabled')
+                          : sheet.tr(
+                              '推荐将不再参考个人记录',
+                              'Picks will no longer use your activity',
+                            ),
+                    ),
             ),
             Text(
               app.personalizeHome
@@ -120,13 +117,14 @@ Future<void> showHomeRecommendationSheet(
             if (id == null)
               Text(
                 sheet.tr(
-                  '长按或右键点击推荐海报，选择「不感兴趣」即可隐藏。',
-                  'Press and hold or right-click a recommended poster to hide it.',
+                  '长按或右键点击推荐海报，也可以聚焦海报后按 Shift+F10 或菜单键，再选择「不感兴趣」即可隐藏。',
+                  'Long-press or right-click a recommended poster, or focus it and press Shift+F10 or the Menu key. Choose “Not interested” to hide it.',
                 ),
                 style: Theme.of(sheet).textTheme.bodySmall,
               ),
             if (hidden > 0)
-              TextButton.icon(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: saving
                     ? null
                     : () => save(

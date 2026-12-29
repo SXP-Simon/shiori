@@ -14,36 +14,25 @@ Future<void> showAppUpdateSheet(
   BuildContext context,
   UpdateController controller,
 ) {
-  return showModalBottomSheet<void>(
+  return showNouveauModalSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => _AppUpdateSheet(controller: controller),
   );
 }
 
-class _AppUpdateSheet extends StatefulWidget {
+class _AppUpdateSheet extends StatelessWidget {
   const _AppUpdateSheet({required this.controller});
 
   final UpdateController controller;
 
   @override
-  State<_AppUpdateSheet> createState() => _AppUpdateSheetState();
-}
-
-class _AppUpdateSheetState extends State<_AppUpdateSheet> {
-  bool _expanded = false;
-
-  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: controller,
       builder: (context, _) {
-        final c = widget.controller;
+        final c = controller;
         final release = c.release;
-        final palette = context.nouveau;
-        final scheme = palette.scheme;
+        final scheme = context.nouveau.scheme;
         final textTheme = Theme.of(context).textTheme;
 
         if (release == null) {
@@ -89,79 +78,19 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                 ],
               ),
               const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                constraints: const BoxConstraints(maxHeight: 240),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: palette.goldStroke, width: 0.8),
+              NouveauReleaseNotes.sheet(
+                key: ValueKey(release.tagName),
+                highlights: highlights,
+                details: fullNotes,
+                emptyLabel: context.tr(
+                  '暂无详细更新日志。',
+                  'No release notes available.',
                 ),
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_expanded || highlights.isEmpty)
-                        Text(
-                          fullNotes.isNotEmpty
-                              ? fullNotes
-                              : context.tr(
-                                  '暂无详细更新日志。',
-                                  'No release notes available.',
-                                ),
-                          style: textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurface,
-                            height: 1.5,
-                          ),
-                        )
-                      else
-                        for (final item in highlights)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 7),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '•  ',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: scheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    item,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: scheme.onSurface,
-                                      height: 1.44,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                children: [
-                  if (fullNotes.isNotEmpty && highlights.isNotEmpty)
-                    TextButton(
-                      onPressed: () => setState(() => _expanded = !_expanded),
-                      child: Text(
-                        _expanded
-                            ? context.tr('查看精简亮点', 'Show highlights')
-                            : context.tr('查看完整更新日志', 'Show full release notes'),
-                      ),
-                    ),
-                  TextButton.icon(
+                expandLabel: context.tr('查看完整更新日志', 'Show full release notes'),
+                collapseLabel: context.tr('查看精简亮点', 'Show highlights'),
+                actions: [
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     onPressed: () =>
                         ShioriShare.openExternalUrl(release.page.toString()),
                     icon: const Icon(Icons.open_in_new_rounded, size: 16),
@@ -171,13 +100,7 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
               ),
               if (c.phase == UpdatePhase.downloading) ...[
                 const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: c.downloadProgress,
-                    minHeight: 5,
-                  ),
-                ),
+                NouveauProgressBar(value: c.downloadProgress, height: 5),
                 const SizedBox(height: 6),
                 Text(
                   formatDownloadProgress(context, c.received, c.total),
@@ -188,10 +111,7 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
               ],
               if (problemText != null) ...[
                 const SizedBox(height: 6),
-                Text(
-                  problemText,
-                  style: textTheme.labelSmall?.copyWith(color: scheme.error),
-                ),
+                NouveauFormMessage.error(problemText),
               ],
               if (c.phase == UpdatePhase.ready)
                 UpdatePackageLocation(controller: c),
@@ -213,7 +133,8 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                   spacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       key: const ValueKey('update-sheet-ignore'),
                       onPressed: () async {
                         await c.ignoreCurrentRelease();
@@ -225,15 +146,14 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                           Navigator.of(context).pop();
                         }
                       },
-                      child: Text(
-                        context.tr('忽略此版', 'Skip this version'),
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
+                      color: scheme.onSurfaceVariant,
+                      label: Text(context.tr('忽略此版', 'Skip this version')),
                     ),
-                    TextButton(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.text,
                       key: const ValueKey('update-sheet-later'),
                       onPressed: () => Navigator.of(context).pop(),
-                      child: Text(context.tr('稍后', 'Later')),
+                      label: Text(context.tr('稍后', 'Later')),
                     ),
                     if (c.phase == UpdatePhase.ready)
                       NouveauVineButton(

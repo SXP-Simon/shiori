@@ -65,24 +65,64 @@ void main() {
       },
     );
 
+    WatchProgress at(DateTime dt) => WatchProgress(
+      slug: 'test',
+      infoUrl: '',
+      enTitle: 'Test',
+      jpTitle: 'Test',
+      posterUrl: '',
+      episodeNumber: 1,
+      episodeWatchUrl: '',
+      positionSeconds: 60,
+      durationSeconds: 1440,
+      audio: AudioTrack.sub,
+      updatedAtMs: dt.millisecondsSinceEpoch,
+    );
+
+    test(
+      'Yesterday and the seven-day boundary follow local calendar dates',
+      () {
+        // In America/New_York these Sundays last 23 and 25 hours respectively.
+        for (final day in [DateTime(2026, 3, 8), DateTime(2026, 11, 1)]) {
+          final now = DateTime(day.year, day.month, day.day + 1, 9);
+          final previous = at(DateTime(day.year, day.month, day.day, 22, 15));
+          expect(
+            previous.historyBucket(now: now),
+            WatchHistoryBucket.yesterday,
+          );
+          expect(
+            previous.formatWatchedAt(chinese: false, now: now),
+            'Yesterday 22:15',
+          );
+          expect(
+            at(
+              DateTime(now.year, now.month, now.day - 6, 12),
+            ).historyBucket(now: now),
+            WatchHistoryBucket.thisWeek,
+          );
+          expect(
+            at(
+              DateTime(now.year, now.month, now.day - 7, 12),
+            ).historyBucket(now: now),
+            WatchHistoryBucket.earlier,
+          );
+        }
+      },
+    );
+
+    test('Just after midnight relative labels still count elapsed minutes', () {
+      final row = at(DateTime(2025, 12, 31, 23, 50));
+      final now = DateTime(2026, 1, 1, 0, 10);
+      expect(row.historyBucket(now: now), WatchHistoryBucket.yesterday);
+      expect(row.historyBucket(now: now.toUtc()), WatchHistoryBucket.yesterday);
+      expect(row.formatWatchedAt(chinese: false, now: now), '20m ago');
+      expect(row.formatWatchedAt(chinese: true, now: now), '20 分钟前');
+    });
+
     test(
       'formats last watched timestamp and assigns chronological buckets',
       () {
         final now = DateTime(2026, 12, 28, 21, 30);
-
-        WatchProgress at(DateTime dt) => WatchProgress(
-          slug: 'test',
-          infoUrl: '',
-          enTitle: 'Test',
-          jpTitle: 'Test',
-          posterUrl: '',
-          episodeNumber: 1,
-          episodeWatchUrl: '',
-          positionSeconds: 60,
-          durationSeconds: 1440,
-          audio: AudioTrack.sub,
-          updatedAtMs: dt.millisecondsSinceEpoch,
-        );
 
         expect(
           at(
@@ -164,7 +204,7 @@ void main() {
   testWidgets(
     'ShelfScreen History differentiates Mainland and English records, displays watch time, and clears by mode',
     (t) async {
-      final now = DateTime.now();
+      final now = DateTime(2026, 12, 29, 0, 2);
       final mainlandEntry = WatchProgress(
         slug: 'bgm:400602',
         infoUrl: 'https://bgm.tv/subject/400602',
@@ -177,7 +217,7 @@ void main() {
         durationSeconds: 1440,
         audio: AudioTrack.sub,
         updatedAtMs: now
-            .subtract(const Duration(minutes: 5))
+            .subtract(const Duration(minutes: 1))
             .millisecondsSinceEpoch,
         watchedEpisodes: const {1, 2, 3},
         viewingMode: ViewingMode.mainland,
@@ -195,9 +235,12 @@ void main() {
         positionSeconds: 720,
         durationSeconds: 1500,
         audio: AudioTrack.dub,
-        updatedAtMs: now
-            .subtract(const Duration(days: 1, hours: 2))
-            .millisecondsSinceEpoch,
+        updatedAtMs: DateTime(
+          now.year,
+          now.month,
+          now.day - 1,
+          12,
+        ).millisecondsSinceEpoch,
         watchedEpisodes: const {5},
         viewingMode: ViewingMode.english,
         sourceName: 'Vidstream',
@@ -231,7 +274,11 @@ void main() {
             Brightness.light,
           ),
           home: Scaffold(
-            body: ShelfScreen(controller: app, paneNotifier: pane),
+            body: ShelfScreen(
+              controller: app,
+              paneNotifier: pane,
+              historyNow: () => now,
+            ),
           ),
         ),
       );

@@ -115,7 +115,7 @@ class _AniListScreenState extends State<AniListScreen> {
       final scheme = context.nouveau.scheme;
       final actions = <Widget>[
         if (_tab == _Pane.library || _tab == _Pane.discover)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('追番日程', 'Airing calendar'),
             icon: const Icon(Icons.calendar_month_outlined, size: 21),
             onPressed: () => pushAniListPage(
@@ -124,17 +124,17 @@ class _AniListScreenState extends State<AniListScreen> {
             ),
           ),
         if (user != null && controller.isAniListAuthenticated)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('通知', 'Notifications'),
-            icon: Badge.count(
+            icon: NouveauBadge(
               count: user.unreadNotifications,
-              isLabelVisible: user.unreadNotifications > 0,
+
               child: const Icon(Icons.notifications_outlined, size: 21),
             ),
             onPressed: _notifications,
           ),
         if (user != null)
-          Tooltip(
+          NouveauTooltip(
             message: (context.isChinese
                 ? '查看 ${user.name} 的主页'
                 : 'View ${user.name}’s profile'),
@@ -152,11 +152,12 @@ class _AniListScreenState extends State<AniListScreen> {
             ),
           )
         else if (_tab != _Pane.sync)
-          TextButton(
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () => showAniListConnectSheet(context, controller),
-            child: Text(context.tr('连接', 'Connect')),
+            label: Text(context.tr('连接', 'Connect')),
           ),
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('刷新数据', 'Refresh'),
           onPressed: _refreshing ? null : _reload,
           icon: const Icon(Icons.refresh_rounded, size: 20),
@@ -171,9 +172,7 @@ class _AniListScreenState extends State<AniListScreen> {
               'AniList',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              style: Theme.of(context).textTheme.titleLarge,
             ),
           ),
         ],
@@ -202,17 +201,17 @@ class _AniListScreenState extends State<AniListScreen> {
                   ),
                 ),
               if (box.maxHeight > 180)
-                AniListTabs<_Pane>(
+                NouveauTabs<_Pane>.segmented(
                   padding: EdgeInsets.fromLTRB(
                     inset,
                     compact ? 4 : 6,
                     inset,
                     12,
                   ),
-                  segmented: true,
-                  value: _tab,
-                  onChanged: _select,
-                  values: {
+
+                  selected: _tab,
+                  onSelect: _select,
+                  options: {
                     _Pane.discover: context.tr('发现', 'Discover'),
                     _Pane.library: context.tr('列表', 'Lists'),
                     _Pane.favourites: context.tr('喜欢', 'Favorites'),
@@ -245,12 +244,11 @@ class _AniListScreenState extends State<AniListScreen> {
         },
       );
       if (widget.embedded) return body;
-      return Scaffold(
-        backgroundColor: scheme.surface,
-        appBar: AppBar(
+      return NouveauPage(
+        appBar: NouveauAppBar(
+          solid: true,
           titleSpacing: 0,
-          backgroundColor: scheme.surface,
-          scrolledUnderElevation: 0,
+
           title: title,
           actions: actions,
         ),
@@ -459,7 +457,7 @@ class _AniListScreenState extends State<AniListScreen> {
                     '观看超过 80% 后更新 AniList，保留更高的进度',
                     'Update AniList after watching 80% of an episode. Keep any higher progress.',
                   ),
-                  trailing: Switch.adaptive(
+                  trailing: NouveauSwitch(
                     value: controller.anilistAutoSync,
                     onChanged: (value) => reportAction(
                       context,
@@ -488,7 +486,7 @@ class _AniListScreenState extends State<AniListScreen> {
                     '新记录默认设为公开，已有私密条目保持私密',
                     'Existing private entries will stay private.',
                   ),
-                  trailing: Switch.adaptive(
+                  trailing: NouveauSwitch(
                     value: controller.anilistPublicUpdates,
                     onChanged: (value) => reportAction(
                       context,

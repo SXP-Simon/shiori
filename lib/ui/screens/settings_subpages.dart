@@ -24,153 +24,134 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
         controller.downloads.libraryChanges,
       ]),
       builder: (context, _) {
-        final scheme = Theme.of(context).colorScheme;
         final complete = controller.downloads.completedCount;
         final active = controller.downloads.activeCount;
         final size = controller.downloads.formattedTotalSize;
-        return Scaffold(
-          backgroundColor: scheme.surface,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
+        return NouveauPage.settings(
+          appBar: NouveauAppBar(
             title: Text(context.tr('播放与缓存', 'Playback & downloads')),
           ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: ListView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+          body: ListView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+            children: [
+              PrismGroupedCard(
                 children: [
-                  PrismGroupedCard(
-                    children: [
-                      PrismListRow(
-                        leading: const PrismGlyphBadge(
-                          icon: Icons.tune_rounded,
-                        ),
-                        title: context.tr('快捷键与手势', 'Shortcuts & gestures'),
-                        subtitle: context.tr(
-                          '原生播放器的按键、双击和长按操作',
-                          'Keyboard, double taps and holds in the native player',
-                        ),
-                        trailing: const Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                        ),
-                        onTap: () =>
-                            showPlayerInputSettings(context, controller.store),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  if (controller.isMainland)
-                    PrismGroupedCard(
-                      header: PrismSectionHeader(
-                        title: context.tr('大陆追番播放', 'Mainland playback'),
-                        icon: Icons.play_circle_outline_rounded,
-                      ),
-                      children: [
-                        PrismListRow(
-                          leading: const PrismGlyphBadge(
-                            icon: Icons.subtitles_outlined,
-                          ),
-                          title: context.tr(
-                            '音轨、字幕与番名',
-                            'Audio, captions & titles',
-                          ),
-                          subtitle: context.tr(
-                            '原声与中文字幕由所选聚合片源决定，番名跟随 Bangumi 中文优先显示',
-                            'Audio, subtitles and titles follow Bangumi and your subscribed sources',
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    PrismGroupedCard(
-                      header: PrismSectionHeader(
-                        title: context.tr('语言与音轨', 'Titles & audio'),
-                        icon: Icons.play_circle_outline_rounded,
-                      ),
-                      children: [
-                        PrismListRow(
-                          leading: const PrismGlyphBadge(
-                            icon: Icons.headphones_rounded,
-                          ),
-                          title: context.tr('默认音轨', 'Default audio'),
-                          subtitle: context.tr(
-                            '优先加载原声字幕或英语配音',
-                            'Subtitled or dubbed in English',
-                          ),
-                          trailing: PrismSegmentedPill<AudioTrack>(
-                            compact: true,
-                            selected: controller.preferredAudio,
-                            onChanged: controller.setPreferredAudio,
-                            options: const [
-                              PillOption(value: AudioTrack.sub, label: 'SUB'),
-                              PillOption(value: AudioTrack.dub, label: 'DUB'),
-                            ],
-                          ),
-                        ),
-                        PrismListRow(
-                          leading: const PrismGlyphBadge(
-                            icon: Icons.translate_rounded,
-                          ),
-                          title: context.tr('标题语言', 'Title language'),
-                          subtitle: context.tr(
-                            '英文译名 / 日语罗马音',
-                            'English or romanized Japanese',
-                          ),
-                          trailing: PrismSegmentedPill<TitleLanguage>(
-                            compact: true,
-                            selected: controller.titleLanguage,
-                            onChanged: controller.setTitleLanguage,
-                            options: [
-                              const PillOption(
-                                value: TitleLanguage.en,
-                                label: 'EN',
-                              ),
-                              PillOption(
-                                value: TitleLanguage.jp,
-                                label: context.tr('日本語', 'Romaji'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                  PrismListRow(
+                    leading: const PrismGlyphBadge(icon: Icons.tune_rounded),
+                    title: context.tr('快捷键与手势', 'Shortcuts & gestures'),
+                    subtitle: context.tr(
+                      '原生播放器的按键、双击和长按操作',
+                      'Keyboard, double taps and holds in the native player',
                     ),
-                  const SizedBox(height: 20),
-                  PrismGroupedCard(
-                    header: PrismSectionHeader(
-                      title: context.tr('离线缓存空间', 'Offline storage'),
-                      icon: Icons.download_for_offline_rounded,
-                    ),
-                    children: [
-                      PrismListRow(
-                        leading: const PrismGlyphBadge(
-                          icon: Icons.folder_zip_rounded,
-                        ),
-                        title: context.tr('已缓存剧集', 'Downloaded episodes'),
-                        subtitle: context.tr(
-                          '$complete 集已完成 · $active 集进行中 · 共 $size',
-                          '$complete saved · $active in progress · $size',
-                        ),
-                        trailing: controller.downloads.totalCount == 0
-                            ? null
-                            : TextButton(
-                                onPressed: () =>
-                                    confirmRemoveDownloads(context, controller),
-                                child: Text(
-                                  context.tr('清空', 'Clear all'),
-                                  style: TextStyle(color: scheme.error),
-                                ),
-                              ),
-                      ),
-                    ],
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () =>
+                        showPlayerInputSettings(context, controller.store),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 20),
+              if (controller.isMainland)
+                PrismGroupedCard(
+                  header: PrismSectionHeader(
+                    title: context.tr('大陆追番播放', 'Mainland playback'),
+                    icon: Icons.play_circle_outline_rounded,
+                  ),
+                  children: [
+                    PrismListRow(
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.subtitles_outlined,
+                      ),
+                      title: context.tr('音轨、字幕与番名', 'Audio, captions & titles'),
+                      subtitle: context.tr(
+                        '原声与中文字幕由所选聚合片源决定，番名跟随 Bangumi 中文优先显示',
+                        'Audio, subtitles and titles follow Bangumi and your subscribed sources',
+                      ),
+                    ),
+                  ],
+                )
+              else
+                PrismGroupedCard(
+                  header: PrismSectionHeader(
+                    title: context.tr('语言与音轨', 'Titles & audio'),
+                    icon: Icons.play_circle_outline_rounded,
+                  ),
+                  children: [
+                    PrismListRow(
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.headphones_rounded,
+                      ),
+                      title: context.tr('默认音轨', 'Default audio'),
+                      subtitle: context.tr(
+                        '优先加载原声字幕或英语配音',
+                        'Subtitled or dubbed in English',
+                      ),
+                      trailing: PrismSegmentedPill<AudioTrack>(
+                        compact: true,
+                        selected: controller.preferredAudio,
+                        onChanged: controller.setPreferredAudio,
+                        options: const [
+                          PillOption(value: AudioTrack.sub, label: 'SUB'),
+                          PillOption(value: AudioTrack.dub, label: 'DUB'),
+                        ],
+                      ),
+                    ),
+                    PrismListRow(
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.translate_rounded,
+                      ),
+                      title: context.tr('标题语言', 'Title language'),
+                      subtitle: context.tr(
+                        '英文译名 / 日语罗马音',
+                        'English or romanized Japanese',
+                      ),
+                      trailing: PrismSegmentedPill<TitleLanguage>(
+                        compact: true,
+                        selected: controller.titleLanguage,
+                        onChanged: controller.setTitleLanguage,
+                        options: [
+                          const PillOption(
+                            value: TitleLanguage.en,
+                            label: 'EN',
+                          ),
+                          PillOption(
+                            value: TitleLanguage.jp,
+                            label: context.tr('日本語', 'Romaji'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 20),
+              PrismGroupedCard(
+                header: PrismSectionHeader(
+                  title: context.tr('离线缓存空间', 'Offline storage'),
+                  icon: Icons.download_for_offline_rounded,
+                ),
+                children: [
+                  PrismListRow(
+                    leading: const PrismGlyphBadge(
+                      icon: Icons.folder_zip_rounded,
+                    ),
+                    title: context.tr('已缓存剧集', 'Downloaded episodes'),
+                    subtitle: context.tr(
+                      '$complete 集已完成 · $active 集进行中 · 共 $size',
+                      '$complete saved · $active in progress · $size',
+                    ),
+                    trailing: controller.downloads.totalCount == 0
+                        ? null
+                        : NouveauButton(
+                            variant: NouveauButtonVariant.text,
+                            onPressed: () =>
+                                confirmRemoveDownloads(context, controller),
+                            destructive: true,
+                            label: Text(context.tr('清空', 'Clear all')),
+                          ),
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -195,15 +176,10 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final palette = context.nouveau;
-        final scheme = palette.scheme;
         final textTheme = Theme.of(context).textTheme;
 
-        return Scaffold(
-          backgroundColor: scheme.surface,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
+        return NouveauPage.settings(
+          appBar: NouveauAppBar(
             title: Text(context.tr('英配动漫源', 'English anime sources')),
             actions: [
               Padding(
@@ -215,52 +191,47 @@ class RuleSourcesSettingsScreen extends StatelessWidget {
               ),
             ],
           ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: ListView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+          body: ListView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+            children: [
+              PrismGroupedCard(
+                header: PrismSectionHeader(
+                  title: context.tr('已加载规则源', 'Available rules'),
+                  icon: Icons.extension_rounded,
+                  badge: '${controller.rules.length}',
+                ),
                 children: [
-                  PrismGroupedCard(
-                    header: PrismSectionHeader(
-                      title: context.tr('已加载规则源', 'Available rules'),
-                      icon: Icons.extension_rounded,
-                      badge: '${controller.rules.length}',
+                  for (var i = 0; i < controller.rules.length; i++)
+                    _RuleEntryRow(
+                      rule: controller.rules[i],
+                      active: i == controller.activeRuleIndex,
+                      palette: palette,
+                      textTheme: textTheme,
+                      onTap: () {
+                        controller.selectRule(i);
+                        onOpenRuleSheet(existing: controller.rules[i]);
+                      },
+                      onDelete: controller.rules[i].builtIn
+                          ? null
+                          : () => reportAction(
+                              context,
+                              () => controller.removeCustomRule(
+                                controller.rules[i].name,
+                              ),
+                              success: context.tr(
+                                '已移除规则源',
+                                'Source rule removed',
+                              ),
+                              failure: context.tr(
+                                '未能移除规则源',
+                                'Could not remove this source.',
+                              ),
+                            ),
                     ),
-                    children: [
-                      for (var i = 0; i < controller.rules.length; i++)
-                        _RuleEntryRow(
-                          rule: controller.rules[i],
-                          active: i == controller.activeRuleIndex,
-                          palette: palette,
-                          textTheme: textTheme,
-                          onTap: () {
-                            controller.selectRule(i);
-                            onOpenRuleSheet(existing: controller.rules[i]);
-                          },
-                          onDelete: controller.rules[i].builtIn
-                              ? null
-                              : () => reportAction(
-                                  context,
-                                  () => controller.removeCustomRule(
-                                    controller.rules[i].name,
-                                  ),
-                                  success: context.tr(
-                                    '已移除规则源',
-                                    'Source rule removed',
-                                  ),
-                                  failure: context.tr(
-                                    '未能移除规则源',
-                                    'Could not remove this source.',
-                                  ),
-                                ),
-                        ),
-                    ],
-                  ),
                 ],
               ),
-            ),
+            ],
           ),
         );
       },
@@ -311,7 +282,7 @@ class _RuleEntryRow extends StatelessWidget {
           ),
           if (onDelete != null) ...[
             const SizedBox(width: 4),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.tr('删除规则', 'Delete rule'),
               onPressed: onDelete,
               icon: Icon(
@@ -325,7 +296,7 @@ class _RuleEntryRow extends StatelessWidget {
             Icon(
               Icons.chevron_right_rounded,
               size: 18,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+              color: scheme.onSurfaceVariant,
             ),
           ],
         ],
@@ -342,34 +313,25 @@ class AppUpdatesSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      backgroundColor: scheme.surface,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text(context.tr('版本与更新', 'App updates')),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
-            children: [
-              AppUpdateCard(controller: controller.updates),
-              TextButton.icon(
-                onPressed: () => showLicensePage(
-                  context: context,
-                  applicationName: 'Shiori',
-                ),
-                icon: const Icon(Icons.description_outlined),
-                label: Text(context.tr('开源许可', 'Open-source licenses')),
+    return NouveauPage.settings(
+      appBar: NouveauAppBar(title: Text(context.tr('版本与更新', 'App updates'))),
+      body: ListView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+        children: [
+          AppUpdateCard(controller: controller.updates),
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    const NouveauLicensePage(applicationName: 'Shiori'),
               ),
-            ],
+            ),
+            icon: const Icon(Icons.description_outlined),
+            label: Text(context.tr('开源许可', 'Open-source licenses')),
           ),
-        ),
+        ],
       ),
     );
   }

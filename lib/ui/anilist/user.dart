@@ -210,20 +210,22 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     }
   }
 
-  Widget _tabs(BuildContext context, double inset) => AniListTabs<String>(
-    values: _sections(context.appLanguage),
-    value: _section,
+  Widget _tabs(BuildContext context, double inset) => NouveauTabs<String>(
+    options: _sections(context.appLanguage),
+    selected: _section,
     // Equal-width English segments would be as wide as “Recommendations”.
-    segmented: context.isChinese,
+    style: context.isChinese
+        ? NouveauTabStyle.segmented
+        : NouveauTabStyle.pills,
     padding: EdgeInsets.fromLTRB(inset, 4, inset, 12),
-    onChanged: _select,
+    onSelect: _select,
   );
 
   @override
   Widget build(BuildContext context) => AniListPageScaffold(
     title: _name,
     actions: [
-      IconButton(
+      NouveauIconButton(
         tooltip: context.tr('分享主页', 'Share profile'),
         onPressed: () => shareAniList(
           context,
@@ -407,12 +409,12 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
     final selected = options.containsKey(_connections)
         ? _connections
         : _Connections.following;
-    final tabs = AniListTabs<_Connections>(
+    final tabs = NouveauTabs<_Connections>(
       key: PageStorageKey(('connections', id)),
-      values: options,
-      value: selected,
+      options: options,
+      selected: selected,
       padding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
-      onChanged: (value) => setState(() => _connections = value),
+      onSelect: (value) => setState(() => _connections = value),
     );
     if (selected == _Connections.received || selected == _Connections.sent) {
       return AniListFollowRequests(
@@ -456,7 +458,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
         return Row(
           children: [
             Expanded(child: card),
-            IconButton(
+            NouveauIconButton(
               tooltip: context.isChinese
                   ? '移除关注者 ${ref.name}'
                   : 'Remove follower ${ref.name}',
@@ -564,7 +566,7 @@ class _AniListUserScreenState extends State<AniListUserScreen> {
       name: user.name,
       imageUrl: user.avatarUrl,
     );
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       key: ValueKey(_section),
       onRefresh: refresh,
       child: ListView(

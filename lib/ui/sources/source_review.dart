@@ -147,9 +147,7 @@ class _SourceReviewState extends State<_SourceReview> {
       ),
       SizedBox(
         height: 4,
-        child: _total == 0
-            ? null
-            : LinearProgressIndicator(value: _loaded / _total),
+        child: _total == 0 ? null : NouveauProgressBar(value: _loaded / _total),
       ),
       const SizedBox(height: 14),
       const _LoadingRows(),
@@ -172,7 +170,8 @@ class _SourceReviewState extends State<_SourceReview> {
           onPressed: _load,
         ),
         for (final mirror in mirrors)
-          TextButton.icon(
+          NouveauButton(
+            variant: NouveauButtonVariant.text,
             onPressed: () {
               _input = mirror;
               _load();
@@ -266,6 +265,8 @@ class _SourceReviewState extends State<_SourceReview> {
                   PrismGroupedCard(
                     children: [
                       PrismListRow(
+                        titleMaxLines: null,
+                        subtitleMaxLines: null,
                         leading: _usedMirrorFallback
                             ? const KazumiGlyphBadge(cdn: true)
                             : const PrismGlyphBadge(icon: Icons.public_rounded),
@@ -287,27 +288,22 @@ class _SourceReviewState extends State<_SourceReview> {
                 ),
                 if (result.entries.isEmpty) _retry(context),
                 if (result.entries.length > 6)
-                  TextField(
+                  NouveauTextField(
                     controller: _filterController,
                     onChanged: (s) =>
                         setState(() => _filter = s.trim().toLowerCase()),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: context.tr(
-                        '按名称或域名筛选',
-                        'Filter by name or host',
-                      ),
-                      suffixIcon: _filter.isNotEmpty
-                          ? IconButton(
-                              tooltip: context.tr('清空', 'Clear'),
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () {
-                                _filterController.clear();
-                                setState(() => _filter = '');
-                              },
-                            )
-                          : null,
-                    ),
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hint: context.tr('按名称或域名筛选', 'Filter by name or host'),
+                    suffixIcon: _filter.isNotEmpty
+                        ? NouveauIconButton(
+                            tooltip: context.tr('清空', 'Clear'),
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () {
+                              _filterController.clear();
+                              setState(() => _filter = '');
+                            },
+                          )
+                        : null,
                   ),
                 const SizedBox(height: 8),
                 if (result.entries.isNotEmpty)
@@ -317,7 +313,8 @@ class _SourceReviewState extends State<_SourceReview> {
                       badge: '${rows.length}',
                       trailing: eligible.isEmpty
                           ? null
-                          : TextButton(
+                          : NouveauButton(
+                              variant: NouveauButtonVariant.text,
                               onPressed: _saving
                                   ? null
                                   : () => setState(() {
@@ -329,7 +326,7 @@ class _SourceReviewState extends State<_SourceReview> {
                                         _selected.addAll(eligible);
                                       }
                                     }),
-                              child: Text(
+                              label: Text(
                                 all
                                     ? context.tr('取消全选', 'Deselect all')
                                     : context.tr('全选', 'Select all'),
@@ -340,38 +337,35 @@ class _SourceReviewState extends State<_SourceReview> {
                       if (rows.isEmpty)
                         _Guide(context.tr('没有匹配的站点', 'No matching sites')),
                       for (final e in rows)
-                        Material(
-                          type: MaterialType.transparency,
-                          child: CheckboxListTile(
-                            value: installed(e) || _selected.contains(e.slot),
-                            onChanged: installed(e) || _saving
-                                ? null
-                                : (v) => setState(() {
-                                    if (v == true) {
-                                      _selected.add(e.slot);
-                                    } else {
-                                      _selected.remove(e.slot);
-                                    }
-                                  }),
-                            title: Text('${e.name} · v${e.version}'),
-                            subtitle: Text(
-                              [
-                                ?_tierBadge(e),
-                                e.domains.join(' · '),
-                                _kind(e),
-                                if (installed(e))
-                                  context.tr('已添加', 'Installed')
-                                else if (newHost(e))
-                                  context.tr(
-                                    '域名已变更，请单独确认',
-                                    'New host. Review separately.',
-                                  )
-                                else if (stored[e.slot]?.revision == e.revision)
-                                  context.tr('切换订阅地址', 'Switch mirror')
-                                else if (stored.containsKey(e.slot))
-                                  context.tr('更新', 'Update'),
-                              ].join('  ·  '),
-                            ),
+                        NouveauCheckboxTile(
+                          value: installed(e) || _selected.contains(e.slot),
+                          onChanged: installed(e) || _saving
+                              ? null
+                              : (v) => setState(() {
+                                  if (v == true) {
+                                    _selected.add(e.slot);
+                                  } else {
+                                    _selected.remove(e.slot);
+                                  }
+                                }),
+                          title: Text('${e.name} · v${e.version}'),
+                          subtitle: Text(
+                            [
+                              ?_tierBadge(e),
+                              e.domains.join(' · '),
+                              _kind(e),
+                              if (installed(e))
+                                context.tr('已添加', 'Installed')
+                              else if (newHost(e))
+                                context.tr(
+                                  '域名已变更，请单独确认',
+                                  'New host. Review separately.',
+                                )
+                              else if (stored[e.slot]?.revision == e.revision)
+                                context.tr('切换订阅地址', 'Switch mirror')
+                              else if (stored.containsKey(e.slot))
+                                context.tr('更新', 'Update'),
+                            ].join('  ·  '),
                           ),
                         ),
                     ],

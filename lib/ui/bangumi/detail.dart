@@ -340,8 +340,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               s.coverUrl,
               (available < 540 ? 110 : 136) * dpr * 1.2,
             );
-      return Scaffold(
-        body: RefreshIndicator(
+      return NouveauPage(
+        body: NouveauRefreshIndicator(
           onRefresh: () => _load(force: true),
           child: CustomScrollView(
             cacheExtent: 600,
@@ -436,7 +436,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                 if (loading) block(const NouveauParagraphSkeleton(), top: 22),
                 if (failed)
                   block(
-                    OutlinedButton.icon(
+                    NouveauButton(
+                      variant: NouveauButtonVariant.outlined,
                       onPressed: () =>
                           ShioriShare.openWithFeedback(context, url),
                       icon: const Icon(Icons.open_in_new_rounded),
@@ -450,11 +451,9 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     s.nameCn.isNotEmpty &&
                     s.name != s.nameCn)
                   block(
-                    SelectableText(
+                    NouveauSelectableText(
                       title == s.name ? s.nameCn : s.name,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                      role: NouveauTextRole.title,
                     ),
                     top: 12,
                   ),
@@ -550,7 +549,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     block(
                       Align(
                         alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton.icon(
+                        child: NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => _openEpisodeList(s),
                           icon: const Icon(Icons.format_list_bulleted_rounded),
                           label: Text(
@@ -739,18 +739,20 @@ class _SourceControls extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 6,
           children: [
-            ActionChip(
+            NouveauChip.action(
               avatar: const Icon(Icons.dynamic_feed_rounded, size: 16),
               label: Text(
                 context.tr('$count 个源 · 自动选线', '$count sources · Auto'),
               ),
               onPressed: () => openSources(context, app),
             ),
-            TextButton(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: match,
-              child: Text(context.tr('手动匹配', 'Match title')),
+              label: Text(context.tr('手动匹配', 'Match title')),
             ),
-            TextButton.icon(
+            NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: scan,
               icon: scanning
                   ? NouveauCinemaSpinner(
@@ -856,7 +858,7 @@ class _Links extends StatelessWidget {
             spacing: 8,
             children: [
               for (final e in sites.entries)
-                ActionChip(
+                NouveauChip.action(
                   avatar: const Icon(Icons.open_in_new_rounded, size: 16),
                   label: Text(e.key),
                   onPressed: () =>
@@ -876,14 +878,14 @@ class _Links extends StatelessWidget {
         Wrap(
           spacing: 8,
           children: [
-            ActionChip(
+            NouveauChip.action(
               avatar: const Icon(Icons.open_in_new_rounded, size: 16),
               label: const Text('Bangumi'),
               onPressed: () =>
                   ShioriShare.openWithFeedback(context, subject.siteUrl),
             ),
             if (row?.aniList case final int id)
-              ActionChip(
+              NouveauChip.action(
                 avatar: const Icon(Icons.link_rounded, size: 17),
                 label: const Text('AniList'),
                 onPressed: () => openAniListUrl(
@@ -893,7 +895,7 @@ class _Links extends StatelessWidget {
                 ),
               ),
             if (subject.type == 2)
-              ActionChip(
+              NouveauChip.action(
                 avatar: const Icon(Icons.travel_explore_rounded, size: 17),
                 label: Text(context.tr('查找英文片源', 'Find English sources')),
                 onPressed: () => pushBgm<void>(
@@ -929,7 +931,7 @@ class _TagsState extends State<_Tags> {
           spacing: 6,
           children: [
             for (final t in more ? tags : tags.take(10))
-              ActionChip(
+              NouveauChip.action(
                 label: Text(t),
                 onPressed: () => openBangumiSearch(
                   context,
@@ -940,9 +942,10 @@ class _TagsState extends State<_Tags> {
                 ),
               ),
             if (tags.length > 10)
-              TextButton(
+              NouveauButton(
+                variant: NouveauButtonVariant.text,
                 onPressed: () => setState(() => more = !more),
-                child: Text(
+                label: Text(
                   more ? context.tr('收起', 'Less') : context.tr('更多', 'More'),
                 ),
               ),
@@ -959,11 +962,8 @@ class _Ratings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = subject.collection;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ExpansionTile(
-        shape: const Border(),
-        collapsedShape: const Border(),
+    return NouveauCard(
+      child: NouveauExpansionTile(
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
         leading: const Icon(Icons.bar_chart_rounded),
         title: Text(
@@ -1002,7 +1002,7 @@ class _Ratings extends StatelessWidget {
                     ('dropped', BangumiStatus.dropped),
                   ])
                     if (c[key] != null)
-                      Chip(
+                      NouveauChip(
                         label: Text(
                           '${bangumiStatusLabel(context, state, type: subject.type)} ${c[key]}',
                         ),
@@ -1044,9 +1044,7 @@ class _Credits extends StatelessWidget {
   final bool characters;
   @override
   Widget build(BuildContext context) {
-    final label = characters
-        ? context.tr('角色与配音', 'Characters & voices')
-        : context.tr('制作人员', 'Staff');
+    final label = bgmCreditsLabel(context, characters);
     return BgmRead<List<BangumiPerson>>(
       load: () => characters
           ? app.bangumi.client.characters(id)
@@ -1058,7 +1056,7 @@ class _Credits extends StatelessWidget {
           children: [
             const NouveauSkeletonLine(fraction: .42, height: 15),
             const SizedBox(height: 12),
-            BgmStrip(
+            NouveauScrollStrip(
               children: List.generate(
                 7,
                 (_) => const SizedBox(
@@ -1097,21 +1095,16 @@ class _Credits extends StatelessWidget {
                   icon: characters
                       ? Icons.masks_outlined
                       : Icons.movie_creation_outlined,
-                  trailing: IconButton(
+                  trailing: NouveauIconButton(
                     tooltip: context.tr('查看全部', 'View all'),
                     icon: const Icon(Icons.chevron_right_rounded),
                     onPressed: () => pushBgm<void>(
                       context,
-                      BgmScaffold(
-                        title: label,
-                        child: CustomScrollView(
-                          slivers: [
-                            BgmPeopleList(controller: app, items: items),
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 48),
-                            ),
-                          ],
-                        ),
+                      BgmCreditsPage(
+                        controller: app,
+                        subjectId: id,
+                        characters: characters,
+                        initial: items,
                       ),
                     ),
                   ),
@@ -1181,7 +1174,7 @@ class _RelationShelfState extends State<_RelationShelf> {
           icon: Icons.hub_outlined,
           count: items.length,
         ),
-        BgmTabs<String>(
+        NouveauTabs<String>.segmented(
           options: {
             '': context.tr('全部', 'All'),
             for (final key in groups.keys) key: key,

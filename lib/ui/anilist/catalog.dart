@@ -39,12 +39,16 @@ class AniListMediaSectionScreen extends StatefulWidget {
     required this.controller,
     required this.media,
     required this.tab,
+    this.initialCharacters,
+    this.initialStaff,
     this.recommendationBlocked,
     this.reviewBlocked,
   });
   final AppController controller;
   final AniListRef media;
   final AniListMediaTab tab;
+  final List<AniListCharacterItem>? initialCharacters;
+  final List<AniListRef>? initialStaff;
   final bool? recommendationBlocked;
   final bool? reviewBlocked;
 
@@ -115,7 +119,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
       title: media.name.isEmpty ? label : '$label · ${media.name}',
       actions: [
         if (media.name.isEmpty)
-          IconButton(
+          NouveauIconButton(
             tooltip: context.tr('作品详情', 'Details'),
             onPressed: () => openAniListRef(context, controller, media),
             icon: const Icon(Icons.auto_stories_outlined),
@@ -133,6 +137,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                 return AniListPagedView<AniListCharacterItem>(
                   skeleton: AniListSkeleton.credit(paired: isAnime),
                   requestKey: (epoch, _language, _role),
+                  initialItems: widget.initialCharacters,
                   columns: true,
                   header: Padding(
                     padding: EdgeInsets.fromLTRB(
@@ -150,17 +155,17 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
                             selected: _language,
                             onChanged: (v) => setState(() => _language = v),
                           ),
-                        AniListPicker(
+                        NouveauOptionPicker<String>(
                           title: context.tr('角色类型', 'Role'),
                           icon: Icons.theater_comedy_outlined,
-                          values: {
+                          options: {
                             '': context.tr('全部角色', 'All roles'),
                             'MAIN': context.tr('主角', 'Main'),
                             'SUPPORTING': context.tr('配角', 'Supporting'),
                             'BACKGROUND': context.tr('背景角色', 'Background'),
                           },
                           selected: _role,
-                          onChanged: (v) => setState(() => _role = v),
+                          onSelect: (v) => setState(() => _role = v),
                         ),
                       ],
                     ),
@@ -187,6 +192,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
             ),
             AniListMediaTab.staff => AniListPagedView<AniListRef>(
               requestKey: epoch,
+              initialItems: widget.initialStaff,
               columns: true,
               emptyLabel: context.tr('暂无制作人员记录', 'No staff credits available'),
               load: (page) => controller.anilist.fetchStaff(
@@ -215,7 +221,7 @@ class _AniListMediaSectionScreenState extends State<AniListMediaSectionScreen> {
               builder: (context, data, refresh) => LayoutBuilder(
                 builder: (context, box) {
                   final inset = aniListInset(box.maxWidth);
-                  return RefreshIndicator(
+                  return NouveauRefreshIndicator(
                     onRefresh: refresh,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
@@ -285,8 +291,6 @@ class AniListDistribution extends StatelessWidget {
   final ValueChanged<String>? onTap;
   @override
   Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final text = Theme.of(context).textTheme;
     final max = values.values.fold(1, math.max);
     final total = values.values.fold(0, (a, b) => a + b);
     return Column(
@@ -298,71 +302,15 @@ class AniListDistribution extends StatelessWidget {
           child: Column(
             children: [
               for (final entry in values.entries)
-                PrismPress(
+                NouveauDistributionRow(
+                  label: entry.key,
+                  value: '${entry.value}',
+                  fraction: entry.value / max,
+                  suffix: total > 0 && onTap == null
+                      ? '  ·  ${(entry.value * 100 / total).toStringAsFixed(1)}%'
+                      : null,
                   onTap: onTap == null ? null : () => onTap!(entry.key),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 7,
-                      horizontal: 2,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 10,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              entry.key,
-                              style: text.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              alignment: WrapAlignment.end,
-                              children: [
-                                Text(
-                                  '${entry.value}',
-                                  style: text.labelMedium?.copyWith(
-                                    color: palette.scheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                if (total > 0 && onTap == null)
-                                  Text(
-                                    '  ·  ${(entry.value * 100 / total).toStringAsFixed(1)}%',
-                                    style: text.labelSmall,
-                                  ),
-                                if (onTap != null)
-                                  const Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 16,
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        // The bar is relative to the peak, not progress towards
-                        // a goal. Read the actual count and share above it.
-                        ExcludeSemantics(
-                          child: LinearProgressIndicator(
-                            value: entry.value / max,
-                            minHeight: 7,
-                            borderRadius: BorderRadius.circular(9),
-                            color: entry.value == max
-                                ? palette.scheme.primary
-                                : palette.scheme.primary.withValues(alpha: .58),
-                            backgroundColor:
-                                palette.scheme.surfaceContainerHighest,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  dense: true,
                 ),
             ],
           ),
@@ -407,15 +355,15 @@ class _AniListRecommendationsState extends State<AniListRecommendations> {
           emptyLabel: context.tr('暂无推荐作品', 'No recommendations yet'),
           columns: true,
           bottom: widget.bottom,
-          header: AniListTabs<String>(
-            values: {
+          header: NouveauTabs<String>(
+            options: {
               'rating': context.tr('高票推荐', 'Top rated'),
               'recent': context.tr('最近推荐', 'Recent'),
               'lowest': context.tr('低票优先', 'Lowest rated'),
               if (canFilter) 'mine': context.tr('基于我的列表', 'From my list'),
             },
-            value: !canFilter && _order == 'mine' ? 'rating' : _order,
-            onChanged: (v) => setState(() => _order = v),
+            selected: !canFilter && _order == 'mine' ? 'rating' : _order,
+            onSelect: (v) => setState(() => _order = v),
             padding: EdgeInsets.fromLTRB(
               aniListInset(MediaQuery.sizeOf(context).width),
               4,
@@ -500,21 +448,24 @@ class _RecommendationRowState extends State<_RecommendationRow> {
   Widget build(BuildContext context) {
     final scheme = context.nouveau.scheme;
     final score = _item.rating ?? 0;
-    Widget button(String value, IconData icon, String label) => IconButton(
-      tooltip: _item.userRating == value
-          ? context.tr('取消投票', 'Remove vote')
-          : label,
-      onPressed: _busy ? null : () => _vote(value),
-      color: _item.userRating == value
-          ? scheme.primary
-          : scheme.onSurfaceVariant,
-      icon: Icon(icon, size: 20),
-      isSelected: _item.userRating == value,
-      selectedIcon: Icon(
-        value == 'RATE_UP' ? Icons.thumb_up_rounded : Icons.thumb_down_rounded,
-        size: 20,
-      ),
-    );
+    Widget button(String value, IconData icon, String label) =>
+        NouveauIconButton(
+          tooltip: _item.userRating == value
+              ? context.tr('取消投票', 'Remove vote')
+              : label,
+          onPressed: _busy ? null : () => _vote(value),
+          color: _item.userRating == value
+              ? scheme.primary
+              : scheme.onSurfaceVariant,
+          icon: Icon(icon, size: 20),
+          selected: _item.userRating == value,
+          selectedIcon: Icon(
+            value == 'RATE_UP'
+                ? Icons.thumb_up_rounded
+                : Icons.thumb_down_rounded,
+            size: 20,
+          ),
+        );
     final source = widget.source;
     return AniListPanel(
       child: Column(

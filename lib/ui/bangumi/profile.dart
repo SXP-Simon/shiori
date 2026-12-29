@@ -110,7 +110,7 @@ class _UserPageState extends State<BgmUserPage> {
     final statuses = profile.counts[_type];
     final header = <Widget>[
       _Header(profile: profile),
-      BgmUnderlineTabs<_Page>(
+      NouveauTabs<_Page>.underlined(
         padding: EdgeInsets.symmetric(
           horizontal: bgmInset(context) > 10 ? bgmInset(context) - 10 : 6,
         ),
@@ -127,10 +127,10 @@ class _UserPageState extends State<BgmUserPage> {
         onSelect: (v) => setState(() => _page = v),
       ),
       switch (_page) {
-        _Page.collection => BgmStrip(
+        _Page.collection => NouveauScrollStrip(
           padding: tabsPadding,
           children: [
-            BgmSelectPill<int>(
+            NouveauSelectPill<int>(
               options: {
                 for (final type in _types)
                   type: _count(bgmType(context, type), profile.total(type)),
@@ -142,7 +142,7 @@ class _UserPageState extends State<BgmUserPage> {
                 _status = null;
               }),
             ),
-            Container(width: 1, height: 16, color: context.nouveau.hairline),
+            const NouveauFilterDivider(),
             NouveauSelectablePill(
               label: context.tr('全部', 'All'),
               selected: (_status?.code ?? 0) == 0,
@@ -159,7 +159,7 @@ class _UserPageState extends State<BgmUserPage> {
               ),
           ],
         ),
-        _Page.favorites => BgmTabs<bool>(
+        _Page.favorites => NouveauTabs<bool>.segmented(
           padding: tabsPadding,
           selected: _characters,
           options: {
@@ -171,7 +171,7 @@ class _UserPageState extends State<BgmUserPage> {
           },
           onSelect: (v) => setState(() => _characters = v),
         ),
-        _Page.indexes => BgmTabs<bool>(
+        _Page.indexes => NouveauTabs<bool>.segmented(
           padding: tabsPadding,
           selected: _saved,
           options: {
@@ -180,7 +180,7 @@ class _UserPageState extends State<BgmUserPage> {
           },
           onSelect: (v) => setState(() => _saved = v),
         ),
-        _Page.friends => BgmTabs<bool>(
+        _Page.friends => NouveauTabs<bool>.segmented(
           padding: tabsPadding,
           selected: _followers,
           options: {
@@ -275,7 +275,7 @@ class _UserPageState extends State<BgmUserPage> {
         sliver: (items) => _rows(
           context,
           items,
-          (person) => ListTile(
+          (person) => NouveauListTile(
             leading: BgmFace(url: person.avatarUrl),
             contentPadding: EdgeInsets.zero,
             title: Text(
@@ -303,84 +303,28 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = profile.user;
-    final text = Theme.of(context).textTheme;
     final joined = bgmDate(profile.joinedAt);
     final details = [
       if (profile.location.isNotEmpty) profile.location,
       if (joined.isNotEmpty) context.tr('$joined 加入', 'Joined $joined'),
     ];
+    final hasBio = profile.bio.isNotEmpty && profile.bio != user.sign;
     return Padding(
       padding: bgmPadding(context, top: 10, bottom: 12),
-      child: NouveauVineCard(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                BgmFace(url: user.avatarUrl, size: 64),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user.displayName,
-                        style: text.titleLarge,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        '@${user.username}',
-                        style: text.labelLarge?.copyWith(
-                          color: context.nouveau.accentInk,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (user.sign.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                user.sign,
-                style: text.bodyMedium,
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            if (details.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                details.join(' · '),
-                style: text.labelMedium?.copyWith(
-                  color: context.nouveau.scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            if (profile.bio.isNotEmpty && profile.bio != user.sign)
-              Material(
-                type: MaterialType.transparency,
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: EdgeInsets.zero,
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  title: Text(
-                    context.tr('个人介绍', 'About'),
-                    style: text.titleSmall,
-                  ),
-                  expandedAlignment: Alignment.centerLeft,
-                  children: [
-                    BgmBody(profile.bio, full: true, selectable: true),
-                  ],
-                ),
-              ),
-          ],
-        ),
+      child: NouveauIdentityCard(
+        name: user.displayName,
+        avatarUrl: user.avatarUrl,
+        subtitle: '@${user.username}',
+        details: user.sign.isNotEmpty || details.isNotEmpty || hasBio
+            ? NouveauIdentityDetails(
+                signature: user.sign,
+                metadata: details.join(' · '),
+                aboutLabel: context.tr('个人介绍', 'About'),
+                about: hasBio
+                    ? BgmBody(profile.bio, full: true, selectable: true)
+                    : null,
+              )
+            : null,
       ),
     );
   }
@@ -412,7 +356,7 @@ class _ProfileLoading extends StatelessWidget {
           ),
         ),
         for (var i = 0; i < 3; i++)
-          BgmStrip(
+          NouveauScrollStrip(
             padding: bgmPadding(context, top: 6, bottom: 6),
             children: List.generate(
               6,
@@ -460,7 +404,7 @@ Widget _rows<T>(
   padding: bgmPadding(context, top: 8, bottom: 0),
   sliver: SliverList.separated(
     itemCount: items.length,
-    separatorBuilder: (_, _) => const Divider(height: 1),
+    separatorBuilder: (_, _) => const NouveauDivider(),
     itemBuilder: (_, i) => build(items[i]),
   ),
 );
@@ -481,7 +425,6 @@ class _SubjectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = entry;
-    final text = Theme.of(context).textTheme;
     final description = [
       if (item == null)
         bgmType(context, subject.type)
@@ -506,43 +449,15 @@ class _SubjectCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => openBgmSubject(context, controller, subject),
-            child: Row(
-              children: [
-                BgmFace(url: subject.coverUrl, poster: true, size: 70),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        bgmTitle(controller, subject),
-                        style: text.titleMedium,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        description.join(' · '),
-                        style: text.labelLarge?.copyWith(
-                          color: context.nouveau.accentInk,
-                        ),
-                      ),
-                      if (details.isNotEmpty)
-                        Text(
-                          details.join(' · '),
-                          style: text.bodySmall,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
+          NouveauCatalogTile(
+            surface: false,
+            leading: BgmFace(url: subject.coverUrl, poster: true, size: 70),
+            title: bgmTitle(controller, subject),
+            accent: description.join(' · '),
+            details: details.join(' · '),
+            trailing:
                 trailing ?? const Icon(Icons.chevron_right_rounded, size: 18),
-              ],
-            ),
+            onTap: () => openBgmSubject(context, controller, subject),
           ),
           if (comment.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -583,7 +498,7 @@ class BgmIndexList extends StatelessWidget {
     sliver: (items) => _rows(
       context,
       items,
-      (item) => ListTile(
+      (item) => NouveauListTile(
         contentPadding: EdgeInsets.zero,
         leading: item.creator.avatarUrl.isEmpty
             ? const Icon(Icons.collections_bookmark_outlined)
@@ -678,7 +593,7 @@ class _IndexState extends State<BgmIndexPage> {
       title: context.tr('目录', 'Index'),
       url: url,
       actions: [
-        IconButton(
+        NouveauIconButton(
           tooltip: context.tr('刷新目录', 'Refresh index'),
           onPressed: () => setState(() {
             _verified = null;
@@ -709,7 +624,8 @@ class _IndexState extends State<BgmIndexPage> {
                   if (index.creator.username.isNotEmpty)
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
+                      child: NouveauButton(
+                        variant: NouveauButtonVariant.text,
                         icon: const Icon(Icons.person_outline_rounded),
                         onPressed: () =>
                             openBgmUser(context, app, index.creator.username),
@@ -744,7 +660,7 @@ class _IndexState extends State<BgmIndexPage> {
                 ],
               ),
             ),
-            BgmTabs<int>(
+            NouveauTabs<int>.segmented(
               padding: bgmPadding(context, top: 8, bottom: 6),
               selected: _type ?? 0,
               options: {

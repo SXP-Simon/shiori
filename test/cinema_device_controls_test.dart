@@ -123,6 +123,7 @@ _mount(
               next: next,
               inputs: inputs,
               seek: (delta) => backend.seeks.add(Duration(seconds: delta)),
+              seekTo: controller.player.seek,
               capture: (_) {},
               float: (_) {},
             ),
@@ -189,7 +190,7 @@ void main() {
     expect(preview.position, origin + const Duration(milliseconds: 6100));
     expect(find.text('Forward 6.1 s'), findsOneWidget);
     expect(find.text('04:06.3'), findsOneWidget);
-    expect(find.byType(MaterialSeekBar), findsNothing);
+    expect(find.byType(NouveauCinemaSeekBar), findsNothing);
     expect(rig.backend.seeks, isEmpty);
     rig.backend.state = rig.backend.state.copyWith(
       position: origin + const Duration(seconds: 2),
@@ -365,6 +366,36 @@ void main() {
     await _settle(tester);
   });
 
+  testWidgets(
+    'revealing the transport reads the current player even when paused',
+    (tester) async {
+      final rig = await _mount(tester);
+      final clock = find.byType(NouveauCinemaPositionIndicator);
+      final play = find.byType(NouveauCinemaPlayPauseButton);
+      for (final playing in [true, false]) {
+        expect(play, findsNothing);
+        await rig.backend.playOrPause();
+        rig.backend.state = rig.backend.state.copyWith(
+          position: Duration(minutes: playing ? 5 : 8),
+        );
+        await tester.tapAt(const Offset(300, 180));
+        await tester.pump(kDoubleTapTimeout);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<NouveauCinemaPlayPauseButton>(play).playing,
+          playing,
+        );
+        expect(
+          tester.widget<NouveauCinemaPositionIndicator>(clock).position,
+          rig.backend.state.position,
+        );
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+      }
+      await _settle(tester);
+    },
+  );
+
   testWidgets('bottom play, next and seek have independent hit areas', (
     tester,
   ) async {
@@ -376,18 +407,24 @@ void main() {
     await tester.tapAt(const Offset(300, 359));
     await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
-    final play = find.byType(MaterialPlayOrPauseButton);
+    final play = find.byType(NouveauCinemaPlayPauseButton);
+    expect(find.byTooltip('Play'), findsOneWidget);
     for (final playing in [true, false, true]) {
       await tester.tap(play);
       await tester.pumpAndSettle();
       expect(rig.backend.state.playing, playing);
+      expect(
+        tester.widget<NouveauCinemaPlayPauseButton>(play).playing,
+        playing,
+      );
+      expect(find.byTooltip(playing ? 'Pause' : 'Play'), findsOneWidget);
     }
     expect(next, 0);
     expect(rig.backend.seeks, isEmpty);
     await tester.tap(find.byIcon(Icons.skip_next_rounded));
     await tester.pumpAndSettle();
     expect(next, 1);
-    await tester.tap(find.byType(MaterialSeekBar));
+    await tester.tap(find.byType(NouveauCinemaSeekBar));
     await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
     expect(rig.backend.seeks, isNotEmpty);
@@ -396,6 +433,53 @@ void main() {
     expect(play, findsOneWidget);
     await _settle(tester);
   });
+
+  for (final desktop in [false, true]) {
+    final platform = desktop ? TargetPlatform.windows : TargetPlatform.android;
+    testWidgets('the fullscreen button enters and exits on $platform', (
+      tester,
+    ) async {
+      final rig = await _mount(tester, platform: platform);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      if (desktop) {
+        await mouse.addPointer();
+        addTearDown(mouse.removePointer);
+      }
+      final button = find
+          .byType(NouveauCinemaFullscreenButton)
+          .hitTestable()
+          .last;
+      final video = find.byType(CinemaControls).last;
+      for (final fullscreen in [false, true]) {
+        final center = tester.getCenter(video);
+        if (desktop) {
+          await mouse.moveTo(center);
+        } else {
+          await tester.tapAt(center);
+          await tester.pump(kDoubleTapTimeout);
+        }
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<NouveauCinemaFullscreenButton>(button).fullscreen,
+          fullscreen,
+        );
+        expect(
+          find
+              .byTooltip(fullscreen ? 'Exit fullscreen' : 'Fullscreen')
+              .hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(
+          button,
+          kind: desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+        );
+        await tester.pumpAndSettle();
+        expect(isFullscreen(tester.element(video)), !fullscreen);
+        expect(rig.backend.toggles, 0);
+      }
+      await _settle(tester);
+    });
+  }
 
   testWidgets('edge taps toggle the HUD, controls and drags do not leak taps', (
     tester,

@@ -110,11 +110,8 @@ class _SourcePage extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    appBar: AppBar(
-      backgroundColor: Colors.transparent,
-      scrolledUnderElevation: 0,
+  Widget build(BuildContext context) => NouveauPage(
+    appBar: NouveauAppBar(
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
     body: SafeArea(top: false, child: _panel(body)),
@@ -141,9 +138,8 @@ class _Guide extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
     child: Text(
       text,
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+      style: Theme.of(context).textTheme.helpParagraph?.copyWith(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
-        height: 1.55,
       ),
     ),
   );
@@ -274,32 +270,17 @@ class SourceSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _remove(BuildContext context, SourceEntry e) async {
-    final remove = await showDialog<bool>(
+    final remove = await showNouveauConfirmation(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('移除 ${e.name}？', 'Remove ${e.name}?')),
-        content: Text(
-          context.tr(
-            '此源的手动匹配也会移除。观看进度和下载将保留。',
-            'This also removes its title matches. Watch progress and downloads stay on your device.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.tr('取消', 'Cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              context.tr('移除', 'Remove'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        ],
+      title: context.tr('移除 ${e.name}？', 'Remove ${e.name}?'),
+      message: context.tr(
+        '此源的手动匹配也会移除。观看进度和下载将保留。',
+        'This also removes its title matches. Watch progress and downloads stay on your device.',
       ),
+      confirmLabel: context.tr('移除', 'Remove'),
+      destructive: true,
     );
-    if (remove == true && context.mounted) {
+    if (remove && context.mounted) {
       await _save(
         context,
         library.remove(e.id),
@@ -334,9 +315,9 @@ class SourceSettingsScreen extends StatelessWidget {
               Text([?tier, _kind(entry), 'v${entry.version}'].join('  ·  ')),
               _Guide(entry.domains.join('  ·  ')),
               if (entry.directory != null)
-                SelectableText(
+                NouveauSelectableText(
                   entry.directory.toString(),
-                  style: Theme.of(context).textTheme.bodySmall,
+                  role: NouveauTextRole.detail,
                 ),
               const SizedBox(height: 14),
               PrismGroupedCard(
@@ -433,7 +414,8 @@ class SourceSettingsScreen extends StatelessWidget {
         ].join('  ·  '),
         trailing: Semantics(
           label: e.name,
-          child: Switch(
+          child: NouveauSwitch(
+            adaptive: false,
             value: e.enabled,
             onChanged: (value) => _enable(context, library, e, value),
           ),
@@ -465,9 +447,10 @@ class SourceSettingsScreen extends StatelessWidget {
                   icon: Icons.play_circle_outline_rounded,
                   badge: '${library.enabledCount} / ${entries.length}',
                   trailing: entries.length > 1
-                      ? TextButton(
+                      ? NouveauButton(
+                          variant: NouveauButtonVariant.text,
                           onPressed: () => _save(context, library.sortByTier()),
-                          child: Text(context.tr('按等级排序', 'Sort by tier')),
+                          label: Text(context.tr('按等级排序', 'Sort by tier')),
                         )
                       : null,
                 ),
@@ -640,16 +623,14 @@ class _InputState extends State<_Input> {
           'Use a public HTTPS feed, GitHub repository, one rule or a JSON list. Do not paste tokens, passwords or private links.',
         ),
       ),
-      TextField(
+      NouveauTextField(
         controller: _value,
         minLines: 3,
         maxLines: 6,
         autocorrect: false,
         keyboardType: TextInputType.multiline,
-        decoration: InputDecoration(
-          hintText: 'https://…/index.json',
-          labelText: context.tr('链接或 JSON', 'URL or JSON'),
-        ),
+        hint: 'https://…/index.json',
+        label: context.tr('链接或 JSON', 'URL or JSON'),
       ),
       const SizedBox(height: 14),
       ValueListenableBuilder(
@@ -770,14 +751,14 @@ class _ExportSheetState extends State<_ExportSheet> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            ChoiceChip(
+            NouveauChip.choice(
               avatar: const AnimekoGlyphBadge(size: 18),
               label: const Text('Animeko JSON'),
               selected: _format == SourceExportFormat.animeko,
               onSelected: (_) =>
                   setState(() => _format = SourceExportFormat.animeko),
             ),
-            ChoiceChip(
+            NouveauChip.choice(
               avatar: const KazumiGlyphBadge(size: 18),
               label: const Text('Kazumi JSON'),
               selected: _format == SourceExportFormat.kazumi,
@@ -791,7 +772,8 @@ class _ExportSheetState extends State<_ExportSheet> {
           children: [
             PrismListRow(
               title: context.tr('仅导出已启用源', 'Enabled sources only'),
-              trailing: Switch(
+              trailing: NouveauSwitch(
+                adaptive: false,
                 value: _enabledOnly,
                 onChanged: (v) => setState(() => _enabledOnly = v),
               ),
@@ -799,7 +781,8 @@ class _ExportSheetState extends State<_ExportSheet> {
             ),
             PrismListRow(
               title: context.tr('按 T0–T6 等级排序', 'Sort by T0–T6 tier'),
-              trailing: Switch(
+              trailing: NouveauSwitch(
+                adaptive: false,
                 value: _sortByTier,
                 onChanged: (v) => setState(() => _sortByTier = v),
               ),
@@ -827,7 +810,8 @@ class _ExportSheetState extends State<_ExportSheet> {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
+              child: NouveauButton(
+                variant: NouveauButtonVariant.outlined,
                 onPressed: empty ? null : () => _copy(context, result),
                 icon: const Icon(Icons.copy_rounded, size: 18),
                 label: Text(context.tr('复制 JSON', 'Copy JSON')),
@@ -925,29 +909,27 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: TextField(
-                  key: const ValueKey('all-sources-search'),
+                child: NouveauTextField(
+                  fieldKey: const ValueKey('all-sources-search'),
                   controller: _search,
                   onChanged: (v) =>
                       setState(() => _query = v.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    hintText: context.tr(
-                      '搜索名称、域名或等级（如 T0）',
-                      'Search name, host or tier (e.g. T0)',
-                    ),
-                    suffixIcon: _query.isNotEmpty
-                        ? IconButton(
-                            tooltip: context.tr('清空', 'Clear'),
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () {
-                              _search.clear();
-                              setState(() => _query = '');
-                            },
-                          )
-                        : null,
+                  size: NouveauControlSize.compact,
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  hint: context.tr(
+                    '搜索名称、域名或等级（如 T0）',
+                    'Search name, host or tier (e.g. T0)',
                   ),
+                  suffixIcon: _query.isNotEmpty
+                      ? NouveauIconButton(
+                          tooltip: context.tr('清空', 'Clear'),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
                 ),
               ),
               Padding(
@@ -974,8 +956,9 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
                     ),
                     if (entries.length > 1) ...[
                       const SizedBox(width: 6),
-                      IconButton.filledTonal(
-                        visualDensity: VisualDensity.compact,
+                      NouveauIconButton(
+                        tonal: true,
+                        size: NouveauControlSize.compact,
                         tooltip: context.tr('按等级排序', 'Sort by tier'),
                         icon: const Icon(Icons.sort_rounded, size: 20),
                         onPressed: () => _save(context, library.sortByTier()),
@@ -1027,7 +1010,8 @@ class _AllSourcesPageState extends State<_AllSourcesPage> {
                                   ].join('  ·  '),
                                   trailing: Semantics(
                                     label: e.name,
-                                    child: Switch(
+                                    child: NouveauSwitch(
+                                      adaptive: false,
                                       value: e.enabled,
                                       onChanged: (value) =>
                                           _enable(context, library, e, value),

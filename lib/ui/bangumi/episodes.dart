@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
+import 'package:shiori/data/sources/source_matching.dart'
+    show sourceEpisodeNumber;
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
@@ -144,29 +146,16 @@ Future<void> _mark(
     }
   }
   if (episodes.length > 1) {
-    final accepted = await showDialog<bool>(
+    final accepted = await showNouveauConfirmation(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr('标记为看过', 'Mark as watched')),
-        content: Text(
-          ctx.tr(
-            '将「${subject.title}」的 ${episodes.length} 集正片标为看过？特别篇和未编号章节保持原样。',
-            'Mark ${episodes.length} main episodes of “${subject.title}” as watched? Specials and unnumbered episodes will stay unchanged.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(ctx.tr('取消', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.tr('确认', 'Confirm')),
-          ),
-        ],
+      title: context.tr('标记为看过', 'Mark as watched'),
+      message: context.tr(
+        '将「${subject.title}」的 ${episodes.length} 集正片标为看过？特别篇和未编号章节保持原样。',
+        'Mark ${episodes.length} main episodes of “${subject.title}” as watched? Specials and unnumbered episodes will stay unchanged.',
       ),
+      confirmLabel: context.tr('确认', 'Confirm'),
     );
-    if (accepted != true || !context.mounted || epoch != session.epoch) return;
+    if (!accepted || !context.mounted || epoch != session.epoch) return;
   }
   await bgmAction(context, () async {
     await session.setEpisodes(subject, episodes, state);
@@ -204,13 +193,16 @@ class BgmEpisodeList extends StatefulWidget {
 }
 
 class _BgmEpisodeListState extends State<BgmEpisodeList> {
+  // Keep bare digits and phrases such as "第12话 桥" as substring searches.
+  static final _numbered = RegExp(r'^(?:[第#＃]|ep|ｅｐ)[^话話集回]*$|[话話集回]$');
   int tab = 0;
   bool reverse = false;
   final _queryController = TextEditingController();
-  String query = '';
+  final _filter = ValueNotifier('');
 
   @override
   void dispose() {
+    _filter.dispose();
     _queryController.dispose();
     super.dispose();
   }
@@ -223,20 +215,28 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
     final all = widget.episodes;
     final kinds = all.map((v) => v.type).toSet();
     final main = playbackEpisodes(subject.id, all);
-    final detail = subject.playback(
-      all,
-      extraAliases: app.catalog.index.aliasesFor(subject.id),
-    );
+    final aliases = app.catalog.index.aliasesFor(subject.id);
+    final detail = subject.playback(all, extraAliases: aliases);
     final byId = {
       for (final item in detail.episodes)
         bangumiWatch(item.watchUrl)!.episode: item,
     };
     final record = (subject: subject, episodes: all);
     final validTab = kinds.contains(tab) ? tab : kinds.firstOrNull ?? 0;
+
+    void filter(String value) {
+      _filter.value = value.trim().toLowerCase();
+      // An index loaded since the last page build can add playback aliases.
+      if (aliases.isEmpty &&
+          app.catalog.index.aliasesFor(subject.id).isNotEmpty) {
+        setState(() {});
+      }
+    }
+
     return BgmScaffold(
       title: bgmTitle(app, subject),
       actions: [
-        IconButton(
+        NouveauIconButton(
           tooltip: reverse
               ? context.tr('升序', 'Ascending')
               : context.tr('降序', 'Descending'),
@@ -247,29 +247,34 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
         ),
       ],
       child: ListenableBuilder(
-        listenable: session,
+        listenable: Listenable.merge([session, _filter]),
         builder: (context, _) {
+          final query = _filter.value;
+          final number =
+              validTab == 0 && query.isNotEmpty && _numbered.hasMatch(query)
+              ? sourceEpisodeNumber(query)
+              : null;
           final rows =
-              all
-                  .where(
-                    (v) =>
-                        v.type == validTab &&
-                        (query.isEmpty ||
-                            [v.nameCn, v.name, _label(v)].any(
-                              (name) => name.toLowerCase().contains(query),
-                            )),
-                  )
-                  .toList()
-                ..sort(
-                  (a, b) => reverse
-                      ? b.sort.compareTo(a.sort)
-                      : a.sort.compareTo(b.sort),
-                );
+              all.where((e) {
+                if (e.type != validTab) return false;
+                if (query.isEmpty ||
+                    e.nameCn.toLowerCase().contains(query) ||
+                    e.name.toLowerCase().contains(query)) {
+                  return true;
+                }
+                return number == null
+                    ? _label(e).toLowerCase().contains(query)
+                    : e.number == number;
+              }).toList()..sort(
+                (a, b) => reverse
+                    ? b.sort.compareTo(a.sort)
+                    : a.sort.compareTo(b.sort),
+              );
           final x = bgmInset(context);
           return Column(
             children: [
               if (kinds.length > 1)
-                BgmTabs<int>(
+                NouveauTabs<int>.segmented(
                   padding: EdgeInsets.symmetric(horizontal: x, vertical: 6),
                   options: {
                     for (final t in kinds.toList()..sort())
@@ -297,28 +302,21 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (all.length > 12)
-                            TextField(
+                            NouveauTextField(
                               controller: _queryController,
-                              decoration: InputDecoration(
-                                prefixIcon: const Icon(Icons.search_rounded),
-                                hintText: context.tr(
-                                  '查找集数或标题',
-                                  'Find an episode',
-                                ),
-                                suffixIcon: query.isNotEmpty
-                                    ? IconButton(
-                                        tooltip: context.tr('清空', 'Clear'),
-                                        icon: const Icon(Icons.close_rounded),
-                                        onPressed: () {
-                                          _queryController.clear();
-                                          setState(() => query = '');
-                                        },
-                                      )
-                                    : null,
-                              ),
-                              onChanged: (v) => setState(
-                                () => query = v.trim().toLowerCase(),
-                              ),
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              hint: context.tr('查找集数或标题', 'Find an episode'),
+                              suffixIcon: query.isNotEmpty
+                                  ? NouveauIconButton(
+                                      tooltip: context.tr('清空', 'Clear'),
+                                      icon: const Icon(Icons.close_rounded),
+                                      onPressed: () {
+                                        _queryController.clear();
+                                        filter('');
+                                      },
+                                    )
+                                  : null,
+                              onChanged: filter,
                             ),
                           BgmLabel(
                             context.tr('分集进度', 'Episodes'),
@@ -340,143 +338,72 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                         : e.title;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
-                      child: Card(
-                        margin: EdgeInsets.zero,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => pushBgm<void>(
-                            context,
-                            BgmEpisodePage(
-                              controller: app,
-                              id: e.id,
-                              initial: e,
-                              record: record,
+                      child: NouveauEpisodeRow<int>(
+                        label: _label(e),
+                        title: name,
+                        metadata: [
+                          e.airdate,
+                          e.duration,
+                          if (e.comments > 0)
+                            context.tr(
+                              '${e.comments} 条讨论',
+                              '${e.comments} comments',
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 4, 10),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _label(e),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelMedium
-                                            ?.copyWith(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.primary,
-                                            ),
-                                      ),
-                                      if (name.isNotEmpty)
-                                        Text(
-                                          name,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleMedium,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      Text(
-                                        [
-                                              e.airdate,
-                                              e.duration,
-                                              if (e.comments > 0)
-                                                context.tr(
-                                                  '${e.comments} 条讨论',
-                                                  '${e.comments} comments',
-                                                ),
-                                            ]
-                                            .where((s) => s.isNotEmpty)
-                                            .join(' · '),
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (item != null)
-                                  IconButton(
-                                    onPressed: () => playBgmEpisode(
-                                      context,
-                                      app,
-                                      detail,
-                                      item,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.play_circle_outline_rounded,
-                                    ),
-                                    tooltip: context.tr('播放', 'Play'),
-                                  ),
-                                PopupMenuButton<int>(
-                                  tooltip: _stateName(context, status),
-                                  icon: Icon(
-                                    _stateIcon(status),
-                                    color: status == BangumiEpisodeState.watched
-                                        ? Theme.of(context).colorScheme.primary
-                                        : null,
-                                  ),
-                                  onSelected: (choice) {
-                                    if (choice < 0) {
-                                      final through = main.entries
-                                          .where(
-                                            (v) =>
-                                                v.key <= e.number &&
-                                                session.episodeState(
-                                                      v.value.id,
-                                                    ) !=
-                                                    BangumiEpisodeState.watched,
-                                          )
-                                          .map((v) => v.value)
-                                          .toList();
-                                      if (through.isNotEmpty) {
-                                        _mark(
-                                          context,
-                                          app,
-                                          subject,
-                                          through,
-                                          BangumiEpisodeState.watched,
-                                        );
-                                      }
-                                    } else {
-                                      _mark(
-                                        context,
-                                        app,
-                                        subject,
-                                        [e],
-                                        BangumiEpisodeState.values[choice],
-                                      );
-                                    }
-                                  },
-                                  itemBuilder: (context) => [
-                                    for (final v in BangumiEpisodeState.values)
-                                      CheckedPopupMenuItem<int>(
-                                        value: v.index,
-                                        checked: status == v,
-                                        child: Text(_stateName(context, v)),
-                                      ),
-                                    if (item != null)
-                                      PopupMenuItem<int>(
-                                        value: -1,
-                                        child: Text(
-                                          context.tr(
-                                            '看到这里',
-                                            'Watched through here',
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                        onOpen: () => pushBgm<void>(
+                          context,
+                          BgmEpisodePage(
+                            controller: app,
+                            id: e.id,
+                            initial: e,
+                            record: record,
                           ),
                         ),
+                        onPlay: item == null
+                            ? null
+                            : () => playBgmEpisode(context, app, detail, item),
+                        playLabel: context.tr('播放', 'Play'),
+                        statusIcon: _stateIcon(status),
+                        highlighted: status == BangumiEpisodeState.watched,
+                        selected: status.index,
+                        states: {
+                          for (final v in BangumiEpisodeState.values)
+                            v.index: _stateName(context, v),
+                        },
+                        commands: {
+                          if (item != null)
+                            -1: context.tr('看到这里', 'Watched through here'),
+                        },
+                        onSelected: (choice) {
+                          if (choice < 0) {
+                            final through = main.entries
+                                .where(
+                                  (v) =>
+                                      v.key <= e.number &&
+                                      session.episodeState(v.value.id) !=
+                                          BangumiEpisodeState.watched,
+                                )
+                                .map((v) => v.value)
+                                .toList();
+                            if (through.isNotEmpty) {
+                              _mark(
+                                context,
+                                app,
+                                subject,
+                                through,
+                                BangumiEpisodeState.watched,
+                              );
+                            }
+                          } else {
+                            _mark(
+                              context,
+                              app,
+                              subject,
+                              [e],
+                              BangumiEpisodeState.values[choice],
+                            );
+                          }
+                        },
                       ),
                     );
                   },
@@ -576,7 +503,7 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          ListTile(
+                          NouveauListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: BgmFace(
                               url: subject.coverUrl,
@@ -589,7 +516,7 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                                 openBgmSubject(context, controller, subject),
                           ),
                           if (ep != null)
-                            FilledButton.icon(
+                            NouveauButton(
                               icon: const Icon(Icons.play_arrow_rounded),
                               label: Text(context.tr('播放这一集', 'Play episode')),
                               onPressed: () => playBgmEpisode(
@@ -603,7 +530,7 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                           ListenableBuilder(
                             listenable: session,
                             builder: (context, _) =>
-                                BgmTabs<BangumiEpisodeState>(
+                                NouveauTabs<BangumiEpisodeState>.segmented(
                                   options: {
                                     for (final state
                                         in BangumiEpisodeState.values)
@@ -631,7 +558,8 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                   ),
                 ],
                 const SizedBox(height: 20),
-                OutlinedButton.icon(
+                NouveauButton(
+                  variant: NouveauButtonVariant.outlined,
                   onPressed: () => pushBgm<void>(
                     context,
                     FutureBuilder<BangumiRecord?>(
@@ -775,7 +703,8 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (player >= 0)
-                  TextButton.icon(
+                  NouveauButton(
+                    variant: NouveauButtonVariant.text,
                     icon: const Icon(Icons.play_circle_outline_rounded),
                     label: Text(
                       context.tr(
@@ -786,7 +715,7 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
                     onPressed: () => Navigator.pop(context, player),
                   ),
                 if (ranges.length > 1) ...[
-                  BgmTabs<int>(
+                  NouveauTabs<int>.segmented(
                     options: ranges,
                     selected: page,
                     onSelect: (first) => refresh(() => page = first),
@@ -797,7 +726,7 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
                   spacing: 8,
                   children: [
                     for (int i = page; i < end; i++)
-                      ChoiceChip(
+                      NouveauChip.choice(
                         label: Text(
                           _label(order[i]),
                           semanticsLabel: _spoken(context, order[i]),
@@ -834,7 +763,7 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
     );
     final canSwitch = _order.length > 1;
 
-    Widget move(int delta) {
+    ({String label, VoidCallback? action}) move(int delta) {
       final index = _index + delta;
       final target = index < 0 || index >= _order.length ? null : _order[index];
       // Cross a gap or switch between main episodes and specials only via an
@@ -846,15 +775,13 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
       final label = delta > 0
           ? context.tr('下一集讨论', 'Next discussion')
           : context.tr('上一集讨论', 'Previous discussion');
-      return IconButton(
-        tooltip: available ? '$label · ${_label(target)}' : label,
-        icon: Icon(
-          delta > 0 ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
-        ),
-        onPressed: available ? () => setState(() => _index = index) : null,
+      return (
+        label: available ? '$label · ${_label(target)}' : label,
+        action: available ? () => setState(() => _index = index) : null,
       );
     }
 
+    final previous = move(-1), next = move(1);
     return Column(
       children: [
         Expanded(
@@ -865,42 +792,15 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
           ),
         ),
         if (canSwitch)
-          Material(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: SafeArea(
-              top: false,
-              minimum: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Center(
-                heightFactor: 1,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Row(
-                    children: [
-                      move(-1),
-                      Expanded(
-                        child: Tooltip(
-                          message: _pickLabel,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _pick,
-                            icon: const Icon(Icons.view_module_rounded),
-                            label: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _label(current),
-                                semanticsLabel: _spoken(context, current),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      move(1),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          NouveauEpisodeSwitcher(
+            label: _label(current),
+            spokenLabel: _spoken(context, current),
+            pickLabel: _pickLabel,
+            onPick: _pick,
+            previousLabel: previous.label,
+            onPrevious: previous.action,
+            nextLabel: next.label,
+            onNext: next.action,
           ),
       ],
     );

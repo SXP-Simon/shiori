@@ -26,11 +26,8 @@ Future<void> showClipboardLinksSheet(
   ];
 
   var picked = false;
-  await showModalBottomSheet<void>(
+  await showNouveauModalSheet<void>(
     context: context,
-    backgroundColor: Colors.transparent,
-    useSafeArea: true,
-    isScrollControlled: true,
     builder: (sheetCtx) {
       return ConstrainedBox(
         constraints: BoxConstraints(

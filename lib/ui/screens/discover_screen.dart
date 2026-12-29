@@ -567,7 +567,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     child: Row(
                       children: [
                         if (widget.showBackButton)
-                          IconButton(
+                          NouveauIconButton(
                             tooltip: MaterialLocalizations.of(
                               context,
                             ).backButtonTooltip,
@@ -596,7 +596,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                   child: Row(
                     children: [
                       if (widget.showBackButton && (wide || !showTitle)) ...[
-                        IconButton(
+                        NouveauIconButton(
                           tooltip: MaterialLocalizations.of(
                             context,
                           ).backButtonTooltip,
@@ -798,42 +798,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                 if (_bridgedToQuery case final bridged?)
                   Padding(
                     padding: EdgeInsets.fromLTRB(headerPad, 4, headerPad, 4),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.nouveau.scheme.secondaryContainer
-                            .withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.translate_rounded,
-                            size: 15,
-                            color: context.nouveau.scheme.onSecondaryContainer,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              context.tr(
-                                '已通过本地番库匹配英文名：$bridged',
-                                'Matched English title locally: $bridged',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: context
-                                        .nouveau
-                                        .scheme
-                                        .onSecondaryContainer,
-                                  ),
-                            ),
-                          ),
-                        ],
+                    child: NouveauSearchHint(
+                      icon: Icons.translate_rounded,
+                      message: context.tr(
+                        '已通过本地番库匹配英文名：$bridged',
+                        'Matched English title locally: $bridged',
                       ),
                     ),
                   ),
@@ -874,8 +843,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   Widget _buildGridArea(BuildContext context, TitleLanguage lang) {
-    final palette = context.nouveau;
-
     if (_input.keyword == null &&
         BangumiLink.fromText(_queryController.text) != null) {
       return NouveauCrestEmptyState(
@@ -928,9 +895,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       builder: (context, constraints) {
         final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
         final hPad = layout.padding;
-        return RefreshIndicator(
-          color: palette.scheme.primary,
-          backgroundColor: palette.scheme.surfaceContainerLow,
+        return NouveauRefreshIndicator(
           onRefresh: () => _fetch(reset: true),
           child: CustomScrollView(
             controller: _scrollController,

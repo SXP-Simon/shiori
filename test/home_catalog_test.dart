@@ -92,6 +92,59 @@ void main() {
     catalog = build();
   });
 
+  test('whitespace-only titles cannot count as a playable feed', () {
+    final item = homeCard(99, title: '  ', jp: '　');
+    expect(
+      HomeFeed(
+        featured: [item],
+        fresh: [item],
+        topWeek: [item],
+        topAll: [item],
+      ).isEmpty,
+      isTrue,
+    );
+  });
+
+  test('unusable home rows cannot replace the last playable feed', () async {
+    final app = AppController(
+      store: store,
+      client: source,
+      anilist: api.client,
+    );
+    addTearDown(app.dispose);
+    final cached = source.feed;
+    await app.refreshHome(includeSeason: false);
+
+    final untitled = homeCard(7, title: '');
+    source.feed = HomeFeed(
+      featured: [untitled],
+      fresh: const [],
+      topWeek: [untitled],
+      topAll: [],
+    );
+    await app.refreshHome(includeSeason: false);
+    expect(app.homeFeed, same(cached));
+    expect(app.homeError, isNotNull);
+    expect(store.loadCachedHome()!.fresh.first.slug, cached.fresh.first.slug);
+
+    await store.saveCachedHome(source.feed);
+    expect(store.loadCachedHome(), isNull);
+
+    // A single native title is enough, even without an episode count.
+    source.feed.topAll.add(
+      const AnimeCardItem(
+        slug: 'show-7',
+        infoUrl: '',
+        enTitle: '',
+        jpTitle: '夏の列車',
+        posterUrl: '',
+      ),
+    );
+    await app.refreshHome(includeSeason: false);
+    expect(app.homeError, isNull);
+    expect(store.loadCachedHome()!.topAll.single.jpTitle, '夏の列車');
+  });
+
   test('only real animation premieres in this quarter qualify', () {
     final period = SchedulePeriod.current(homeDay);
     bool qualifies(String date) =>
@@ -427,6 +480,116 @@ void main() {
       expect(api.calls, hasLength(3));
     },
   );
+
+  test(
+    'a blank featured tile cannot hide a complete card for the same show',
+    () async {
+      source.feed = HomeFeed(
+        featured: [
+          homeCard(1, title: ''),
+          homeCard(2, title: 'Featured'),
+          homeCard(2, title: ''),
+          homeCard(3, title: ''),
+        ],
+        fresh: [homeCard(1), homeCard(2)],
+        topWeek: [homeCard(1)],
+        topAll: const [],
+      );
+      final app = AppController(
+        store: store,
+        client: source,
+        anilist: api.client,
+      );
+      addTearDown(app.dispose);
+      await app.refreshHome(includeSeason: false);
+      final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+        ..start();
+      expect(list.spotlight.map((e) => e.card.enTitle), ['Show 1', 'Featured']);
+      expect(list.updates.map((e) => e.card.enTitle), ['Show 1', 'Featured']);
+      expect(list.trending.single.card.enTitle, 'Show 1');
+    },
+  );
+
+  test('latest release tracks survive a sparse featured tile', () async {
+    const tile = AnimeCardItem(
+      slug: 'show-1',
+      enTitle: 'Spotlight',
+      jpTitle: '',
+      infoUrl: 'https://9anime.ms/info/show-1',
+      posterUrl: '',
+      dubCount: 4,
+      directWatchUrl: 'https://9anime.ms/watch/show-1/1',
+    );
+    source.feed = HomeFeed(
+      featured: [tile, homeCard(2)],
+      fresh: [
+        homeCard(2, title: '', dub: 7),
+        homeCard(1, dub: 1),
+        homeCard(2, dub: 2),
+        homeCard(2, dub: 3),
+        homeCard(2, dub: 1),
+      ],
+      topWeek: [homeCard(1)],
+      topAll: const [],
+    );
+    final app = AppController(
+      store: store,
+      client: source,
+      anilist: api.client,
+    );
+    addTearDown(app.dispose);
+    await app.refreshHome(includeSeason: false);
+    final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+      ..start();
+    expect(list.spotlight.first.card, same(tile));
+    expect(list.trending.single.card, same(tile));
+    expect(list.updates.map((r) => (r.id, r.card.subCount, r.card.dubCount)), [
+      ('show-2', 2, 3),
+      ('show-1', 2, 4),
+    ]);
+    expect(list.updates.last.card.directWatchUrl, tile.directWatchUrl);
+    final merged = list.updates.last;
+    final original = list.trending.single;
+    expect(merged.trend, greaterThan(0));
+    expect(merged.trend, original.trend);
+    expect(merged.topics, same(original.topics));
+    expect(merged.withReleaseTracks(homeCard(2, dub: 30)), same(merged));
+  });
+
+  test('weekly and all-time charts keep distinct ranks and complete cards', () {
+    final app = AppController();
+    addTearDown(app.dispose);
+    const tile = AnimeCardItem(
+      slug: 'show-1',
+      infoUrl: 'https://9anime.ms/info/show-1',
+      enTitle: 'Featured',
+      jpTitle: '',
+      posterUrl: '',
+      directWatchUrl: 'https://9anime.ms/watch/show-1/1',
+    );
+    final ranked = homeCard(2, dub: 8);
+    app.seedForTest(
+      feed: HomeFeed(
+        featured: [tile],
+        fresh: [homeCard(2), homeCard(3)],
+        topWeek: [homeCard(2), homeCard(1, dub: 3), homeCard(2)],
+        topAll: [
+          homeCard(3, title: ''),
+          ranked,
+          ranked,
+          homeCard(4, title: ''),
+        ],
+      ),
+    );
+    final list = HomeSelection(app, ViewingMode.english, homeDay, Random(1))
+      ..start();
+    expect(list.trending.map((row) => row.id), ['show-2', 'show-1']);
+    expect(list.trending.last.card.dubCount, 3);
+    expect(list.trending.last.card.directWatchUrl, tile.directWatchUrl);
+    expect(list.allTime.map((row) => row.id), ['show-3', 'show-2']);
+    expect(list.allTime.first.card.enTitle, 'Show 3');
+    expect(list.allTime.last.card, same(ranked));
+  });
 
   test(
     'a late source cannot delay the main feed and can be disposed safely',

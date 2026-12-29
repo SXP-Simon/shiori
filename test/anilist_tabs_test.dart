@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 void main() {
@@ -29,12 +28,14 @@ void main() {
                     const SizedBox(height: 240),
                     ValueListenableBuilder(
                       valueListenable: selected,
-                      builder: (context, index, child) => AniListTabs<int>(
-                        value: index,
-                        values: {for (var i = 0; i < 7; i++) i: 'Tab $i'},
-                        segmented: segmented,
+                      builder: (context, index, child) => NouveauTabs<int>(
+                        selected: index,
+                        options: {for (var i = 0; i < 7; i++) i: 'Tab $i'},
+                        style: segmented
+                            ? NouveauTabStyle.segmented
+                            : NouveauTabStyle.pills,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
-                        onChanged: (value) => selected.value = value,
+                        onSelect: (value) => selected.value = value,
                       ),
                     ),
                     const SizedBox(height: 820),
@@ -61,7 +62,7 @@ void main() {
         expect(find.text('Tab 5').hitTestable(), findsOneWidget);
         expect(page.offset, 170);
         // A normal drag is allowed to take the selection out of view.
-        await t.drag(find.byType(AniListTabs<int>), const Offset(640, 0));
+        await t.drag(find.byType(NouveauTabs<int>), const Offset(640, 0));
         await t.pumpAndSettle();
         expect(find.text('Tab 0').hitTestable(), findsOneWidget);
         expect(selected.value, 5);

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/sources/source_http.dart';
 import 'package:shiori/data/sources/source_models.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
 import 'package:shiori/services/player/playback_gateway.dart';
 import 'package:shiori/services/player/hls_sections.dart';
 
@@ -833,68 +834,70 @@ b.ts
   );
 
   if (const bool.fromEnvironment('SHIORI_HLS_FFMPEG')) {
-    test(
-      'FFmpeg through the gateway decodes exactly the unspliced video frames',
-      () async {
-        final dir = await Directory.systemTemp.createTemp('shiori-hls-');
+    group('FFmpeg through the gateway', () {
+      late Directory dir;
+      setUp(() async {
+        dir = await Directory.systemTemp.createTemp('shiori-hls-');
         addTearDown(() => dir.delete(recursive: true));
-        Future<void> generate(String name, String input) async {
-          final result = await Process.run('ffmpeg', [
-            '-v',
-            'error',
-            '-nostdin',
-            '-f',
-            'lavfi',
-            '-i',
-            input,
-            '-an',
-            '-c:v',
-            'libx264',
-            '-threads',
-            '1',
-            '-preset',
-            'ultrafast',
-            '-g',
-            '16',
-            '-sc_threshold',
-            '0',
-            '-pix_fmt',
-            'yuv420p',
-            '-f',
-            'hls',
-            '-hls_time',
-            '2',
-            '-hls_playlist_type',
-            'vod',
-            '$name.m3u8',
-          ], workingDirectory: dir.path);
-          expect(result.exitCode, 0, reason: result.stderr.toString());
-        }
+      });
+      Future<void> generate(String name, String input) async {
+        final result = await Process.run('ffmpeg', [
+          '-v',
+          'error',
+          '-nostdin',
+          '-f',
+          'lavfi',
+          '-i',
+          input,
+          '-an',
+          '-c:v',
+          'libx264',
+          '-threads',
+          '1',
+          '-preset',
+          'ultrafast',
+          '-g',
+          '16',
+          '-sc_threshold',
+          '0',
+          '-pix_fmt',
+          'yuv420p',
+          '-f',
+          'hls',
+          '-hls_time',
+          '2',
+          '-hls_playlist_type',
+          'vod',
+          '$name.m3u8',
+        ], workingDirectory: dir.path);
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+      }
 
-        Future<List<String>> frames(String url) async {
-          final result = await Process.run('ffmpeg', [
-            '-v',
-            'error',
-            '-nostdin',
-            '-threads',
-            '1',
-            '-protocol_whitelist',
-            'file,http,tcp',
-            '-i',
-            url,
-            '-map',
-            '0:v:0',
-            '-f',
-            'framecrc',
-            '-',
-          ], workingDirectory: dir.path);
-          expect(result.exitCode, 0, reason: result.stderr.toString());
-          return const LineSplitter()
-              .convert(result.stdout.toString())
-              .where((line) => line.startsWith('0,'))
-              .toList();
-        }
+      Future<List<String>> frames(String url) async {
+        final result = await Process.run('ffmpeg', [
+          '-v',
+          'error',
+          '-nostdin',
+          '-threads',
+          '1',
+          '-protocol_whitelist',
+          'file,http,tcp',
+          '-i',
+          url,
+          '-map',
+          '0:v:0',
+          '-f',
+          'framecrc',
+          '-',
+        ], workingDirectory: dir.path);
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+        return const LineSplitter()
+            .convert(result.stdout.toString())
+            .where((line) => line.startsWith('0,'))
+            .toList();
+      }
 
+      test('decodes exactly the unspliced video frames', () async {
         await generate('movie', 'testsrc2=size=160x90:rate=8:duration=18');
         await generate('insert', 'color=c=red:size=160x90:rate=8:duration=2');
         final movie = await File.fromUri(
@@ -941,7 +944,65 @@ b.ts
           hits.where((h) => h.headers.value('range') == 'bytes=0-4095'),
           hasLength(3),
         );
-      },
-    );
+      });
+
+      test(
+        'rebases OP and ED while preserving the cold open and teaser',
+        () async {
+          // One frame per second. The fixed GOP produces 22 segments of 16 s.
+          await generate('episode', 'testsrc2=size=96x54:rate=1:duration=352');
+          final raw = await File.fromUri(
+            dir.uri.resolve('episode.m3u8'),
+          ).readAsString();
+          final normal = await frames('episode.m3u8');
+          expect(normal, hasLength(352));
+          final marked = raw
+              .replaceAllMapped(
+                RegExp(r'#EXTINF:([\d.]+),\r?\nepisode(\d+)\.ts'),
+                (match) {
+                  final index = int.parse(match[2]!);
+                  final label = switch (index) {
+                    >= 1 && <= 5 => 'OP',
+                    >= 16 && <= 20 => 'ED',
+                    _ => '',
+                  };
+                  return '#EXTINF:${match[1]},$label\nepisode$index.ts';
+                },
+              )
+              .replaceFirst(
+                'episode0.ts\n',
+                'episode0.ts\n#EXT-X-CUE-OUT:DURATION=12\n'
+                    '#EXT-X-DISCONTINUITY\n#EXTINF:12,\ninsert.ts\n'
+                    '#EXT-X-CUE-IN\n#EXT-X-DISCONTINUITY\n',
+              );
+          handle = (request) async {
+            final name = request.uri.pathSegments.last;
+            if (name == 'episode.m3u8') {
+              request.response.write(marked);
+            } else if (name == 'insert.ts') {
+              request.response.statusCode = 410;
+            } else {
+              request.response.add(
+                await File.fromUri(dir.uri.resolve(name)).readAsBytes(),
+              );
+            }
+          };
+          final timelines = <HlsTimeline>[];
+          final uri = await open('episode.m3u8', onTimeline: timelines.add);
+          expect(await frames(uri.toString()), normal);
+          expect(hits.any((r) => r.uri.path.endsWith('insert.ts')), isFalse);
+          expect(issues, isEmpty);
+          final result = timelines.single;
+          expect(result.duration, const Duration(seconds: 352));
+          expect(result.cuts, [const Duration(seconds: 16)]);
+          expect(
+            result.sections.map(
+              (s) => (s.kind, s.start.inSeconds, s.end.inSeconds),
+            ),
+            [(SectionKind.opening, 16, 96), (SectionKind.ending, 256, 336)],
+          );
+        },
+      );
+    });
   }
 }

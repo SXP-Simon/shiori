@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/bangumi_session.dart';
@@ -45,6 +46,17 @@ const _sp = BangumiEpisode(
 const _other = BangumiEpisode(id: 202, subjectId: 15, type: 1, sort: 2);
 const _episodes = [_sp, _three, _two, _other, _one];
 const _season = (subject: _show, episodes: _episodes);
+
+class _FilterSubject extends BangumiSubject {
+  _FilterSubject() : super(id: 15, name: 'Original title');
+  int aliasReads = 0;
+
+  @override
+  List<String> get aliases {
+    aliasReads++;
+    return const [];
+  }
+}
 
 class _Cache extends PublicCatalogCache {
   int reads = 0;
@@ -161,6 +173,132 @@ void _links(WidgetTester t, BangumiEpisode e) {
 }
 
 void main() {
+  testWidgets(
+    'Numbered episode queries honor display numbers and duplicate editions',
+    (t) async {
+      final a = _Api();
+      final episodes = [
+        _one,
+        _two,
+        _three,
+        _sp,
+        for (final (i, n) in <double>[10, 11, 12, 12.5, 100, 112, 120].indexed)
+          BangumiEpisode(id: 300 + i, subjectId: 15, ep: n, sort: n + 24),
+        const BangumiEpisode(
+          id: 400,
+          subjectId: 15,
+          ep: 12,
+          sort: 37,
+          nameCn: '另一版本',
+        ),
+        const BangumiEpisode(
+          id: 401,
+          subjectId: 15,
+          ep: 5,
+          sort: 29,
+          name: 'EP12 revisited',
+        ),
+        const BangumiEpisode(id: 402, subjectId: 15, type: 2, sort: 1),
+      ];
+      await a.open(
+        t,
+        BgmEpisodeList(controller: a.app, subject: _show, episodes: episodes),
+      );
+      Future<void> search(String text, int count) async {
+        await t.enterText(find.byType(TextField), text);
+        await t.pumpAndSettle();
+        expect(
+          t.widget<BgmLabel>(find.byType(BgmLabel)).count,
+          count,
+          reason: text,
+        );
+      }
+
+      await search('1', 10);
+      await search('10', 2);
+      await search('12', 6);
+      await search('12.5', 1);
+      await search('EP 12.5', 1);
+      await search('EP 120', 1);
+      for (final q in [
+        '第十二话',
+        '第１２話',
+        '12集',
+        '第 12 话',
+        'Episode 012',
+        '＃１２',
+        'ＥＰ１２',
+        'EP.12',
+        'EP 12',
+      ]) {
+        await search(q, 2);
+        expect(find.text('另一版本'), findsOneWidget);
+      }
+      await search('EP12', 3);
+      expect(find.text('EP12 revisited'), findsOneWidget);
+      await search('版本', 1);
+      await search('第12话 桥', 0);
+      await search('第36集', 0);
+      await search('第1话', 1);
+      expect(find.text('Start'), findsOneWidget);
+      await _tap(t, find.text('Specials'));
+      await search('第1话', 0);
+      await search('SP 1', 1);
+      await _tap(t, find.text('OP'));
+      await search('EP 1', 0);
+      await search('OP 1', 1);
+      expect(find.byType(BgmEpisodePage), findsNothing);
+      expect(a.calls, isEmpty);
+      expect(a.subjectRequests, 0);
+      a.unchanged();
+    },
+  );
+
+  testWidgets(
+    'Typing reuses playback details and picks up late title aliases',
+    (t) async {
+      final index = TitleIndex(
+        load: () async => '15\t\t\t20250101\ttv\t\t\t\t列车\t\tEnglish title\t',
+      );
+      final app = AppController(titleIndex: index);
+      addTearDown(app.dispose);
+      final subject = _FilterSubject();
+      await t.pumpWidget(
+        MaterialApp(
+          home: BgmEpisodeList(
+            controller: app,
+            subject: subject,
+            episodes: [
+              for (var i = 1; i <= 14; i++)
+                BangumiEpisode(id: 100 + i, subjectId: 15, sort: i.toDouble()),
+            ],
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> search(String query) async {
+        await t.enterText(find.byType(TextField), query);
+        await t.pumpAndSettle();
+      }
+
+      final initial = subject.aliasReads;
+      expect(initial, greaterThan(0));
+      expect(find.text('Original title'), findsOneWidget);
+      await search('1');
+      await search('10');
+      expect(subject.aliasReads, initial);
+      await index.prepare();
+      await search('EP12');
+      expect(find.text('English title'), findsOneWidget);
+      expect(find.text('EP 12'), findsOneWidget);
+      expect(subject.aliasReads, initial + 1);
+      await search('EP1');
+      await _tap(t, find.byTooltip('Clear'));
+      expect(subject.aliasReads, initial + 1);
+      expect(t.widget<BgmLabel>(find.byType(BgmLabel)).count, 14);
+    },
+  );
+
   testWidgets(
     'Late replies cannot replace a new episode, its share URL or spoiler settings',
     (t) async {

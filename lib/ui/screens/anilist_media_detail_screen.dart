@@ -43,12 +43,18 @@ class AniListMediaDetailScreen extends StatefulWidget {
 }
 
 class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
-  bool _findingSource = false;
+  int? _searchEpoch;
+  int _requestedDetail = 0;
+  int _loadedDetail = 0;
   bool _showSpoilers = false;
   bool _allTags = false;
   AppController get controller => widget.controller;
+  bool get _findingSource =>
+      _searchEpoch == controller.aniListSession.epoch &&
+      controller.activeRule?.builtIn != false;
 
   Future<AniListMediaInfo> _load() async {
+    final request = ++_requestedDetail;
     final media = await controller.anilist.fetchMedia(
       id: widget.mediaId,
       token: controller.anilistToken,
@@ -57,16 +63,18 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     if (media == null || media.id <= 0 || media.id != widget.mediaId) {
       throw LocalizedStateError('未找到这部作品', 'Title not found');
     }
+    if (request == _requestedDetail) _loadedDetail = request;
     return media;
   }
 
   Future<void> _watchInShiori(AniListMediaInfo media) async {
     if (_findingSource) return;
     final origin = (id: media.id, malId: media.idMal);
-    if (controller.activeRule?.builtIn == false) {
+    final rule = controller.activeRule;
+    if (rule?.builtIn == false) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
+          builder: (_) => NouveauPage(
             body: SafeArea(
               bottom: false,
               child: DiscoverScreen(
@@ -81,7 +89,13 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       );
       return;
     }
-    setState(() => _findingSource = true);
+    final epoch = controller.aniListSession.epoch;
+    final read = _loadedDetail;
+    bool current() =>
+        epoch == controller.aniListSession.epoch &&
+        rule == controller.activeRule &&
+        ModalRoute.isCurrentOf(context) != false;
+    setState(() => _searchEpoch = epoch);
     try {
       final queries = {media.englishTitle, media.romajiTitle, media.nativeTitle}
         ..remove('');
@@ -94,16 +108,16 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         try {
           results = await controller.client.search(query);
         } catch (_) {
-          if (!mounted) return;
+          if (!mounted || !current()) return;
           failed = true;
           continue;
         }
-        if (!mounted) return;
+        if (!mounted || !current()) return;
         for (final r in results) {
           if (r.infoUrl.isNotEmpty) candidates[r.infoUrl] = r;
         }
       }
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       if (candidates.isEmpty) {
         showErrorToast(
           context,
@@ -123,13 +137,13 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       final details = <String, AnimeDetail>{};
       while (mounted && candidates.isNotEmpty) {
         final item = automatic ?? await _chooseSource(candidates.values);
-        if (!mounted || item == null) return;
+        if (!mounted || !current() || item == null) return;
         final AnimeDetail detail;
         try {
           detail = details[item.infoUrl] ??= await controller.client
               .fetchDetail(item.infoUrl);
         } catch (_) {
-          if (!mounted) return;
+          if (!mounted || !current()) return;
           candidates.remove(item.infoUrl);
           automatic = null;
           showErrorToast(
@@ -146,7 +160,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           );
           continue;
         }
-        if (!mounted) return;
+        if (!mounted || !current()) return;
         final query = aniListSourceQuery(detail: detail, origin: origin);
         if (query.conflict) {
           candidates.remove(item.infoUrl);
@@ -168,7 +182,11 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           automatic = null;
           continue;
         }
-        setState(() => _findingSource = false);
+        // The selected record has already passed the ID checks above.
+        // Title-only matches and adult entries keep the online lookup.
+        final verified =
+            query.title == null && query.malId == media.idMal && !media.isAdult;
+        setState(() => _searchEpoch = null);
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => AnimeDetailScreen(
@@ -177,13 +195,17 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               initialItem: item,
               initialDetail: detail,
               aniListOrigin: origin,
+              // A refresh while finding the source invalidates the snapshot.
+              initialAniList: verified && read == _requestedDetail
+                  ? (epoch: epoch, media: media)
+                  : null,
             ),
           ),
         );
         return;
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && current()) {
         showErrorToast(
           context,
           context.tr(
@@ -193,7 +215,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         );
       }
     } finally {
-      if (mounted && _findingSource) setState(() => _findingSource = false);
+      if (mounted && _searchEpoch == epoch) setState(() => _searchEpoch = null);
     }
   }
 
@@ -217,14 +239,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                           : item.jpTitle,
                     item.meta,
                   ].where((s) => s.isNotEmpty).join(' · '),
-                  leading: SizedBox(
-                    width: 44,
-                    height: 60,
-                    child: NouveauNetworkImage(
-                      url: item.posterUrl,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
+                  leading: NouveauPosterThumbnail(url: item.posterUrl),
                   onTap: () => Navigator.pop(sheet, item),
                 ),
             ],
@@ -267,8 +282,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: context.nouveau.scheme.surface,
+  Widget build(BuildContext context) => NouveauPage(
     body: SafeArea(
       top: false,
       bottom: false,
@@ -352,6 +366,18 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
     final inset = aniListInset(width);
     final details = media.details;
     final recommendations = controller.aniListSession.recommended(media);
+    final direct = <String, List<AniListRelatedItem>>{};
+    final others = <AniListRelatedItem>[];
+    for (final item in media.relations) {
+      final type = item.relationType;
+      if (media.kind == AniListKind.anime &&
+          item.kind == AniListKind.anime &&
+          _relationIcons.containsKey(type)) {
+        (direct[type] ??= []).add(item);
+      } else {
+        others.add(item);
+      }
+    }
     final entry = controller.aniListSession.entry(media);
     final scheme = context.nouveau.scheme;
     final title =
@@ -396,7 +422,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       top: 22,
       bottom: 10,
     );
-    return RefreshIndicator(
+    return NouveauRefreshIndicator(
       onRefresh: refresh,
       child: ListView(
         padding: EdgeInsets.zero,
@@ -427,7 +453,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             onBack: () => Navigator.of(context).maybePop(),
             topTrailingWidget: cover.isEmpty
                 ? null
-                : IconButton(
+                : NouveauIconButton(
                     tooltip: context.tr('查看封面', 'View cover'),
                     icon: const Icon(Icons.fullscreen_rounded),
                     onPressed: () => showAniListImage(context, cover, title),
@@ -516,6 +542,19 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             ),
             top: 14,
           ),
+          if (direct.isNotEmpty)
+            padded(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final type in _relationIcons.keys)
+                    if (direct[type] case final items?)
+                      _relationAction(context, type, items),
+                ],
+              ),
+              top: 10,
+            ),
           if (media.nextAiringAt != null && media.nextAiringEpisode != null)
             padded(
               Text(
@@ -554,9 +593,9 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               inset: inset,
               staff: true,
             ),
-          if (media.relations.isNotEmpty) ...[
+          if (others.isNotEmpty) ...[
             heading(context.tr('关联系列', 'Relations'), Icons.timeline_rounded),
-            _related(context, inset, media.relations),
+            _related(context, inset, others),
           ],
           if (recommendations.isNotEmpty) ...[
             heading(
@@ -688,11 +727,11 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           AniListFacts(facts),
           if (details.synonyms.isNotEmpty) ...[
             const SizedBox(height: 14),
-            SelectableText(
+            NouveauSelectableText(
               (context.isChinese
                   ? '别名  ${details.synonyms.join(' · ')}'
                   : 'Synonyms  ${details.synonyms.join(' · ')}'),
-              style: Theme.of(context).textTheme.bodySmall,
+              role: NouveauTextRole.detail,
             ),
           ],
           if (details.rankings.isNotEmpty) ...[
@@ -709,7 +748,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             ),
           ],
           if (details.companies.isNotEmpty) ...[
-            Divider(height: 28, color: context.nouveau.hairline),
+            NouveauDivider(height: 28),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -752,7 +791,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
               onTap: () => _browse(media, 'tag', tag),
             ),
         for (final tag in tags)
-          Tooltip(
+          NouveauTooltip(
             message: tag.description,
             child: NouveauTheaterRoutePill(
               label: '${tag.name}${tag.rank > 0 ? '  ${tag.rank}%' : ''}',
@@ -775,6 +814,67 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             onTap: () => setState(() => _showSpoilers = !_showSpoilers),
           ),
       ],
+    );
+  }
+
+  static const _relationIcons = {
+    'PREQUEL': Icons.skip_previous_rounded,
+    'SEQUEL': Icons.skip_next_rounded,
+  };
+
+  Widget _relationAction(
+    BuildContext context,
+    String type,
+    List<AniListRelatedItem> items,
+  ) {
+    final icon = _relationIcons[type]!;
+    final relation = aniListLabel(type, chinese: context.isChinese);
+    String format(AniListRelatedItem item) {
+      if (item.format.isNotEmpty) {
+        return aniListLabel(item.format, chinese: context.isChinese);
+      }
+      return context.tr('动画', 'Anime');
+    }
+
+    final single = items.length == 1 ? items.single : null;
+    return NouveauTheaterRoutePill(
+      icon: icon,
+      iconColor: context.nouveau.scheme.primary,
+      label: single == null
+          ? '$relation · ${items.length}'
+          : '$relation · ${format(single)} · ${single.title}',
+      onTap: () async {
+        final session = controller.aniListSession;
+        final epoch = session.epoch;
+        final choice =
+            single ??
+            await showNouveauSelectOptionSheet<AniListRelatedItem?>(
+              context: context,
+              title: relation,
+              titleIcon: icon,
+              selectedValue: null,
+              options: [
+                for (final item in items)
+                  NouveauSelectOption(
+                    value: item,
+                    label: item.title,
+                    icon: icon,
+                    tag: [
+                      format(item),
+                      if (item.year != null) '${item.year}',
+                      '#${item.id}',
+                    ].join(' · '),
+                  ),
+              ],
+            );
+        if (!context.mounted ||
+            choice == null ||
+            session != controller.aniListSession ||
+            epoch != session.epoch) {
+          return;
+        }
+        await openAniListRef(context, controller, choice.ref);
+      },
     );
   }
 

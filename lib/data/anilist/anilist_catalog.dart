@@ -295,6 +295,10 @@ enum AniListCreditType {
   studio('制作作品', 'media');
 
   const AniListCreditType(this.label, this.field);
+
+  // Character.media and Staff.staffMedia accept a MediaType argument.
+  bool get supportsMediaType => this == appearances || this == production;
+
   final String label;
   final String field;
   String nameFor({required bool chinese}) => chinese
@@ -429,8 +433,8 @@ class AniListMediaDetails {
     this.endDate = const AniListDate(),
     this.chapters,
     this.volumes,
-    this.hasMoreCharacters = false,
-    this.hasMoreStaff = false,
+    this.hasMoreCharacters,
+    this.hasMoreStaff,
     this.hasMoreRecommendations = false,
     this.favouriteBlocked = false,
     this.recommendationBlocked = false,
@@ -448,16 +452,20 @@ class AniListMediaDetails {
   final AniListDate endDate;
   final int? chapters;
   final int? volumes;
-  final bool hasMoreCharacters;
-  final bool hasMoreStaff;
+  // A missing pageInfo cannot establish that a preview is complete.
+  final bool? hasMoreCharacters;
+  final bool? hasMoreStaff;
   final bool hasMoreRecommendations;
   final bool favouriteBlocked;
   final bool recommendationBlocked;
   final bool reviewBlocked;
 
   factory AniListMediaDetails.fromGraphQl(AniListJson data) {
-    bool hasNext(String key) =>
-        _object(_object(data[key])['pageInfo'])['hasNextPage'] == true;
+    bool? hasNext(String key) {
+      final value = _object(_object(data[key])['pageInfo'])['hasNextPage'];
+      return value is bool ? value : null;
+    }
+
     return AniListMediaDetails(
       descriptionHtml: _string(data['description']),
       staff: [
@@ -516,7 +524,7 @@ class AniListMediaDetails {
       volumes: data['volumes'] as int?,
       hasMoreCharacters: hasNext('characters'),
       hasMoreStaff: hasNext('staff'),
-      hasMoreRecommendations: hasNext('recommendations'),
+      hasMoreRecommendations: hasNext('recommendations') ?? false,
       favouriteBlocked: data['isFavouriteBlocked'] == true,
       recommendationBlocked: data['isRecommendationBlocked'] == true,
       reviewBlocked: data['isReviewBlocked'] == true,

@@ -56,12 +56,12 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
     private var pending: Pair<File, MethodChannel.Result>? = null
     private var registered = false
     private var chinese = false
-    private var playing = false
+    private val playing get() = focus.playing
     private var autoEnter = false
     private var hint: Rect? = null
     private val focus = CinemaAudioFocus(
         activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
-        ::interrupt,
+        ::onInterrupted,
     )
     private var originalBrightness: Float? = null
     private var ratio = Rational(16, 9)
@@ -93,10 +93,8 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
                 "supported" -> result.success(supported())
                 "playback", "enter" -> {
                     val manual = call.method == "enter"
-                    playing = call.argument<Boolean>("playing") == true
-                    if (playing) {
-                        if (!runCatching { focus.acquire() }.getOrDefault(false)) {
-                            interrupt()
+                    if (call.argument<Boolean>("playing") == true) {
+                        if (!focus.acquire()) {
                             result.success(false)
                             return
                         }
@@ -203,11 +201,10 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
         }
     }
 
-    fun interrupt() {
-        if (!playing) return
+    fun interrupt() = focus.interruptPlayback()
+
+    private fun onInterrupted() {
         autoEnter = false
-        playing = false
-        focus.abandon()
         refreshParams()
         channel.invokeMethod("interrupt", null)
     }
@@ -406,7 +403,6 @@ class CinemaHost(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun detach() {
         autoEnter = false
-        playing = false
         focus.abandon()
         refreshParams()
         restoreBrightness()
