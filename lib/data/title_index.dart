@@ -34,6 +34,9 @@ class TitleIndex {
     ];
   }
 
+  /// Also true if reading the optional index yielded no titles.
+  bool get prepared => _ready != null;
+
   Future<void> prepare() async {
     if (_ready == null) await _rows;
   }
