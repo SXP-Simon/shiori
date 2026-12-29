@@ -323,6 +323,61 @@ void main() {
     expect(api.calls, hasLength(2));
   });
 
+  testWidgets('Mixed Han aliases keep seasons and remakes selectable', (
+    t,
+  ) async {
+    final index = TitleIndex(
+      load: () async =>
+          '101\t5\t\t20260401\ttv\t\t\t\t药屋手记\t\tNotes\t藥師·日記\n'
+          '102\t6\t\t20260401\ttv\t\t\t\t药屋手记 第二季\t\t\t藥師日記 第二季\n'
+          '103\t7\t\t20260401\ttv\t\t\t\t药师日记 新作',
+    );
+    final api = AniListFixture()
+      ..respond = (_, _) => _collection([
+        _entry(5, 'Diary'),
+        _entry(6, 'Season two'),
+        _entry(7, 'Remake'),
+        _entry(8, 'Other'),
+      ]);
+    final app = await _boot(t, api, titleIndex: index);
+    await t.pumpWidget(library(app));
+    await t.pumpAndSettle();
+    for (final query in ['药师 日记', '藥師日記']) {
+      await search(t, query);
+      expect(find.text('全部 · 3'), findsOneWidget);
+      expect(find.text('Diary'), findsOneWidget);
+      expect(find.text('Season two'), findsOneWidget);
+      expect(find.text('Remake'), findsOneWidget);
+      expect(find.text('Other'), findsNothing);
+    }
+    await search(t, '药师日记 第二季');
+    expect(find.text('全部 · 1'), findsOneWidget);
+    expect(find.text('Season two'), findsOneWidget);
+    await search(t, '师');
+    expect(find.text('全部 · 1'), findsOneWidget);
+    expect(find.text('Remake'), findsOneWidget);
+    expect(api.calls, hasLength(1));
+    // Shared catalog lookups and automatic cross-references remain strict.
+    expect(await index.searchRows('药师日记 第二季'), isEmpty);
+  });
+
+  test('Two Han characters only add whole aliases when folded', () async {
+    final index = TitleIndex(
+      load: () async =>
+          '101\t5\t\t20260401\ttv\t\t\t\tDragon\t\t\t龍族\n'
+          '102\t6\t\t20260401\ttv\t\t\t\t龙之信条\t\t\t龍族教義\n'
+          '103\t7\t\t20260401\ttv\t\t\t\t龙族 第二季',
+    );
+    await index.prepare();
+    final simplified = index.aniListTitleMatcher('龙族')!;
+    expect(simplified(5), isTrue);
+    expect(simplified(6), isFalse);
+    expect(simplified(7), isTrue); // Original substring match.
+    final traditional = index.aniListTitleMatcher('龍族')!;
+    expect(traditional(6), isTrue);
+    expect(traditional(7), isFalse);
+  });
+
   testWidgets(
     'A delayed title index respects the current profile, query and media kind',
     (t) async {
