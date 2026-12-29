@@ -119,15 +119,24 @@ class BangumiTrackingButton extends StatelessWidget {
 Future<void> showBangumiTracking(
   BuildContext context,
   BangumiSession session,
-  BangumiSubject subject,
-) async {
+  BangumiSubject subject, {
+  BangumiStatus? initialStatus,
+  int? initialChapters,
+  int? initialVolumes,
+}) async {
   final epoch = session.epoch;
   final saved = await showNouveauModalSheet<bool>(
     context: context,
     enableDrag: false,
     builder: (_) => ListenableBuilder(
       listenable: session,
-      child: _TrackingSheet(session, subject),
+      child: _TrackingSheet(
+        session,
+        subject,
+        initialStatus: initialStatus,
+        initialChapters: initialChapters,
+        initialVolumes: initialVolumes,
+      ),
       builder: (ctx, child) => session.epoch == epoch
           ? child!
           : NouveauGlassBottomSheet(
@@ -156,9 +165,18 @@ Future<void> showBangumiTracking(
 }
 
 class _TrackingSheet extends StatefulWidget {
-  const _TrackingSheet(this.session, this.subject);
+  const _TrackingSheet(
+    this.session,
+    this.subject, {
+    this.initialStatus,
+    this.initialChapters,
+    this.initialVolumes,
+  });
   final BangumiSession session;
   final BangumiSubject subject;
+  final BangumiStatus? initialStatus;
+  final int? initialChapters;
+  final int? initialVolumes;
   @override
   State<_TrackingSheet> createState() => _TrackingState();
 }
@@ -169,14 +187,17 @@ class _TrackingState extends State<_TrackingSheet> {
   bool get _isBook => subject.type == 1;
   late final int _epoch;
   late final BangumiEntry? _entry = session.entry(subject.id);
-  late BangumiStatus _status = _entry?.status ?? BangumiStatus.watching;
+  late BangumiStatus _status =
+      _entry?.status ?? widget.initialStatus ?? BangumiStatus.watching;
   late int _rate = _entry?.rate ?? 0;
   late bool _private = _entry?.isPrivate ?? true;
   late final _chapters = TextEditingController(
-    text: '${_entry?.progress ?? 0}',
+    text:
+        '${_entry?.progress ?? (_isBook ? (widget.initialChapters ?? 0).clamp(0, 999999) : 0)}',
   );
   late final _volumes = TextEditingController(
-    text: '${_entry?.volStatus ?? 0}',
+    text:
+        '${_entry?.volStatus ?? (_isBook ? (widget.initialVolumes ?? 0).clamp(0, 999999) : 0)}',
   );
   late final _tags = TextEditingController(text: _entry?.tags.join(' '));
   late final _comment = TextEditingController(text: _entry?.comment);
