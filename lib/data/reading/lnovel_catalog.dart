@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../title_folding.dart';
+
 /// Public directory metadata only. A title match is never a tracker ID match.
 enum LNovelFailure implements Exception {
   network,
@@ -210,15 +212,9 @@ final _adult = RegExp(
   caseSensitive: false,
 );
 
-bool _restricted(String value) => _adult.hasMatch(_halfWidth(value));
-
-final _fullWidth = RegExp(r'[！-～]');
-String _halfWidth(String text) => text.replaceAllMapped(
-  _fullWidth,
-  (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xfee0),
-);
+bool _restricted(String value) => _adult.hasMatch(foldTitleText(value));
 
 final _spaces = RegExp(r'[^\p{L}\p{N}]', unicode: true);
 String _key(String text) => text.length <= 320
-    ? _halfWidth(text).toLowerCase().replaceAll(_spaces, '')
+    ? foldTitleText(text).toLowerCase().replaceAll(_spaces, '')
     : '';
