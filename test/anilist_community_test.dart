@@ -521,6 +521,38 @@ void main() {
     },
   );
 
+  testWidgets('A stale recommendation vote cannot undo or cross viewers', (
+    tester,
+  ) async {
+    final c = _Community();
+    await c.open(tester, AniListRecommendations(controller: c.controller));
+    final up = find.byTooltip('推荐');
+    await tester.tap(up);
+    // The vote has landed but the button still says Recommend.
+    await tester.idle();
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(c.writes, [
+      {'id': 1, 'other': 2, 'rating': 'RATE_UP'},
+    ]);
+
+    final respond = c.server.respond;
+    c.server.respond = (query, vars) => query.contains('Viewer')
+        ? {
+            'Viewer': {..._viewer, 'id': 456},
+          }
+        : respond(query, vars);
+    final login = c.controller.connectAniListWithToken('other');
+    await tester.idle();
+    expect(c.controller.anilistUser?.id, 456);
+    await tester.tap(find.byTooltip('取消投票'));
+    await tester.pumpAndSettle();
+    await login;
+    expect(c.writes, hasLength(1));
+    await _tap(tester, up);
+    expect(c.writes.map((v) => v['rating']), ['RATE_UP', 'RATE_UP']);
+  });
+
   testWidgets('Review and recommendation votes can be changed and undone', (
     tester,
   ) async {
