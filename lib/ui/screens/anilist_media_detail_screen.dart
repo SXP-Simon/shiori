@@ -631,26 +631,69 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           ],
           if (details.externalLinks.isNotEmpty) ...[
             heading(context.tr('相关链接', 'External links'), Icons.link_rounded),
-            padded(
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final link in details.externalLinks)
-                    NouveauTheaterRoutePill(
-                      label: link.site,
-                      icon: Icons.open_in_new_rounded,
-                      iconColor: scheme.primary,
-                      onTap: () =>
-                          openAniListUrl(context, controller, link.url),
-                    ),
-                ],
-              ),
-            ),
+            padded(_externalLinks(context, details)),
           ],
           SizedBox(height: MediaQuery.paddingOf(context).bottom + 36),
         ],
       ),
+    );
+  }
+
+  Widget _externalLinks(BuildContext context, AniListMediaDetails details) {
+    final sites = <String, Set<String>>{};
+    for (final link in details.externalLinks) {
+      (sites[link.site] ??= {}).add(link.url);
+    }
+
+    // Several publishers are labelled "Official Site" in the same language.
+    // Show the destination, never the path, query, fragment or credentials.
+    String? origin(String url) {
+      final uri = Uri.tryParse(url);
+      if (uri == null ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          (uri.scheme != 'https' && uri.scheme != 'http')) {
+        return null;
+      }
+      return uri.origin;
+    }
+
+    final ink = context.nouveau.scheme.primary;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final MapEntry(key: site, value: urls) in sites.entries)
+          if (urls.length == 1)
+            NouveauTheaterRoutePill(
+              label: site,
+              icon: Icons.open_in_new_rounded,
+              iconColor: ink,
+              onTap: () => openAniListUrl(context, controller, urls.single),
+            )
+          else
+            PrismGroupedCard(
+              children: [
+                for (final (index, url) in urls.indexed)
+                  PrismListRow(
+                    title: site,
+                    titleMaxLines: null,
+                    subtitle: origin(url),
+                    subtitleMaxLines: null,
+                    leading: Text(
+                      '${index + 1}',
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                    trailing: Icon(
+                      Icons.open_in_new_rounded,
+                      color: ink,
+                      size: 18,
+                    ),
+                    onTap: () => openAniListUrl(context, controller, url),
+                  ),
+              ],
+            ),
+      ],
     );
   }
 
