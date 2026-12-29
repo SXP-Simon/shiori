@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
-import 'package:shiori/data/nine_anime/nine_anime_client.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -12,7 +11,12 @@ import 'package:shiori/ui/bangumi/front.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
-class _Api extends BangumiClient {
+import 'support/home_fixture.dart';
+
+class _Api extends HomeBangumi {
+  _Api() {
+    rows = const [];
+  }
   int weeks = 0, charts = 0;
   bool offline = false;
 
@@ -36,7 +40,7 @@ class _Api extends BangumiClient {
   }
 }
 
-class _English extends NineAnimeClient {
+class _English extends HomeSource {
   @override
   Future<HomeFeed> fetchHome() async =>
       const HomeFeed(featured: [], fresh: [], topWeek: [], topAll: []);
@@ -128,6 +132,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 1));
       await t.pump();
       expect((api.weeks, api.charts), (2, 2));
+      expect(api.searches.last.dates, ['>=2027-01-01', '<2027-04-01']);
       expect(find.text('Show 5'), findsOneWidget);
       expect(find.text('Show 4'), findsNothing);
       final strip = t.widget<NouveauDayPillStrip>(
@@ -176,7 +181,7 @@ void main() {
   });
 
   testWidgets(
-    'Hold future choices until they pass and stop the timer in English mode',
+    'Hold future choices until they pass and avoid Bangumi requests in English mode',
     (t) async {
       var now = DateTime.utc(2026, 12, 31, 14, 59, 59);
       final (api, app) = await _open(t, () => now);

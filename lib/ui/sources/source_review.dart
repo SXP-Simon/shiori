@@ -117,7 +117,7 @@ class _SourceReviewState extends State<_SourceReview> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _notice(context, _error(context, error));
+      showErrorToast(context, _error(context, error));
     }
   }
 

@@ -3,7 +3,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/bangumi_session.dart';
-import 'package:shiori/ui/bangumi/common.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 String bangumiStatusLabel(
@@ -115,7 +115,7 @@ Future<void> showBangumiTracking(
     ),
   );
   if (saved == null || !context.mounted || epoch != session.epoch) return;
-  bgmNotice(
+  showSuccessToast(
     context,
     !saved
         ? context.tr('已移除本机收藏', 'Removed from this device')

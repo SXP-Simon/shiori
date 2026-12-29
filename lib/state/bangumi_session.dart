@@ -41,6 +41,8 @@ class BangumiSession extends ChangeNotifier {
   final BangumiStore _store;
   BangumiAccount? _account;
   BangumiShelf _shelf = BangumiShelf();
+  int _collectionRevision = 0;
+  int get collectionRevision => _collectionRevision;
   Future<void>? _tail;
   Future<void>? _synchronizing, _checking;
   (int, bool)? _reading;
@@ -141,6 +143,7 @@ class BangumiSession extends ChangeNotifier {
         await _store.save(viewer?.id, next.toJson());
         if (!_current(ticket)) return;
         _shelf = next;
+        _collectionRevision++;
         _episodeLookup = null;
         _changed();
       });
@@ -163,6 +166,7 @@ class BangumiSession extends ChangeNotifier {
     _epoch++;
     _account = account;
     _shelf = shelf;
+    _collectionRevision++;
     client.bind(account?.user, account?.token ?? '');
     _retry?.cancel();
     _attempt = 0;

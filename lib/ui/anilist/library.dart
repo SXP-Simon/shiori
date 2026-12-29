@@ -12,6 +12,7 @@ import 'detail_widgets.dart';
 import 'discover.dart';
 import 'favourite_order.dart';
 import 'navigation.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'tracking_score.dart';
 
 class AniListFavourites extends StatefulWidget {
@@ -207,7 +208,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
       );
       if (media == null || !mounted || !current()) return;
       if (controller.aniListSession.entry(media)?.id != item.entryId) {
-        aniListToast(
+        showErrorToast(
           context,
           context.tr('记录已变更，请刷新列表', 'This entry changed. Refresh the list.'),
         );
@@ -216,10 +217,40 @@ class _AniListLibraryState extends State<AniListLibrary> {
       setState(() => _opening = null);
       await showAniListEntrySheet(context, controller, media);
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(context, e));
+      if (mounted && current()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted && _opening == key) setState(() => _opening = null);
     }
+  }
+
+  Future<AniListProgressUnit?> _chooseUnit(AniListListItem item) {
+    String change(int value, int? total) =>
+        '$value → ${value + 1}${total == null ? '' : ' / $total'}';
+    return showNouveauSelectOptionSheet<AniListProgressUnit?>(
+      context: context,
+      title: context.tr('更新阅读进度', 'Reading progress'),
+      titleIcon: Icons.auto_stories_outlined,
+      badgeText: context.tr('选择后同步', 'Sync on tap'),
+      selectedValue: null,
+      options: [
+        if (AniListProgressUnit.chapter.canIncrement(item))
+          NouveauSelectOption(
+            value: AniListProgressUnit.chapter,
+            label: context.tr('增加 1 话', 'Add 1 chapter'),
+            icon: Icons.article_outlined,
+            tag: change(item.progress, item.totalEpisodes),
+          ),
+        if (AniListProgressUnit.volume.canIncrement(item))
+          NouveauSelectOption(
+            value: AniListProgressUnit.volume,
+            label: context.tr('增加 1 卷', 'Add 1 volume'),
+            icon: Icons.menu_book_outlined,
+            tag: change(item.progressVolumes, item.totalVolumes),
+          ),
+      ],
+    );
   }
 
   Future<void> _increment(AniListListItem item) async {
@@ -234,27 +265,32 @@ class _AniListLibraryState extends State<AniListLibrary> {
         item.kind == _kind;
     setState(() {});
     try {
-      final next = item.progress + 1;
-      final saved = await controller.syncAniListProgress(
-        mediaId: item.mediaId,
-        incrementFrom: item,
-        episodeNumber: next,
-        totalEpisodes: item.totalEpisodes,
-        isPrivate: item.isPrivate || !controller.anilistPublicUpdates,
-        status:
-            item.status == AniListMediaStatus.repeating &&
-                (item.totalEpisodes == null || next < item.totalEpisodes!)
-            ? AniListMediaStatus.repeating
-            : null,
-      );
+      final unit = item.kind == AniListKind.manga
+          ? await _chooseUnit(item)
+          : AniListProgressUnit.episode;
+      if (unit == null || !mounted || !current()) return;
+      if (!TickerMode.of(context) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final saved = await controller.incrementAniListProgress(item, unit);
       if (mounted && current() && saved != null) {
-        aniListToast(
+        final count = switch (unit) {
+          AniListProgressUnit.episode => '${saved.progress}',
+          AniListProgressUnit.chapter =>
+            '${saved.progress} ${context.tr('话', 'ch')}',
+          AniListProgressUnit.volume =>
+            '${saved.progressVolumes} ${context.tr('卷', 'vol')}',
+        };
+        showSuccessToast(
           context,
-          '${item.title} · ${saved.status.labelFor(item.kind, chinese: context.isChinese)} ${saved.progress}',
+          '${item.title} · ${saved.status.labelFor(item.kind, chinese: context.isChinese)} $count',
         );
       }
     } catch (e) {
-      if (mounted && current()) aniListToast(context, aniListError(context, e));
+      if (mounted && current()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) setState(() => _writing.remove(key));
     }
@@ -499,6 +535,12 @@ class _AniListLibraryState extends State<AniListLibrary> {
     final progress =
         '${item.progress}${total != null ? ' / $total' : ''} $unit';
     final volumes = item.totalVolumes;
+    final volumeOnly =
+        item.kind == AniListKind.manga &&
+        item.progress == 0 &&
+        item.progressVolumes > 0;
+    final barTotal = volumeOnly ? volumes : total;
+    final barValue = volumeOnly ? item.progressVolumes : item.progress;
     final scale = AniListScoreScale.resolve(
       _mine && item.viewerScore != null
           ? controller.anilistUser?.scoreFormat
@@ -533,7 +575,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 Text(
                   [
                     item.status.labelFor(item.kind, chinese: context.isChinese),
-                    progress,
+                    if (!volumeOnly) progress,
                     if (item.kind == AniListKind.manga &&
                         (item.progressVolumes > 0 || volumes != null))
                       '${item.progressVolumes}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',
@@ -550,10 +592,10 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-                if (total != null && total > 0) ...[
+                if (barTotal != null && barTotal > 0) ...[
                   const SizedBox(height: 8),
                   LinearProgressIndicator(
-                    value: (item.progress / total).clamp(0, 1),
+                    value: (barValue / barTotal).clamp(0, 1),
                     minHeight: 4,
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -577,8 +619,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
                         )
                       : const Icon(Icons.edit_note_rounded, size: 21),
                 ),
-                if (item.status != AniListMediaStatus.completed &&
-                    (total == null || item.progress < total))
+                if (AniListProgressUnit.values.any(
+                  (unit) => unit.canIncrement(item),
+                ))
                   IconButton.filledTonal(
                     tooltip: context.tr('进度 +1', 'Progress +1'),
                     visualDensity: VisualDensity.compact,

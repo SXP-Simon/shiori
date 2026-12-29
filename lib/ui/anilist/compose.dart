@@ -297,7 +297,18 @@ class _CommunityEditorState extends State<_CommunityEditor> {
         session.threadsChanged(_epoch);
       }
       if (!mounted || session.epoch != _epoch) return;
-      finishAniListRoute(context, id);
+      if (finishAniListRoute(context, id)) {
+        final status = message != null
+            ? _private
+                  ? context.tr('已发送私密留言', 'Private message sent')
+                  : context.tr('已发布公开留言', 'Public message posted')
+            : _review
+            ? _private
+                  ? context.tr('已保存私密长评', 'Private review saved')
+                  : context.tr('已保存公开长评', 'Public review saved')
+            : context.tr('已发布讨论', 'Discussion posted');
+        showSuccessToast(context, status);
+      }
     } catch (e) {
       if (mounted && session.epoch == _epoch) {
         setState(() {
@@ -593,7 +604,7 @@ Future<int?> _editReview(
     );
   } catch (e) {
     if (context.mounted && active()) {
-      aniListToast(context, aniListError(context, e));
+      showErrorToast(context, aniListError(context, e));
     }
     return null;
   }

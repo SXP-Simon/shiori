@@ -11,6 +11,7 @@ import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 part 'profile_indexes.dart';

@@ -3,6 +3,7 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -16,8 +17,10 @@ import 'package:shiori/ui/anilist/detail_widgets.dart';
 import 'package:shiori/ui/anilist/discover.dart';
 import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/rich_text.dart';
+import 'package:shiori/ui/reading/book_finder.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 class AniListMediaDetailScreen extends StatefulWidget {
@@ -104,7 +107,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       }
       if (!mounted) return;
       if (candidates.isEmpty) {
-        aniListToast(
+        showErrorToast(
           context,
           failed
               ? context.tr(
@@ -131,7 +134,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           if (!mounted) return;
           candidates.remove(item.infoUrl);
           automatic = null;
-          aniListToast(
+          showErrorToast(
             context,
             candidates.isEmpty
                 ? context.tr(
@@ -150,7 +153,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         if (query.conflict) {
           candidates.remove(item.infoUrl);
           automatic = null;
-          aniListToast(
+          showErrorToast(
             context,
             context.tr(
               '片源与所选 AniList 作品不一致，已排除该片源',
@@ -183,7 +186,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       }
     } catch (_) {
       if (mounted) {
-        aniListToast(
+        showErrorToast(
           context,
           context.tr(
             '搜索播放源失败，请稍后重试',
@@ -385,7 +388,15 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         ? context.tr('连接 AniList', 'Connect AniList')
         : entry == null
         ? context.tr('加入列表', 'Add to list')
-        : '${entry.status.labelFor(media.kind, chinese: context.isChinese)} · ${entry.progress} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}';
+        : [
+            entry.status.labelFor(media.kind, chinese: context.isChinese),
+            if (!media.isManga ||
+                entry.progress > 0 ||
+                entry.progressVolumes == 0)
+              '${entry.progress} ${media.isManga ? context.tr('话', 'ch') : context.tr('集', 'ep')}',
+            if (media.isManga && entry.progressVolumes > 0)
+              '${entry.progressVolumes} ${context.tr('卷', 'vol')}',
+          ].join(' · ');
     Widget padded(Widget child, {double top = 0, double bottom = 0}) => Padding(
       padding: EdgeInsets.fromLTRB(inset, top, inset, bottom),
       child: child,
@@ -448,6 +459,8 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                     highlighted: entry != null,
                     onTap: () => _tracking(media),
                   ),
+                if (ReadingTitle.fromAniList(media, title) case final book?)
+                  BookFinderButton(controller: controller, title: book),
                 AniListFavouriteButton(controller: controller, ref: media.ref),
                 if (!media.isManga && !media.isAdult)
                   NouveauTheaterRoutePill(
@@ -503,9 +516,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                         subject: media.isManga
                             ? context.tr('漫画', 'Manga')
                             : context.tr('番剧', 'anime'),
-                        score: media.averageScore == null
-                            ? null
-                            : '${media.averageScore}%',
+                        media: media,
                         malUrl: media.idMal == null
                             ? null
                             : 'https://myanimelist.net/${media.kind.name}/${media.idMal}',

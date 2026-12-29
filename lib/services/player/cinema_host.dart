@@ -252,19 +252,38 @@ class CinemaDeviceControls extends ChangeNotifier {
   }
 }
 
+typedef _WindowState = ({
+  bool playing,
+  bool autoEnter,
+  bool chinese,
+  double? aspect,
+  ({Rect rect, Size viewSize})? source,
+});
+
 /// The activity owns a single system window. Only its current video may
 /// receive controls, even if another theater is below it in the route stack.
 class CinemaWindow extends ValueNotifier<CinemaMode> {
-  CinemaWindow() : super(CinemaMode.unavailable);
+  CinemaWindow({required this.control, required this.onInterrupt})
+    : super(CinemaMode.unavailable);
 
+  final ValueChanged<String> control;
+  final VoidCallback onInterrupt;
   static CinemaWindow? _owner;
   bool _disposed = false;
+  bool _connected = false;
+  _WindowState? _last;
 
   Future<void> initialize() async {
-    if (!Platform.isAndroid) return;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
     try {
       final supported = await _channel.invokeMethod<bool>('supported');
-      if (!_disposed && supported == true) value = CinemaMode.inline;
+      if (_disposed) return;
+      // Audio interruptions still apply on phones without PiP.
+      _connected = supported != null;
+      if (supported == true) value = CinemaMode.inline;
     } on PlatformException {
       // An OEM may disable picture-in-picture.
     } on MissingPluginException {
@@ -272,77 +291,112 @@ class CinemaWindow extends ValueNotifier<CinemaMode> {
     }
   }
 
+  void _claim() {
+    if (_owner == this) return;
+    _owner?._last = null;
+    _owner = this;
+    _channel.setMethodCallHandler((call) async {
+      if (_disposed || _owner != this) return;
+      switch (call.method) {
+        case 'mode':
+          value = call.arguments == true
+              ? CinemaMode.floating
+              : CinemaMode.inline;
+        case 'control':
+          if (value == CinemaMode.floating) control(call.arguments as String);
+        case 'interrupt':
+          if (_last?.playing == true) onInterrupt();
+      }
+    });
+  }
+
+  /// Prepare Android's Home gesture before the activity loses focus.
+  /// Never let an idle theater disarm a newer player's session.
+  void sync({
+    required bool playing,
+    required bool autoEnter,
+    required bool chinese,
+    double? aspect,
+    ({Rect rect, Size viewSize})? source,
+  }) {
+    if (!_connected || _disposed || (!playing && _owner != this)) return;
+    final enabled =
+        playing && autoEnter && aspect != null && value == CinemaMode.inline;
+    final state = (
+      playing: playing,
+      autoEnter: enabled,
+      chinese: chinese,
+      aspect: aspect,
+      source: enabled ? source : null,
+    );
+    if (_last == state) return;
+    _claim();
+    _last = state;
+    unawaited(_send('playback', state));
+  }
+
+  Future<bool> _send(String method, _WindowState state) async {
+    final source = state.source;
+    try {
+      return await _channel.invokeMethod<bool>(method, {
+            'playing': state.playing,
+            'chinese': state.chinese,
+            'autoEnter': state.autoEnter,
+            'aspect': state.aspect,
+            if (source != null) ...{
+              'sourceRect': <int>[
+                source.rect.left.toInt(),
+                source.rect.top.toInt(),
+                source.rect.right.toInt(),
+                source.rect.bottom.toInt(),
+              ],
+              'viewSize': <int>[
+                source.viewSize.width.round(),
+                source.viewSize.height.round(),
+              ],
+            },
+          }) ==
+          true;
+    } on PlatformException {
+      // The user can revoke PiP permission after the capability check.
+    } on MissingPluginException {
+      // The activity may have detached.
+    }
+    return false;
+  }
+
   Future<bool> enter({
     required double aspect,
     required bool playing,
     required bool chinese,
-    required void Function(String) control,
     ({Rect rect, Size viewSize})? source,
   }) async {
-    if (_disposed || value != CinemaMode.inline || _owner != null) return false;
-    _owner = this;
-    _channel.setMethodCallHandler((call) async {
-      if (_disposed || _owner != this) return;
-      if (call.method == 'mode') {
-        if (call.arguments == true) {
-          value = CinemaMode.floating;
-        } else {
-          _release();
-          value = CinemaMode.inline;
-        }
-      } else if (call.method == 'control' && value == CinemaMode.floating) {
-        control(call.arguments as String);
-      }
-    });
+    if (_disposed || value != CinemaMode.inline) return false;
+    _claim();
     value = CinemaMode.entering;
-    try {
-      final entered = await _channel.invokeMethod<bool>('enter', {
-        'aspect': aspect,
-        'playing': playing,
-        'chinese': chinese,
-        if (source != null) ...{
-          'sourceRect': <int>[
-            source.rect.left.toInt(),
-            source.rect.top.toInt(),
-            source.rect.right.toInt(),
-            source.rect.bottom.toInt(),
-          ],
-          'viewSize': <int>[
-            source.viewSize.width.round(),
-            source.viewSize.height.round(),
-          ],
-        },
-      });
-      if (entered == true) return true;
-    } on PlatformException {
-      // The user can revoke PiP permission after the capability check.
-    } on MissingPluginException {
-      // The activity may have detached while the window was entering.
+    final state = (
+      playing: playing,
+      autoEnter: false,
+      chinese: chinese,
+      aspect: aspect,
+      source: source,
+    );
+    _last = state;
+    final entered = await _send('enter', state);
+    if (!entered && !_disposed && value == CinemaMode.entering) {
+      value = CinemaMode.inline;
     }
-    _release();
-    if (!_disposed) value = CinemaMode.inline;
-    return false;
-  }
-
-  Future<void> syncPlaying(bool playing) async {
-    if (_disposed || _owner != this || value != CinemaMode.floating) return;
-    try {
-      await _channel.invokeMethod<void>('playing', playing);
-    } on PlatformException {
-      // Closing the window can race the last playback event.
-    }
-  }
-
-  void _release() {
-    if (_owner != this) return;
-    _owner = null;
-    _channel.setMethodCallHandler(null);
+    return entered;
   }
 
   @override
   void dispose() {
+    if (_owner == this) {
+      sync(playing: false, autoEnter: false, chinese: false);
+      _owner = null;
+      _channel.setMethodCallHandler(null);
+    }
     _disposed = true;
-    _release();
     super.dispose();
   }
 }

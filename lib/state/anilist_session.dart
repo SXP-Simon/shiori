@@ -382,11 +382,16 @@ class AniListSession extends ChangeNotifier {
     }
   }
 
-  void recordEntry(int id, AniListMediaListEntry entry, int epoch) {
+  void recordEntry(
+    int id,
+    AniListMediaListEntry entry,
+    int epoch, {
+    bool reloadList = true,
+  }) {
     if (epoch != _epoch) return;
     _entries[id] = entry;
     _deletedEntries.remove(entry.id);
-    _listRevision++;
+    if (reloadList) _listRevision++;
     notifyListeners();
   }
 

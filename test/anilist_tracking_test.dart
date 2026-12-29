@@ -58,11 +58,14 @@ const _options = {
 };
 
 class _Library {
-  _Library({String? format = 'POINT_10_DECIMAL', AniListJson? entry = _record})
-    : media = AniListMediaInfo.fromGraphQl({
-        ..._series,
-        'mediaListEntry': entry,
-      }) {
+  _Library({
+    String? format = 'POINT_10_DECIMAL',
+    AniListJson? entry = _record,
+    AniListJson series = _series,
+  }) : media = AniListMediaInfo.fromGraphQl({
+         ...series,
+         'mediaListEntry': entry,
+       }) {
     viewer = {
       'id': 41,
       'name': 'Viewer',
@@ -88,7 +91,7 @@ class _Library {
         return {
           'Viewer': viewer,
           if (vars.containsKey('media'))
-            'Media': {..._series, 'mediaListEntry': entry},
+            'Media': {...series, 'mediaListEntry': entry},
           if (vars.containsKey('entry'))
             'MediaList': {...?entry, 'userId': 41, ...?externalEdit},
         };
@@ -117,13 +120,18 @@ class _Library {
             'lists': [
               {
                 'name': 'Reading',
-                'entries': [_row, _other],
+                'entries': singleEntryList
+                    ? [
+                        {...?entry, 'media': series},
+                      ]
+                    : [_row, _other],
               },
-              {
-                'isCustomList': true,
-                'name': 'Book club',
-                'entries': [_row],
-              },
+              if (!singleEntryList)
+                {
+                  'isCustomList': true,
+                  'name': 'Book club',
+                  'entries': [_row],
+                },
             ],
           },
         };
@@ -131,7 +139,7 @@ class _Library {
       if (query.contains('Media(')) {
         return mediaRequest?.future ??
             {
-              'Media': {..._series, 'mediaListEntry': entry},
+              'Media': {...series, 'mediaListEntry': entry},
             };
       }
       throw StateError('Unexpected operation');
@@ -146,6 +154,7 @@ class _Library {
   final AniListMediaInfo media;
   late AniListJson viewer;
   int reads = 0;
+  bool singleEntryList = false;
   Completer<AniListJson>? settings;
   Completer<AniListJson>? response;
   Completer<AniListJson>? mediaRequest;
@@ -185,7 +194,11 @@ class _Library {
         ),
         home: Scaffold(
           body: fromList
-              ? AniListLibrary(controller: app, userId: 41, initialManga: true)
+              ? AniListLibrary(
+                  controller: app,
+                  userId: 41,
+                  initialManga: media.isManga,
+                )
               : Builder(
                   builder: (context) => TextButton(
                     onPressed: () => showAniListEntrySheet(context, app, media),
@@ -333,10 +346,8 @@ void main() {
         original: original,
         draft: AniListMediaListEntry.fromGraphQl({..._record, 'notes': 'new'}),
       );
-      final quick = app.syncAniListProgress(
-        mediaId: 11,
-        episodeNumber: 15,
-        incrementFrom: const AniListListItem(
+      final quick = app.incrementAniListProgress(
+        const AniListListItem(
           entryId: 101,
           mediaId: 11,
           progress: 14,
@@ -344,6 +355,7 @@ void main() {
           title: 'Late tap',
           updatedAt: 100,
         ),
+        AniListProgressUnit.episode,
       );
       expect(writes.single['progress'], 18);
       expect(writes.single['private'], isTrue);
@@ -395,6 +407,157 @@ void main() {
       expect(api.variables, {'entryId': 101, 'priority': 0});
     },
   );
+
+  for (final chapters in [0, 14]) {
+    testWidgets(
+      'Book details keep recorded volumes alongside $chapters chapters',
+      (t) async {
+        final c = _Library(
+          series: {
+            ..._series,
+            if (chapters == 0) ...{'format': 'NOVEL', 'chapters': null},
+          },
+          entry: {..._record, 'progress': chapters},
+        )..singleEntryList = true;
+        await c.open(t, fromList: true);
+        expect(find.textContaining('2 / 3 vol'), findsOneWidget);
+        expect(find.textContaining('0 ch'), findsNothing);
+        final bar = t.widget<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        expect(bar.value, chapters == 0 ? 2 / 3 : 14 / 18);
+        await _tap(t, find.text('The paper garden'));
+        expect(
+          find.text(
+            chapters == 0 ? 'Reading · 2 vol' : 'Reading · 14 ch · 2 vol',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Reading · 0 ch'), findsNothing);
+        expect(c.saved, isEmpty);
+      },
+    );
+  }
+
+  for (final changed in [false, true]) {
+    testWidgets(
+      'Episode +1 reloads the list only for a changed total (changed: $changed)',
+      (t) async {
+        final series = {
+          'id': 11,
+          'type': 'ANIME',
+          'episodes': changed ? 16 : 15,
+          'title': {'english': 'The paper garden'},
+        };
+        final c = _Library(series: series, entry: {..._record, 'userId': 41})
+          ..singleEntryList = true;
+        await c.open(t, fromList: true);
+        await _tap(t, find.text('Watching · 1'));
+        final before = c.api.calls.length;
+        series['episodes'] = 15;
+        await _tap(t, find.byTooltip('Progress +1'));
+        expect(c.saved.single['progress'], 15);
+        expect(c.saved.single['status'], 'COMPLETED');
+        expect(find.text('Watching · 0'), findsOneWidget);
+        expect(find.text('The paper garden'), findsNothing);
+        await _tap(t, find.text('Completed · 1'));
+        expect(find.textContaining('15 / 15'), findsOneWidget);
+        expect(find.byTooltip('Progress +1'), findsNothing);
+        // Preflight and mutation always run. Fetch the collection only
+        // if its episode count is now stale.
+        expect(c.api.calls.length - before, changed ? 3 : 2);
+      },
+    );
+  }
+
+  testWidgets('Book +1 waits for a unit and increments only volumes', (
+    t,
+  ) async {
+    final c = _Library(
+      series: {..._series, 'format': 'NOVEL', 'chapters': 0},
+      entry: {..._record, 'userId': 41, 'progress': 0},
+    )..singleEntryList = true;
+    await c.open(t, fromList: true);
+    final before = c.api.calls.length;
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(c.saved, isEmpty);
+    expect(find.text('Add 1 chapter'), findsOneWidget);
+    expect(find.text('Add 1 volume'), findsOneWidget);
+    expect(find.text('2 → 3 / 3'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(c.api.calls, hasLength(before));
+    await _tap(t, find.byTooltip('Progress +1'));
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    final saved = c.app.aniListSession.entry(c.media)!;
+    expect((saved.progress, saved.progressVolumes), (0, 3));
+    expect(saved.status, AniListMediaStatus.current);
+    expect(find.textContaining('3 / 3 vol'), findsOneWidget);
+    expect(find.textContaining('0 ch'), findsNothing);
+    expect(c.api.calls.length - before, 2);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(find.text('Add 1 chapter'), findsOneWidget);
+    expect(find.text('Add 1 volume'), findsNothing);
+    expect(c.saved, hasLength(1));
+  });
+
+  testWidgets('Book +1 still offers volumes at the chapter limit', (t) async {
+    final c = _Library(entry: {..._record, 'userId': 41, 'progress': 18})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(c.saved, isEmpty);
+    expect(find.text('Add 1 chapter'), findsNothing);
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    expect(find.textContaining('18 / 18 ch'), findsOneWidget);
+    expect(find.textContaining('3 / 3 vol'), findsOneWidget);
+    expect(find.byTooltip('Progress +1'), findsNothing);
+  });
+
+  testWidgets('Book +1 keeps chapter progress during a reread at large text', (
+    t,
+  ) async {
+    final c = _Library(entry: {..._record, 'userId': 41, 'status': 'REPEATING'})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true, size: const Size(320, 680), scale: 1.6);
+    await _tap(t, find.byTooltip('Progress +1'));
+    expect(find.text('14 → 15 / 18'), findsOneWidget);
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progressVolumes': 3,
+      'private': true,
+    });
+    expect(
+      find.textContaining('Rereading · 14 / 18 ch · 3 / 3 vol'),
+      findsOneWidget,
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Changing sessions cancels an open book +1 choice', (t) async {
+    final c = _Library(entry: {..._record, 'userId': 41})
+      ..singleEntryList = true;
+    await c.open(t, fromList: true);
+    await _tap(t, find.byTooltip('Progress +1'));
+    await c.app.disconnectAniList();
+    await t.pumpAndSettle();
+    final login = c.app.connectAniListWithToken('another');
+    await t.pumpAndSettle();
+    await login;
+    await _tap(t, find.text('Add 1 volume'));
+    expect(c.saved, isEmpty);
+  });
 
   testWidgets(
     'An owner opens a list row directly and updates only the manga volume',
@@ -608,6 +771,80 @@ void main() {
     },
   );
 
+  testWidgets('Pasted progress stays intact through correction and IME input', (
+    t,
+  ) async {
+    final c = _Library(series: {..._series, 'chapters': null, 'volumes': null});
+    await c.open(t);
+    final progress = find.byType(TextField).first;
+    final volumes = find.byType(TextField).at(1);
+    final controller = t.widget<TextField>(progress).controller!;
+    final calls = c.api.calls.length;
+    for (final input in ['12.5', '-1', '12/20', '1234567', '12\n5']) {
+      await t.enterText(progress, input);
+      await _tap(t, find.text('Save & sync'));
+      expect(controller.text, input);
+      expect(c.api.calls, hasLength(calls));
+    }
+    await t.showKeyboard(progress);
+    const composing = TextEditingValue(
+      text: '1２',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange(start: 1, end: 2),
+    );
+    t.testTextInput.updateEditingValue(composing);
+    await t.pump();
+    expect(controller.value, composing);
+    t.testTextInput.updateEditingValue(
+      composing.copyWith(composing: TextRange.empty),
+    );
+    await t.enterText(volumes, '2.5');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved, isEmpty);
+    await t.enterText(volumes, '０');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'private': true,
+      'progress': 12,
+      'progressVolumes': 0,
+    });
+  });
+
+  testWidgets(
+    'Priority and date inputs reject partial numbers and still clear',
+    (t) async {
+      final c = _Library();
+      await c.open(t);
+      await _tap(t, _details());
+      final priority = find
+          .byWidgetPredicate(
+            (w) =>
+                w is TextField &&
+                w.keyboardType == TextInputType.number &&
+                w.decoration?.hintText == null,
+          )
+          .last;
+      await t.enterText(priority, '1.5');
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved, isEmpty);
+      await t.enterText(priority, '０');
+      await t.enterText(_date('YYYY').first, '2024-06-17');
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved, isEmpty);
+      await t.enterText(_date('YYYY').first, '２０２４');
+      await t.enterText(_date('MM').first, '');
+      await t.enterText(_date('DD').first, '');
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved.single, {
+        'entryId': 101,
+        'private': true,
+        'priority': 0,
+        'startedAt': {'year': 2024, 'month': null, 'day': null},
+      });
+    },
+  );
+
   testWidgets(
     'Fuzzy dates preserve unknown parts and reject invalid days and reversed full dates',
     (t) async {
@@ -717,6 +954,122 @@ void main() {
       });
     },
   );
+
+  for (final (label, status, progress, volumes) in [
+    ('Rereading', 'REPEATING', 18, 3),
+    ('Completed', 'COMPLETED', 14, 2),
+    ('Rewatching', 'REPEATING', 18, 0),
+  ]) {
+    testWidgets(
+      'Tapping the selected status $label preserves recorded progress',
+      (t) async {
+        final c = _Library(
+          series: label == 'Rewatching'
+              ? {..._series, 'type': 'ANIME', 'episodes': 18}
+              : _series,
+          entry: {
+            ..._record,
+            'status': status,
+            'progress': progress,
+            'progressVolumes': volumes,
+          },
+        );
+        await c.open(t);
+        await _tap(t, find.text(label));
+        await t.enterText(_notes(), 'Update notes only');
+        await _tap(t, find.text('Save & sync'));
+        expect(c.saved.single, {
+          'entryId': 101,
+          'notes': 'Update notes only',
+          'private': true,
+        });
+        final saved = c.app.aniListSession.entry(c.media)!;
+        expect((saved.progress, saved.progressVolumes), (progress, volumes));
+      },
+    );
+  }
+
+  testWidgets(
+    'Starting a new reread still resets completed chapters and volumes',
+    (t) async {
+      final c = _Library(
+        entry: {
+          ..._record,
+          'status': 'COMPLETED',
+          'progress': 18,
+          'progressVolumes': 3,
+        },
+      );
+      await c.open(t);
+      await _tap(t, find.text('Rereading'));
+      await _tap(t, find.text('Save & sync'));
+      expect(c.saved.single, {
+        'entryId': 101,
+        'status': 'REPEATING',
+        'progress': 0,
+        'progressVolumes': 0,
+        'private': true,
+      });
+    },
+  );
+
+  final pastTotal = {..._record, 'progress': 26, 'progressVolumes': 8};
+
+  testWidgets('Decreasing past a revised total moves one step at a time', (
+    t,
+  ) async {
+    final c = _Library(entry: pastTotal);
+    await c.open(t);
+    await _tap(t, find.byTooltip('Decrease progress'));
+    await _tap(t, find.byTooltip('Decrease volumes'));
+    final counters = find.byType(TextField);
+    expect(t.widget<TextField>(counters.first).controller!.text, '25');
+    expect(t.widget<TextField>(counters.at(1)).controller!.text, '7');
+
+    await _tap(t, find.text('Save & sync'));
+    expect(find.text('Enter progress from 0 to 18'), findsOneWidget);
+    expect(c.saved, isEmpty);
+    await t.enterText(counters.first, '18');
+    await _tap(t, find.text('Save & sync'));
+    expect(find.text('Enter volumes from 0 to 3'), findsOneWidget);
+    expect(c.saved, isEmpty);
+    await t.enterText(counters.at(1), '3');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'progress': 18,
+      'progressVolumes': 3,
+      'private': true,
+    });
+  });
+
+  testWidgets('Completing past a revised total never reduces progress', (
+    t,
+  ) async {
+    final c = _Library(entry: pastTotal);
+    await c.open(t);
+    await _tap(t, find.text('Completed'));
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'status': 'COMPLETED',
+      'private': true,
+    });
+    final saved = c.app.aniListSession.entry(c.media)!;
+    expect((saved.progress, saved.progressVolumes), (26, 8));
+  });
+
+  testWidgets('Notes remain editable past a revised total', (t) async {
+    final c = _Library(entry: pastTotal);
+    await c.open(t);
+    await t.enterText(_notes(), 'A note about the epilogue');
+    await _tap(t, find.text('Save & sync'));
+    expect(c.saved.single, {
+      'entryId': 101,
+      'notes': 'A note about the epilogue',
+      'private': true,
+    });
+  });
 
   testWidgets(
     'A new completion saves chapters and volumes, default privacy and an explicit score',

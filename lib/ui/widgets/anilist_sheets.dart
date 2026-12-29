@@ -12,6 +12,8 @@ import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/common.dart';
 import 'package:shiori/ui/anilist/custom_list.dart';
 import 'package:shiori/ui/anilist/editor_tools.dart';
+import 'package:shiori/ui/widgets/entry_number_input.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/anilist/tracking_score.dart';
 
 part 'anilist_tracking.dart';
@@ -218,7 +220,14 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
           isActive: active,
         );
       }
-      if (mounted) finishAniListRoute(context);
+      if (mounted && finishAniListRoute(context)) {
+        showSuccessToast(
+          context,
+          _mode == 0
+              ? context.tr('已连接 AniList', 'Connected to AniList')
+              : context.tr('已关联公开资料，仅供查看', 'Linked a read-only profile'),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -286,17 +295,17 @@ class _AniListConnectSheetState extends State<_AniListConnectSheet> {
                 ),
                 IconButton(
                   tooltip: context.tr('复制回调地址', 'Copy redirect URL'),
-                  onPressed: () async {
-                    await Clipboard.setData(
+                  onPressed: () => reportAction(
+                    context,
+                    () => Clipboard.setData(
                       const ClipboardData(text: AniListClient.pinRedirectUrl),
-                    );
-                    if (context.mounted) {
-                      aniListToast(
-                        context,
-                        context.tr('已复制回调地址', 'Redirect URL copied'),
-                      );
-                    }
-                  },
+                    ),
+                    success: context.tr('已复制回调地址', 'Redirect URL copied'),
+                    failure: context.tr(
+                      '无法复制回调地址',
+                      'Could not copy the redirect URL.',
+                    ),
+                  ),
                   icon: const Icon(Icons.copy_rounded, size: 17),
                 ),
               ],
@@ -496,12 +505,13 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
       ? widget.media.details.volumes
       : null;
   int get _max => _total ?? 999999;
-  int get _value => int.tryParse(_progress.text) ?? 0;
+  int get _value => _progress.wholeNumber ?? 0;
+  int? get _volumeValue =>
+      _manga ? _volumes.wholeNumber : _entry?.progressVolumes ?? 0;
   bool get _dirty =>
       _status != (_entry?.status ?? AniListMediaStatus.current) ||
-      int.tryParse(_progress.text) != _initialProgress ||
-      (_manga &&
-          int.tryParse(_volumes.text) != (_entry?.progressVolumes ?? 0)) ||
+      _progress.wholeNumber != _initialProgress ||
+      _volumeValue != (_entry?.progressVolumes ?? 0) ||
       _notes.text != (_entry?.notes ?? '') ||
       _private != _initialPrivacy ||
       _repeat != (_entry?.repeat ?? 0) ||
@@ -524,6 +534,36 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
     _progress.selection = TextSelection.collapsed(
       offset: _progress.text.length,
     );
+  }
+
+  void _selectStatus(AniListMediaStatus status) {
+    // Filling or restarting progress requires a change of status.
+    if (_status == status) return;
+    setState(() {
+      _error = null;
+      _status = status;
+      if (status == AniListMediaStatus.completed) {
+        // Completing may fill missing progress, never lower an older count.
+        final total = _total;
+        final volumes = _totalVolumes;
+        final progress = _progress.counterValue;
+        final read = _volumes.counterValue;
+        if (total != null && progress != null && progress < total) {
+          _setProgress(total);
+        }
+        if (_manga && volumes != null && read != null && read < volumes) {
+          _volumes.text = '$volumes';
+        }
+      }
+      if (status == AniListMediaStatus.repeating) {
+        if (_value == _total) _setProgress(0);
+        if (_manga &&
+            _totalVolumes != null &&
+            _volumes.wholeNumber == _totalVolumes) {
+          _volumes.text = '0';
+        }
+      }
+    });
   }
 
   Future<_ListOptions> _loadOptions() async {
@@ -630,17 +670,21 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
   }
 
   String? _validationError() {
-    if (_progress.text.isEmpty ||
-        (_value > _max && _value != _entry?.progress)) {
+    final progress = _progress.wholeNumber;
+    final volumes = _volumeValue;
+    if (progress == null || volumes == null) {
+      return context.tr(
+        '请用非负整数填写进度，填 0 可重置。',
+        'Enter whole numbers for progress. Use 0 to reset.',
+      );
+    }
+    if (progress > _max && progress != _entry?.progress) {
       return context.isChinese
           ? '请输入 0 到 $_max 之间的进度'
           : 'Enter progress from 0 to $_max';
     }
-    final volumes = int.tryParse(_volumes.text);
     final limit = _totalVolumes ?? 999999;
-    if (_manga &&
-        (volumes == null ||
-            (volumes > limit && volumes != _entry?.progressVolumes))) {
+    if (_manga && volumes > limit && volumes != _entry?.progressVolumes) {
       return context.isChinese
           ? '请输入 0 到 $limit 之间的卷数'
           : 'Enter volumes from 0 to $limit';
@@ -674,8 +718,8 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           id: _entry?.id ?? 0,
           mediaId: widget.media.id,
           status: _status,
-          progress: _value,
-          progressVolumes: int.parse(_volumes.text),
+          progress: _progress.wholeNumber!,
+          progressVolumes: _volumeValue!,
           score: !native && _score != _initialScore
               ? _score
               : _entry?.score ?? 0,
@@ -685,7 +729,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
           notes: _notes.text,
           isPrivate: _private,
           repeat: _repeat,
-          priority: int.parse(_extras.priority.text),
+          priority: _extras.priority.wholeNumber!,
           startedAt: _extras.started.value,
           completedAt: _extras.finished.value,
           hiddenFromStatusLists: _extras.hidden,
@@ -705,7 +749,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
         context,
         widget.media.copyWith(mediaListEntry: saved),
       )) {
-        aniListToast(
+        showSuccessToast(
           context,
           context.tr('已同步到 AniList', 'Synced with AniList'),
         );
@@ -767,7 +811,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
         context,
         widget.media.copyWith(clearEntry: true),
       )) {
-        aniListToast(
+        showSuccessToast(
           context,
           context.tr('已从 AniList 列表移除', 'Removed from your list'),
         );
@@ -887,7 +931,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                 onChanged: _changed,
                 onAverage: (v) {
                   setState(() => _score = v);
-                  aniListToast(
+                  showSuccessToast(
                     context,
                     context.tr(
                       '已填入总分，保存后同步',
@@ -956,24 +1000,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                         chinese: context.isChinese,
                       ),
                       selected: _status == st,
-                      onTap: () => setState(() {
-                        _error = null;
-                        _status = st;
-                        if (st == AniListMediaStatus.completed) {
-                          if (_total != null) _setProgress(_total!);
-                          if (_manga && _totalVolumes != null) {
-                            _volumes.text = '$_totalVolumes';
-                          }
-                        }
-                        if (st == AniListMediaStatus.repeating) {
-                          if (_value == _total) _setProgress(0);
-                          if (_manga &&
-                              _totalVolumes != null &&
-                              int.tryParse(_volumes.text) == _totalVolumes) {
-                            _volumes.text = '0';
-                          }
-                        }
-                      }),
+                      onTap: () => _selectStatus(st),
                     ),
                 ],
               ),
@@ -1125,7 +1152,7 @@ class _AniListEntrySheetState extends State<_AniListEntrySheet> {
                                   '[${media.bestTitle}](${media.siteUrl})${_value > 0 ? (context.isChinese ? ' · 第 $_value $_unit' : ' · $_unit $_value') : ''}',
                             );
                             if (posted == true && context.mounted) {
-                              aniListToast(
+                              showSuccessToast(
                                 context,
                                 context.tr(
                                   '已发布到 AniList 公开动态',

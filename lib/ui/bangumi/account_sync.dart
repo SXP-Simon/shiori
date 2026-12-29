@@ -114,14 +114,11 @@ extension on _AccountState {
     if (!mounted || session.epoch != _epoch || result != true) return;
     final n = await session.importLocal(selected);
     if (!mounted || session.epoch != _epoch) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          context.tr(
-            '已导入 $n 项，跳过 ${selected.length - n} 项',
-            'Imported $n. Skipped ${selected.length - n}.',
-          ),
-        ),
+    showSuccessToast(
+      context,
+      context.tr(
+        '已导入 $n 项，跳过 ${selected.length - n} 项',
+        'Imported $n. Skipped ${selected.length - n}.',
       ),
     );
   }
