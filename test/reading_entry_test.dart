@@ -116,6 +116,60 @@ void main() {
     ),
   );
 
+  test('Chinese comic links must identify one series on a known catalog', () {
+    const kk = 'https://www.kuaikanmanhua.com/web/topic/27952';
+    const bili = 'https://manga.bilibili.com/m/detail/mc26769';
+    ReadingTitle? book(String link, {String platform = '漫画', String? site}) {
+      final subject = BangumiSubject.fromJson({
+        'id': 42,
+        'type': 1,
+        'platform': platform,
+        'name': '夜の駅',
+        'name_cn': '夜间车站',
+        'infobox': [
+          {
+            'key': '链接',
+            'value': [
+              {'k': '来源', 'v': link},
+            ],
+          },
+          if (site != null) {'key': '官方网站', 'value': site},
+        ],
+      });
+      return ReadingTitle.fromBangumi(subject, subject.name);
+    }
+
+    expect(book('', site: kk)?.edition?.url, '$kk/');
+    expect(book(kk, site: '$kk/')?.edition, (name: '快看漫画', url: '$kk/'));
+    expect(
+      book(
+        'https://manga.bilibili.com/detail/mc26769',
+      )?.withName('夜间车站').edition,
+      (name: '哔哩哔哩漫画', url: bili),
+    );
+    expect(book(kk, site: bili)?.edition, isNull);
+    expect(book('$kk、$bili')?.edition, isNull);
+    for (final platform in ['小说', '画集', '']) {
+      expect(book(kk, platform: platform)?.edition, isNull);
+    }
+    for (final link in [
+      'https://ac.qq.com/Comic/comicInfo/id/636817',
+      '$kk?from=x',
+      '$kk/#info',
+      '$kk%2f../1',
+      '$bili/1',
+      'https://www.kuaikanmanhua.com.example.org/web/topic/27952',
+      'https://www.kuaikanmanhua.com/web/topic/01',
+      'https://www.kuaikanmanhua.com@other.example/web/topic/27952',
+      'https://manga.bilibili.com/detail/mc1234567890',
+      'https://manga.bilibili.com/mc26769/1',
+      'https://manga.bilibili.com/m/detail/mc0',
+      'https://ncode.syosetu.com/n2267be/',
+    ]) {
+      expect(book(link)?.edition, isNull, reason: link);
+    }
+  });
+
   test('Only an unambiguous Japanese web novel work page is offered', () {
     const n = 'https://ncode.syosetu.com/n2267be/';
     const k = 'https://kakuyomu.jp/works/16817330649887412046';
@@ -164,7 +218,8 @@ void main() {
     }
   });
 
-  testWidgets('Direct web novel editions survive alias changes', (t) async {
+  testWidgets('Linked editions survive alias changes', (t) async {
+    const comic = 'https://manga.bilibili.com/m/detail/mc26769';
     const narou = 'http://ncode.syosetu.com/n2267be/';
     const kakuyomu = 'https://kakuyomu.jp/works/16817330649887412046';
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
@@ -177,8 +232,10 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final f = _Fixture();
     await f.start(t);
-    for (final (key, value, site, url) in [
+    for (final (platform, key, value, site, url) in [
+      ('漫画', '链接', comic, '哔哩哔哩漫画', comic),
       (
+        '小说',
         '链接',
         [
           {'v': narou},
@@ -186,12 +243,12 @@ void main() {
         'Shōsetsuka ni Narō',
         'https://ncode.syosetu.com/n2267be/',
       ),
-      ('连载地址', kakuyomu, 'Kakuyomu', kakuyomu),
+      ('小说', '连载地址', kakuyomu, 'Kakuyomu', kakuyomu),
     ]) {
       final subject = BangumiSubject.fromJson({
         'id': 42,
         'type': 1,
-        'platform': '小说',
+        'platform': platform,
         'name': '夜の駅',
         'name_cn': '夜间车站',
         'infobox': [

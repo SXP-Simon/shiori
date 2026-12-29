@@ -2,6 +2,7 @@ import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/reading/manhua.dart';
 
 /// A book without a more specific format can come from an offline bookmark.
 enum ReadingFormat { manga, novel, book }
@@ -61,12 +62,19 @@ class ReadingTitle {
   // Infobox lists and repeated keys are joined with 、. Only link a
   // series if all recognised references agree, regardless of the alias.
   static ({String name, String url})? _edition(BangumiSubject subject) {
-    if (subject.platform != '小说' && subject.platform != '轻小说') return null;
+    final manga = subject.platform == '漫画';
+    if (!manga && subject.platform != '小说' && subject.platform != '轻小说') {
+      return null;
+    }
     final works = <({String name, String url})>{};
-    for (final key in const ['连载地址', '连载网站', '链接']) {
+    for (final key in ['连载地址', '连载网站', '链接', if (manga) '官方网站']) {
       final value = subject.info[key];
       if (value == null || value.length > 2048) continue;
       for (final link in value.split('、')) {
+        if (manga) {
+          if (manhuaPage(link) case final page?) works.add(page);
+          continue;
+        }
         if (link.length > 80) continue;
         // Some older Narō listings use plain HTTP.
         final code = RegExp(
