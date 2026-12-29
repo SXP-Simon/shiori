@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -511,6 +512,47 @@ void main() {
       expect(calls, 1);
     },
   );
+
+  test('the latest valid deadline controls the next manual request', () async {
+    final start = DateTime.utc(2026, 12, 31, 23, 59, 30);
+    final reset = start.add(const Duration(seconds: 42));
+    final epoch = (reset.millisecondsSinceEpoch ~/ 1000).toString();
+    final later = HttpDate.format(start.add(const Duration(seconds: 90)));
+    for (final (server, retry, delay) in [
+      (epoch, '15', 42),
+      (epoch, later, 90),
+      ('9223372036854775807', '180', 180),
+      (epoch, 'invalid', 42),
+      ('0', '86401', 60),
+      ('0', 'Thu, 01 Jan 1970 00:00:00 GMT', 60),
+    ]) {
+      var now = start;
+      var calls = 0;
+      final client = MangaDexClient(
+        now: () => now,
+        client: MockClient((request) async {
+          if (++calls > 1) return _page([]);
+          return http.Response(
+            '',
+            429,
+            headers: {'x-ratelimit-retry-after': server, 'retry-after': retry},
+          );
+        }),
+      );
+      addTearDown(client.close);
+      await expectLater(client.search('A'), _fails(MangaDexIssue.limited));
+      final expected = start.add(Duration(seconds: delay));
+      expect(client.retryWindow?.until.toUtc(), expected);
+      now = expected.subtract(const Duration(milliseconds: 10));
+      expect(client.retryWindow?.delay, const Duration(milliseconds: 10));
+      await expectLater(client.search('A'), _fails(MangaDexIssue.limited));
+      expect(calls, 1);
+      now = expected;
+      expect(client.retryWindow, isNull);
+      expect((await client.search('B')).items, isEmpty);
+      expect(calls, 2);
+    }
+  });
 
   test('replacement and closing cancel even if the transport stalls', () async {
     final first = Completer<http.AbortableRequest>();

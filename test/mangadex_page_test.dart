@@ -122,6 +122,7 @@ class _Harness {
             aniListId: 9,
           ),
           createClient: () => MangaDexClient(
+            now: tester.binding.clock.now,
             client: MockClient((request) async {
               final uri = request.url;
               calls.add(uri);
@@ -451,7 +452,7 @@ void main() {
     expect(find.text('Load more'), findsNothing);
   });
 
-  testWidgets('rate limits explain the wait and block immediate retries', (
+  testWidgets('a rate limit shows the retry time without a dead button', (
     tester,
   ) async {
     final app = _Harness()
@@ -460,8 +461,57 @@ void main() {
     await app.show(tester, scale: 1.6);
     await _tap(tester, find.byTooltip('Search'));
     expect(find.textContaining('rate limit'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(
+      find.textContaining(RegExp(r'\d{1,2}/\d{1,2} \d\d:\d\d:\d\d')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 58));
+    expect(find.text('Retry'), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Retry'), findsOneWidget);
+    expect(app.calls, hasLength(1));
+    app.reply = null;
     await _tap(tester, find.text('Retry'));
-    expect(find.textContaining('rate limit'), findsOneWidget);
+    expect(app.calls, hasLength(2));
+    expect(find.text('Edition A'), findsOneWidget);
+  });
+
+  testWidgets('a limited next page preserves results until a manual retry', (
+    tester,
+  ) async {
+    final app = _Harness();
+    app.reply = (uri) async => switch (app.calls.length) {
+      1 => _page(uri, [_edition('星图')], total: 21),
+      2 => http.Response('', 429, headers: {'retry-after': '30'}),
+      _ => _page(uri, [_edition('星图 · 全彩版', id: _variant)], total: 21),
+    };
+    await app.show(tester, language: AppLanguage.zh);
+    await _tap(tester, find.byTooltip('搜索'));
+    await _tap(tester, find.text('加载更多'));
+    expect(find.text('星图'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    await tester.pump(const Duration(seconds: 31));
+    expect(app.calls, hasLength(2));
+    await _tap(tester, find.text('重试'));
+    expect(app.calls.map((u) => u.queryParameters['offset']), [
+      '0',
+      '20',
+      '20',
+    ]);
+    expect(find.text('星图'), findsOneWidget);
+    expect(find.text('星图 · 全彩版'), findsOneWidget);
+  });
+
+  testWidgets('leaving a limited search cancels the pending UI timer', (
+    tester,
+  ) async {
+    final app = _Harness()..reply = (uri) async => http.Response('', 429);
+    await app.show(tester);
+    await _tap(tester, find.byTooltip('Search'));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(minutes: 2));
+    expect(tester.takeException(), isNull);
     expect(app.calls, hasLength(1));
   });
 

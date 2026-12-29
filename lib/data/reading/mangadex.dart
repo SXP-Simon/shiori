@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate, HttpException;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -20,15 +21,18 @@ class MangaDexFailure implements Exception {
 /// are used locally for disambiguation, never sent to the provider.
 /// https://api.mangadex.org/docs/2-limitations/
 class MangaDexClient {
-  MangaDexClient({http.Client? client})
+  MangaDexClient({http.Client? client, DateTime Function()? now})
     : _client = client ?? http.Client(),
-      _quota = client == null ? _sharedQuota : _Quota();
+      _quota = client == null ? _sharedQuota : _Quota(now ?? DateTime.now);
 
-  static final _sharedQuota = _Quota();
+  static final _sharedQuota = _Quota(DateTime.now);
   final _Quota _quota;
   final http.Client _client;
   Completer<void>? _active;
   bool _closed = false;
+
+  /// The next manual attempt must respect the same limit as a new search.
+  ({DateTime until, Duration delay})? get retryWindow => _quota.retryWindow;
 
   void cancel() {
     _active?.complete();
@@ -192,18 +196,28 @@ const _limited = MangaDexFailure(MangaDexIssue.limited);
 
 /// Share the allowance across screens. Do not retry a rate-limited request.
 class _Quota {
+  _Quota(this._now);
+
+  final DateTime Function() _now;
   DateTime? _next, _retryAt;
 
-  Future<void> _turn = Future.value();
+  ({DateTime until, Duration delay})? get retryWindow {
+    final until = _retryAt;
+    if (until == null) return null;
+    final delay = until.difference(_now());
+    return delay > Duration.zero ? (until: until, delay: delay) : null;
+  }
+
+  Future<void>? _turn;
 
   Future<void> wait(Completer<void> stop) async {
     final before = _turn;
     final done = Completer<void>();
     _turn = done.future;
     try {
-      await before;
+      if (before != null) await before;
       if (stop.isCompleted) throw _cancelled;
-      final now = DateTime.now();
+      final now = _now();
       if (_retryAt?.isAfter(now) == true) throw _limited;
       final wait = _next?.difference(now) ?? Duration.zero;
       if (wait > Duration.zero) {
@@ -213,24 +227,51 @@ class _Quota {
         await Future.any([ready.future, stop.future]);
         timer.cancel();
         if (stop.isCompleted) throw _cancelled;
-        if (_retryAt?.isAfter(DateTime.now()) == true) throw _limited;
+        if (retryWindow != null) throw _limited;
       }
-      _next = DateTime.now().add(const Duration(milliseconds: 250));
+      _next = _now().add(const Duration(milliseconds: 250));
     } finally {
+      if (identical(_turn, done.future)) _turn = null;
       done.complete();
     }
   }
 
   void pause(Map<String, String> headers) {
-    int seconds(String key) => int.tryParse(headers[key] ?? '') ?? 0;
-    final now = DateTime.now();
-    final reset =
-        seconds('x-ratelimit-retry-after') - now.millisecondsSinceEpoch ~/ 1000;
-    final delay = seconds('retry-after');
-    final wait = reset > delay ? reset : delay;
-    final until = now.add(
-      Duration(seconds: wait > 0 && wait <= 86400 ? wait : 60),
-    );
+    final now = _now();
+    final limit = now.add(const Duration(days: 1));
+    DateTime? target;
+    void consider(DateTime date) {
+      if (date.isAfter(now) &&
+          !date.isAfter(limit) &&
+          (target == null || date.isAfter(target!))) {
+        target = date;
+      }
+    }
+
+    // MangaDex uses Unix seconds. Retry-After uses a delay or an HTTP date.
+    // Ignore an invalid value without discarding the other valid deadline.
+    final reset = int.tryParse(headers['x-ratelimit-retry-after'] ?? '');
+    if (reset != null &&
+        reset > 0 &&
+        reset <= limit.millisecondsSinceEpoch ~/ 1000) {
+      consider(DateTime.fromMillisecondsSinceEpoch(reset * 1000));
+    }
+    final value = headers['retry-after']?.trim();
+    if (value != null) {
+      final seconds = int.tryParse(value);
+      if (seconds != null) {
+        if (seconds > 0 && seconds <= Duration.secondsPerDay) {
+          consider(now.add(Duration(seconds: seconds)));
+        }
+      } else {
+        try {
+          consider(HttpDate.parse(value));
+        } on HttpException {
+          // Keep the provider deadline or the normal one-minute fallback.
+        }
+      }
+    }
+    final until = target ?? now.add(const Duration(minutes: 1));
     if (_retryAt == null || until.isAfter(_retryAt!)) _retryAt = until;
   }
 }
