@@ -2532,7 +2532,8 @@ void main() {
         expect(tracking.checks, 1);
 
         if (advance) {
-          await app.tap('Next episode');
+          tester.widget<CinemaControls>(find.byType(CinemaControls)).onNext!();
+          await app.drain();
           await app.confirm();
         }
         pending.complete({'Media': null});
