@@ -13,6 +13,7 @@ import 'package:shiori/data/reading/reading_title.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/novel_source_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class _Directory extends Fake implements LNovelClient {
@@ -353,16 +354,24 @@ void main() {
       ),
     );
     await showVolumes(tester, _volumes(1));
-    await tap(tester, row('Volume 1'));
-    expect(opened, hasLength(1));
+    // Repeat before the first notice expires. The last clear must not
+    // wait behind or be followed by notices for earlier link handoffs.
+    for (var i = 0; i < 3; i++) {
+      await tap(tester, row('Volume 1'));
+    }
+    expect(opened, hasLength(3));
     expect(find.textContaining('could not be saved'), findsOneWidget);
     expect(find.textContaining('Last opened'), findsNothing);
-    await tester.pump(const Duration(seconds: 5));
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Clear volume history'));
     await tap(tester, find.text('Clear'));
+    expect(find.textContaining('could not be saved'), findsNothing);
+    expect(find.byType(ShioriToast), findsOneWidget);
     expect(find.textContaining('Could not clear'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(ShioriToast), findsNothing);
   });
 
   testWidgets(

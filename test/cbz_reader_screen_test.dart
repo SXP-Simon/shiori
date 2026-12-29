@@ -12,6 +12,7 @@ import 'package:shiori/data/reading/local_reading_session.dart';
 import 'package:shiori/data/reading/local_reading_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/cbz_reader_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 ui.Image _image({int width = 100, int height = 150}) {
@@ -314,6 +315,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.writes, [0, null]);
     expect(find.textContaining('Position cleared'), findsOneWidget);
+    expect(find.byType(ShioriToast), findsOneWidget);
     await _key(tester, LogicalKeyboardKey.arrowRight);
     expect(app.writes, [0, null]);
     await _tap(tester, find.byTooltip('Reader settings'));
@@ -336,7 +338,7 @@ void main() {
     firstSave.complete(true);
     await tester.pumpAndSettle();
     expect(app.writes, [0, null]);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(ShioriToast), findsNothing);
   });
 
   testWidgets('storage failures leave the reader usable and redact details', (

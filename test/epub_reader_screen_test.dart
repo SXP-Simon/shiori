@@ -6,6 +6,7 @@ import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/epub_reader_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 final _book = EpubBook(
@@ -586,6 +587,7 @@ void main() {
       await tap(tester, find.text('Clear saved position'));
       expect(forgotten, 1);
       expect(find.textContaining('Could not update'), findsOneWidget);
+      expect(find.byType(ShioriToast), findsOneWidget);
       await tap(tester, find.byTooltip('Next section'));
       expect(saved.single.section, 2);
       await tester.pumpWidget(const SizedBox());

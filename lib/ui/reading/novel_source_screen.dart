@@ -13,6 +13,7 @@ import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/preceding_sliver_list.dart';
 import 'package:shiori/ui/reading/reading_title_picker.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 /// Reached only after the user selects the Simplified Chinese lnovel source.
 class NovelSourceScreen extends StatefulWidget {
@@ -347,15 +348,12 @@ class _VolumesState extends State<_Volumes> with _RetryWindow {
     if (!mounted || outcome == LNovelRecordResult.ignored) return;
     if (outcome == LNovelRecordResult.saved) {
       setState(() => _last = volume.id);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr(
-              '已打开链接，但未能保存记录。',
-              'Link opened, but the volume could not be saved.',
-            ),
-          ),
+    } else if (ModalRoute.isCurrentOf(context) != false) {
+      showErrorToast(
+        context,
+        context.tr(
+          '已打开链接，但未能保存记录。',
+          'Link opened, but the volume could not be saved.',
         ),
       );
     }
@@ -478,16 +476,19 @@ class _VolumesState extends State<_Volumes> with _RetryWindow {
 }
 
 void _clearFeedback(BuildContext context, bool ok, {required bool all}) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        !ok
-            ? context.tr('未能清除分卷记录。', 'Could not clear volume history.')
-            : all
-            ? context.tr('已清空分卷记录。', 'Volume history cleared.')
-            : context.tr('已清除此书的记录。', 'Last volume forgotten.'),
-      ),
-    ),
+  if (ModalRoute.isCurrentOf(context) == false) return;
+  if (!ok) {
+    showErrorToast(
+      context,
+      context.tr('未能清除分卷记录。', 'Could not clear volume history.'),
+    );
+    return;
+  }
+  showSuccessToast(
+    context,
+    all
+        ? context.tr('已清空分卷记录。', 'Volume history cleared.')
+        : context.tr('已清除此书的记录。', 'Last volume forgotten.'),
   );
 }
 

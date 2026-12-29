@@ -6,6 +6,7 @@ import 'package:shiori/data/reading/epub_book.dart';
 import 'package:shiori/data/reading/local_reading_session.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/ui/reading/preceding_sliver_list.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 /// A text-only reader for the currently selected local book. No account or
 /// tracker identifiers are needed to remember a place in this edition.
@@ -126,9 +127,8 @@ class _EpubReaderScreenState extends State<EpubReaderScreen> {
             'Position cleared. Saving paused for this session.',
           )
         : context.tr('已记住本机阅读位置', 'Position saved on this device.');
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    if (ModalRoute.isCurrentOf(context) == false) return;
+    showToast(context, message, tone: ok ? ToastTone.success : ToastTone.error);
   }
 
   Future<void> _contents() async {
