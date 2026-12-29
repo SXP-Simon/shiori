@@ -6,6 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/services/updates/update_model.dart';
 import 'package:shiori/services/updates/update_notes.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 /// Shiori-styled update status, changelog, and download widget for Settings
 /// (inspired by Panache's `AppUpdateCard`).
@@ -20,6 +21,24 @@ class AppUpdateCard extends StatefulWidget {
 
 class _AppUpdateCardState extends State<AppUpdateCard> {
   bool _showFullNotes = false;
+
+  Future<void> _check() async {
+    final updates = widget.controller;
+    await updates.check(automatic: false);
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    // Available releases open their own sheet. Background checks stay quiet.
+    if (updates.phase == UpdatePhase.current) {
+      showSuccessToast(context, context.tr('当前已是最新版本', 'Shiori is up to date'));
+    } else if (updates.phase == UpdatePhase.failed) {
+      showErrorToast(
+        context,
+        context.tr(
+          '检查更新失败，请稍后重试',
+          'Could not check for updates. Try again later.',
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -120,25 +139,22 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 6,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  context.tr(
-                                    '更新日志 · ${release!.tagName}',
-                                    'Release notes · ${release.tagName}',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              Text(
+                                context.tr(
+                                  '更新日志 · ${release!.tagName}',
+                                  'Release notes · ${release.tagName}',
+                                ),
+                                style: textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              if (fullNotes.isNotEmpty &&
-                                  highlights.isNotEmpty) ...[
-                                const SizedBox(width: 8),
+                              if (fullNotes.isNotEmpty && highlights.isNotEmpty)
                                 NouveauSectionLinkPill(
                                   label: _showFullNotes
                                       ? context.tr('收起详情', 'Show less')
@@ -147,7 +163,6 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                                     () => _showFullNotes = !_showFullNotes,
                                   ),
                                 ),
-                              ],
                             ],
                           ),
                           const SizedBox(height: 8),
@@ -217,9 +232,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                         label: c.phase == UpdatePhase.checking
                             ? context.tr('检查中…', 'Checking…')
                             : context.tr('检查更新', 'Check for updates'),
-                        onTap: (c.busy || c.opening)
-                            ? null
-                            : () => c.check(automatic: false),
+                        onTap: (c.busy || c.opening) ? null : _check,
                       ),
                       if (c.phase == UpdatePhase.downloading)
                         NouveauTheaterRoutePill(
@@ -258,7 +271,8 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                         icon: Icons.open_in_new_rounded,
                         iconColor: scheme.onSurfaceVariant,
                         label: context.tr('GitHub 发布页', 'GitHub releases'),
-                        onTap: () => ShioriShare.openExternalUrl(
+                        onTap: () => ShioriShare.openWithFeedback(
+                          context,
                           (c.release?.page ?? shioriReleasesPage).toString(),
                         ),
                       ),

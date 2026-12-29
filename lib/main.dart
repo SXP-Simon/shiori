@@ -20,6 +20,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/screens/root_shell.dart';
 import 'package:shiori/ui/widgets/clipboard_link_sheet.dart';
 import 'package:shiori/ui/widgets/startup_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 void main(List<String> arguments) {
@@ -129,7 +130,6 @@ class ShioriApp extends StatefulWidget {
 
 class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
-  final _messenger = GlobalKey<ScaffoldMessengerState>();
   final _routeTracker = _TopRouteTracker();
   final _phase = ValueNotifier(_StartupPhase.loading);
   late final ClipboardLinkDetector _clipboardDetector;
@@ -208,14 +208,16 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     final c = widget.controller;
     if (_palette != c.palette) {
       _palette = c.palette;
-      _lightTheme = buildNouveauTheme(
-        c.palette,
-        Brightness.light,
-      ).copyWith(pageTransitionsTheme: _shioriPageTransitions);
-      _darkTheme = buildNouveauTheme(
-        c.palette,
-        Brightness.dark,
-      ).copyWith(pageTransitionsTheme: _shioriPageTransitions);
+      ThemeData buildTheme(Brightness brightness) {
+        final theme = buildNouveauTheme(c.palette, brightness);
+        return theme.copyWith(
+          pageTransitionsTheme: _shioriPageTransitions,
+          snackBarTheme: shioriSnackBarTheme(theme),
+        );
+      }
+
+      _lightTheme = buildTheme(Brightness.light);
+      _darkTheme = buildTheme(Brightness.dark);
     }
     _themeMode = c.themeMode;
     _appLanguage = c.appLanguage;
@@ -262,13 +264,17 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     // Set homeLoading before revealing Home so a fresh install goes straight
     // to its skeleton. Neither network request gates a restored page.
     _clipboardDetector.restorePersistedFingerprint();
-    unawaited(controller.refreshHome());
-    _phase.value = _StartupPhase.ready;
-    unawaited(controller.updates.initialize());
-    if (widget.promptModeOnFirstLaunch &&
+    final choosingMode =
+        widget.promptModeOnFirstLaunch &&
         widget.initialLink == null &&
         controller.needsViewingModeSelection &&
-        !_modePrompted) {
+        !_modePrompted;
+    // The chooser starts the season request as soon as it commits a mode.
+    // Avoid contacting a tracking service while the choice is still open.
+    unawaited(controller.refreshHome(includeSeason: !choosingMode));
+    _phase.value = _StartupPhase.ready;
+    unawaited(controller.updates.initialize());
+    if (choosingMode) {
       _modePrompted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !controller.needsViewingModeSelection) return;
@@ -367,13 +373,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
       ),
     );
 
-    final messenger = _messenger.currentState;
-    final feedbackContext = _navigator.currentContext;
-    if (messenger == null ||
-        feedbackContext == null ||
-        !feedbackContext.mounted) {
-      return;
-    }
+    final feedbackContext = nav.overlay?.context;
+    if (feedbackContext == null || !feedbackContext.mounted) return;
     final offlineTitle = link.peekOfflineTitle(
       controller.catalog.index,
       preferChinese: feedbackContext.isChinese,
@@ -381,22 +382,14 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     final kind = link.kindLabel(feedbackContext);
     final target = link.fallbackTargetLabel(feedbackContext);
     final summary = offlineTitle ?? (target.isEmpty ? kind : '$kind · $target');
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            feedbackContext.tr(
-              '已从剪贴板直达 · $summary',
-              'Opened from clipboard · $summary',
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(milliseconds: 2200),
-        ),
-      );
+    showToast(
+      feedbackContext,
+      feedbackContext.tr(
+        '已从剪贴板直达 · $summary',
+        'Opened from clipboard · $summary',
+      ),
+      icon: Icons.content_paste_go_rounded,
+    );
   }
 
   @override
@@ -491,7 +484,6 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     if (_phase.value == _StartupPhase.ready) _restored = true;
     return MaterialApp(
       navigatorKey: _navigator,
-      scaffoldMessengerKey: _messenger,
       navigatorObservers: [_routeTracker],
       title: 'Shiori',
       locale: controller.appLanguage.locale,

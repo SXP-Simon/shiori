@@ -39,12 +39,12 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
             initialKind: media.kind,
             onSelectMedia: (work) {
               if (work.id == media.id) {
-                aniListToast(
+                showToast(
                   picker,
                   context.tr('请选择另一部作品', 'Select a different title'),
                 );
               } else if (work.details.recommendationBlocked) {
-                aniListToast(
+                showToast(
                   picker,
                   context.tr(
                     '这部作品暂不接受推荐',
@@ -115,14 +115,14 @@ class _MediaRecommendationsState extends State<_MediaRecommendations> {
         submitted: true,
       );
       if (!mounted) return;
-      aniListToast(
+      showSuccessToast(
         context,
         (context.isChinese
             ? '已推荐《${choice.name}》'
             : 'Recommended ${choice.name}'),
       );
     } catch (e) {
-      if (mounted) aniListToast(context, aniListError(context, e));
+      if (mounted) showErrorToast(context, aniListError(context, e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

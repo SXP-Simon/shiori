@@ -18,6 +18,7 @@ import 'package:shiori/ui/anilist/navigation.dart';
 import 'package:shiori/ui/anilist/rich_text.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
 import 'package:shiori/ui/screens/discover_screen.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 
 class AniListMediaDetailScreen extends StatefulWidget {
@@ -118,7 +119,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       }
       if (!mounted || !current()) return;
       if (candidates.isEmpty) {
-        aniListToast(
+        showErrorToast(
           context,
           failed
               ? context.tr(
@@ -145,7 +146,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
           if (!mounted || !current()) return;
           candidates.remove(item.infoUrl);
           automatic = null;
-          aniListToast(
+          showErrorToast(
             context,
             candidates.isEmpty
                 ? context.tr(
@@ -164,7 +165,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
         if (query.conflict) {
           candidates.remove(item.infoUrl);
           automatic = null;
-          aniListToast(
+          showErrorToast(
             context,
             context.tr(
               '片源与所选 AniList 作品不一致，已排除该片源',
@@ -205,7 +206,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
       }
     } catch (_) {
       if (mounted && current()) {
-        aniListToast(
+        showErrorToast(
           context,
           context.tr(
             '搜索播放源失败，请稍后重试',
@@ -525,9 +526,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                         subject: media.isManga
                             ? context.tr('漫画', 'Manga')
                             : context.tr('番剧', 'anime'),
-                        score: media.averageScore == null
-                            ? null
-                            : '${media.averageScore}%',
+                        media: media,
                         malUrl: media.idMal == null
                             ? null
                             : 'https://myanimelist.net/${media.kind.name}/${media.idMal}',
