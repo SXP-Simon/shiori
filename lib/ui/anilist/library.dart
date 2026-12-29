@@ -173,6 +173,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
         (oldWidget.initialManga != widget.initialManga &&
             _kind != _initialKind)) {
       _kind = _initialKind;
+      if (_kind != AniListKind.manga && _sort == 'volumes') _sort = 'updated';
       _filter = widget.initialStatus;
       _selection = null;
       _opening = null;
@@ -245,39 +246,118 @@ class _AniListLibraryState extends State<AniListLibrary> {
     }
   }
 
-  Future<void> _increment(AniListListItem item) async {
+  Future<void> _increment(
+    AniListListItem item, {
+    AniListIncrementMode? mode,
+  }) async {
     final session = controller.aniListSession;
-    final epoch = session.epoch;
-    final key = (controller, epoch, item.mediaId);
-    if (!_mine || !_writing.add(key)) return;
-    bool current() =>
+    final snapshot = (
+      controller,
+      session.epoch,
+      item.mediaId,
+      item.progress,
+      item.progressVolumes,
+    );
+    final key = (snapshot.$1, snapshot.$2, snapshot.$3);
+    if (!_mine || _writing.contains(key)) return;
+    bool sameView() =>
         session == controller.aniListSession &&
-        epoch == session.epoch &&
+        snapshot.$1 == controller &&
+        snapshot.$2 == session.epoch &&
         _mine &&
         item.kind == _kind;
+    bool matchesSnapshot() {
+      if (!sameView()) return false;
+      final latest = session.listItem(item);
+      return latest != null &&
+          latest.mediaId == snapshot.$3 &&
+          latest.progress == snapshot.$4 &&
+          latest.progressVolumes == snapshot.$5;
+    }
+
+    final resolvedMode =
+        mode ??
+        aniListIncrementMode(
+          kind: item.kind,
+          status: item.status,
+          progress: item.progress,
+          progressVolumes: item.progressVolumes,
+          totalChapters: item.totalEpisodes,
+          totalVolumes: item.totalVolumes,
+          format: item.format,
+        );
+    if (resolvedMode == AniListIncrementMode.none) return;
+    bool incrementVolume;
+    if (resolvedMode == AniListIncrementMode.choose) {
+      final chapters = aniListPositiveTotal(item.totalEpisodes);
+      final volumes = aniListPositiveTotal(item.totalVolumes);
+      final chapterOption = NouveauSelectOption<bool?>(
+        value: false,
+        label: context.tr('+1 话', '+1 ch'),
+        icon: Icons.menu_book_rounded,
+        tag:
+            '${item.progress} → ${item.progress + 1}${chapters != null ? ' / $chapters' : ''} ${context.tr('话', 'ch')}',
+      );
+      final volumeOption = NouveauSelectOption<bool?>(
+        value: true,
+        label: context.tr('+1 卷', '+1 vol'),
+        icon: Icons.auto_stories_rounded,
+        tag:
+            '${item.progressVolumes} → ${item.progressVolumes + 1}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',
+      );
+      final choice = await showNouveauSelectOptionSheet<bool?>(
+        context: context,
+        title: context.tr('增加阅读进度', 'Add reading progress'),
+        titleIcon: Icons.add_circle_outline_rounded,
+        badgeText: item.title,
+        selectedValue: null,
+        options: item.format == 'NOVEL'
+            ? [volumeOption, chapterOption]
+            : [chapterOption, volumeOption],
+      );
+      if (choice == null || !mounted || !matchesSnapshot()) return;
+      incrementVolume = choice;
+    } else {
+      incrementVolume = resolvedMode == AniListIncrementMode.volume;
+    }
+    if (!matchesSnapshot() || !_writing.add(key)) return;
     setState(() {});
     try {
-      final next = item.progress + 1;
+      final chapters = aniListPositiveTotal(item.totalEpisodes);
+      final volumes = aniListPositiveTotal(item.totalVolumes);
+      final nextChapter = incrementVolume ? item.progress : item.progress + 1;
+      final nextVolume = incrementVolume ? item.progressVolumes + 1 : null;
+      final keepRepeating =
+          item.status == AniListMediaStatus.repeating &&
+          (incrementVolume
+              ? (volumes == null || nextVolume! < volumes)
+              : (chapters == null || nextChapter < chapters));
       final saved = await controller.syncAniListProgress(
         mediaId: item.mediaId,
         incrementFrom: item,
-        episodeNumber: next,
-        totalEpisodes: item.totalEpisodes,
+        episodeNumber: nextChapter,
+        volumeNumber: nextVolume,
+        totalEpisodes: chapters,
         isPrivate: item.isPrivate || !controller.anilistPublicUpdates,
-        status:
-            item.status == AniListMediaStatus.repeating &&
-                (item.totalEpisodes == null || next < item.totalEpisodes!)
-            ? AniListMediaStatus.repeating
-            : null,
+        status: keepRepeating ? AniListMediaStatus.repeating : null,
       );
-      if (mounted && current() && saved != null) {
+      if (mounted && sameView() && saved != null) {
+        final statusLabel = saved.status.labelFor(
+          item.kind,
+          chinese: context.isChinese,
+        );
+        final progressLabel = item.kind == AniListKind.manga
+            ? (incrementVolume
+                  ? '${saved.progressVolumes} ${context.tr('卷', 'vol')}'
+                  : '${saved.progress} ${context.tr('话', 'ch')}')
+            : '${saved.progress}';
         showSuccessToast(
           context,
-          '${item.title} · ${saved.status.labelFor(item.kind, chinese: context.isChinese)} ${saved.progress}',
+          '${item.title} · $statusLabel $progressLabel',
         );
       }
     } catch (e) {
-      if (mounted && current()) {
+      if (mounted && sameView()) {
         showErrorToast(context, aniListError(context, e));
       }
     } finally {
@@ -291,9 +371,19 @@ class _AniListLibraryState extends State<AniListLibrary> {
       'score' => b.score.compareTo(a.score),
       'priority' => b.priority.compareTo(a.priority),
       'progress' => b.progress.compareTo(a.progress),
+      'volumes' => b.progressVolumes.compareTo(a.progressVolumes),
       _ => 0,
     };
     if (primary != 0) return primary;
+    if (_kind == AniListKind.manga) {
+      if (_sort == 'volumes') {
+        final chapters = b.progress.compareTo(a.progress);
+        if (chapters != 0) return chapters;
+      } else if (_sort == 'progress') {
+        final volumes = b.progressVolumes.compareTo(a.progressVolumes);
+        if (volumes != 0) return volumes;
+      }
+    }
     final updated = b.updatedAt.compareTo(a.updatedAt);
     return updated == 0 ? a.mediaId.compareTo(b.mediaId) : updated;
   }
@@ -326,6 +416,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   onSelect: (v) {
                     setState(() {
                       _kind = v;
+                      if (_kind != AniListKind.manga && _sort == 'volumes') {
+                        _sort = 'updated';
+                      }
                       _filter = null;
                       _selection = null;
                       _opening = null;
@@ -341,7 +434,11 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     'updated': context.tr('最近更新', 'Recently updated'),
                     'name': context.tr('按片名', 'Title'),
                     'score': context.tr('按评分', 'Score'),
-                    'progress': context.tr('按进度', 'Progress'),
+                    'progress': _kind == AniListKind.manga
+                        ? context.tr('按已读话数', 'Chapters read')
+                        : context.tr('按进度', 'Progress'),
+                    if (_kind == AniListKind.manga)
+                      'volumes': context.tr('按已读卷数', 'Volumes read'),
                     'priority': context.tr('按优先级', 'Priority'),
                   },
                   selected: _sort,
@@ -543,13 +640,32 @@ class _AniListLibraryState extends State<AniListLibrary> {
       name: item.title,
       imageUrl: item.coverUrl,
     );
-    final unit = item.kind == AniListKind.manga
-        ? context.tr('话', 'ch')
-        : context.tr('集', 'ep');
-    final total = item.totalEpisodes;
-    final progress =
-        '${item.progress}${total != null ? ' / $total' : ''} $unit';
-    final volumes = item.totalVolumes;
+    final total = aniListPositiveTotal(item.totalEpisodes);
+    final reading = item.kind == AniListKind.manga
+        ? aniListReadingProgress(
+            progress: item.progress,
+            progressVolumes: item.progressVolumes,
+            totalChapters: total,
+            totalVolumes: item.totalVolumes,
+            isNovel: item.format == 'NOVEL',
+            chinese: context.isChinese,
+          )
+        : null;
+    final progressText =
+        reading?.text ??
+        '${item.progress}${total != null ? ' / $total' : ''} ${context.tr('集', 'ep')}';
+    final progressRatio =
+        reading?.ratio ??
+        (total != null ? (item.progress / total).clamp(0.0, 1.0) : null);
+    final incrementMode = aniListIncrementMode(
+      kind: item.kind,
+      status: item.status,
+      progress: item.progress,
+      progressVolumes: item.progressVolumes,
+      totalChapters: total,
+      totalVolumes: item.totalVolumes,
+      format: item.format,
+    );
     final scale = AniListScoreScale.resolve(
       _mine && item.viewerScore != null
           ? controller.anilistUser?.scoreFormat
@@ -584,10 +700,7 @@ class _AniListLibraryState extends State<AniListLibrary> {
                 Text(
                   [
                     item.status.labelFor(item.kind, chinese: context.isChinese),
-                    progress,
-                    if (item.kind == AniListKind.manga &&
-                        (item.progressVolumes > 0 || volumes != null))
-                      '${item.progressVolumes}${volumes != null ? ' / $volumes' : ''} ${context.tr('卷', 'vol')}',
+                    progressText,
                     if (score > 0) '★ ${scale.label(context, score)}',
                     if (item.priority > 0 &&
                         (_sort == 'priority' ||
@@ -601,12 +714,9 @@ class _AniListLibraryState extends State<AniListLibrary> {
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-                if (total != null && total > 0) ...[
+                if (progressRatio != null) ...[
                   const SizedBox(height: 8),
-                  NouveauProgressBar(
-                    value: (item.progress / total).clamp(0, 1),
-                    height: 4,
-                  ),
+                  NouveauProgressBar(value: progressRatio, height: 4),
                 ],
               ],
             ),
@@ -623,13 +733,16 @@ class _AniListLibraryState extends State<AniListLibrary> {
                   loading: opening,
                   icon: const Icon(Icons.edit_note_rounded, size: 21),
                 ),
-                if (item.status != AniListMediaStatus.completed &&
-                    (total == null || item.progress < total))
+                if (incrementMode != AniListIncrementMode.none)
                   NouveauIconButton(
                     tonal: true,
-                    tooltip: context.tr('进度 +1', 'Progress +1'),
+                    tooltip: incrementMode == AniListIncrementMode.volume
+                        ? context.tr('卷数 +1', 'Volume +1')
+                        : context.tr('进度 +1', 'Progress +1'),
                     size: NouveauControlSize.compact,
-                    onPressed: busy ? null : () => _increment(item),
+                    onPressed: busy
+                        ? null
+                        : () => _increment(item, mode: incrementMode),
                     icon: const Icon(Icons.add_rounded, size: 19),
                   ),
               ],

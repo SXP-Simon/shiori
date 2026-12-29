@@ -81,6 +81,87 @@ String aniListTime(BuildContext context, int seconds, {bool dateOnly = false}) {
 double aniListInset(double width) =>
     math.max(width < 520 ? 16.0 : 20.0, (width - 1100) / 2 + 20);
 
+/// Treat unknown or non-positive catalog totals as absent so the UI never
+/// renders `0 ch` or `0 vol`.
+int? aniListPositiveTotal(int? total) =>
+    total != null && total > 0 ? total : null;
+
+enum AniListIncrementMode { chapter, volume, choose, none }
+
+({String text, double? ratio, bool showChapters, bool showVolumes})
+aniListReadingProgress({
+  required int progress,
+  required int progressVolumes,
+  int? totalChapters,
+  int? totalVolumes,
+  bool isNovel = false,
+  required bool chinese,
+}) {
+  final chapters = aniListPositiveTotal(totalChapters);
+  final volumes = aniListPositiveTotal(totalVolumes);
+  final volumeOnly =
+      chapters == null &&
+      progress == 0 &&
+      (volumes != null || progressVolumes > 0 || isNovel);
+  final showVolumes = volumeOnly || volumes != null || progressVolumes > 0;
+  final showChapters = !volumeOnly;
+  final chapterLabel = chinese ? '话' : 'ch';
+  final volumeLabel = chinese ? '卷' : 'vol';
+  final parts = <String>[
+    if (showChapters)
+      '$progress${chapters != null ? ' / $chapters' : ''} $chapterLabel',
+    if (showVolumes)
+      '$progressVolumes${volumes != null ? ' / $volumes' : ''} $volumeLabel',
+  ];
+  final double? ratio;
+  if (chapters != null && (progress > 0 || volumes == null)) {
+    ratio = (progress / chapters).clamp(0.0, 1.0);
+  } else if (volumes != null) {
+    ratio = (progressVolumes / volumes).clamp(0.0, 1.0);
+  } else {
+    ratio = null;
+  }
+  return (
+    text: parts.join(' · '),
+    ratio: ratio,
+    showChapters: showChapters,
+    showVolumes: showVolumes,
+  );
+}
+
+AniListIncrementMode aniListIncrementMode({
+  required AniListKind kind,
+  required AniListMediaStatus status,
+  required int progress,
+  required int progressVolumes,
+  int? totalChapters,
+  int? totalVolumes,
+  String format = '',
+}) {
+  if (status == AniListMediaStatus.completed) return AniListIncrementMode.none;
+  final chapters = aniListPositiveTotal(totalChapters);
+  if (kind != AniListKind.manga) {
+    return chapters == null || progress < chapters
+        ? AniListIncrementMode.chapter
+        : AniListIncrementMode.none;
+  }
+  final volumes = aniListPositiveTotal(totalVolumes);
+  final isNovel = format == 'NOVEL';
+  final hasChapters = chapters != null || progress > 0;
+  final hasVolumes = volumes != null || progressVolumes > 0 || isNovel;
+  final canAddChapter = chapters == null || progress < chapters;
+  final canAddVolume =
+      hasVolumes && (volumes == null || progressVolumes < volumes);
+  if (!canAddChapter && !canAddVolume) return AniListIncrementMode.none;
+  if (canAddVolume && !canAddChapter) return AniListIncrementMode.volume;
+  if (canAddChapter && !canAddVolume) return AniListIncrementMode.chapter;
+  if (!hasVolumes) return AniListIncrementMode.chapter;
+  if (!hasChapters && (volumes != null || progressVolumes > 0)) {
+    return AniListIncrementMode.volume;
+  }
+  return AniListIncrementMode.choose;
+}
+
 class AniListPageScaffold extends StatelessWidget {
   const AniListPageScaffold({
     super.key,
