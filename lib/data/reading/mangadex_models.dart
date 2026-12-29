@@ -60,6 +60,7 @@ class MangaDexTitle {
     required this.languages,
     required this.japaneseVolumesUrl,
     required this.englishPublisher,
+    required this.japanesePublisher,
   });
 
   final String id, name, chineseName, englishName, authors;
@@ -67,7 +68,7 @@ class MangaDexTitle {
   final MangaDexMatch match;
   final Set<MangaDexLanguage> languages;
   final String? japaneseVolumesUrl;
-  final MangaDexPublisher? englishPublisher;
+  final MangaDexPublisher? englishPublisher, japanesePublisher;
 
   String get url => 'https://mangadex.org/title/$id';
 
@@ -102,6 +103,26 @@ class MangaDexTitle {
       if (RegExp(pattern).hasMatch(id)) return (name: name, url: '$prefix$id');
     }
     return null;
+  }
+
+  // These are work IDs. Discard the optional first-episode selector and
+  // build a fresh series URL instead of passing the catalogue link through.
+  static MangaDexPublisher? _japanesePublisher(Object? link) {
+    if (link is! String || link.length > 80) return null;
+    final comic = RegExp(
+      r'^https://comic-walker\.com/detail/(KC_[0-9]{6}_S)(?:\?episodeType=first)?$',
+    ).firstMatch(link)?.group(1);
+    if (comic != null) {
+      return (
+        name: 'ComicWalker',
+        url: 'https://comic-walker.com/detail/$comic',
+      );
+    }
+    final up = RegExp(
+      r'^https://www\.manga-up\.com/titles/([1-9][0-9]{0,7})/?$',
+    ).firstMatch(link)?.group(1);
+    if (up == null) return null;
+    return (name: 'Manga UP!', url: 'https://www.manga-up.com/titles/$up');
   }
 
   static MangaDexTitle? _parse(Map row, int? aniListId, int? malId) {
@@ -161,6 +182,9 @@ class MangaDexTitle {
           : MangaDexMatch.unverified,
       japaneseVolumesUrl: _volumes(links is Map ? links['bw'] : null),
       englishPublisher: _publisher(links is Map ? links['engtl'] : null),
+      japanesePublisher: data['originalLanguage'] == 'ja' && links is Map
+          ? _japanesePublisher(links['raw'])
+          : null,
       languages: {
         if (languages is List)
           for (final code in languages) ?MangaDexLanguage._translations[code],

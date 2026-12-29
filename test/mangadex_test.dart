@@ -285,6 +285,57 @@ void main() {
     },
   );
 
+  test('only Japanese originals link to known Japanese series pages', () async {
+    const comic = 'https://comic-walker.com/detail/KC_000393_S';
+    const up = 'https://www.manga-up.com/titles/1026';
+    final links = [
+      comic,
+      '$comic?episodeType=first',
+      up,
+      '$up/',
+      '$comic?episodeType=first&tracking=x',
+      '$comic/episodes/123',
+      'https://comic-walker.com/detail/KC_1_S',
+      'https://comic-walker.com/contents/detail/KDCW123/',
+      'https://www.manga-up.com.example.org/titles/1',
+      'https://www.manga-up.com@other.org/titles/2',
+      'https://www.manga-up.com/titles/0123',
+      '$up%2freader',
+      '$up#page',
+      '$up/../1',
+      '$up\n',
+      '$up?session=x',
+      1026,
+      null,
+    ];
+    final client = _client(
+      (request) async => _page([
+        for (final raw in links)
+          _title(
+            'Edition',
+            attrs: {
+              'originalLanguage': 'ja',
+              'links': {'raw': raw},
+            },
+          ),
+        for (final language in ['en', null])
+          _title(
+            'Edition',
+            attrs: {
+              'originalLanguage': language,
+              'links': {'raw': up},
+            },
+          ),
+      ]),
+    );
+    final page = await client.search('Edition');
+    expect(page.items.map((item) => item.japanesePublisher), [
+      for (var i = 0; i < 2; i++) (name: 'ComicWalker', url: comic),
+      for (var i = 0; i < 2; i++) (name: 'Manga UP!', url: up),
+      ...List.filled(links.length - 2, null),
+    ]);
+  });
+
   test('series keys never introduce a host, credentials or query', () async {
     final keys = [
       'series/206645',
