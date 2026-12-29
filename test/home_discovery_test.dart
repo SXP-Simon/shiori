@@ -24,6 +24,9 @@ import 'support/home_fixture.dart';
 
 final _home = find.byKey(const ValueKey('home-content'));
 final _shuffle = find.byKey(const ValueKey('home-shuffle'));
+final _recommended = find.byWidgetPredicate(
+  (w) => w is NouveauPosterCard && w.onSecondaryAction != null,
+);
 
 // Keep all three categories visible regardless of the day the tests run.
 class _TodayBangumi extends HomeBangumi {
@@ -57,6 +60,7 @@ class _Fixture {
     Size size = const Size(390, 844),
     double scale = 1,
     bool zh = true,
+    bool loading = false,
   }) async {
     SharedPreferences.setMockInitialValues({
       'shiori_viewing_mode_v1': [
@@ -76,9 +80,11 @@ class _Fixture {
     bgm.chart = [bgm.rows[5], bgm.rows[3]];
     await tester.runAsync(() async {
       await app.bootstrap(fetchRemote: false);
+      if (loading) return;
       await app.refreshHome();
       await app.loadSeason(day: today);
     });
+    if (loading) unawaited(app.loadSeason(day: today));
     await tester.pumpWidget(
       MaterialApp(
         locale: (zh ? AppLanguage.zh : AppLanguage.en).locale,
@@ -105,7 +111,7 @@ class _Fixture {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (!loading) await tester.pumpAndSettle();
   }
 
   String first(WidgetTester tester) => mainland
@@ -142,6 +148,53 @@ void main() {
 
   for (final mainland in [true, false]) {
     final mode = mainland ? 'Bangumi' : 'AniList';
+    for (final (width, scale) in [(320.0, 2.0), (390.0, 1.0), (1320.0, 1.0)]) {
+      testWidgets(
+        '$mode keeps its spotlight and next section in place at $width, $scale×',
+        (t) async {
+          final f = _Fixture(mainland);
+          if (mainland) {
+            f.bgm.gate = Completer();
+          } else {
+            f.source.gate = Completer();
+          }
+          await f.launch(
+            t,
+            size: Size(width, 900),
+            scale: scale,
+            loading: true,
+          );
+          final heading = find.byWidgetPredicate((w) => w is NouveauHeadingBar);
+          final skeleton = t.getRect(
+            find.byType(mainland ? BangumiSpotlight : NouveauSpotlightSkeleton),
+          );
+          expect(f.app.homeCatalog.loading, isTrue);
+          expect(skeleton.center.dx, width / 2);
+          expect(
+            skeleton.width,
+            lessThanOrEqualTo(NouveauPosterLayout.maxContentWidth),
+          );
+          expect(t.getTopLeft(heading).dy - skeleton.bottom, closeTo(8, .01));
+          if (mainland) {
+            f.bgm.gate!.complete(BangumiPage(items: f.bgm.rows));
+          } else {
+            f.source.gate!.complete(f.source.rows);
+          }
+          await t.pumpAndSettle();
+          expect(f.app.homeCatalog.loading, isFalse);
+          expect(f.first(t), isNotEmpty);
+          final hero = t.getRect(
+            find.byType(
+              mainland ? BangumiSpotlight : NouveauHeroSpotlightCarousel,
+            ),
+          );
+          expect(hero, skeleton);
+          expect(t.getTopLeft(heading).dy - hero.bottom, closeTo(8, .01));
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets(
       '$mode opens discovery from Home in one tap and keeps the shelf shortcut',
       (t) async {
@@ -396,19 +449,13 @@ void main() {
       final scroll = f.controller(t);
       scroll.jumpTo(510);
       await t.pumpAndSettle();
-      final recommended = find.byWidgetPredicate(
-        (w) =>
-            w is GestureDetector &&
-            w.key is ValueKey<String> &&
-            (w.key! as ValueKey<String>).value.startsWith('recommended-'),
-      );
       List<Key?> visibleKeys() => t
-          .widgetList<GestureDetector>(recommended.hitTestable())
+          .widgetList<NouveauPosterCard>(_recommended.hitTestable())
           .map((w) => w.key)
           .toList();
       final before = visibleKeys();
       expect(before.length, greaterThanOrEqualTo(3));
-      await t.longPress(recommended.hitTestable().first);
+      await t.longPress(_recommended.hitTestable().first);
       await t.pumpAndSettle();
       await t.tap(find.text('不感兴趣'));
       await t.pumpAndSettle();
@@ -436,6 +483,60 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('Shift+F10 hides only the focused recommendation', (t) async {
+    final f = _Fixture(false);
+    await f.launch(t);
+    f.controller(t).jumpTo(510);
+    await t.pumpAndSettle();
+    final cards = _recommended.hitTestable();
+    final card = t.widget<NouveauPosterCard>(cards.at(1));
+    final id = (card.key! as ValueKey<String>).value.substring(
+      'recommended-'.length,
+    );
+    Finder caption(int index) => find.descendant(
+      of: cards.at(index),
+      matching: find.text(t.widget<NouveauPosterCard>(cards.at(index)).title),
+    );
+    Focus.of(t.element(caption(0))).requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pumpAndSettle();
+    final focused = Focus.of(t.element(caption(1)));
+    expect(focused.hasPrimaryFocus, isTrue);
+    expect(t.getSemantics(caption(1)).hintOverrides?.onLongPressHint, '推荐偏好');
+    final sheet = find.byType(NouveauGlassBottomSheet);
+    await t.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await t.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(focused.hasPrimaryFocus, isTrue);
+    expect(f.app.hiddenRecommendations, isEmpty);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.f10);
+    await t.sendKeyRepeatEvent(LogicalKeyboardKey.f10);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.f10);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(
+      find.descendant(of: sheet, matching: find.text(card.title)),
+      findsOneWidget,
+    );
+    final hide = find.text('不感兴趣');
+    expect(hide, findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pumpAndSettle();
+    expect(Focus.of(t.element(hide)).hasPrimaryFocus, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(f.app.hiddenRecommendations, {id});
+    expect(find.byKey(card.key!), findsNothing);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets(
     'Bangumi phone menu stays outside the shelf and opens each destination',

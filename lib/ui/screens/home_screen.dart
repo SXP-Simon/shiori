@@ -422,17 +422,16 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    final scaler = MediaQuery.textScalerOf(context);
-    final height = width < 620 && scaler.scale(14) <= 18
-        ? (width * .72).clamp(248.0, 284.0)
-        : NouveauPosterLayout.spotlightHeight(width, textScaler: scaler);
     return NouveauHeroSpotlightCarousel(
       key: ValueKey('home-spotlight-$_roll'),
       slides: items.map(slide).toList(),
       primaryActionLabel: items.any((item) => item.aniList != null)
           ? context.tr('搜索片源', 'Find a source')
           : null,
-      height: height,
+      height: NouveauPosterLayout.spotlightHeight(
+        width,
+        textScaler: MediaQuery.textScalerOf(context),
+      ),
       onWatch: (i) => _watch(items[i]),
       onDetail: (i) => _detail(items[i]),
     );
@@ -444,8 +443,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final title = subject == null
         ? card.titleFor(app.titleLanguage)
         : bgmTitle(app, subject);
-    final poster = NouveauPosterCard(
-      key: ValueKey(item.id),
+    return NouveauPosterCard(
+      key: ValueKey(recommended ? 'recommended-${item.id}' : item.id),
       title: title,
       posterUrl: subject == null
           ? card.posterUrl
@@ -463,15 +462,17 @@ class _HomeScreenState extends State<HomeScreen> {
           ? '★ ${subject.score.toStringAsFixed(1)}'
           : subject.platform,
       onTap: () => _detail(item),
-    );
-    if (!recommended) return poster;
-    void preferences() =>
-        showHomeRecommendationSheet(context, app, id: item.id, title: title);
-    return GestureDetector(
-      key: ValueKey('recommended-${item.id}'),
-      onLongPress: preferences,
-      onSecondaryTap: preferences,
-      child: poster,
+      secondaryActionLabel: recommended
+          ? context.tr('推荐偏好', 'Recommendation preferences')
+          : null,
+      onSecondaryAction: recommended
+          ? () => showHomeRecommendationSheet(
+              context,
+              app,
+              id: item.id,
+              title: title,
+            )
+          : null,
     );
   }
 
@@ -696,10 +697,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _sync();
         final layout = NouveauPosterLayout.of(context, constraints.maxWidth);
         final padding = layout.padding;
-        final width = constraints.maxWidth - 2 * padding;
-        final columns = layout.grid.crossAxisCount;
-        final cardWidth =
-            (width - layout.grid.crossAxisSpacing * (columns - 1)) / columns;
+        final width = layout.contentWidth;
         final extra = app.homeCatalog;
         final loading =
             _selection.empty &&
@@ -799,7 +797,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     addAutomaticKeepAlives: false,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _poster(rows[i], cardWidth, recommended: true),
+                        _poster(rows[i], layout.cardWidth, recommended: true),
                   ),
                 ),
                 if (extra.loadingMore)

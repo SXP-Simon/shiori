@@ -117,8 +117,8 @@ Future<void> showHomeRecommendationSheet(
             if (id == null)
               Text(
                 sheet.tr(
-                  '长按或右键点击推荐海报，选择「不感兴趣」即可隐藏。',
-                  'Press and hold or right-click a recommended poster to hide it.',
+                  '长按或右键点击推荐海报，也可以聚焦海报后按 Shift+F10 或菜单键，再选择「不感兴趣」即可隐藏。',
+                  'Long-press or right-click a recommended poster, or focus it and press Shift+F10 or the Menu key. Choose “Not interested” to hide it.',
                 ),
                 style: Theme.of(sheet).textTheme.bodySmall,
               ),
