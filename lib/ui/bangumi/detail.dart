@@ -340,6 +340,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
               s.coverUrl,
               (available < 540 ? 110 : 136) * dpr * 1.2,
             );
+      final initialFailed = failed && s == null;
       return NouveauPage(
         body: NouveauRefreshIndicator(
           onRefresh: () => _load(force: true),
@@ -419,33 +420,46 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   ),
                 ),
               ),
-              if (failed)
+              if (failed && s != null)
                 block(
                   BgmMessage(
-                    s == null
-                        ? context.tr('条目加载失败', 'Could not load the title.')
-                        : context.tr(
-                            '部分资料未能更新，已保留可用内容',
-                            'Some data is unavailable. Showing what’s saved.',
-                          ),
+                    context.tr(
+                      '部分资料未能更新，已保留可用内容',
+                      'Some data is unavailable. Showing what’s saved.',
+                    ),
                     retry: () => _load(force: true),
                     icon: Icons.cloud_off_outlined,
                   ),
                 ),
               if (s == null) ...[
-                if (loading) block(const NouveauParagraphSkeleton(), top: 22),
                 if (failed)
-                  block(
-                    NouveauButton(
-                      variant: NouveauButtonVariant.outlined,
-                      onPressed: () =>
-                          ShioriShare.openWithFeedback(context, url),
-                      icon: const Icon(Icons.open_in_new_rounded),
-                      label: Text(
-                        context.tr('在 Bangumi 打开', 'Open on Bangumi'),
-                      ),
+                  NouveauCrestEmptyState.sliver(
+                    title: context.tr('条目加载失败', 'Could not load the title.'),
+                    subtitle: context.tr(
+                      '暂时无法获取条目信息，请检查网络后重试。',
+                      'Unable to fetch title details. Check your connection and try again.',
                     ),
-                  ),
+                    actionIcon: Icons.refresh_rounded,
+                    actionLabel: context.tr('重试', 'Retry'),
+                    onAction: () => _load(force: true),
+                    bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                    footer: Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        NouveauButton(
+                          variant: NouveauButtonVariant.outlined,
+                          onPressed: () =>
+                              ShioriShare.openWithFeedback(context, url),
+                          icon: const Icon(Icons.open_in_new_rounded),
+                          label: Text(
+                            context.tr('在 Bangumi 打开', 'Open on Bangumi'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (loading)
+                  block(const NouveauParagraphSkeleton(), top: 22),
               ] else ...[
                 if (s.name.isNotEmpty &&
                     s.nameCn.isNotEmpty &&
@@ -620,7 +634,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     ),
                 ],
               ],
-              SliverToBoxAdapter(child: SizedBox(height: space)),
+              if (!initialFailed)
+                SliverToBoxAdapter(child: SizedBox(height: space)),
             ],
           ),
         ),
