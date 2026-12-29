@@ -17,7 +17,7 @@ const bangumiJstOffset = Duration(hours: 9);
 
 /// Episode dates are calendar dates in Japan. Reject invalid dates rather
 /// than letting DateTime normalize, for example, February 31 into March.
-DateTime? _airdate(String value) {
+DateTime? bangumiAirDate(String value) {
   if (value.length != 10) return null;
   final day = DateTime.tryParse('${value}T00:00:00Z');
   if (day == null ||
@@ -54,7 +54,7 @@ class BangumiAiring {
     historyKnown = hasHistory && entry.progress <= marked;
     for (final number in slots.keys.toList()..sort()) {
       final ep = slots[number]!;
-      final date = _airdate(ep.airdate);
+      final date = bangumiAirDate(ep.airdate);
       if (date == null) continue;
       hasDates = true;
       final state = marks[ep.id];

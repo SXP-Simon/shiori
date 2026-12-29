@@ -35,10 +35,11 @@ Future<void> openBangumiSearch(
   int type = 2,
   String tag = '',
   String initialQuery = '',
-  String sort = 'rank',
+  String sort = 'trend',
   bool focus = true,
   bool offline = false,
   int? year,
+  int? season,
 }) => pushBgm<void>(
   context,
   BgmScaffold(
@@ -52,6 +53,7 @@ Future<void> openBangumiSearch(
       focus: focus,
       offline: offline,
       year: year,
+      season: season,
     ),
   ),
 );
@@ -63,16 +65,18 @@ class BgmBrowse extends StatefulWidget {
     this.type = 2,
     this.initialQuery = '',
     this.tag = '',
-    this.sort = 'rank',
+    this.sort = 'trend',
     this.focus = false,
     this.offline = false,
     this.year,
+    this.season,
   });
   final AppController controller;
   final String tag, sort, initialQuery;
   final bool focus, offline;
   final int type;
   final int? year;
+  final int? season;
   @override
   State<BgmBrowse> createState() => _BgmBrowseState();
 }
@@ -130,13 +134,17 @@ class _BgmBrowseState extends State<BgmBrowse> {
   late int type = widget.offline ? _offline : widget.type;
   late _Filter filter = (
     year: widget.year,
-    season: null,
+    season: widget.season,
     month: null,
     tag: widget.tag,
     rating: 0,
     votes: 0,
   );
-  late String sort = widget.tag.isEmpty ? widget.sort : 'heat';
+  late String sort = widget.tag.isNotEmpty
+      ? 'heat'
+      : widget.sort == 'trend' && (type != 2 || filter != _none)
+      ? 'rank'
+      : widget.sort;
   String query = '';
   int revision = 0;
   bool get local => type == _offline;

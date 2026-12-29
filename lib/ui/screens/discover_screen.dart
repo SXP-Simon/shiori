@@ -10,6 +10,7 @@ import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/schedule_period.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/anilist/discover.dart' show AniListSearchNotice;
 import 'package:shiori/ui/anilist/navigation.dart';
@@ -23,6 +24,7 @@ class DiscoverScreen extends StatefulWidget {
     this.searchFocus,
     this.showBackButton = false,
     this.initialQuery = '',
+    this.initialFilter = const BrowseFilter(),
     this.aniListOrigin,
   });
 
@@ -30,6 +32,7 @@ class DiscoverScreen extends StatefulWidget {
   final FocusNode? searchFocus;
   final bool showBackButton;
   final String initialQuery;
+  final BrowseFilter initialFilter;
   final ({int id, int? malId})? aniListOrigin;
 
   @override
@@ -86,7 +89,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   );
 
   Timer? _debounce;
-  BrowseFilter _filter = const BrowseFilter();
+  late BrowseFilter _filter = widget.initialFilter;
   bool _filtersOpen = false;
   bool _loading = false;
   bool _loadingMore = false;
@@ -105,12 +108,36 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   int get _activeFilterCount {
     var count = 0;
+    if (_filter.season.isNotEmpty || _filter.year.isNotEmpty) count++;
+    if (_filter.sort.isNotEmpty) count++;
     if (_filter.language.isNotEmpty) count++;
     if (_filter.type.isNotEmpty) count++;
     if (_filter.status.isNotEmpty) count++;
     count += _filter.genres.length;
     return count;
   }
+
+  String? _seasonLabel(BuildContext context) {
+    final season = AnimeSeason.values
+        .where((s) => s.aniListName == _filter.season)
+        .firstOrNull;
+    if (season != null && _filter.year.isNotEmpty) {
+      return context.tr(
+        '${_filter.year} 年 ${season.startMonth} 月新番',
+        '${season.label(chinese: false)} ${_filter.year}',
+      );
+    }
+    return null;
+  }
+
+  String _heading(BuildContext context) =>
+      _seasonLabel(context) ??
+      switch (_filter.sort) {
+        'popularity' => context.tr('人气榜', 'Popular'),
+        'rating' => context.tr('评分榜', 'Top rated'),
+        'latest' => context.tr('最新更新', 'Latest updates'),
+        _ => context.tr('探索番剧', 'Discover anime'),
+      };
 
   @override
   void initState() {
@@ -249,10 +276,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     _fetch(reset: true);
   }
 
-  bool get _usingCustomRule {
-    final rule = widget.controller.activeRule;
-    return rule != null && !rule.builtIn;
-  }
+  // A chart opened from Home belongs to its built-in catalog. Keep the
+  // viewer's chosen source for keyword searches, including on this route.
+  bool get _homeListing =>
+      widget.initialFilter.hasActiveFilters && _input.keyword == '';
 
   _SearchSelection get _selection =>
       (query: _input.keyword, filter: _filter, rule: _activeRule);
@@ -305,7 +332,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           ? _bridgedToQuery!
           : query;
 
-      if (activeRule != null && !activeRule.builtIn) {
+      final custom = !_homeListing && activeRule != null && !activeRule.builtIn;
+      if (custom) {
         if (effectiveQuery.isEmpty) {
           fetched = const <AnimeCardItem>[];
         } else {
@@ -415,7 +443,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         }
         _page = targetPage;
         // Some sources repeat the last page instead of returning an empty list.
-        _hasMore = !_usingCustomRule && _results.length > previousLength;
+        _hasMore = !custom && _results.length > previousLength;
         _loading = false;
         _loadingMore = false;
       });
@@ -550,7 +578,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           ),
                         Expanded(
                           child: PrismSectionHeader(
-                            title: context.tr('探索番剧', 'Discover anime'),
+                            title: _heading(context),
                             large: true,
                           ),
                         ),
@@ -582,7 +610,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                       if (wide && showTitle) ...[
                         Expanded(
                           child: PrismSectionHeader(
-                            title: context.tr('探索番剧', 'Discover anime'),
+                            title: _heading(context),
                             large: true,
                           ),
                         ),
@@ -638,6 +666,44 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                           ? () => _resetFilters()
                           : null,
                       groups: [
+                        if (_seasonLabel(context) case final label?)
+                          NouveauFilterGroupData(
+                            label: context.tr('季度', 'Season'),
+                            options: [
+                              NouveauFilterOption(
+                                value: 'season',
+                                label: label,
+                              ),
+                            ],
+                            selectedValues: const {'season'},
+                            onToggle: (_) => _toggleFilter(
+                              _filter.copyWith(year: '', season: ''),
+                            ),
+                          ),
+                        if (widget.initialFilter.sort.isNotEmpty)
+                          NouveauFilterGroupData(
+                            label: context.tr('排序', 'Sort'),
+                            options: [
+                              NouveauFilterOption(
+                                value: 'popularity',
+                                label: context.tr('人气', 'Popularity'),
+                              ),
+                              NouveauFilterOption(
+                                value: 'rating',
+                                label: context.tr('评分', 'Rating'),
+                              ),
+                              NouveauFilterOption(
+                                value: 'latest',
+                                label: context.tr('最新', 'Latest'),
+                              ),
+                            ],
+                            selectedValues: {_filter.sort},
+                            onToggle: (sort) => _toggleFilter(
+                              _filter.copyWith(
+                                sort: _filter.sort == sort ? '' : sort,
+                              ),
+                            ),
+                          ),
                         NouveauFilterGroupData(
                           label: context.tr('音轨', 'Audio'),
                           options: [
@@ -710,7 +776,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                             _toggleFilter(_filter.copyWith(genres: nextGenres));
                           },
                         ),
-                        if (rules.length > 1)
+                        if (rules.length > 1 && !_homeListing)
                           NouveauFilterGroupData(
                             label: context.tr('规则源', 'Source'),
                             optionIcon: Icons.extension_rounded,

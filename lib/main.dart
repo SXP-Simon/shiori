@@ -262,13 +262,17 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     // Set homeLoading before revealing Home so a fresh install goes straight
     // to its skeleton. Neither network request gates a restored page.
     _clipboardDetector.restorePersistedFingerprint();
-    unawaited(controller.refreshHome());
-    _phase.value = _StartupPhase.ready;
-    unawaited(controller.updates.initialize());
-    if (widget.promptModeOnFirstLaunch &&
+    final choosingMode =
+        widget.promptModeOnFirstLaunch &&
         widget.initialLink == null &&
         controller.needsViewingModeSelection &&
-        !_modePrompted) {
+        !_modePrompted;
+    // The chooser starts the season request as soon as it commits a mode.
+    // Avoid contacting a tracking service while the choice is still open.
+    unawaited(controller.refreshHome(includeSeason: !choosingMode));
+    _phase.value = _StartupPhase.ready;
+    unawaited(controller.updates.initialize());
+    if (choosingMode) {
       _modePrompted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !controller.needsViewingModeSelection) return;

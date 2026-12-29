@@ -133,6 +133,10 @@ class BgmScaffold extends StatelessWidget {
   );
 }
 
+String bgmWeekday(BuildContext context, int weekday) => (context.isChinese
+    ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+    : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])[weekday - 1];
+
 class BgmStrip extends StatefulWidget {
   const BgmStrip({
     super.key,

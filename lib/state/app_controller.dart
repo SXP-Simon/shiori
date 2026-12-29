@@ -9,6 +9,7 @@ import 'package:shiori/core/rules/kazumi_rule.dart';
 import 'package:shiori/core/rules/xpath_rule_engine.dart';
 import 'package:shiori/data/anilist/anilist_client.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
+import 'package:shiori/data/bangumi_airing.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
@@ -26,6 +27,7 @@ import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/state/anilist_session.dart';
+import 'package:shiori/state/home_catalog.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 export 'package:shiori/data/bangumi_bridge.dart'
@@ -89,6 +91,7 @@ class AppController extends ChangeNotifier {
   final SourceLibrary sources;
   final WatchNetwork network;
   late final BangumiCatalog catalog;
+  late final homeCatalog = HomeCatalog(store, client, bangumi.client, anilist);
   ViewingMode _viewingMode = ViewingMode.english;
   TrackingService _englishTracker = TrackingService.aniList;
   bool _hasSavedViewingMode = false;
@@ -122,6 +125,8 @@ class AppController extends ChangeNotifier {
   final List<AnimeCardItem> _bookmarks = <AnimeCardItem>[];
   final Map<String, WatchProgress> _progressMap = <String, WatchProgress>{};
   WatchProgress? _lastStoredProgress;
+  int _libraryRevision = 0;
+  int get libraryRevision => _libraryRevision;
   final Map<String, String> _preferredSources = <String, String>{};
   final List<KazumiRule> _rules = <KazumiRule>[];
   int _activeRuleIndex = 0;
@@ -148,6 +153,10 @@ class AppController extends ChangeNotifier {
   HomeFeed? get homeFeed => _homeFeed;
   bool get homeLoading => _homeLoading;
   String? get homeError => _homeError;
+  bool _personalizeHome = true;
+  bool get personalizeHome => _personalizeHome;
+  Set<String> _hiddenRecommendations = const {};
+  Set<String> get hiddenRecommendations => _hiddenRecommendations;
 
   List<AnimeCardItem> get bookmarks =>
       List<AnimeCardItem>.unmodifiable(_bookmarks);
@@ -220,6 +229,7 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     if (_ownsDownloads) downloads.dispose();
     sources.dispose();
+    homeCatalog.dispose();
     catalog.dispose();
     bangumi.dispose();
     network.dispose();
@@ -280,6 +290,8 @@ class AppController extends ChangeNotifier {
     _anilistPublicUpdates = store.loadAniListPublicUpdates();
     _clipboardLinkDetect = store.loadClipboardLinkDetect();
     _homeFeed = store.loadCachedHome();
+    _personalizeHome = store.loadPersonalizeHome();
+    _hiddenRecommendations = store.loadHiddenRecommendations();
 
     _rules
       ..clear()
@@ -324,7 +336,47 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> refreshHome() async {
+  Future<void> loadSeason({DateTime? day}) => homeCatalog.load(
+    date: day ?? bangumiDay(DateTime.now()).date,
+    mode: viewingMode,
+    useBangumi: useBangumi,
+    viewer: _personalizeHome && _anilistAutoSync ? _anilistUser?.id : null,
+    token: _personalizeHome && _anilistAutoSync ? _anilistToken : null,
+  );
+
+  Future<void> setPersonalizeHome(bool value) async {
+    if (value == _personalizeHome) return;
+    await store.savePersonalizeHome(value);
+    if (_disposed) return;
+    _personalizeHome = value;
+    if (!useBangumi && isAniListAuthenticated && _anilistAutoSync) {
+      // Drop any previous viewer data before the next public-only frame.
+      homeCatalog.clear();
+      unawaited(loadSeason());
+    }
+    notifyListeners();
+  }
+
+  Future<void> hideRecommendation(String id) =>
+      _setHidden(Set.unmodifiable({id, ..._hiddenRecommendations}.take(200)));
+
+  Future<void> restoreRecommendations() => _setHidden(const {});
+
+  Future<void> _setHidden(Set<String> ids) async {
+    await store.saveHiddenRecommendations(ids);
+    if (_disposed) return;
+    _hiddenRecommendations = ids;
+    notifyListeners();
+  }
+
+  void _changedViewer() {
+    aniListSession.reset();
+    if (useBangumi) return;
+    homeCatalog.clear();
+    if (homeFeed != null) unawaited(loadSeason());
+  }
+
+  Future<void> refreshHome({bool includeSeason = true}) async {
     if (useBangumi &&
         bangumi.authenticated &&
         bangumi.autoSync &&
@@ -337,14 +389,21 @@ class AppController extends ChangeNotifier {
     }
     if (isMainland) {
       if (!_appLanguage.isChinese) unawaited(catalog.prepareTitles());
-      return catalog.refresh();
+      final main = catalog.refresh();
+      if (includeSeason) unawaited(loadSeason());
+      return main;
     }
-    if (_homeLoading) return;
+    if (_homeLoading) {
+      if (includeSeason) unawaited(loadSeason());
+      return;
+    }
     _homeLoading = true;
     _homeError = null;
     notifyListeners();
     try {
-      final feed = await client.fetchHome();
+      final main = client.fetchHome();
+      if (includeSeason) unawaited(loadSeason());
+      final feed = await main;
       if (_disposed) return;
       // A challenge page or an incomplete response can parse as an empty feed.
       // Preserve the last usable home both in memory and on disk.
@@ -432,10 +491,15 @@ class AppController extends ChangeNotifier {
     _needsViewingModeSelection = false;
     _viewingMode = mode;
     _englishTracker = next;
+    homeCatalog.clear();
     notifyListeners();
     if (changed) {
       unawaited(refreshHome());
-    } else if (useBangumi &&
+    } else {
+      unawaited(loadSeason());
+    }
+    if (!changed &&
+        useBangumi &&
         bangumi.autoSync &&
         bangumi.authenticated &&
         !bangumi.syncing) {
@@ -647,7 +711,7 @@ class AppController extends ChangeNotifier {
       if (epoch != aniListSession.epoch || rejected != _anilistToken) return;
       _anilistToken = '';
       _authorizationExpired = true;
-      aniListSession.reset();
+      _changedViewer();
       notifyListeners();
       // Retain the public profile. A later login replaces the old credential.
       try {
@@ -679,7 +743,7 @@ class AppController extends ChangeNotifier {
     _authorizationExpired = false;
     _anilistToken = account.token;
     _anilistUser = user;
-    aniListSession.reset();
+    _changedViewer();
     notifyListeners();
     await store.saveAniListAccount(account);
     return user;
@@ -701,7 +765,7 @@ class AppController extends ChangeNotifier {
     _authorizationExpired = false;
     _anilistToken = '';
     _anilistUser = user;
-    aniListSession.reset();
+    _changedViewer();
     notifyListeners();
     await store.saveAniListAccount(AniListAccount.reader(user));
     return user;
@@ -751,7 +815,7 @@ class AppController extends ChangeNotifier {
     _authorizationExpired = false;
     _anilistToken = '';
     _anilistUser = null;
-    aniListSession.reset();
+    _changedViewer();
     notifyListeners();
     await store.saveAniListAccount(const AniListAccount.reader(null));
   }
@@ -773,6 +837,10 @@ class AppController extends ChangeNotifier {
   Future<void> setAniListAutoSync(bool value) async {
     if (_anilistAutoSync == value) return;
     _anilistAutoSync = value;
+    if (!useBangumi) {
+      homeCatalog.clear();
+      if (homeFeed != null) unawaited(loadSeason());
+    }
     notifyListeners();
     await store.saveAniListAutoSync(value);
   }
@@ -1072,6 +1140,7 @@ class AppController extends ChangeNotifier {
     } else {
       _bookmarks.insert(0, item);
     }
+    _libraryRevision++;
     notifyListeners();
     await store.saveBookmarks(_bookmarks);
   }
@@ -1107,6 +1176,8 @@ class AppController extends ChangeNotifier {
         existing.viewingMode == nextMode &&
         existing.sourceName == nextSource &&
         existing.watchedSeconds == nextWatched &&
+        (progress.genres.isEmpty ||
+            listEquals(existing.genres, progress.genres)) &&
         existing.watchedEpisodes.containsAll(progress.watchedEpisodes)) {
       return;
     }
@@ -1121,8 +1192,11 @@ class AppController extends ChangeNotifier {
       viewingMode: nextMode,
       sourceName: nextSource,
       watchedSeconds: nextWatched,
+      genres: progress.genres.isEmpty ? existing?.genres : progress.genres,
     );
     _progressMap[progress.slug] = next;
+    // Periodic player checkpoints should not rank the home feed every time.
+    if (!periodic || existing == null) _libraryRevision++;
     notifyListeners();
     await store.saveProgressMap(_progressMap);
     _lastStoredProgress = next;
@@ -1130,6 +1204,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> removeProgress(String slug) async {
     if (_progressMap.remove(slug) == null) return;
+    _libraryRevision++;
     notifyListeners();
     await store.saveProgressMap(_progressMap);
   }
@@ -1142,6 +1217,7 @@ class AppController extends ChangeNotifier {
       _progressMap.removeWhere((_, p) => p.effectiveMode == mode);
     }
     if (_progressMap.length == before) return;
+    _libraryRevision++;
     if (mode == null || _lastStoredProgress?.effectiveMode == mode) {
       _lastStoredProgress = null;
     }
@@ -1187,6 +1263,7 @@ class AppController extends ChangeNotifier {
     Map<String, String>? preferredSources,
   }) {
     if (feed != null) _homeFeed = feed;
+    if (bookmarks != null || progress != null) _libraryRevision++;
     if (bookmarks != null) {
       _bookmarks
         ..clear()

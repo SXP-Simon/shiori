@@ -61,6 +61,8 @@ Shiori asks you to pick a viewing mode on first launch. Switch anytime by tappin
 | English catalog | Browse 9anime and choose original or dubbed audio, including Chinese/Japanese title search | Use AniList by default, or select Bangumi and confirm the matching season on the title page |
 | Mainland | Browse the Bangumi schedule, explore titles or search the offline catalog | Keep a local list and optionally connect a Bangumi account |
 
+Home opens with this season's shows. Tap **Explore** for Bangumi trends or the current AniList season. Pull to refresh, tap **Shuffle**, or scroll for more picks. Long-press or right-click a recommended poster to choose **Not interested**. Use **Recommendation preferences** to restore hidden titles or turn off personalization. Tap the history icon to continue watching in **Library**.
+
 For Mainland playback, open **Settings → Watching & ecosystem → Playback sources** and browse KazumiRules or Animeko sources. Check the domains and enable only sites you trust and have permission to use. When you change episodes, Shiori tries a working source from this session first. Icons show when it’s searching, connecting, switching or buffering.
 
 Built-in catalogs support virtual IPs from VPNs. You can also set a proxy just for these catalogs under **Connections**. Built-in KazumiRules automatically fail over to jsDelivr and Fastly mirrors if GitHub is unreachable, or you can choose **Browse via jsDelivr** directly.

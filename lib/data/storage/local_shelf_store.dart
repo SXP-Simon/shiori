@@ -277,6 +277,47 @@ class LocalShelfStore {
     await _store.setString(_kCachedHome, jsonEncode(feed.toJson()));
   }
 
+  static const _personalize = 'shiori_personalize_home_v1';
+  static const _hidden = 'shiori_hidden_recommendations_v1';
+  bool loadPersonalizeHome() => _read<bool>(_personalize) ?? true;
+  Set<String> loadHiddenRecommendations() => Set.unmodifiable(
+    (_read<List>(_hidden) ?? const [])
+        .whereType<String>()
+        .where((id) => id.isNotEmpty && id.length <= 255)
+        .take(200),
+  );
+
+  Future<void> savePersonalizeHome(bool value) async {
+    if (!await _store.setBool(_personalize, value)) {
+      throw StateError(_personalize);
+    }
+  }
+
+  Future<void> saveHiddenRecommendations(Set<String> ids) async {
+    if (!await _store.setStringList(_hidden, ids.toList())) {
+      throw StateError(_hidden);
+    }
+  }
+
+  // Public seasonal cards only. No ranked results, account IDs or history.
+  Map<String, dynamic>? cachedSeason(ViewingMode mode) {
+    final raw = _prefs?.get('shiori_season_v1_${mode.name}');
+    if (raw is! String || raw.length > 96 * 1024) return null;
+    try {
+      final data = jsonDecode(raw);
+      return data is Map<String, dynamic> ? data : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> saveSeason(ViewingMode mode, Map<String, dynamic> data) async {
+    final raw = jsonEncode(data);
+    if (raw.length <= 96 * 1024) {
+      await _prefs?.setString('shiori_season_v1_${mode.name}', raw);
+    }
+  }
+
   List<KazumiRule> loadCustomRules() {
     final raw = _read<String>(_kCustomRules);
     if (raw == null || raw.isEmpty) return const [];

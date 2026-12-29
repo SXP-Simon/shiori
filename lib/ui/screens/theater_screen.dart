@@ -1607,6 +1607,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
           : ViewingMode.english,
       sourceName: recordedSource,
       watchedSeconds: (prev?.watchedSeconds ?? 0) + deltaWatch,
+      genres: detail != null && detail.genres.isNotEmpty
+          ? detail.genres.take(16).toList()
+          : prev?.genres ?? const [],
     );
 
     widget.controller.saveProgress(progress, periodic: periodic);

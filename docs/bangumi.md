@@ -11,12 +11,21 @@ Shiori prompts you to choose a viewing mode on first launch. You can switch anyt
 
 Switching preserves accounts, bookmarks, watch history, downloads and your tracker choice for the English catalog. Watch history separates English catalog and Mainland entries and records watch timestamps, source and duration. Cross-references help you find a title. Switching trackers never copies a collection between services.
 
+## Home recommendations
+
+Seasons follow Japan time. Tap **Explore** to jump to Bangumi trends or the current AniList season. Switch between the season, charts and updates or use the arrow to see more. The history button opens **Library** to resume playback.
+
+- Pull to refresh or tap **Shuffle** for a new selection. Scroll for more without losing your place. Picks balance popularity, ratings and genre variety, making room for older shows and different franchises.
+- Watch history, bookmarks and local list activity can shape the ranking even without an account. Bangumi contributes loaded, non-private anime entries. In AniList mode, Home requests up to 50 recent anime entries only when signed in with automatic sync and personalization enabled. Private entries are excluded. Ranking runs on your device. Home does not send your local watch history or bookmarks to a recommendation service.
+- Long-press or right-click a recommended poster and select **Not interested**. The title stays available in search and charts. Your device remembers up to 200 recent dismissals. Use **Recommendation preferences** to restore titles or turn off personalization. **Discover more** then mixes shows by season, popularity and rating.
+- Home caches public seasonal cards for six hours. If a request is slow, the app can already show cards from the same season, the schedule or charts. Last season's cache is never labeled as the new season.
+
 ## Find a title
 
 When Bangumi is your tracker, open **Settings → Watching & ecosystem → Bangumi**. Bangumi provides title details, episode numbers and community recommendations. The bundled `bangumi-data` index helps match titles and lists official services. Playback comes from your downloads or a separate source.
 
-- Swipe the featured poster on Home or use the arrows on wide screens. Tap the poster for details, or the bookmark icon to save the title on this device. Shiori uses Bangumi's cover artwork and shows today's schedule when trending picks are unavailable.
-- Open **Up next** from **Watching** on Home or **Bangumi → Library**. It starts with shows and episodes already on this device. **Check this page** looks up at most ten shows on Bangumi. Private shows require a separate opt-in each visit. The count includes unmarked main episodes with a known broadcast date before today in Japan. Today's schedule appears separately. This view does not schedule background alerts.
+- Swipe the featured poster on Home or use the arrows on wide screens. Tap the poster for details, or the bookmark icon to save the title on this device.
+- Open **Up next** from the horizontal tabs on Home or **Bangumi → Library**. It starts with shows and episodes already on this device. **Check this page** looks up at most ten shows on Bangumi. Private shows require a separate opt-in each visit. The count includes unmarked main episodes with a known broadcast date before today in Japan. Today's schedule appears separately. This view does not schedule background alerts.
 - Check the airing schedule in Japan time across **the past and next 7 days**, or switch to **seasonal, yearly or custom date ranges**, and filter by your collection. Tap the clock to compare Beijing and Japan times when the local schedule agrees with the weekday. The listed broadcast date can differ from a source’s availability.
 - Open **Bangumi → Explore** to search by title, number (for example `#400602`), tag, year or rating, or start from quick filter presets. Browse anime, books, music, games, live action, characters, people and users. Enter `@username` to visit a profile. Numeric IDs work for people without a username.
 - Paste public links on `bgm.tv`, `bangumi.tv` or `chii.in` for titles, episodes, people, characters, profiles, groups, topics, blogs and indexes. On Android you can also share a link with Shiori. Links containing credentials are excluded from search.
