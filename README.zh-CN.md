@@ -4,11 +4,11 @@
 
 Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客户端。打开放送表看看今天播什么，从上次停下的位置继续看，也可以顺着喜欢的声优找到下一部作品。
 
-![珊瑚玫瑰默认主题下的桌面端首页、精选推荐、最新更新与侧边栏](docs/preview/desktop-rose-en.png)
+![珊瑚玫瑰默认主题下的桌面端首页、当季新番、个性化推荐与侧边栏](docs/preview/desktop-rose-en.png)
 
 | 首页 | AniList 发现 | 偏好设置 |
 | :---: | :---: | :---: |
-| ![珊瑚玫瑰主题下的精选推荐与最近更新剧集](docs/preview/home-rose-en.png) | ![珊瑚玫瑰主题下浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-rose-en.png) | ![珊瑚玫瑰默认主题、界面语言和明暗模式](docs/preview/settings-rose-en.png) |
+| ![珊瑚玫瑰主题下的当季新番与个性化推荐](docs/preview/home-rose-en.png) | ![珊瑚玫瑰主题下浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-rose-en.png) | ![珊瑚玫瑰默认主题、界面语言和明暗模式](docs/preview/settings-rose-en.png) |
 
 <details>
 <summary>查看首页加载骨架、编辑个人资料与观看统计</summary>
@@ -44,11 +44,11 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 <details>
 <summary>查看天青蓝主题的桌面和手机界面</summary>
 
-![Windows 首页、精选推荐和最新更新](docs/preview/desktop-azure-en.png)
+![Windows 首页、当季新番和个性化推荐](docs/preview/desktop-azure-en.png)
 
 | 首页 | AniList 发现 | 偏好设置 |
 | :---: | :---: | :---: |
-| ![精选推荐与最近更新的剧集](docs/preview/home-azure-en.png) | ![浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-azure-en.png) | ![天青蓝主题、界面语言和明暗模式](docs/preview/settings-azure-en.png) |
+| ![当季新番与个性化推荐](docs/preview/home-azure-en.png) | ![浏览热门动画、漫画、角色、声优与制作公司](docs/preview/anilist-discovery-azure-en.png) | ![天青蓝主题、界面语言和明暗模式](docs/preview/settings-azure-en.png) |
 
 </details>
 
@@ -94,6 +94,14 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 - **跳过片头片尾**　长按 85 秒快进按钮，可调整快进时长，选择关闭、仅提示或自动跳过，也可以管理社区时间点和订阅源 HLS 广告过滤。
 - **视频截图与小窗**　点相机按钮可预览、保存或分享原画或带字幕的 PNG。手机非全屏时，相机在 **更多与播放设置** 中。Android 8 及以上设备支持画中画且已授权时，播放中回到桌面会自动进入小窗，也可在播放器中关闭 **自动小窗播放**。
 - **外观与片源**　四套配色均支持浅色、深色和跟随系统。规则源管理支持导入和测试兼容 `KazumiRules` 的规则。
+
+## 分享番剧与操作提示
+
+在作品详情页或播放器里点 **分享**，可以先看将要发出的内容。Shiori 会根据可用资料整理原名、开播时间、类型、集数、平台评分、题材、主创和一段简介。个人评分、观看进度和播放地址不会写入分享内容。
+
+- **系统分享** 发送文字和可用的公开条目链接。也可以单独 **复制链接** 或 **复制番剧信息**。
+- **分享图卡** 在本机生成 PNG 预览，确认后交给系统分享。二维码指向图上印出的作品页。缺少公开链接时不生成二维码。Linux 上可以选择文件夹保存图片。
+- 添加书签、修改进度、复制或下载时，提示会跟随当前主题。删除一条观看记录后，可在提示中点 **撤销**。如果已经重新播放，Shiori 会保留新进度。
 
 ## 在 Shiori 使用 AniList
 
