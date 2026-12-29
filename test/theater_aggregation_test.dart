@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
@@ -517,6 +518,7 @@ class _Theater {
     double width = 390,
     double height = 850,
     double scale = 1.0,
+    TargetPlatform platform = TargetPlatform.android,
     bool english = false,
     AudioTrack audio = AudioTrack.dub,
     Future<String?> Function()? sampleNetwork,
@@ -578,7 +580,7 @@ class _Theater {
         theme: buildNouveauTheme(
           BotanicalPalette.celadon,
           Brightness.light,
-        ).copyWith(platform: TargetPlatform.android),
+        ).copyWith(platform: platform),
         home: MediaQuery(
           data: MediaQueryData(
             size: Size(width, height),
@@ -876,6 +878,80 @@ void main() {
         expect(app.library.attempts, ['A1', 'A2']);
       });
     }
+
+    for (final desktop in [false, true]) {
+      final platform = desktop
+          ? TargetPlatform.windows
+          : TargetPlatform.android;
+      final pointer = desktop
+          ? PointerDeviceKind.mouse
+          : PointerDeviceKind.touch;
+      testWidgets(
+        'paused timeline release stays on the current episode ($platform)',
+        (tester) async {
+          final app = _Theater(tester);
+          await app.show(platform: platform, width: desktop ? 1100 : 390);
+          await app.confirm();
+          await app.backend.pause();
+          await app.showControls();
+          final bar = find.byType(NouveauCinemaSeekBar);
+          expect(tester.widget<NouveauCinemaSeekBar>(bar).desktop, desktop);
+          final rect = tester.getRect(bar);
+          final finger = await tester.startGesture(rect.center, kind: pointer);
+          await finger.moveTo(rect.centerRight + const Offset(36, 0));
+          await tester.pump(const Duration(seconds: 4));
+          expect(app.backend.seeks, isEmpty);
+          await finger.up();
+          await app.drain();
+          final end = app.backend.length;
+          if (app.backend.seeks.single == end) app.backend.finish();
+          await app.drain();
+          expect(
+            app.backend.seeks.single,
+            end - const Duration(milliseconds: 100),
+          );
+          expect(app.backend.state.playing, isFalse);
+          expect(app.library.attempts, ['A1']);
+          expect(
+            tester.widget<NouveauCinemaSeekBar>(bar).position,
+            app.backend.seeks.single,
+          );
+
+          await app.backend.play();
+          await app.drain();
+          await tester.tapAt(
+            rect.centerRight - const Offset(2, 0),
+            kind: pointer,
+          );
+          await app.drain();
+          expect(app.backend.seeks.last, end);
+          app.backend.finish();
+          await app.drain();
+          expect(app.library.attempts, ['A1', 'A2']);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('a timeline drag cannot seek a replacement episode', (
+      tester,
+    ) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.showControls();
+      final rect = tester.getRect(find.byType(NouveauCinemaSeekBar));
+      final finger = await tester.startGesture(rect.center);
+      await finger.moveTo(rect.centerRight);
+      await tester.pump();
+      tester.widget<CinemaControls>(find.byType(CinemaControls)).onNext!();
+      await app.drain();
+      await finger.up();
+      await app.drain();
+      expect(app.library.attempts, ['A1', 'A2']);
+      expect(app.backend.seeks, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets(
       'a paused forward action never rewinds a clip shorter than 100ms',
@@ -1390,6 +1466,34 @@ void main() {
       expect(app.library.attempts, ['A1', 'B1', 'B1']);
       expect(app.backend.opened.single, endsWith('B1.m3u8'));
       expect(app.backend.state.playing, isTrue);
+    },
+  );
+
+  testWidgets(
+    'an outdated source picker only closes after the episode changes',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final controls = tester.widget<CinemaControls>(
+        find.byType(CinemaControls),
+      );
+      await app.sources();
+      controls.onNext!();
+      await app.drain();
+
+      expect(find.byType(PlayerSourcePicker), findsNothing);
+      const label = 'Episode changed. Close';
+      final action = find.widgetWithText(NouveauButton, label);
+      expect(
+        tester.widget<NouveauButton>(action).variant,
+        NouveauButtonVariant.text,
+      );
+      await app.tap(label);
+      expect(find.text(label), findsNothing);
+      expect(app.library.attempts, ['A1', 'A2']);
+      expect(app.backend.state.playing, isTrue);
+      expect(tester.takeException(), isNull);
     },
   );
 

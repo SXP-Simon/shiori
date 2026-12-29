@@ -3580,9 +3580,10 @@ class _TheaterScreenState extends State<TheaterScreen> {
         valueListenable: _sourceRevision,
         builder: (_, _, _) {
           if (!mounted || token != _resolveToken) {
-            return TextButton(
+            return NouveauButton(
+              variant: NouveauButtonVariant.text,
               onPressed: () => Navigator.pop(sheet),
-              child: Text(sheet.tr('已切换剧集，关闭', 'Episode changed. Close')),
+              label: Text(sheet.tr('已切换剧集，关闭', 'Episode changed. Close')),
             );
           }
           void close(VoidCallback next) => Navigator.pop(sheet, next);
@@ -4069,6 +4070,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           onNext: () => _switchEpisode(_nextUrlNotifier.value),
           onSpeedStep: _stepPlaybackRate,
           seek: _seekBy,
+          seekTo: _seekTo,
           skipSettings: _skipSettings,
           onSkipSettings: _openSkipSettings,
           onForward: (seconds) => _seekBy(seconds, quick: true),

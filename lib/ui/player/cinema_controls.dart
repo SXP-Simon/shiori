@@ -45,6 +45,7 @@ class CinemaControls extends StatefulWidget {
     this.onNext,
     this.onSpeedStep,
     required this.seek,
+    required this.seekTo,
     this.skipSettings,
     this.onForward,
     this.onSkipSettings,
@@ -80,6 +81,7 @@ class CinemaControls extends StatefulWidget {
   final VoidCallback? onNext;
   final ValueChanged<int>? onSpeedStep;
   final ValueChanged<int> seek;
+  final ValueChanged<Duration> seekTo;
   final ValueListenable<SkipSettings>? skipSettings;
   final ValueChanged<int>? onForward;
   final ValueChanged<BuildContext>? onSkipSettings;
@@ -111,6 +113,8 @@ class _CinemaControlsState extends State<CinemaControls> {
   bool _lockBackNotice = false;
   final _focus = FocusNode(debugLabel: 'CinemaControls');
   Timer? _hideBars;
+  bool _holdingBars = false;
+  int? _seekGeneration;
   Timer? _hideFeedback;
   final _feedback = ValueNotifier<IconData?>(null);
   Timer? _tapTimeout;
@@ -122,10 +126,20 @@ class _CinemaControlsState extends State<CinemaControls> {
     _feedback.value = null;
     _visibleBars.value = true;
     _hideBars?.cancel();
-    _hideBars = Timer(const Duration(seconds: 3), _hide);
+    _hideBars = Timer(const Duration(seconds: 3), () {
+      final focus = FocusManager.instance.primaryFocus?.context;
+      if (_holdingBars ||
+          MediaQuery.accessibleNavigationOf(context) ||
+          focus?.findAncestorWidgetOfExactType<NouveauCinemaSeekBar>() !=
+              null) {
+        return;
+      }
+      _hide();
+    });
   }
 
   void _hide() {
+    _holdingBars = false;
     _hideBars?.cancel();
     _visibleBars.value = false;
   }
@@ -403,6 +417,54 @@ class _CinemaControlsState extends State<CinemaControls> {
     }
   }
 
+  // Subscribe only while the bars are visible. Decoder ticks should never
+  // rebuild the title, captions, or the rest of the transport controls.
+  Widget _timeline(
+    NouveauCinemaLayout layout,
+    NouveauCinemaControlsStyle style,
+  ) {
+    final player = widget.player;
+    return StreamBuilder<Duration>(
+      key: ObjectKey(player),
+      stream: player.stream.duration,
+      initialData: player.state.duration,
+      builder: (_, duration) => StreamBuilder<Duration>(
+        stream: player.stream.buffer,
+        initialData: player.state.buffer,
+        builder: (_, buffer) => StreamBuilder<Duration>(
+          stream: player.stream.position,
+          initialData: player.state.position,
+          builder: (context, clock) => NouveauCinemaSeekBar(
+            style: style,
+            height: layout.seekHeight,
+            desktop: layout.desktop,
+            duration: duration.data ?? Duration.zero,
+            buffered: buffer.data ?? Duration.zero,
+            position: clock.data ?? Duration.zero,
+            step: Duration(seconds: widget.inputs.seekSeconds),
+            semanticLabel: context.tr('播放进度', 'Playback position'),
+            onSeekStart: () {
+              _seekGeneration = widget.swipeSeek?.generation;
+              widget.skips?.manualSeek();
+            },
+            onSeek: (target) {
+              // The player is reused for every episode and source. An old
+              // pointer release must never seek the newly opened stream.
+              if (!_visibleBars.value ||
+                  _isLocked ||
+                  !_canPlay ||
+                  _seekGeneration != widget.swipeSeek?.generation) {
+                return;
+              }
+              widget.seekTo(target);
+              _showBars();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _captions(
     bool pip, {
     required bool locked,
@@ -599,26 +661,6 @@ class _CinemaControlsState extends State<CinemaControls> {
             ? widget.swipeSeek
             : null;
         final sensitivity = math.max(300.0, layout.height * 1.6);
-        final mobileTheme = MaterialVideoControlsThemeData(
-          seekBarPositionColor: style.accent,
-          seekBarThumbColor: style.accent,
-          seekBarBufferColor: style.buffered,
-          seekBarContainerHeight: layout.seekHeight,
-          seekBarAlignment: style.touchTrackAlignment,
-          seekBarHeight: style.trackHeight,
-          seekBarThumbSize: style.thumbSize,
-          seekBarMargin: style.touchTrackMargin,
-        );
-        final desktopTheme = MaterialDesktopVideoControlsThemeData(
-          seekBarContainerHeight: layout.seekHeight,
-          seekBarPositionColor: style.accent,
-          seekBarThumbColor: style.accent,
-          seekBarColor: style.track,
-          seekBarBufferColor: style.buffered,
-          seekBarHeight: style.trackHeight,
-          seekBarHoverHeight: style.hoverTrackHeight,
-        );
-
         final deviceHud = pip || locked || device == null
             ? null
             : ListenableBuilder(
@@ -651,35 +693,23 @@ class _CinemaControlsState extends State<CinemaControls> {
                 },
               );
 
-        // Keep the public media_kit timeline and buttons. Its stock gesture
-        // layer toggles on pointer down and excludes the edges even when the
-        // bars are hidden. Only actual controls should block the tap surface.
-        final controls = MaterialDesktopVideoControlsTheme(
-          normal: desktopTheme,
-          fullscreen: desktopTheme,
-          child: MaterialVideoControlsTheme(
-            normal: mobileTheme,
-            fullscreen: mobileTheme,
-            child: ListenableBuilder(
-              listenable: Listenable.merge([_visibleBars, swipe?.visible]),
-              builder: (_, _) => NouveauCinemaBars(
-                visible: _visibleBars.value && swipe?.visible.value != true,
-                layout: layout,
-                top: top,
-                timeline: Listener(
-                  onPointerDown: (_) => widget.skips?.manualSeek(),
-                  child: desktop
-                      ? const MaterialDesktopSeekBar()
-                      : const MaterialSeekBar(),
-                ),
-                bottom: bottom,
-                onInteractionStart: () {
-                  _cancelTap();
-                  _hideBars?.cancel();
-                },
-                onInteractionEnd: _showBars,
-              ),
-            ),
+        final controls = ListenableBuilder(
+          listenable: Listenable.merge([_visibleBars, swipe?.visible]),
+          builder: (_, _) => NouveauCinemaBars(
+            visible: _visibleBars.value && swipe?.visible.value != true,
+            layout: layout,
+            top: top,
+            timeline: _timeline(layout, style),
+            bottom: bottom,
+            onInteractionStart: () {
+              _holdingBars = true;
+              _cancelTap();
+              _hideBars?.cancel();
+            },
+            onInteractionEnd: () {
+              _holdingBars = false;
+              _showBars();
+            },
           ),
         );
 
@@ -929,7 +959,9 @@ class _CinemaControlsState extends State<CinemaControls> {
                             }
                           },
                           onHover: (_) => _showBars(),
-                          onExit: (_) => _hide(),
+                          onExit: (_) {
+                            if (!_holdingBars) _hide();
+                          },
                           child: child,
                         ),
                       ),

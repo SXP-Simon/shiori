@@ -123,6 +123,7 @@ _mount(
               next: next,
               inputs: inputs,
               seek: (delta) => backend.seeks.add(Duration(seconds: delta)),
+              seekTo: controller.player.seek,
               capture: (_) {},
               float: (_) {},
             ),
@@ -189,7 +190,7 @@ void main() {
     expect(preview.position, origin + const Duration(milliseconds: 6100));
     expect(find.text('Forward 6.1 s'), findsOneWidget);
     expect(find.text('04:06.3'), findsOneWidget);
-    expect(find.byType(MaterialSeekBar), findsNothing);
+    expect(find.byType(NouveauCinemaSeekBar), findsNothing);
     expect(rig.backend.seeks, isEmpty);
     rig.backend.state = rig.backend.state.copyWith(
       position: origin + const Duration(seconds: 2),
@@ -387,7 +388,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.skip_next_rounded));
     await tester.pumpAndSettle();
     expect(next, 1);
-    await tester.tap(find.byType(MaterialSeekBar));
+    await tester.tap(find.byType(NouveauCinemaSeekBar));
     await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
     expect(rig.backend.seeks, isNotEmpty);
