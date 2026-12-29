@@ -3,10 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shiori/core/share/shiori_share.dart';
+import 'package:shiori/data/reading/cbz_archive.dart';
+import 'package:shiori/data/reading/epub_archive.dart';
 import 'package:shiori/data/reading/komga_client.dart';
 import 'package:shiori/data/reading/komga_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
+import 'package:shiori/ui/reading/cbz_reader_screen.dart';
+import 'package:shiori/ui/reading/epub_reader_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -81,9 +85,10 @@ String _komgaErrorText(BuildContext context, KomgaException error) =>
         'Blocked a redirect so your API key is never sent to another host.',
       ),
       KomgaErrorKind.responseTooLarge => context.tr(
-        '响应内容超过 1 MiB 限制，已停止读取',
-        'Response exceeded the 1 MiB limit and was stopped.',
+        '响应内容超过大小上限，已停止读取',
+        'Response exceeded the safety size limit and was stopped.',
       ),
+      KomgaErrorKind.cancelled => context.tr('已取消下载', 'Download cancelled'),
       KomgaErrorKind.timeout => context.tr(
         '连接 Komga 超时，请检查网络或地址',
         'Connection timed out. Check your network and server address.',
@@ -1028,6 +1033,11 @@ class KomgaVolumesScreen extends StatefulWidget {
 class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _loading = true;
+  bool _downloading = false;
+  int _downloadedBytes = 0;
+  int? _downloadTotalBytes;
+  String _downloadingTitle = '';
+  KomgaCancelToken? _downloadToken;
   List<KomgaBook> _books = const [];
   String? _lastBookId;
   String? _errorText;
@@ -1042,8 +1052,19 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
   @override
   void dispose() {
     _generation++;
+    _downloadToken?.cancel();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).toStringAsFixed(0)} KiB';
+    }
+    return '$bytes B';
   }
 
   Future<void> _load() async {
@@ -1084,6 +1105,96 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
     if (!mounted) return;
     setState(() => _lastBookId = book.id);
     await widget.onOpenUrl(context, url);
+  }
+
+  Future<void> _readInApp(KomgaBook book) async {
+    if (!widget.user.canDownloadFiles || !book.canReadInApp || _downloading) {
+      return;
+    }
+    final token = KomgaCancelToken();
+    final gen = _generation;
+    setState(() {
+      _downloading = true;
+      _downloadedBytes = 0;
+      _downloadTotalBytes = null;
+      _downloadingTitle = book.displayTitle;
+      _downloadToken = token;
+    });
+
+    try {
+      final isEpub = book.isEpub;
+      final payload = await widget.client.downloadBookBytes(
+        book.id,
+        cancelToken: token,
+        maxBytes: isEpub
+            ? EpubArchive.defaultMaxArchiveBytes
+            : CbzArchive.maxArchiveBytes,
+        onProgress: (received, total) {
+          if (!mounted || gen != _generation) return;
+          setState(() {
+            _downloadedBytes = received;
+            _downloadTotalBytes = total;
+          });
+        },
+      );
+      if (!mounted || gen != _generation) return;
+      await widget.store.recordLastOpened(
+        origin: widget.origin,
+        seriesId: widget.series.id,
+        bookId: book.id,
+        bookLabel: book.displayTitle,
+      );
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _downloading = false;
+        _downloadToken = null;
+        _lastBookId = book.id;
+      });
+      final lowerType = payload.contentType.toLowerCase();
+      if (isEpub || lowerType.contains('epub')) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => EpubReaderScreen(initialBytes: payload.bytes),
+          ),
+        );
+      } else {
+        final archive = CbzArchive.fromBytes(
+          payload.bytes,
+          label: book.displayTitle,
+        );
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => CbzReaderScreen(
+              title: book.displayTitle,
+              initialArchive: archive,
+            ),
+          ),
+        );
+      }
+    } on KomgaException catch (error) {
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _downloading = false;
+        _downloadToken = null;
+      });
+      if (error.kind != KomgaErrorKind.cancelled) {
+        showErrorToast(context, _komgaErrorText(context, error));
+      } else {
+        showSuccessToast(
+          context,
+          _komgaErrorText(context, error),
+          icon: Icons.close_rounded,
+        );
+      }
+    } on CbzException catch (error) {
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _downloading = false;
+        _downloadToken = null;
+      });
+      showErrorToast(context, context.tr(error.zhMessage, error.enMessage));
+    }
   }
 
   Future<void> _clearSeriesHistory() async {
@@ -1141,6 +1252,24 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
         child: CustomScrollView(
           controller: _scrollController,
           slivers: [
+            if (_downloading)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: NouveauNoticeBanner(
+                    icon: Icons.downloading_rounded,
+                    title: context.tr(
+                      '正在下载：$_downloadingTitle',
+                      'Downloading: $_downloadingTitle',
+                    ),
+                    message: _downloadTotalBytes != null
+                        ? '${_formatBytes(_downloadedBytes)} / ${_formatBytes(_downloadTotalBytes!)}'
+                        : _formatBytes(_downloadedBytes),
+                    actionLabel: context.tr('取消', 'Cancel'),
+                    onTap: () => _downloadToken?.cancel(),
+                  ),
+                ),
+              ),
             if (_loading)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -1209,6 +1338,8 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
                     final downloadUrl = widget.user.canDownloadFiles
                         ? widget.client.fileDownloadUrl(book.id)
                         : null;
+                    final canReadInApp =
+                        widget.user.canDownloadFiles && book.canReadInApp;
 
                     return NouveauContentPanel(
                       highlighted: isResume,
@@ -1268,7 +1399,25 @@ class _KomgaVolumesScreenState extends State<KomgaVolumesScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
+                              if (canReadInApp)
+                                NouveauButton(
+                                  size: NouveauControlSize.compact,
+                                  icon: Icon(
+                                    book.isEpub
+                                        ? Icons.auto_stories_outlined
+                                        : Icons.collections_bookmark_outlined,
+                                  ),
+                                  label: Text(
+                                    context.tr('在应用内阅读', 'Read in Shiori'),
+                                  ),
+                                  onPressed: _downloading
+                                      ? null
+                                      : () => _readInApp(book),
+                                ),
                               NouveauButton(
+                                variant: canReadInApp
+                                    ? NouveauButtonVariant.outlined
+                                    : NouveauButtonVariant.filled,
                                 size: NouveauControlSize.compact,
                                 icon: const Icon(Icons.open_in_new_rounded),
                                 label: Text(context.tr('网页阅读', 'Web reader')),

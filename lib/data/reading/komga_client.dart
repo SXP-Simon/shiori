@@ -3,7 +3,38 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
+/// Cooperative cancellation token for bounded Komga book downloads.
+class KomgaCancelToken {
+  bool _cancelled = false;
+  final List<VoidCallback> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void addListener(VoidCallback listener) {
+    if (_cancelled) {
+      listener();
+      return;
+    }
+    _listeners.add(listener);
+  }
+
+  void removeListener(VoidCallback listener) {
+    _listeners.remove(listener);
+  }
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final copy = List<VoidCallback>.of(_listeners);
+    _listeners.clear();
+    for (final listener in copy) {
+      listener();
+    }
+  }
+}
 
 /// Validation failures for a user-supplied Komga server origin.
 enum KomgaOriginError {
@@ -177,6 +208,7 @@ enum KomgaErrorKind {
   rateLimited,
   redirectBlocked,
   responseTooLarge,
+  cancelled,
   timeout,
   network,
   serverError,
@@ -276,6 +308,7 @@ class KomgaBook {
     this.number,
     this.numberLabel = '',
     this.mediaProfile = '',
+    this.mediaType = '',
     this.pagesCount = 0,
     this.readPage,
     this.completed = false,
@@ -288,9 +321,37 @@ class KomgaBook {
   final int? number;
   final String numberLabel;
   final String mediaProfile;
+  final String mediaType;
   final int pagesCount;
   final int? readPage;
   final bool completed;
+
+  bool get isEpub {
+    final lowerType = mediaType.split(';').first.trim().toLowerCase();
+    return mediaProfile == 'EPUB' ||
+        lowerType == 'application/epub+zip' ||
+        name.toLowerCase().endsWith('.epub');
+  }
+
+  bool get isCbz {
+    final lowerType = mediaType.split(';').first.trim().toLowerCase();
+    if (lowerType == 'application/vnd.comicbook+zip' ||
+        lowerType == 'application/x-cbz' ||
+        lowerType == 'application/zip') {
+      return true;
+    }
+    if (lowerType == 'application/x-rar-compressed' ||
+        lowerType == 'application/vnd.comicbook-rar' ||
+        lowerType == 'application/pdf') {
+      return false;
+    }
+    final lowerName = name.toLowerCase();
+    if (lowerName.endsWith('.cbz') || lowerName.endsWith('.zip')) return true;
+    if (lowerName.endsWith('.cbr') || lowerName.endsWith('.pdf')) return false;
+    return mediaProfile == 'DIVINA' && lowerType.isEmpty;
+  }
+
+  bool get canReadInApp => isEpub || isCbz;
 
   double? get progressFraction {
     if (completed) return 1;
@@ -320,6 +381,9 @@ class KomgaBook {
     final profile = media['mediaProfile'] is String
         ? (media['mediaProfile'] as String).trim().toUpperCase()
         : '';
+    final mediaType = media['mediaType'] is String
+        ? (media['mediaType'] as String).trim()
+        : '';
     final pagesRaw = media['pagesCount'];
     final pagesCount = pagesRaw is int && pagesRaw >= 0 ? pagesRaw : 0;
     final readProgress = raw['readProgress'] is Map
@@ -340,6 +404,7 @@ class KomgaBook {
           ? metaNumber
           : (number?.toString() ?? ''),
       mediaProfile: profile,
+      mediaType: mediaType,
       pagesCount: pagesCount,
       readPage: readPage,
       completed: completed,
@@ -462,15 +527,74 @@ class KomgaClient {
     ]);
   }
 
+  static const int defaultMaxBookBytes = 48 * 1024 * 1024;
+  static const Duration defaultDownloadTimeout = Duration(seconds: 90);
+
+  /// Downloads the raw archive for [bookId] from `/api/v1/books/{bookId}/file`.
+  ///
+  /// Callers must gate exposure on [KomgaUser.canDownloadFiles]. Redirects are
+  /// strictly blocked so `X-API-Key` is never sent to another host.
+  Future<({Uint8List bytes, String contentType})> downloadBookBytes(
+    String bookId, {
+    KomgaCancelToken? cancelToken,
+    void Function(int receivedBytes, int? totalBytes)? onProgress,
+    int maxBytes = defaultMaxBookBytes,
+    Duration? requestTimeout,
+  }) async {
+    if (!validKomgaId(bookId)) {
+      throw const KomgaException(KomgaErrorKind.invalidInput);
+    }
+    final uri = origin.uri.replace(
+      pathSegments: ['api', 'v1', 'books', bookId, 'file'],
+    );
+    return _getBytes(
+      uri,
+      accept:
+          'application/epub+zip, application/vnd.comicbook+zip, application/x-cbz, application/zip, application/octet-stream;q=0.5',
+      maxBytes: maxBytes,
+      requestTimeout: requestTimeout ?? defaultDownloadTimeout,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
+    );
+  }
+
   Future<Object?> _getJson(Uri uri) async {
+    final payload = await _getBytes(
+      uri,
+      accept: 'application/json',
+      maxBytes: maxResponseBytes,
+      requestTimeout: timeout,
+    );
+    try {
+      final decoded = jsonDecode(utf8.decode(payload.bytes));
+      if (decoded is Map) {
+        return decoded.cast<String, Object?>();
+      }
+      return decoded;
+    } on FormatException {
+      throw const KomgaException(KomgaErrorKind.invalidResponse);
+    }
+  }
+
+  Future<({Uint8List bytes, String contentType})> _getBytes(
+    Uri uri, {
+    required String accept,
+    required int maxBytes,
+    required Duration requestTimeout,
+    KomgaCancelToken? cancelToken,
+    void Function(int receivedBytes, int? totalBytes)? onProgress,
+  }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const KomgaException(KomgaErrorKind.cancelled);
+    }
     final request = http.Request('GET', uri)
       ..followRedirects = false
       ..headers['X-API-Key'] = _apiKey
-      ..headers['Accept'] = 'application/json';
+      ..headers['Accept'] = accept;
 
     final http.StreamedResponse response;
     try {
-      response = await _httpClient.send(request).timeout(timeout);
+      response = await _httpClient.send(request).timeout(requestTimeout);
     } on TimeoutException {
       throw const KomgaException(KomgaErrorKind.timeout);
     } on SocketException {
@@ -513,52 +637,80 @@ class KomgaClient {
       await _drainQuietly(response.stream);
       throw KomgaException(KomgaErrorKind.serverError, statusCode: status);
     }
-    if ((response.contentLength ?? 0) > maxResponseBytes) {
+    final contentLength = response.contentLength;
+    if (contentLength != null && contentLength > maxBytes) {
       await _drainQuietly(response.stream);
       throw const KomgaException(KomgaErrorKind.responseTooLarge);
     }
 
-    final bytes = await _readBounded(response.stream);
-    try {
-      final decoded = jsonDecode(utf8.decode(bytes));
-      if (decoded is Map) {
-        return decoded.cast<String, Object?>();
-      }
-      return decoded;
-    } on FormatException {
-      throw const KomgaException(KomgaErrorKind.invalidResponse);
-    }
+    final bytes = await _readBounded(
+      response.stream,
+      maxBytes: maxBytes,
+      totalBytes: contentLength != null && contentLength > 0
+          ? contentLength
+          : null,
+      requestTimeout: requestTimeout,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
+    );
+    return (bytes: bytes, contentType: response.headers['content-type'] ?? '');
   }
 
-  Future<List<int>> _readBounded(Stream<List<int>> stream) async {
-    final completer = Completer<List<int>>();
+  Future<Uint8List> _readBounded(
+    Stream<List<int>> stream, {
+    required int maxBytes,
+    required int? totalBytes,
+    required Duration requestTimeout,
+    KomgaCancelToken? cancelToken,
+    void Function(int receivedBytes, int? totalBytes)? onProgress,
+  }) async {
+    if (cancelToken?.isCancelled == true) {
+      await _drainQuietly(stream);
+      throw const KomgaException(KomgaErrorKind.cancelled);
+    }
+    final completer = Completer<Uint8List>();
     final builder = BytesBuilder(copy: false);
-    late final StreamSubscription<List<int>> sub;
+    StreamSubscription<List<int>>? sub;
     Timer? timer;
+    late final VoidCallback onCancel;
+
+    void cleanup() {
+      timer?.cancel();
+      cancelToken?.removeListener(onCancel);
+    }
 
     void fail(Object error) {
       if (completer.isCompleted) return;
-      timer?.cancel();
+      cleanup();
       completer.completeError(error);
-      unawaited(sub.cancel());
+      final activeSub = sub;
+      if (activeSub != null) unawaited(activeSub.cancel());
     }
 
-    timer = Timer(timeout, () {
+    onCancel = () => fail(const KomgaException(KomgaErrorKind.cancelled));
+    cancelToken?.addListener(onCancel);
+    if (completer.isCompleted) {
+      await _drainQuietly(stream);
+      return completer.future;
+    }
+
+    timer = Timer(requestTimeout, () {
       fail(const KomgaException(KomgaErrorKind.timeout));
     });
 
     sub = stream.listen(
       (chunk) {
-        if (builder.length + chunk.length > maxResponseBytes) {
+        if (builder.length + chunk.length > maxBytes) {
           fail(const KomgaException(KomgaErrorKind.responseTooLarge));
           return;
         }
         builder.add(chunk);
+        onProgress?.call(builder.length, totalBytes);
       },
       onError: (_) => fail(const KomgaException(KomgaErrorKind.network)),
       onDone: () {
         if (completer.isCompleted) return;
-        timer?.cancel();
+        cleanup();
         completer.complete(builder.takeBytes());
       },
       cancelOnError: true,
