@@ -16,12 +16,14 @@ class ReadingTitle {
     this.aniListId,
     this.malId,
     this.bangumiId,
+    this.animeHint = false,
   });
 
   final String name;
   final List<String> names;
   final ReadingFormat format;
   final int? aniListId, malId, bangumiId;
+  final bool animeHint;
 
   /// Keep IDs and alternate titles when the reader chooses a translation.
   ReadingTitle withName(String value) => names.contains(value) && value != name
@@ -32,6 +34,7 @@ class ReadingTitle {
           aniListId: aniListId,
           malId: malId,
           bangumiId: bangumiId,
+          animeHint: animeHint,
         )
       : this;
 
@@ -76,6 +79,28 @@ class ReadingTitle {
     );
   }
 
+  /// Build a search hint from a public Bangumi anime page so readers can
+  /// check MangaUpdates adaptation cutoffs without treating it as a book ID.
+  static ReadingTitle? sourceHintFromBangumi(
+    BangumiSubject subject,
+    String display,
+  ) {
+    if (subject.type != 2 ||
+        subject.id <= 0 ||
+        subject.nsfw ||
+        subject.locked) {
+      return null;
+    }
+    final names = _titles([subject.name, subject.nameCn, ...subject.aliases]);
+    if (names.isEmpty) return null;
+    return ReadingTitle(
+      name: names.contains(display) ? display : names.first,
+      names: names,
+      bangumiId: subject.id,
+      animeHint: true,
+    );
+  }
+
   static ReadingTitle? fromAniList(AniListMediaInfo media, String display) {
     if (!media.isManga || media.id <= 0 || media.isAdult) return null;
     final names = _titles([
@@ -96,6 +121,30 @@ class ReadingTitle {
       },
       aniListId: media.id,
       malId: (media.idMal ?? 0) > 0 ? media.idMal : null,
+    );
+  }
+
+  /// Build a search hint from a public AniList anime page for looking up the
+  /// corresponding source manga/novel and adaptation range.
+  static ReadingTitle? sourceHintFromAniList(
+    AniListMediaInfo media,
+    String display,
+  ) {
+    if (media.isManga || media.id <= 0 || media.isAdult) return null;
+    final names = _titles([
+      media.nativeTitle,
+      media.englishTitle,
+      media.romajiTitle,
+      media.preferredTitle,
+      ...media.details.synonyms,
+    ]);
+    if (names.isEmpty) return null;
+    return ReadingTitle(
+      name: names.contains(display) ? display : names.first,
+      names: names,
+      aniListId: media.id,
+      malId: (media.idMal ?? 0) > 0 ? media.idMal : null,
+      animeHint: true,
     );
   }
 }
