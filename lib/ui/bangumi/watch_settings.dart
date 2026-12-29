@@ -6,6 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/watch_network.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/bangumi/hub.dart';
+import 'package:shiori/ui/hikarinagi/hikarinagi_screen.dart';
 import 'package:shiori/ui/screens/anilist_screen.dart';
 import 'package:shiori/ui/screens/settings_subpages.dart'
     show RuleSourcesSettingsScreen;
@@ -111,10 +112,16 @@ class ServicesCard extends StatelessWidget {
     final app = controller;
     const next = Icon(Icons.chevron_right_rounded, size: 18);
     return ListenableBuilder(
-      listenable: Listenable.merge([app, app.sources, app.bangumi]),
+      listenable: Listenable.merge([
+        app,
+        app.sources,
+        app.bangumi,
+        app.hikarinagi,
+      ]),
       builder: (context, _) {
         final viewer = app.bangumi.viewer;
         final user = app.anilistUser;
+        final hikariUser = app.hikarinagi.viewer;
         return PrismGroupedCard(
           header: PrismSectionHeader(
             title: context.tr('追番与生态', 'Watching & ecosystem'),
@@ -221,6 +228,30 @@ class ServicesCard extends StatelessWidget {
                             'SUB backup · ${app.sources.enabledCount} enabled',
                           )),
               onTap: () => openSources(context, app),
+              trailing: next,
+            ),
+            PrismListRow(
+              leading: const PrismGlyphBadge(icon: Icons.auto_stories_outlined),
+              title: context.tr('Hikarinagi 资料库', 'Hikarinagi catalog'),
+              subtitle: app.hikarinagi.authorizationExpired
+                  ? context.tr(
+                      '授权已失效，点击重新连接',
+                      'Authorization expired. Tap to reconnect.',
+                    )
+                  : app.hikarinagi.authenticated
+                  ? context.tr(
+                      '已连接${hikariUser != null ? ' · ${hikariUser.displayName}' : ''}',
+                      'Connected${hikariUser != null ? ' · ${hikariUser.displayName}' : ''}',
+                    )
+                  : context.tr(
+                      '轻小说 / 漫画 / Galgame 精确关联（可选连接）',
+                      'Light novel, manga & galgame lookup (optional)',
+                    ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => HikarinagiScreen(controller: app),
+                ),
+              ),
               trailing: next,
             ),
           ],

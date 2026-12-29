@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/hikarinagi/hikarinagi_models.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -24,6 +25,7 @@ import 'package:shiori/ui/bangumi/revisions.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
+import 'package:shiori/ui/hikarinagi/hikarinagi_screen.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -916,6 +918,24 @@ class _Links extends StatelessWidget {
                 onPressed: () => pushBgm<void>(
                   context,
                   EnglishMatches(controller: app, subject: subject),
+                ),
+              ),
+            if (!subject.nsfw &&
+                (subject.type == 1 || subject.type == 2 || subject.type == 4))
+              NouveauChip.action(
+                avatar: const Icon(Icons.auto_stories_outlined, size: 17),
+                label: Text(context.tr('Hikarinagi 资料', 'Hikarinagi catalog')),
+                onPressed: () => pushBgm<void>(
+                  context,
+                  HikarinagiScreen(
+                    controller: app,
+                    bangumiId: subject.id,
+                    isbn13s: extractIsbn13FromInfobox(subject.info),
+                    initialQuery: bgmTitle(app, subject),
+                    initialType: subject.type == 4
+                        ? HikarinagiEntryType.galgame
+                        : null,
+                  ),
                 ),
               ),
           ],
