@@ -56,10 +56,6 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
   void _scheduleDay() {
     _dayTimer?.cancel();
     final app = widget.controller;
-    if (!app.isMainland) {
-      _today = null;
-      return;
-    }
     final day = bangumiDay(widget.now());
     final previous = _today;
     _today = day.date;
@@ -68,7 +64,8 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     }
     if (previous != null && previous != _today) {
       setState(_buildPages);
-      unawaited(app.catalog.refresh());
+      if (app.isMainland) unawaited(app.catalog.refresh());
+      unawaited(app.loadSeason(day: _today));
     }
   }
 
@@ -86,6 +83,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       else
         HomeScreen(
           controller: app,
+          today: _today,
           onNavigateTab: _openShelfHistory,
           onSearch: _openSearch,
         ),

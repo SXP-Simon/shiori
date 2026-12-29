@@ -12,6 +12,7 @@ import 'package:shiori/ui/screens/settings_subpages.dart'
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 String modeName(BuildContext context, AppController app) => app.isMainland
@@ -297,6 +298,15 @@ class _ViewingPickerState extends State<_ViewingPicker> {
     try {
       await widget.app.setViewingMode(mode, tracker: service);
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        final name = modeName(context, widget.app);
+        final tracker = trackingName(widget.app);
+        showSuccessToast(
+          context,
+          context.tr(
+            '追番模式已更新 · $name / $tracker',
+            'Viewing mode · $name / $tracker',
+          ),
+        );
         Navigator.pop(context);
       }
     } catch (_) {
@@ -747,13 +757,21 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       _bgmNext.text = widget.controller.network.bangumiEndpoints.next;
       _bgmImage.text = widget.controller.network.bangumiEndpoints.image;
       _changed = false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('连接设置已保存', 'Connection settings saved.')),
-        ),
+      showSuccessToast(
+        context,
+        context.tr('连接设置已保存', 'Connection settings saved.'),
       );
     } catch (_) {
       _failed = true;
+      if (mounted) {
+        showErrorToast(
+          context,
+          context.tr(
+            '未能保存连接设置，请重试',
+            'Could not save connection settings. Try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

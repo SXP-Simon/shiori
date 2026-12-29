@@ -6,6 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/services/updates/update_notes.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 /// Shows Shiori's botanical glass update bottom sheet with summarized & full
 /// changelog, inline verified download progress, and ignore/later controls.
@@ -216,7 +217,13 @@ class _AppUpdateSheetState extends State<_AppUpdateSheet> {
                       key: const ValueKey('update-sheet-ignore'),
                       onPressed: () async {
                         await c.ignoreCurrentRelease();
-                        if (context.mounted) Navigator.of(context).pop();
+                        if (context.mounted) {
+                          showSuccessToast(
+                            context,
+                            context.tr('已忽略此版本', 'Skipped this version'),
+                          );
+                          Navigator.of(context).pop();
+                        }
                       },
                       child: Text(
                         context.tr('忽略此版', 'Skip this version'),

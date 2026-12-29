@@ -11,6 +11,7 @@ import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'catalog.dart';
 import 'common.dart';
 import 'discover.dart';
+import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'navigation.dart';
 
 /// Shared by the original detail page and both layouts of the player. Never
@@ -98,7 +99,7 @@ class _AniListSourceRecommendationsState
       });
     } catch (e) {
       if (mounted && generation == _generation) {
-        aniListToast(context, aniListError(context, e));
+        showErrorToast(context, aniListError(context, e));
       }
     } finally {
       if (current()) setState(() => _choosing = false);

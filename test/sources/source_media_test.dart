@@ -164,6 +164,22 @@ void main() {
   );
 
   test(
+    'player declarations keep OP/ED times on the chosen video only',
+    () async {
+      final (library, road, reader) = await session();
+      reader.reply = (_, _) => '''
+        <script type="application/json" id="player">{"sources":[
+          {"file":"/teaser.mp4","intro":{"start":0,"end":60}},
+          {"file":"/show.m3u8","outro":{"start":1375,"end":1438}}
+        ]}</script>''';
+      final media = await library.resolve(road, 1);
+      expect(media.m3u8Url, endsWith('/show.m3u8'));
+      expect(media.sections.single.start, const Duration(seconds: 1375));
+      expect(media.sections.single.end, const Duration(seconds: 1438));
+    },
+  );
+
+  test(
     'explicit HTML, JSON and VideoObject declarations support direct public media',
     () async {
       final (library, road, reader) = await session();
