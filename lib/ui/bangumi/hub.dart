@@ -572,6 +572,13 @@ class _LibraryState extends State<_Library> {
             progress = entry.volumeProgress!;
             count = subject.volumes;
           }
+          // Completing a show does not mark individual episodes. Only eps
+          // describes the main series, as total_episodes may include extras.
+          final completedWithoutProgress =
+              subject.type == 2 &&
+              entry.status == BangumiStatus.completed &&
+              progress == 0;
+          final showBar = count > 0 && !completedWithoutProgress;
           final pending = session.pending(subject.id);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
@@ -607,7 +614,13 @@ class _LibraryState extends State<_Library> {
                                 ),
                                 if (subject.type == 1)
                                   bangumiBookProgress(context, entry)
-                                else if (progress > 0 || count > 0)
+                                else if (completedWithoutProgress &&
+                                    subject.eps > 0)
+                                  context.tr(
+                                    '全 $count 话',
+                                    count == 1 ? '1 ep' : '$count eps',
+                                  )
+                                else if (progress > 0 || showBar)
                                   '$progress / ${count == 0 ? '—' : count}',
                                 if (entry.rate > 0) '★ ${entry.rate}',
                                 if (session.viewer != null && entry.isPrivate)
@@ -615,7 +628,7 @@ class _LibraryState extends State<_Library> {
                               ].join(' · '),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                            if (count > 0) ...[
+                            if (showBar) ...[
                               const SizedBox(height: 8),
                               LinearProgressIndicator(
                                 value: (progress / count).clamp(0.0, 1.0),
