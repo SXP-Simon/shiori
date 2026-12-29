@@ -325,6 +325,16 @@ class _Sources extends SourceLibrary {
   }
 }
 
+class _Candidate extends BangumiSubject {
+  _Candidate() : super(id: 88, name: 'Spring station');
+  int reads = 0;
+  @override
+  bool get locked {
+    reads++;
+    return false;
+  }
+}
+
 class _SlowProbe implements HttpClient {
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async {
@@ -1265,6 +1275,44 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('Picks reuse eligible shows until the collection changes', (
+    t,
+  ) async {
+    final f = _Fixture();
+    await f.setup(t);
+    await f.app.catalog.prepareTitles();
+    final probe = _Candidate();
+    final item = BangumiEntry(subject: probe, rate: 9);
+    final session = f.app.bangumi;
+    await session.save(item);
+    await session.save(const BangumiEntry(subject: _sample));
+    await t.pumpWidget(f.host(BgmPicksPage(app: f.app)));
+    await _frames(t);
+    final initial = probe.reads;
+    expect(initial, greaterThan(0));
+    final row = find.widgetWithText(ListTile, probe.title);
+    final chip = find.widgetWithText(InputChip, probe.title);
+    for (final q in ['Spr', 'Spring']) {
+      await t.enterText(find.byType(TextField), q);
+      await _frames(t);
+      expect(row, findsOneWidget);
+    }
+    await _tap(t, row);
+    expect(chip, findsNothing);
+    await _tap(t, row);
+    expect(chip, findsOneWidget);
+    expect(probe.reads, initial);
+    await session.save(item.copyWith(rate: 5));
+    await _frames(t);
+    expect(row, findsNothing);
+    expect(chip, findsNothing);
+    await session.save(item);
+    await _frames(t);
+    expect(row, findsOneWidget);
+    expect(chip, findsNothing);
+    expect(f.api.calls, isNot(contains('recommendations')));
+  });
 
   testWidgets('Subscription downloads never offer an unavailable English dub', (
     t,
