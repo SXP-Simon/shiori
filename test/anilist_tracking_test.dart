@@ -194,7 +194,11 @@ class _Library {
         ),
         home: Scaffold(
           body: fromList
-              ? AniListLibrary(controller: app, userId: 41, initialManga: true)
+              ? AniListLibrary(
+                  controller: app,
+                  userId: 41,
+                  initialManga: media.isManga,
+                )
               : Builder(
                   builder: (context) => TextButton(
                     onPressed: () => showAniListEntrySheet(context, app, media),
@@ -435,11 +439,42 @@ void main() {
     );
   }
 
+  for (final changed in [false, true]) {
+    testWidgets(
+      'Episode +1 reloads the list only for a changed total (changed: $changed)',
+      (t) async {
+        final series = {
+          'id': 11,
+          'type': 'ANIME',
+          'episodes': changed ? 16 : 15,
+          'title': {'english': 'The paper garden'},
+        };
+        final c = _Library(series: series, entry: {..._record, 'userId': 41})
+          ..singleEntryList = true;
+        await c.open(t, fromList: true);
+        await _tap(t, find.text('Watching · 1'));
+        final before = c.api.calls.length;
+        series['episodes'] = 15;
+        await _tap(t, find.byTooltip('Progress +1'));
+        expect(c.saved.single['progress'], 15);
+        expect(c.saved.single['status'], 'COMPLETED');
+        expect(find.text('Watching · 0'), findsOneWidget);
+        expect(find.text('The paper garden'), findsNothing);
+        await _tap(t, find.text('Completed · 1'));
+        expect(find.textContaining('15 / 15'), findsOneWidget);
+        expect(find.byTooltip('Progress +1'), findsNothing);
+        // Preflight and mutation always run. Fetch the collection only
+        // if its episode count is now stale.
+        expect(c.api.calls.length - before, changed ? 3 : 2);
+      },
+    );
+  }
+
   testWidgets('Book +1 waits for a unit and increments only volumes', (
     t,
   ) async {
     final c = _Library(
-      series: {..._series, 'format': 'NOVEL', 'chapters': null},
+      series: {..._series, 'format': 'NOVEL', 'chapters': 0},
       entry: {..._record, 'userId': 41, 'progress': 0},
     )..singleEntryList = true;
     await c.open(t, fromList: true);
@@ -464,6 +499,7 @@ void main() {
     expect(saved.status, AniListMediaStatus.current);
     expect(find.textContaining('3 / 3 vol'), findsOneWidget);
     expect(find.textContaining('0 ch'), findsNothing);
+    expect(c.api.calls.length - before, 2);
     await _tap(t, find.byTooltip('Progress +1'));
     expect(find.text('Add 1 chapter'), findsOneWidget);
     expect(find.text('Add 1 volume'), findsNothing);
