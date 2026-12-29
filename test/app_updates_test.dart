@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shiori_ui/shiori_ui.dart';
@@ -509,10 +510,36 @@ void main() {
         expect(find.text(tr('查看精简亮点', 'Show highlights')), findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text(tr('完整日志', 'Full notes')));
-        await tester.tap(find.text(tr('完整日志', 'Full notes')));
+        tester.view.physicalSize = const Size(220, 540);
         await tester.pumpAndSettle();
-        expect(find.text(tr('收起详情', 'Show less')), findsOneWidget);
+        final heading = find.text(
+          tr('更新日志 · v0.0.4', 'Release notes · v0.0.4'),
+        );
+        final expand = find.text(tr('完整日志', 'Full notes'));
+        final collapse = find.text(tr('收起详情', 'Show less'));
+        await tester.ensureVisible(expand);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(expand).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(heading).dy),
+        );
+        expect(tester.getRect(expand).right, lessThanOrEqualTo(220));
+        expect(
+          tester.renderObject<RenderParagraph>(expand).didExceedMaxLines,
+          isFalse,
+        );
+        await tester.tap(expand);
+        await tester.pumpAndSettle();
+        expect(collapse, findsOneWidget);
+        await tester.ensureVisible(collapse);
+        await tester.pumpAndSettle();
+        expect(
+          tester.renderObject<RenderParagraph>(collapse).didExceedMaxLines,
+          isFalse,
+        );
+        await tester.tap(collapse);
+        await tester.pumpAndSettle();
+        expect(expand, findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

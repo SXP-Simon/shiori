@@ -155,12 +155,22 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                                 ),
                               ),
                               if (fullNotes.isNotEmpty && highlights.isNotEmpty)
-                                NouveauSectionLinkPill(
-                                  label: _showFullNotes
-                                      ? context.tr('收起详情', 'Show less')
-                                      : context.tr('完整日志', 'Full notes'),
-                                  onTap: () => setState(
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: palette.accentInk,
+                                    backgroundColor: palette.accentFill,
+                                    side: BorderSide(
+                                      color: palette.accentStroke,
+                                    ),
+                                  ),
+                                  onPressed: () => setState(
                                     () => _showFullNotes = !_showFullNotes,
+                                  ),
+                                  child: Text(
+                                    _showFullNotes
+                                        ? context.tr('收起详情', 'Show less')
+                                        : context.tr('完整日志', 'Full notes'),
+                                    textAlign: TextAlign.center,
                                   ),
                                 ),
                             ],
