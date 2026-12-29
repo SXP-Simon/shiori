@@ -669,11 +669,7 @@ class _ChapterBuilder {
           continue;
         }
         if (tag == 'svg') {
-          final imgEl = node.querySelector('image');
-          final href =
-              imgEl?.attributes['xlink:href'] ??
-              imgEl?.attributes['href'] ??
-              '';
+          final href = _extractSvgImageHref(node);
           if (href.isNotEmpty) {
             flushInline();
             _emitImage(node, href);
@@ -721,6 +717,12 @@ class _ChapterBuilder {
         } else if (tag == 'img') {
           flushInline();
           _emitImage(node, node.attributes['src'] ?? '');
+        } else if (tag == 'svg') {
+          final href = _extractSvgImageHref(node);
+          if (href.isNotEmpty) {
+            flushInline();
+            _emitImage(node, href);
+          }
         } else {
           _captureAnchors(node);
           _collectInline(node);
@@ -774,6 +776,19 @@ class _ChapterBuilder {
     _inline.add(EpubInlineSpan.text(collapsed));
   }
 
+  String _extractSvgImageHref(dom.Element svg) {
+    final imgEl = svg.querySelector('image');
+    if (imgEl == null) return '';
+    for (final entry in imgEl.attributes.entries) {
+      final key = entry.key.toString().toLowerCase();
+      if (key == 'href' || key == 'xlink:href') {
+        final value = entry.value.trim();
+        if (value.isNotEmpty) return value;
+      }
+    }
+    return '';
+  }
+
   void _emitImage(dom.Element node, String rawHref) {
     _captureAnchors(node);
     final resolved = resolveEpubPath(chapterPath, rawHref);
@@ -781,8 +796,14 @@ class _ChapterBuilder {
       _pendingAnchors.clear();
       return;
     }
+    final svgTitle = node.localName?.toLowerCase() == 'svg'
+        ? (node.querySelector('title')?.text ?? '')
+        : '';
     final alt = _cleanText(
-      node.attributes['alt'] ?? node.attributes['title'] ?? '',
+      node.attributes['alt'] ??
+          node.attributes['title'] ??
+          node.attributes['aria-label'] ??
+          svgTitle,
     );
     final anchors = Set<String>.from(_pendingAnchors);
     _pendingAnchors.clear();
