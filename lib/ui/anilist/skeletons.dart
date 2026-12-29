@@ -1,7 +1,7 @@
 part of 'common.dart';
 
 bool aniListPairFits(BuildContext context, double width) =>
-    width >= 310 && MediaQuery.textScalerOf(context).scale(14) < 18;
+    NouveauCreditCard.fitsPair(context, width);
 
 bool _aniListColumnsFit(BuildContext context, double contentWidth) =>
     contentWidth >= 770 && MediaQuery.textScalerOf(context).scale(14) <= 20;

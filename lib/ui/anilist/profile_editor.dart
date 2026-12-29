@@ -649,10 +649,11 @@ class _ProfileFormState extends State<_ProfileForm> {
                   null)
                 _draft.base.values[_Field.profileColor] as String,
             })
-              _ProfileSwatch(
-                color: key,
+              NouveauColorSwatch(
+                color: aniListProfileColor(key)!,
+                label: _colorName(context, key),
                 selected: key == color,
-                onTap: () =>
+                onPressed: () =>
                     _change(() => _draft.set(_Field.profileColor, key)),
               ),
           ],
@@ -694,48 +695,3 @@ Widget _website(
     'https://anilist.co/settings/$page',
   ),
 );
-
-class _ProfileSwatch extends StatelessWidget {
-  const _ProfileSwatch({
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-  final String color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final swatch = aniListProfileColor(color)!;
-    final ink = swatch.computeLuminance() > .179 ? Colors.black : Colors.white;
-    return Semantics(
-      selected: selected,
-      child: IconButton(
-        padding: const EdgeInsets.all(4),
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        onPressed: onTap,
-        tooltip: _colorName(context, color),
-        icon: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              width: 1.6,
-              color: selected ? context.nouveau.accentInk : Colors.transparent,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: CircleAvatar(
-              radius: 14,
-              backgroundColor: swatch,
-              child: selected
-                  ? Icon(Icons.check_rounded, size: 19, color: ink)
-                  : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

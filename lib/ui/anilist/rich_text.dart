@@ -133,33 +133,10 @@ class _AniListRichTextState extends State<AniListRichText> {
     await openAniListUrl(context, controller, url);
   }
 
-  Widget _imagePrompt(String url) => OutlinedButton(
+  Widget _imagePrompt(String url) => NouveauImageConsent(
+    origin: Uri.parse(url).origin,
+    label: context.tr('加载外部图片', 'Load external image'),
     onPressed: () => setState(() => (_approvedImages ??= {}).add(url)),
-    style: OutlinedButton.styleFrom(
-      alignment: Alignment.centerLeft,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.image_outlined, size: 18),
-            const SizedBox(width: 8),
-            Expanded(child: Text(context.tr('加载外部图片', 'Load external image'))),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          Uri.parse(url).origin,
-          textDirection: TextDirection.ltr,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: context.nouveau.scheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    ),
   );
 
   List<_Block> _blocks(BuildContext context) {
@@ -490,7 +467,7 @@ class _AniListRichTextState extends State<AniListRichText> {
         var exceeds = false;
         var pictures = 0;
         for (final (index, block) in blocks.indexed) {
-          final indent = block.quote.clamp(0, 3) * 10.0;
+          final indent = NouveauQuoteBlock.horizontalInset(block.quote);
           final pic = block.picture;
           final text = block.text;
           Widget child;
@@ -539,8 +516,13 @@ class _AniListRichTextState extends State<AniListRichText> {
                       textScaler: MediaQuery.textScalerOf(context),
                       maxLines: remaining,
                     )..layout(
-                      maxWidth: (box.maxWidth - indent - (block.code ? 20 : 0))
-                          .clamp(1.0, double.infinity),
+                      maxWidth:
+                          (box.maxWidth -
+                                  indent -
+                                  (block.code
+                                      ? NouveauCodeBlock.horizontalPadding
+                                      : 0))
+                              .clamp(1.0, double.infinity),
                     );
                 if (painter.didExceedMaxLines) {
                   exceeds = true;
@@ -560,33 +542,12 @@ class _AniListRichTextState extends State<AniListRichText> {
                   ? TextOverflow.clip
                   : TextOverflow.ellipsis,
             );
-            if (block.code) {
-              child = Container(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                padding: const EdgeInsets.all(10),
-                child: child,
-              );
-            }
+            if (block.code) child = NouveauCodeBlock(child: child);
           } else {
             continue;
           }
           if (block.quote > 0) {
-            child = Container(
-              padding: EdgeInsets.only(left: indent, top: 4, bottom: 4),
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: .05),
-                border: Border(
-                  left: BorderSide(
-                    color: scheme.primary.withValues(alpha: .52),
-                    width: 2,
-                  ),
-                ),
-              ),
-              child: child,
-            );
+            child = NouveauQuoteBlock(depth: block.quote, child: child);
           }
           children.add(
             Padding(

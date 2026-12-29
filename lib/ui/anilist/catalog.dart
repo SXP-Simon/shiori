@@ -291,8 +291,6 @@ class AniListDistribution extends StatelessWidget {
   final ValueChanged<String>? onTap;
   @override
   Widget build(BuildContext context) {
-    final palette = context.nouveau;
-    final text = Theme.of(context).textTheme;
     final max = values.values.fold(1, math.max);
     final total = values.values.fold(0, (a, b) => a + b);
     return Column(
@@ -304,71 +302,15 @@ class AniListDistribution extends StatelessWidget {
           child: Column(
             children: [
               for (final entry in values.entries)
-                PrismPress(
+                NouveauDistributionRow(
+                  label: entry.key,
+                  value: '${entry.value}',
+                  fraction: entry.value / max,
+                  suffix: total > 0 && onTap == null
+                      ? '  ·  ${(entry.value * 100 / total).toStringAsFixed(1)}%'
+                      : null,
                   onTap: onTap == null ? null : () => onTap!(entry.key),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 7,
-                      horizontal: 2,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 10,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              entry.key,
-                              style: text.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              alignment: WrapAlignment.end,
-                              children: [
-                                Text(
-                                  '${entry.value}',
-                                  style: text.labelMedium?.copyWith(
-                                    color: palette.scheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                if (total > 0 && onTap == null)
-                                  Text(
-                                    '  ·  ${(entry.value * 100 / total).toStringAsFixed(1)}%',
-                                    style: text.labelSmall,
-                                  ),
-                                if (onTap != null)
-                                  const Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 16,
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        // The bar is relative to the peak, not progress towards
-                        // a goal. Read the actual count and share above it.
-                        ExcludeSemantics(
-                          child: LinearProgressIndicator(
-                            value: entry.value / max,
-                            minHeight: 7,
-                            borderRadius: BorderRadius.circular(9),
-                            color: entry.value == max
-                                ? palette.scheme.primary
-                                : palette.scheme.primary.withValues(alpha: .58),
-                            backgroundColor:
-                                palette.scheme.surfaceContainerHighest,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  dense: true,
                 ),
             ],
           ),

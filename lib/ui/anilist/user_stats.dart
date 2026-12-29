@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -548,49 +546,20 @@ class _StatusLegend extends StatelessWidget {
       AniListMediaStatus.dropped => scheme.error,
       AniListMediaStatus.repeating => scheme.secondary,
     };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 16),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Row(
-            children: [
-              for (final row in statuses.entries)
-                Expanded(
-                  flex: row.value,
-                  child: Container(height: 9, color: color(row.key)),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 14,
-          children: [
-            for (final row in statuses.entries)
-              PrismPress(
-                onTap: () => open(row.key),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircleAvatar(radius: 5, backgroundColor: color(row.key)),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          '${row.key.labelFor(kind, chinese: context.isChinese)} · ${row.value}',
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: NouveauStatusLegend(
+        segments: [
+          for (final row in statuses.entries)
+            NouveauStatusSegment(
+              label:
+                  '${row.key.labelFor(kind, chinese: context.isChinese)} · ${row.value}',
+              value: row.value,
+              color: color(row.key),
+              onTap: () => open(row.key),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -681,8 +650,6 @@ class _DistributionState extends State<_Distribution> {
               ),
             ),
           );
-    final text = Theme.of(context).textTheme;
-    final scheme = context.nouveau.scheme;
     final value = switch (widget.metric) {
       AniListStatMetric.count => '${point.count}',
       AniListStatMetric.mean => point.mean.toStringAsFixed(1),
@@ -691,83 +658,22 @@ class _DistributionState extends State<_Distribution> {
             ? _time(context, point.progress)
             : context.tr('${point.progress} 话', '${point.progress} ch'),
     };
-    final ratio = point.value(widget.metric) / max;
-    return PrismPress(
+    return NouveauDistributionRow(
+      label: label,
+      secondaryLabel: group == AniListStatGroup.genres && label != key
+          ? key
+          : null,
+      value: value,
+      fraction: max > 0 ? point.value(widget.metric) / max : 0,
+      leading: credit == null
+          ? null
+          : AniListPortrait(credit, width: 38, height: 42),
       onTap: action,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            if (credit != null) ...[
-              AniListPortrait(credit, width: 38, height: 42),
-              const SizedBox(width: 10),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        children: [
-                          Text(label, style: text.labelLarge),
-                          if (group == AniListStatGroup.genres && label != key)
-                            Text(
-                              key,
-                              style: text.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              value,
-                              style: text.labelLarge?.copyWith(
-                                color: scheme.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          if (action != null)
-                            const Icon(Icons.chevron_right_rounded, size: 16),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  ExcludeSemantics(
-                    child: LinearProgressIndicator(
-                      value: ratio,
-                      minHeight: 7,
-                      borderRadius: BorderRadius.circular(9),
-                      color: ratio == 1
-                          ? scheme.primary
-                          : scheme.primary.withValues(alpha: .58),
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
 
-/// The server reports days as Unix timestamps. Keep calendar grouping, labels
-/// and the linked activity interval in UTC even on a local DST boundary.
+/// AniList supplies UTC day keys. Use the original key for feed filtering.
 class _Calendar extends StatelessWidget {
   const _Calendar({
     required this.days,
@@ -784,213 +690,32 @@ class _Calendar extends StatelessWidget {
   final int userId;
 
   @override
-  Widget build(BuildContext context) {
-    final data = days;
-    if (data.isEmpty) {
-      return NouveauCrestEmptyState(
-        title: context.tr('近六个月暂无活跃记录', 'No activity in the past six months'),
-        bottomPadding: 0,
-        crestSize: 56,
-      );
-    }
-    final dates = data.keys.toList()..sort();
-    final selected = cursor == null || !data.containsKey(cursor)
-        ? dates.last
-        : cursor!;
-    final active = dates
-        .where((d) => DateUtils.isSameMonth(d, selected))
-        .toList();
-    final earlier = dates.lastIndexWhere((d) => d.isBefore(active.first));
-    final later = dates.indexWhere((d) => d.isAfter(active.last));
-    final loc = MaterialLocalizations.of(context);
-    final text = Theme.of(context).textTheme;
-    final start = DateTime.utc(selected.year, selected.month);
-    final offset = (start.weekday - loc.firstDayOfWeekIndex) % 7;
-    final count = DateUtils.getDaysInMonth(start.year, start.month);
-    final peak = data.values.reduce(math.max);
-    final total = active.fold(0, (a, d) => a + data[d]!);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: AniListPanel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: context.tr('上个活跃月份', 'Previous active month'),
-                    onPressed: earlier < 0
-                        ? null
-                        : () => onSelected(dates[earlier]),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          loc.formatMonthYear(selected),
-                          style: text.titleLarge,
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('下个活跃月份', 'Next active month'),
-                    onPressed: later < 0
-                        ? null
-                        : () => onSelected(dates[later]),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                ],
-              ),
-              Text(
-                context.tr(
-                  '活跃 ${active.length} 天 · $total 次',
-                  '${active.length} active ${active.length == 1 ? 'day' : 'days'} · $total ${total == 1 ? 'activity' : 'activities'}',
-                ),
-                textAlign: TextAlign.center,
-                style: text.bodyMedium,
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  for (var i = 0; i < 7; i++)
-                    Expanded(
-                      child: Text(
-                        loc.narrowWeekdays[(i + loc.firstDayOfWeekIndex) % 7],
-                        textAlign: TextAlign.center,
-                        style: text.labelMedium,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              for (var first = 1 - offset; first <= count; first += 7)
-                Row(
-                  children: [
-                    for (var i = first; i < first + 7; i++)
-                      Expanded(
-                        child: i < 1 || i > count
-                            ? const SizedBox.shrink()
-                            : _day(
-                                context,
-                                DateTime.utc(start.year, start.month, i),
-                                selected,
-                                peak,
-                              ),
-                      ),
-                  ],
-                ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _label(context, selected),
-                      style: text.titleSmall,
-                    ),
-                  ),
-                  NouveauSectionLinkPill(
-                    label: context.tr('查看公开动态', 'View public posts'),
-                    onTap: () => pushAniListPage(
-                      context,
-                      AniListPageScaffold(
-                        title: loc.formatShortDate(selected),
-                        child: AniListFeed(
-                          controller: controller,
-                          userId: userId,
-                          day: selected,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                context.tr(
-                  '近六个月 · UTC。AniList 定期汇总，公开动态数可能不同。',
-                  'Past six months in UTC. AniList updates periodically. Public post counts may differ.',
-                ),
-                style: text.bodySmall?.copyWith(
-                  color: context.nouveau.scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+  Widget build(BuildContext context) => NouveauActivityCalendar(
+    days: days,
+    selected: cursor,
+    onSelected: onSelected,
+    empty: NouveauCrestEmptyState(
+      title: context.tr('近六个月暂无活跃记录', 'No activity in the past six months'),
+      bottomPadding: 0,
+      crestSize: 56,
+    ),
+    actionBuilder: (context, selected) => NouveauSectionLinkPill(
+      label: context.tr('查看公开动态', 'View public posts'),
+      onTap: () => pushAniListPage(
+        context,
+        AniListPageScaffold(
+          title: MaterialLocalizations.of(context).formatShortDate(selected),
+          child: AniListFeed(
+            controller: controller,
+            userId: userId,
+            day: selected,
           ),
         ),
       ),
-    );
-  }
-
-  String _label(BuildContext context, DateTime day) {
-    final count = days[day]!;
-    final date = MaterialLocalizations.of(context).formatShortDate(day);
-    return context.tr(
-      '$date · $count 次',
-      '$date · $count ${count == 1 ? 'activity' : 'activities'}',
-    );
-  }
-
-  Widget _day(BuildContext context, DateTime day, DateTime selected, int peak) {
-    final scheme = context.nouveau.scheme;
-    final active = days[day];
-    final current = selected == day;
-    final shade = active == null
-        ? scheme.surfaceContainer
-        : Color.alphaBlend(
-            scheme.primary.withValues(
-              alpha: .20 + .80 * math.sqrt(active / peak),
-            ),
-            scheme.surfaceContainer,
-          );
-    final ink = shade.computeLuminance() > .179 ? Colors.black : Colors.white;
-    final cell = Container(
-      alignment: Alignment.center,
-      margin: const EdgeInsets.all(2),
-      height: 40,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: shade,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      foregroundDecoration: current
-          ? BoxDecoration(
-              border: Border.all(color: ink, width: 2),
-              borderRadius: BorderRadius.circular(10),
-            )
-          : null,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          '${day.day}',
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: active == null ? scheme.onSurfaceVariant : ink,
-            fontWeight: active == null ? FontWeight.w400 : FontWeight.bold,
-          ),
-        ),
-      ),
-    );
-    if (active == null) return ExcludeSemantics(child: cell);
-    final label = _label(context, day);
-    return PrismPress(
-      onTap: () => onSelected(day),
-      selected: current,
-      child: Semantics(
-        label: label,
-        child: Tooltip(
-          message: label,
-          excludeFromSemantics: true,
-          child: ExcludeSemantics(child: cell),
-        ),
-      ),
-    );
-  }
+    ),
+    footnote: context.tr(
+      '近六个月 · UTC。AniList 定期汇总，公开动态数可能不同。',
+      'Past six months in UTC. AniList updates periodically. Public post counts may differ.',
+    ),
+  );
 }

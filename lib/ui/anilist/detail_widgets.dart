@@ -134,55 +134,9 @@ Future<void> shareAniList(
       : null,
 );
 
-class AniListFacts extends StatelessWidget {
-  const AniListFacts(this.facts, {super.key});
-  final Map<String, String> facts;
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = context.nouveau;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final columns =
-            (box.maxWidth /
-                    (148 *
-                        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
-                          1,
-                          2,
-                        )))
-                .floor()
-                .clamp(1, 5);
-        return Wrap(
-          spacing: 12,
-          runSpacing: 14,
-          children: [
-            for (final fact in facts.entries)
-              SizedBox(
-                width: (box.maxWidth - (columns - 1) * 12) / columns,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      fact.key,
-                      style: text.labelSmall?.copyWith(
-                        color: palette.scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    SelectableText(
-                      fact.value,
-                      style: text.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
+class AniListFacts extends NouveauFactGrid {
+  const AniListFacts(Map<String, String> facts, {super.key})
+    : super(facts: facts);
 }
 
 class AniListLanguagePicker extends StatelessWidget {
