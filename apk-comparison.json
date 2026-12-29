@@ -1,0 +1,54 @@
+{
+  "arm64-v8a": {
+    "before": 53282565,
+    "after": 53085957,
+    "delta": -196608,
+    "changes": {
+      "lib/arm64-v8a/libapp.so": [
+        -196608,
+        -196608
+      ]
+    }
+  },
+  "armeabi-v7a": {
+    "before": 50939111,
+    "after": 50742503,
+    "delta": -196608,
+    "changes": {
+      "lib/armeabi-v7a/libapp.so": [
+        -196608,
+        -196608
+      ]
+    }
+  },
+  "x86_64": {
+    "before": 58662512,
+    "after": 58465904,
+    "delta": -196608,
+    "changes": {
+      "lib/x86_64/libapp.so": [
+        -196608,
+        -196608
+      ]
+    }
+  },
+  "universal": {
+    "before": 66774904,
+    "after": 66581972,
+    "delta": -192932,
+    "changes": {
+      "lib/arm64-v8a/libapp.so": [
+        -196608,
+        -59978
+      ],
+      "lib/armeabi-v7a/libapp.so": [
+        -196608,
+        -72363
+      ],
+      "lib/x86_64/libapp.so": [
+        -196608,
+        -60592
+      ]
+    }
+  }
+}
