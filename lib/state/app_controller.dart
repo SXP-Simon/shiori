@@ -1121,6 +1121,91 @@ class AppController extends ChangeNotifier {
     return saved;
   });
 
+  /// Explicitly updates AniList manga/novel chapter (`progress`) and/or volume
+  /// (`progressVolumes`) counts while preserving untouched fields and privacy.
+  Future<AniListMediaListEntry?> saveAniListReadingProgress({
+    required int mediaId,
+    int? progress,
+    int? progressVolumes,
+    required int expectedEpoch,
+  }) async {
+    if (!isAniListAuthenticated || mediaId <= 0) {
+      throw LocalizedStateError(
+        '请先连接 AniList 账号',
+        'Please connect your AniList account first.',
+      );
+    }
+    if (expectedEpoch != aniListSession.epoch) {
+      throw LocalizedStateError(
+        '账号已切换，已取消本次回写',
+        'Account changed. Aborted progress sync.',
+      );
+    }
+    return aniListSession.editEntry(mediaId, () async {
+      if (expectedEpoch != aniListSession.epoch || !isAniListAuthenticated) {
+        throw LocalizedStateError(
+          '账号已切换，已取消本次回写',
+          'Account changed. Aborted progress sync.',
+        );
+      }
+      final token = _anilistToken;
+      final media = await anilist.fetchProgressTarget(
+        token: token,
+        mediaId: mediaId,
+      );
+      if (expectedEpoch != aniListSession.epoch) return null;
+      if (!media.isManga) {
+        throw LocalizedStateError(
+          '该 AniList 条目不是漫画或轻小说，无法回写阅读进度',
+          'This AniList entry is not a manga or novel.',
+        );
+      }
+      final original = media.mediaListEntry;
+      final sendProgress =
+          progress != null && progress != (original?.progress ?? -1)
+          ? progress
+          : null;
+      final sendVolumes =
+          progressVolumes != null &&
+              progressVolumes != (original?.progressVolumes ?? -1)
+          ? progressVolumes
+          : null;
+      if (sendProgress == null && sendVolumes == null) {
+        return original;
+      }
+      final saved = await anilist.saveMediaListEntry(
+        token: token,
+        mediaId: mediaId,
+        original: original,
+        status: original == null ? AniListMediaStatus.current : null,
+        progress: sendProgress,
+        progressVolumes: sendVolumes,
+        isPrivate: original?.isPrivate == true ? true : null,
+      );
+      if (expectedEpoch != aniListSession.epoch) return null;
+      aniListSession.recordEntry(mediaId, saved, expectedEpoch);
+      return saved;
+    });
+  }
+
+  /// Reads current AniList chapter/volume baseline counts without exposing tokens to UI.
+  Future<AniListMediaListEntry?> fetchAniListReadingBaseline({
+    required int mediaId,
+    required int expectedEpoch,
+  }) async {
+    if (!isAniListAuthenticated ||
+        mediaId <= 0 ||
+        expectedEpoch != aniListSession.epoch) {
+      return null;
+    }
+    final media = await anilist.fetchProgressTarget(
+      token: _anilistToken,
+      mediaId: mediaId,
+    );
+    if (expectedEpoch != aniListSession.epoch) return null;
+    return media.mediaListEntry;
+  }
+
   Future<void> deleteAniListEntry(AniListMediaListEntry entry) async {
     if (!isAniListAuthenticated || entry.id <= 0) {
       throw LocalizedStateError(

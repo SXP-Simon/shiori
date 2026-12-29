@@ -400,6 +400,7 @@ class BangumiEntry {
     this.status = BangumiStatus.watching,
     this.rate = 0,
     this.progress = 0,
+    this.volumes = 0,
     this.comment = '',
     this.isPrivate = false,
     this.tags = const [],
@@ -407,7 +408,7 @@ class BangumiEntry {
   });
   final BangumiSubject subject;
   final BangumiStatus status;
-  final int rate, progress, updatedAt;
+  final int rate, progress, volumes, updatedAt;
   final String comment;
   final bool isPrivate;
   final List<String> tags;
@@ -427,6 +428,7 @@ class BangumiEntry {
       status: status,
       rate: _i(json['rate']),
       progress: _i(json['ep_status']),
+      volumes: _i(json['vol_status']),
       comment: _s(json['comment']),
       isPrivate: json['private'] == true,
       tags: _strings(json['tags']),
@@ -439,6 +441,7 @@ class BangumiEntry {
     BangumiStatus? status,
     int? rate,
     int? progress,
+    int? volumes,
     int? updatedAt,
     String? comment,
     bool? isPrivate,
@@ -448,6 +451,7 @@ class BangumiEntry {
     status: status ?? this.status,
     rate: rate ?? this.rate,
     progress: progress ?? this.progress,
+    volumes: volumes ?? this.volumes,
     comment: comment ?? this.comment,
     isPrivate: isPrivate ?? this.isPrivate,
     tags: tags ?? this.tags,
@@ -460,6 +464,7 @@ class BangumiEntry {
     'type': status.code,
     'rate': rate,
     'ep_status': progress,
+    if (volumes > 0) 'vol_status': volumes,
     'comment': comment,
     'private': isPrivate,
     'tags': tags,
