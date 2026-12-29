@@ -537,11 +537,7 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
 }
 
 /// Opens the extensible top-right `⋮` misc player settings panel.
-typedef CinemaInlineActions = ({
-  VoidCallback capture,
-  VoidCallback lock,
-  VoidCallback skip,
-});
+typedef CinemaInlineActions = ({VoidCallback capture, VoidCallback lock});
 
 Future<void> showCinemaMoreSheet(
   BuildContext context, {
@@ -769,13 +765,6 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                       run();
                     },
                   ),
-                NouveauCinemaSkipButton(
-                  tooltip: context.tr('前进 85 秒', 'Skip 85 seconds'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    actions.skip();
-                  },
-                ),
               ],
             ),
           ValueListenableBuilder<SleepTimerState>(

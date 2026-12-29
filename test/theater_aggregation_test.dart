@@ -548,6 +548,19 @@ class _Theater {
     await drain();
   }
 
+  Future<void> showControls() async {
+    if (find.byType(NouveauCinemaSkipButton).hitTestable().evaluate().isEmpty) {
+      await tester.tapAt(tester.getCenter(find.byType(CinemaControls)));
+      await drain();
+    }
+  }
+
+  Future<void> nextEpisode() async {
+    await showControls();
+    await tester.tap(find.byIcon(Icons.skip_next_rounded));
+    await drain();
+  }
+
   Future<PlayerSourcePicker> sources() async {
     await tap('Playback source');
     return tester.widget<PlayerSourcePicker>(find.byType(PlayerSourcePicker));
@@ -721,7 +734,7 @@ void main() {
       await tester.pump();
       expect(bridge.armed, isTrue);
       final gate = app.library.delays['A2'] = Completer<void>();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(bridge.armed, isFalse);
       expect(bridge.playing, isFalse);
       app.backend.video = true;
@@ -774,10 +787,12 @@ void main() {
       final app = _Theater(tester);
       await app.show();
       await app.confirm();
+      await app.showControls();
+      expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsOneWidget);
       await app.openMore();
       expect(find.byTooltip('Take screenshot').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Lock screen').hitTestable(), findsOneWidget);
-      expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsNothing);
       await app.tap('Automatic picture-in-picture');
       await tester.tap(find.byTooltip('Close').last);
       await app.drain();
@@ -837,7 +852,7 @@ void main() {
       (tester) async {
         final app = _Theater(tester);
         await app.show(english: english, audio: AudioTrack.dub);
-        if (!english) await app.tap('Next episode');
+        if (!english) await app.nextEpisode();
         final opened = app.backend.opened.toList();
         await app.tap('Download');
         expect(app.downloads.batches, isEmpty);
@@ -1161,7 +1176,8 @@ void main() {
     await app.drain();
     await app.openDetails();
     await app.returnToTheater();
-    await app.tap('Next episode');
+    // The resume overlay covers the video. The episode list remains usable.
+    await app.tap('2');
     late.complete();
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1', 'A2']);
@@ -1347,7 +1363,7 @@ void main() {
     }
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1']);
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts.last, 'A2');
   });
 
@@ -1826,7 +1842,7 @@ void main() {
     app.backend._events.duration(app.backend.length);
     await app.confirm();
     expect(app.backend.seeks, isEmpty);
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.backend.starts.last, isNull);
     expect(app.backend.state.position, Duration.zero);
     expect(app.backend.seeks, isEmpty);
@@ -1968,7 +1984,7 @@ void main() {
       app.backend.finish();
       await app.drain();
       expect(app.library.attempts, ['A1']);
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.backend.opened.last, endsWith('A2.m3u8'));
       expect(app.backend.state.playing, isTrue);
     },
@@ -1981,7 +1997,7 @@ void main() {
     final late = app.library.delays['A2'] = Completer<void>();
     await app.show();
     await app.sleep('15 min');
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts.last, 'A2');
     await tester.pump(const Duration(minutes: 15));
     late.complete();
@@ -2035,7 +2051,7 @@ void main() {
     await app.sleep('15 min');
     await tester.pump(const Duration(minutes: 14, seconds: 54));
     final late = app.backend.opening = Completer<void>();
-    await app.tap('Next episode');
+    await app.tap('2');
     expect(app.backend.opened.last, endsWith('A2.m3u8'));
     await tester.pump(const Duration(seconds: 6));
     late.complete();
@@ -2051,7 +2067,7 @@ void main() {
     final app = _Theater(tester);
     await app.show();
     await app.sleep('After ep');
-    await app.tap('Next episode');
+    await app.nextEpisode();
     app.backend._events.complete();
     await app.drain();
     expect(app.backend.state.playing, isTrue);
@@ -2083,7 +2099,8 @@ void main() {
       app.backend.finish();
       await app.drain();
       expect(app.library.queries, 0);
-      expect(find.text('Next episode'), findsNothing);
+      await app.showControls();
+      expect(find.byType(NouveauCinemaNextButton), findsNothing);
       final grid = tester.widget<NouveauEpisodePillGrid>(
         find.byType(NouveauEpisodePillGrid),
       );
@@ -2120,7 +2137,8 @@ void main() {
       app.backend.finish();
       await app.drain();
       expect(app.library.attempts, isEmpty);
-      expect(find.text('Next episode'), findsNothing);
+      await app.showControls();
+      expect(find.byType(NouveauCinemaNextButton), findsNothing);
     },
   );
 
@@ -2152,7 +2170,9 @@ void main() {
         ],
       ),
     );
-    expect(find.text('Next episode'), findsOneWidget);
+    await app.showControls();
+    expect(find.text('Next episode'), findsNothing);
+    expect(find.byType(NouveauCinemaNextButton).hitTestable(), findsOneWidget);
     expect(app.resolver.requests, [AudioTrack.dub]);
     expect(app.library.queries, 0);
   });
@@ -2173,7 +2193,7 @@ void main() {
       expect(app.backend.opened.single, endsWith('C1.m3u8'));
       expect(find.text('Dub'), findsNothing);
       await app.confirm();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.library.attempts, ['A1', 'B1', 'C1', 'C2', 'D2']);
       await app.confirm();
       app.backend.finish();
@@ -2210,7 +2230,7 @@ void main() {
       await app.drain();
       expect(app.backend.opened.last, 'http://127.0.0.1:12345/B1.m3u8');
       expect(app.transports['B1']!.$1.isCancelled, isFalse);
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.transports['B1']!.$1.isCancelled, isTrue);
       expect(tester.takeException(), isNull);
     },
@@ -2236,7 +2256,7 @@ void main() {
     final late = app.library.delays['A1'] = Completer<void>();
     await app.show();
     expect(app.library.attempts, ['A1']);
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts, ['A1', 'A2']);
     late.complete();
     await app.drain();
@@ -2261,7 +2281,7 @@ void main() {
         picker.items[1].onPlay!();
         await app.drain();
         expect(app.library.attempts, ['A1', 'B1', 'Mirror1']);
-        await app.tap('Next episode');
+        await app.nextEpisode();
         expect(app.library.attempts.last, 'A2');
       },
     );
@@ -2301,7 +2321,7 @@ void main() {
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1', 'A1']);
     await app.confirm();
-    await app.tap('Next episode');
+    await app.nextEpisode();
     expect(app.library.attempts.last, 'C2');
     expect(tester.takeException(), isNull);
   });
@@ -2380,7 +2400,7 @@ void main() {
       expect(app.library.queries, 0);
       expect(app.resolver.requests, isEmpty);
       await app.confirm();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.library.queries, 1);
       expect(app.library.attempts, ['A2']);
       expect(tester.takeException(), isNull);
@@ -2458,12 +2478,12 @@ void main() {
       await app.show(sampleNetwork: () async => network);
       expect(app.library.attempts, ['B1']);
       app.library.searchFailures.clear();
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.library.attempts, ['B1', 'B2']);
       expect(app.library.queries, 1);
 
       network = 'cellular';
-      await app.tap('Next episode');
+      await app.nextEpisode();
       await app.drain();
       expect(app.library.attempts, ['B1', 'B2', 'A3']);
       expect(app.library.queries, 2);
@@ -2479,7 +2499,7 @@ void main() {
       app.library.searchFailures['A'] = SourceIssue.limited;
       await app.show(sampleNetwork: () async => network);
       network = 'cellular';
-      await app.tap('Next episode');
+      await app.nextEpisode();
       await app.drain();
       expect(app.library.queries, 1);
       expect(app.library.attempts, ['B1', 'B2']);
@@ -2553,7 +2573,7 @@ void main() {
       expect(app.library.captions.single.$1, 'A');
       expect(app.library.captions.single.$2, sidecars[1].url);
       app.library.delayedCaption = null;
-      await app.tap('下一集');
+      await app.nextEpisode();
       expect(app.library.captions.first.$3!.isCancelled, isTrue);
       delayed.complete('WEBVTT\n\n00:00.000 --> 00:01.000\nLate\n');
       await app.drain();
@@ -2678,7 +2698,7 @@ void main() {
       );
       await app.drain();
       expect(app.backend.audio.map((e) => e.id), ['2', '5']);
-      await app.tap('Next episode');
+      await app.nextEpisode();
       expect(app.backend.state.track.subtitle.id, 'auto');
       expect(find.text('Audio tracks'), findsNothing);
       expect(tester.takeException(), isNull);

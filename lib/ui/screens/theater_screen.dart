@@ -3799,7 +3799,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
             ? (
                 capture: () => _capture(host),
                 lock: () => _setScreenLocked(true),
-                skip: () => _seekBy(85),
               )
             : null,
         onInputs: (sheet) =>
@@ -4621,7 +4620,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 6,
-                      alignment: WrapAlignment.end,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (_subscriptionOnly &&
@@ -4706,11 +4704,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
                             );
                           },
                         ),
-                        if (nextUrl.isNotEmpty)
-                          NouveauTheaterPrimaryPill(
-                            label: context.tr('下一集', 'Next episode'),
-                            onTap: () => _switchEpisode(nextUrl),
-                          ),
                       ],
                     ),
                   ),

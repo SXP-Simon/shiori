@@ -496,15 +496,20 @@ class _CinemaControlsState extends State<CinemaControls> {
         final seekHeight = desktop
             ? math.min(20.0, height * .13)
             : math.min(compact ? 26.0 : 36.0, height * .14);
-        final captionTop = safe.top + barHeight;
-        final captionBottom = safe.bottom + barHeight + seekHeight + 2;
-        final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
         final inline = cinemaMobileInline(context);
+        final captionTop = safe.top + barHeight;
+        // The mobile track is near the bottom of its touch target. Let the
+        // non-interactive subtitle plate use a little of the space above it.
+        final captionBottom =
+            safe.bottom +
+            barHeight +
+            seekHeight +
+            (inline ? -math.min(4.0, seekHeight * .16) : 2);
+        final margin = EdgeInsets.symmetric(horizontal: compact ? 4 : 10);
         final showEpisodes = !inline && widget.onEpisodes != null;
-        final showSeekButtons = !inline && width >= (desktop ? 720 : 560);
+        final showSeekButtons = desktop && width >= 720;
         final iconOnlyEpisodes = width < (desktop ? 560 : 450);
         final moveVolume = desktop && width < 490;
-        final skip = NouveauCinemaSkipButton(onTap: () => widget.seek(85));
         final moreButton = widget.onMore == null
             ? null
             : widget.moreActive == null
@@ -518,7 +523,10 @@ class _CinemaControlsState extends State<CinemaControls> {
               );
         final actions = <Widget>[
           if (moveVolume) _DesktopVolume(widget.player, width: 40),
-          if (!inline) skip,
+          NouveauCinemaSkipButton(
+            tooltip: context.tr('前进 85 秒', 'Skip 85 seconds'),
+            onTap: () => widget.seek(85),
+          ),
           if (widget.sources != null && isFullscreen(context))
             IconButton(
               tooltip: context.tr('播放线路', 'Playback sources'),

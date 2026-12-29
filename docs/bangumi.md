@@ -66,7 +66,7 @@ The page may request third-party resources and use existing first-party cookies 
 
 Swipe across the middle of the video to see the seconds skipped, destination and duration. Short swipes make fine adjustments. One swipe moves up to 90 seconds. Slide up and release to cancel, or move back down to keep adjusting. The player seeks once on release and stays paused if you started paused. Double-tap the left or right side to jump back or forward 10 seconds.
 
-On mobile, the inline player groups play/pause, next episode and time on the left, with speed, subtitles and fullscreen on the right. Choose episodes below the player. Open **More & playback** for screenshots, screen lock and the 85-second skip. Fullscreen and desktop players show those controls directly, with 10-second skip buttons when space permits.
+On mobile, play/pause, next episode and time sit on the left. Speed, subtitles and fullscreen sit on the right. The 85-second button at the top always advances by a fixed amount. Choose episodes below the inline player or from the fullscreen bar. Screenshots and screen lock are in **More & playback** inline and on the right in fullscreen. Wide desktop windows also show 10-second seek buttons.
 
 On Android 8 or later, going Home while a native video plays opens picture-in-picture if the device supports it and permission is granted. Pause, resume or jump 10 seconds in either direction in the floating window. Turn off **More & playback → Automatic picture-in-picture** to keep only the manual button. Paused videos, videos awaiting a frame and open menus do not trigger automatic entry. If the window cannot open, playback pauses in the background.
 
