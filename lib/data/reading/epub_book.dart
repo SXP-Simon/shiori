@@ -82,9 +82,9 @@ class _Epub {
 
   EpubBook read() {
     final container = _document('META-INF/container.xml', limit: 64 << 10);
-    if (container.name.local != 'container') throw EpubFailure.invalid;
+    if (container.name != 'container') throw EpubFailure.invalid;
     final rootfile = container
-        .findAllElements('rootfile', namespaceUri: '*')
+        .descendants('rootfile')
         .where(
           (e) =>
               e.getAttribute('media-type') == 'application/oebps-package+xml',
@@ -93,7 +93,7 @@ class _Epub {
     final package = _resolve('', rootfile?.getAttribute('full-path'));
     if (package == null || package.anchor.isNotEmpty) throw EpubFailure.invalid;
     final root = _document(package.path);
-    if (root.name.local != 'package') throw EpubFailure.invalid;
+    if (root.name != 'package') throw EpubFailure.invalid;
     final version = root.getAttribute('version')?.split('.').first;
     if (version != '2' && version != '3') throw EpubFailure.unsupported;
     final metadata = root.child('metadata');
@@ -108,8 +108,8 @@ class _Epub {
     final manifest = root.child('manifest');
     final spine = root.child('spine');
     if (manifest == null || spine == null) throw EpubFailure.invalid;
-    final items = <String, XmlElement>{};
-    XmlElement? nav;
+    final items = <String, _Element>{};
+    _Element? nav;
     for (final item in manifest.childrenNamed('item')) {
       final id = item.getAttribute('id');
       if (id == null || id.isEmpty || items.containsKey(id)) {
@@ -130,7 +130,7 @@ class _Epub {
     var paragraphs = 0;
     var characters = 0;
 
-    void append(XmlElement ref, List<EpubSection> destination) {
+    void append(_Element ref, List<EpubSection> destination) {
       final item = items[ref.getAttribute('idref')];
       if (item == null) throw EpubFailure.invalid;
       final type = item.getAttribute('media-type');
@@ -145,7 +145,7 @@ class _Epub {
           ? navDocument!
           : _document(target.path, limit: 1 << 20);
       final body = document.child('body');
-      if (document.name.local != 'html' || body == null) {
+      if (document.name != 'html' || body == null) {
         throw EpubFailure.invalid;
       }
       for (final section in _sections(body, labels[target.path] ?? const {})) {
@@ -195,17 +195,17 @@ class _Epub {
 
   /// The EPUB 3 navigation document takes precedence over a legacy EPUB 2
   /// NCX. Missing or malformed optional navigation can fall back to headings.
-  (Map<String, Map<String, String>>, XmlElement?) _navigation(
+  (Map<String, Map<String, String>>, _Element?) _navigation(
     String package,
-    XmlElement? nav,
-    XmlElement? ncx,
+    _Element? nav,
+    _Element? ncx,
   ) {
     final labels = <String, Map<String, String>>{};
-    XmlElement? navDocument;
+    _Element? navDocument;
     for (final item in [nav, ncx].nonNulls) {
       final path = _resolve(package, item.getAttribute('href'))?.path;
       if (path == null || archive.entry(path) == null) continue;
-      void add(String? href, XmlElement? title) {
+      void add(String? href, _Element? title) {
         final target = _resolve(path, href);
         final text = _label(title);
         if (target != null && text.isNotEmpty) {
@@ -219,30 +219,24 @@ class _Epub {
           limit: item == nav ? 1 << 20 : 512 << 10,
         );
         if (item == nav) {
-          if (document.name.local != 'html' || document.child('body') == null) {
+          if (document.name != 'html' || document.child('body') == null) {
             continue;
           }
           navDocument = document;
           final toc = document
-              .findAllElements('nav', namespaceUri: '*')
+              .descendants('nav')
               .where(
                 (e) =>
-                    _hasToken(
-                      e.getAttribute('type', namespaceUri: '*'),
-                      'toc',
-                    ) ||
+                    _hasToken(e.getAttribute('type', anyPrefix: true), 'toc') ||
                     _hasToken(e.getAttribute('role'), 'doc-toc'),
               )
               .firstOrNull;
           if (toc == null) continue;
-          for (final link in toc.findAllElements('a', namespaceUri: '*')) {
+          for (final link in toc.descendants('a')) {
             add(link.getAttribute('href'), link);
           }
         } else {
-          for (final point in document.findAllElements(
-            'navPoint',
-            namespaceUri: '*',
-          )) {
+          for (final point in document.descendants('navPoint')) {
             add(
               point.child('content')?.getAttribute('src'),
               point.child('navLabel')?.child('text'),
@@ -257,7 +251,7 @@ class _Epub {
     return (labels, navDocument);
   }
 
-  XmlElement _document(String path, {int limit = 512 << 10}) {
+  _Element _document(String path, {int limit = 512 << 10}) {
     final entry = archive.entry(path);
     if (entry == null) throw EpubFailure.invalid;
     _remainingBytes -= entry.size;
@@ -270,35 +264,78 @@ class _Epub {
       throw EpubFailure.unsupported;
     }
     // Parse one bounded document at a time. Static character entities only.
-    final events = <XmlEvent>[];
-    var depth = 0;
+    late _Element root;
+    final stack = <_Element>[];
     var remaining = 32000;
+    var misplacedDeclaration = false;
     for (final event in parseEvents(
       text,
       validateDocument: true,
       validateNesting: true,
       entityMapping: const XmlDefaultEntityMapping.html5(),
     )) {
-      if (event is XmlStartElementEvent) {
-        if (!event.isSelfClosing) depth++;
-        remaining -= event.attributes.length;
-      } else if (event is XmlEndElementEvent) {
-        depth--;
-      } else if (event is XmlDoctypeEvent && event.internalSubset != null) {
-        throw EpubFailure.unsupported;
+      switch (event) {
+        case XmlStartElementEvent():
+          remaining -= event.attributes.length;
+          final element = _Element(event);
+          if (stack.isEmpty) {
+            root = element;
+          } else {
+            stack.last.children.add(element);
+          }
+          if (!event.isSelfClosing) stack.add(element);
+        case XmlEndElementEvent():
+          stack.removeLast();
+        case XmlTextEvent(:final value) || XmlCDATAEvent(:final value):
+          stack.lastOrNull?.addText(value);
+        case XmlDoctypeEvent(internalSubset: != null):
+          throw EpubFailure.unsupported;
+        case XmlDeclarationEvent() || XmlDoctypeEvent() when stack.isNotEmpty:
+          // Optional navigation can ignore malformed markup, but must still
+          // enforce the whole document's limits and reject internal DTDs.
+          misplacedDeclaration = true;
       }
-      if (--remaining < 0 || depth > 64) throw EpubFailure.tooLarge;
-      events.add(event);
+      if (--remaining < 0 || stack.length > 64) throw EpubFailure.tooLarge;
     }
-    return XmlDocument(const XmlNodeDecoder().convert(events)).rootElement;
+    if (misplacedDeclaration) {
+      throw XmlParserException('Unexpected declaration inside an element');
+    }
+    return root;
   }
 }
 
-extension _EpubXml on XmlElement {
-  Iterable<XmlElement> childrenNamed(String name) =>
-      findElements(name, namespaceUri: '*');
+// Retain the parser's validated start events and ordered text, including
+// CDATA. Nothing in the text reader needs a second, editable XML document.
+class _Element {
+  _Element(this.start);
 
-  XmlElement? child(String name) => childrenNamed(name).firstOrNull;
+  final XmlStartElementEvent start;
+  final children = <Object>[]; // _Element or String
+  String get name => start.localName;
+
+  String? getAttribute(String key, {bool anyPrefix = false}) {
+    for (final attr in start.attributes) {
+      if ((anyPrefix ? attr.localName : attr.name) == key) return attr.value;
+    }
+    return null;
+  }
+
+  void addText(String text) {
+    if (name.toLowerCase() == 'ruby' && _rubyIndent.hasMatch(text)) return;
+    children.add(text);
+  }
+
+  Iterable<_Element> childrenNamed(String key) =>
+      children.whereType<_Element>().where((child) => child.name == key);
+  _Element? child(String key) => childrenNamed(key).firstOrNull;
+
+  Iterable<_Element> descendants(String key) sync* {
+    for (final child in children) {
+      if (child is! _Element) continue;
+      if (child.name == key) yield child;
+      yield* child.descendants(key);
+    }
+  }
 }
 
 bool _hasToken(String? list, String token) =>

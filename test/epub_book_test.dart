@@ -345,6 +345,22 @@ void main() {
     expect(book.sections.single.title, 'Out to sea');
   });
 
+  test('a misplaced declaration in optional navigation cannot mask limits', () {
+    for (final (tail, failure) in [
+      ('<br/>' * 32000, EpubFailure.tooLarge),
+      ('<!DOCTYPE html []>', EpubFailure.unsupported),
+    ]) {
+      final bytes = _book(
+        manifest: '''
+          <item id="toc" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+        files: {'OPS/toc.xhtml': _html('<?xml version="1.0"?>$tail')},
+        body: '<p>Out to sea</p>',
+      );
+      expect(() => parseEpub(bytes), throwsA(failure));
+    }
+  });
+
   test(
     'splits a long unbroken paragraph without damaging a surrogate pair',
     () {
@@ -357,6 +373,26 @@ void main() {
       expect(parts.join(), text);
     },
   );
+
+  test('keeps mixed text and CDATA in order under prefixed elements', () {
+    final book = parseEpub(
+      _book(
+        manifest: '''
+          <item id="toc" properties="nav" href="toc.xhtml" media-type="application/xhtml+xml"/>
+          <item id="ch" href="text/page.xhtml" media-type="application/xhtml+xml"/>''',
+        files: {
+          'OPS/toc.xhtml': _html('''
+            <nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc">
+              <a href="text/page.xhtml#pier">第<![CDATA[一]]>章</a>
+            </nav>'''),
+        },
+        body: '''
+          <x:p xmlns:x="http://www.w3.org/1999/xhtml" xml:id="pier">桟橋<!--忽略--><?pi ignored?>から<x:i/>海<![CDATA[<波>&]]>へ。</x:p>''',
+      ),
+    );
+    expect(book.sections.single.title, '第一章');
+    expect(book.sections.single.paragraphs, ['桟橋から海<波>&へ。']);
+  });
 
   test('resolves Unicode paths and anchors with a single percent decoding', () {
     for (final (href, file) in [
@@ -429,6 +465,8 @@ void main() {
           expect(() => parseEpub(bytes), throwsA(reason));
       failure(_book(), EpubFailure.invalid);
       failure(_book(body: '<broken>'), EpubFailure.invalid);
+      failure(_book(body: '<?xml version="1.0"?>text'), EpubFailure.invalid);
+      failure(_book(body: '<!DOCTYPE html>text'), EpubFailure.invalid);
       failure(_book(mime: 'text/plain'), EpubFailure.unsupported);
       failure(_book(version: '4.0'), EpubFailure.unsupported);
       failure(
@@ -463,5 +501,6 @@ void main() {
     );
     tooLarge(_book(body: '${'<div>' * 70}text${'</div>' * 70}'));
     tooLarge(_book(body: '<br/>' * 32010));
+    tooLarge(_book(body: '<br class="break"/>' * 16000));
   });
 }
