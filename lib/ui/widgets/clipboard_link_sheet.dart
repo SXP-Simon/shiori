@@ -82,7 +82,9 @@ class _ClipboardLinkRow extends StatelessWidget {
     return PrismListRow(
       leading: link.isBangumi
           ? const BangumiGlyphBadge()
-          : const AniListGlyphBadge(),
+          : link.isAniList
+          ? const AniListGlyphBadge()
+          : const PrismGlyphBadge(icon: Icons.auto_stories_outlined),
       title: title,
       subtitle: link.displayPath,
       trailing: const Icon(Icons.chevron_right_rounded, size: 18),

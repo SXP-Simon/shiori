@@ -6,31 +6,43 @@ import 'package:flutter/widgets.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/hikarinagi/hikarinagi_models.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 
-/// A single validated Bangumi or AniList link extracted from clipboard text.
+/// A single validated Bangumi, AniList, or Hikarinagi link extracted from clipboard text.
 @immutable
 class ResolvedClipboardLink {
   const ResolvedClipboardLink.bangumi(this.bangumi)
     : anilist = null,
+      hikarinagi = null,
       rawUrl = '';
 
   const ResolvedClipboardLink.anilist(this.anilist, {required this.rawUrl})
-    : bangumi = null;
+    : bangumi = null,
+      hikarinagi = null;
+
+  const ResolvedClipboardLink.hikarinagi(this.hikarinagi)
+    : bangumi = null,
+      anilist = null,
+      rawUrl = '';
 
   final BangumiLink? bangumi;
   final AniListLink? anilist;
+  final HikarinagiLink? hikarinagi;
   final String rawUrl;
 
   bool get isBangumi => bangumi != null;
   bool get isAniList => anilist != null;
+  bool get isHikarinagi => hikarinagi != null;
 
   /// Canonical deduplication & route key so identical targets aren't pushed
   /// twice even when copied from different domains (e.g. bgm.tv vs chii.in).
   String get canonicalRoute {
     final bgm = bangumi;
     if (bgm != null) return bgm.siteUrl;
+    final hn = hikarinagi;
+    if (hn != null) return hn.siteUrl;
     final al = anilist!;
     return _canonicalAniListUrl(al);
   }
@@ -41,6 +53,10 @@ class ResolvedClipboardLink {
     if (bgm != null) {
       final anchor = bgm.postId != null ? '#post_${bgm.postId}' : '';
       return 'bgm.tv${bgm.path}$anchor';
+    }
+    final hn = hikarinagi;
+    if (hn != null) {
+      return 'hikarinagi.org${hn.path}';
     }
     return _canonicalAniListUrl(anilist!).replaceFirst('https://', '');
   }
@@ -97,6 +113,21 @@ class ResolvedClipboardLink {
       };
     }
 
+    final hn = hikarinagi;
+    if (hn != null) {
+      return switch (hn.entryType) {
+        HikarinagiEntryType.lightNovel => context.tr('轻小说', 'Light Novel'),
+        HikarinagiEntryType.lightNovelVolume => context.tr(
+          '轻小说单行本',
+          'LN Volume',
+        ),
+        HikarinagiEntryType.manga => context.tr('漫画', 'Manga'),
+        HikarinagiEntryType.mangaVolume => context.tr('漫画单行本', 'Manga Volume'),
+        HikarinagiEntryType.galgame => 'Galgame',
+        _ => 'Hikarinagi',
+      };
+    }
+
     final al = anilist!;
     return switch (al.page) {
       'anime' => context.tr('AniList 动画', 'AniList Anime'),
@@ -135,6 +166,10 @@ class ResolvedClipboardLink {
         'search' => bgm.key,
         _ => bgm.id > 0 ? '#${bgm.id}' : bgm.key,
       };
+    }
+    final hn = hikarinagi;
+    if (hn != null) {
+      return '#${hn.id}';
     }
     final al = anilist!;
     if (al.name.isNotEmpty) {
@@ -207,11 +242,14 @@ class ResolvedClipboardLink {
     return null;
   }
 
-  /// Canonicalizes a single Bangumi or AniList URL (including `shiori://` and
-  /// relative deep-link routes) into the same route key used by clipboard jumps.
+  /// Canonicalizes a single Bangumi, AniList, or Hikarinagi URL (including
+  /// `shiori://` and relative deep-link routes) into the same route key used
+  /// by clipboard jumps.
   static String? canonicalizeUrl(String raw) {
     final bgm = BangumiLink.parse(raw, relative: true);
     if (bgm != null) return ResolvedClipboardLink.bangumi(bgm).canonicalRoute;
+    final hn = HikarinagiLink.parse(raw, relative: true);
+    if (hn != null) return ResolvedClipboardLink.hikarinagi(hn).canonicalRoute;
     final al = AniListLink.parse(raw, relative: true);
     if (al != null) {
       return ResolvedClipboardLink.anilist(al, rawUrl: raw).canonicalRoute;
@@ -391,7 +429,7 @@ class ClipboardLinkDetector {
   static void clearIgnoredCopies() => _ignoredSelfCopies.clear();
 
   static final _candidateUrl = RegExp(
-    r'''(?:(?:https?|shiori)://|(?<![\w./@:-])(?:(?:www|m|next)\.)?(?:bgm\.tv|bangumi\.tv|chii\.in|anilist\.co)/)[^\s<>"'“”‘’《》【】（）「」『』〔〕，。、：；！？]+''',
+    r'''(?:(?:https?|shiori)://|(?<![\w./@:-])(?:(?:www|m|next)\.)?(?:bgm\.tv|bangumi\.tv|chii\.in|anilist\.co|hikarinagi\.org)/)[^\s<>"'“”‘’《》【】（）「」『』〔〕，。、：；！？]+''',
     caseSensitive: false,
   );
   static final _trailingPunct = RegExp(r'[\])},.;；!?！？、：]+$');
@@ -403,6 +441,7 @@ class ClipboardLinkDetector {
         lower.contains('bangumi.tv') ||
         lower.contains('chii.in') ||
         lower.contains('anilist.co') ||
+        lower.contains('hikarinagi.org') ||
         lower.contains('shiori://');
   }
 
@@ -411,6 +450,8 @@ class ClipboardLinkDetector {
     if (candidate.indexOf('://') != candidate.lastIndexOf('://')) return null;
     final bgm = BangumiLink.parse(candidate);
     if (bgm != null) return ResolvedClipboardLink.bangumi(bgm);
+    final hn = HikarinagiLink.parse(candidate);
+    if (hn != null) return ResolvedClipboardLink.hikarinagi(hn);
     final al = AniListLink.parse(candidate);
     if (al != null) return ResolvedClipboardLink.anilist(al, rawUrl: candidate);
     return null;

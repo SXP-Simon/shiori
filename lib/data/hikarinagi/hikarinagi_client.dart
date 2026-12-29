@@ -157,6 +157,175 @@ class HikarinagiClient {
     };
   }
 
+  /// Fetches the authenticated user's profile (`GET /v4/me`, requires `user:read`).
+  Future<CatalogUserDto> fetchMe() async {
+    final data = await sendJson('GET', '/v4/me');
+    return CatalogUserDto.fromJson(data);
+  }
+
+  /// Reads the user's record for a work (`status:read`). Returns `null` when none exists.
+  Future<CatalogWorkRecordDto?> getRecord(
+    HikarinagiEntryType workType,
+    int id,
+  ) async {
+    _assertWorkType(workType);
+    final data = await sendJson(
+      'GET',
+      '/v4/me/records/${workType.routeSegment}/$id',
+    );
+    if (data == null) return null;
+    return CatalogWorkRecordDto.fromJson(data);
+  }
+
+  /// Creates or updates a work record (`PATCH /v4/me/records/...`, requires `status:write`).
+  ///
+  /// Omitted fields retain their existing server values; explicit clear flags
+  /// send `null`. OpenAPI v4 forbids scores while `status == PLAN`.
+  Future<CatalogWorkRecordDto> saveRecord(
+    HikarinagiEntryType workType,
+    int id, {
+    HikarinagiRecordStatus? status,
+    bool clearStatus = false,
+    bool? statusPrivate,
+    int? score,
+    bool clearScore = false,
+    String? reviewText,
+    bool? reviewSpoiler,
+    bool clearReview = false,
+  }) async {
+    _assertWorkType(workType);
+    if (status == HikarinagiRecordStatus.plan && score != null) {
+      throw ArgumentError(
+        'OpenAPI v4 does not allow a score while status is PLAN',
+      );
+    }
+    if (score != null && (score < 1 || score > 10)) {
+      throw ArgumentError.value(
+        score,
+        'score',
+        'Score must be between 1 and 10',
+      );
+    }
+    final patch = <String, Object?>{};
+    if (clearStatus) {
+      patch['status'] = null;
+    } else if (status != null) {
+      patch['status'] = status.apiValue;
+    }
+    if (statusPrivate != null) {
+      patch['status_private'] = statusPrivate;
+    }
+    if (clearScore || status == HikarinagiRecordStatus.plan) {
+      patch['score'] = null;
+    } else if (score != null) {
+      patch['score'] = score;
+    }
+    if (clearReview) {
+      patch['review'] = null;
+    } else if (reviewText != null) {
+      final trimmed = reviewText.trim();
+      if (trimmed.isEmpty) {
+        patch['review'] = null;
+      } else {
+        patch['review'] = {
+          'text': trimmed.length > 5000 ? trimmed.substring(0, 5000) : trimmed,
+          'spoiler': ?reviewSpoiler,
+        };
+      }
+    }
+    final data = await sendJson(
+      'PATCH',
+      '/v4/me/records/${workType.routeSegment}/$id',
+      body: patch,
+    );
+    return CatalogWorkRecordDto.fromJson(data);
+  }
+
+  /// Removes a work record (`DELETE /v4/me/records/...`, requires `status:write`).
+  Future<void> deleteRecord(HikarinagiEntryType workType, int id) async {
+    _assertWorkType(workType);
+    await sendJson('DELETE', '/v4/me/records/${workType.routeSegment}/$id');
+  }
+
+  /// Lists the user's collections (`GET /v4/me/collections`, requires `collection:read`).
+  Future<List<CatalogCollectionDto>> listCollections() async {
+    final data = await sendJson('GET', '/v4/me/collections');
+    final items = data is Map ? data['items'] : null;
+    if (items is! List) return const [];
+    return [for (final raw in items) CatalogCollectionDto.fromJson(raw)];
+  }
+
+  /// Lists work IDs currently present in [collectionId] for [type]
+  /// (`GET /v4/me/collections/{id}/items`, requires `collection:read`).
+  Future<Set<int>> listCollectionWorkIds(
+    int collectionId, {
+    required HikarinagiEntryType type,
+  }) async {
+    _assertWorkType(type);
+    final ids = <int>{};
+    var page = 1;
+    while (page <= 5) {
+      final data = await sendJson(
+        'GET',
+        '/v4/me/collections/$collectionId/items',
+        query: {'type': type.apiValue, 'page': '$page', 'page_size': '100'},
+      );
+      if (data is! Map) break;
+      final items = data['items'];
+      if (items is List) {
+        for (final entry in items) {
+          if (entry is Map && entry['work'] is Map) {
+            final work = entry['work'] as Map;
+            final workId = work['id'];
+            if (workId is num && workId.toInt() > 0) ids.add(workId.toInt());
+          }
+        }
+      }
+      final meta = data['meta'];
+      final totalPages = meta is Map && meta['total_pages'] is num
+          ? (meta['total_pages'] as num).toInt()
+          : 1;
+      if (page >= totalPages) break;
+      page++;
+    }
+    return ids;
+  }
+
+  /// Adds a work to a collection (`PUT /v4/me/collections/{id}/{type}/{work_id}`).
+  Future<void> addCollectionItem(
+    int collectionId,
+    HikarinagiEntryType workType,
+    int workId, {
+    String? note,
+  }) async {
+    _assertWorkType(workType);
+    final trimmed = note?.trim() ?? '';
+    await sendJson(
+      'PUT',
+      '/v4/me/collections/$collectionId/${workType.routeSegment}/$workId',
+      body: {if (trimmed.isNotEmpty) 'note': trimmed},
+    );
+  }
+
+  /// Removes a work from a collection (`DELETE /v4/me/collections/{id}/{type}/{work_id}`).
+  Future<void> removeCollectionItem(
+    int collectionId,
+    HikarinagiEntryType workType,
+    int workId,
+  ) async {
+    _assertWorkType(workType);
+    await sendJson(
+      'DELETE',
+      '/v4/me/collections/$collectionId/${workType.routeSegment}/$workId',
+    );
+  }
+
+  void _assertWorkType(HikarinagiEntryType type) {
+    if (!type.isWork) {
+      throw ArgumentError.value(type, 'type', 'Expected a work type');
+    }
+  }
+
   void _assertSafeWork(bool nsfw) {
     if (nsfw) {
       throw const HikarinagiApiError(

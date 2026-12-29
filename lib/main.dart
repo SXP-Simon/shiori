@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 
 import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/hikarinagi/hikarinagi_models.dart';
 import 'package:shiori/ui/bangumi/routes.dart';
+import 'package:shiori/ui/hikarinagi/hikarinagi_screen.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/services/bangumi_licenses.dart';
 import 'package:shiori/services/clipboard_link_service.dart';
@@ -33,7 +35,9 @@ void main(List<String> arguments) {
   final link = arguments
       .where(
         (arg) =>
-            BangumiLink.parse(arg) != null || AniListLink.parse(arg) != null,
+            BangumiLink.parse(arg) != null ||
+            AniListLink.parse(arg) != null ||
+            HikarinagiLink.parse(arg) != null,
       )
       .firstOrNull;
   runApp(
@@ -347,6 +351,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     final controller = widget.controller;
     final page = link.isBangumi
         ? bangumiPage(controller, link.bangumi!)
+        : link.isHikarinagi
+        ? HikarinagiScreen(controller: controller, initialLink: link.hikarinagi)
         : aniListLinkPage(controller, link.anilist!);
     unawaited(
       nav.push<void>(
@@ -414,6 +420,20 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
             open();
           });
         }
+      }
+      return true;
+    }
+    if (HikarinagiLink.parse(raw) != null) {
+      void open() {
+        if (mounted) _navigator.currentState?.pushNamed<void>(raw);
+      }
+
+      if (_navigator.currentState != null) {
+        open();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          open();
+        });
       }
       return true;
     }
@@ -495,6 +515,7 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
       onGenerateInitialRoutes: (name) {
         final link = AniListLink.parse(name, relative: true);
         final bgm = BangumiLink.parse(name, relative: true);
+        final hn = HikarinagiLink.parse(name, relative: true);
         return [
           MaterialPageRoute<void>(
             settings: const RouteSettings(name: '/'),
@@ -506,6 +527,16 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
                 name: ResolvedClipboardLink.bangumi(bgm).canonicalRoute,
               ),
               builder: _page((_) => bangumiPage(controller, bgm)),
+            )
+          else if (hn != null)
+            MaterialPageRoute<void>(
+              settings: RouteSettings(
+                name: ResolvedClipboardLink.hikarinagi(hn).canonicalRoute,
+              ),
+              builder: _page(
+                (_) =>
+                    HikarinagiScreen(controller: controller, initialLink: hn),
+              ),
             )
           else if (link != null)
             MaterialPageRoute<void>(
@@ -529,6 +560,18 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
               arguments: settings.arguments,
             ),
             builder: _page((_) => bangumiPage(controller, bgm)),
+          );
+        }
+        final hn = HikarinagiLink.parse(routeName, relative: true);
+        if (hn != null) {
+          return MaterialPageRoute<void>(
+            settings: RouteSettings(
+              name: ResolvedClipboardLink.hikarinagi(hn).canonicalRoute,
+              arguments: settings.arguments,
+            ),
+            builder: _page(
+              (_) => HikarinagiScreen(controller: controller, initialLink: hn),
+            ),
           );
         }
         final link = AniListLink.parse(routeName, relative: true);

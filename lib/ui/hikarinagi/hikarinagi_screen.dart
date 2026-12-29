@@ -6,6 +6,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/state/hikarinagi_session.dart';
 import 'package:shiori/ui/hikarinagi/hikarinagi_auth_sheet.dart';
+import 'package:shiori/ui/hikarinagi/hikarinagi_record_sheet.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 /// Exact match origin badge for lookup hits.
@@ -64,6 +65,7 @@ class _HikarinagiScreenState extends State<HikarinagiScreen> {
 
   HikarinagiWorkDetail? _selectedWork;
   CatalogVolumeDto? _openedVolume;
+  CatalogWorkRecordDto? _record;
   HikarinagiMatchSource? _selectedSource;
   List<CatalogVolumeItemDto> _volumes = const [];
 
@@ -95,6 +97,7 @@ class _HikarinagiScreenState extends State<HikarinagiScreen> {
         _searchItems = const [];
         _selectedWork = null;
         _openedVolume = null;
+        _record = null;
         _volumes = const [];
         _loading = false;
         _loadingVolumes = false;
@@ -328,6 +331,7 @@ class _HikarinagiScreenState extends State<HikarinagiScreen> {
       _error = null;
       _selectedWork = null;
       _openedVolume = keepVolume;
+      _record = null;
       _selectedSource = source;
       _volumes = const [];
       _loadingVolumes =
@@ -341,6 +345,10 @@ class _HikarinagiScreenState extends State<HikarinagiScreen> {
         _selectedWork = work;
         _loading = false;
       });
+      unawaited(_loadRecordQuietly(type, work.id, req, epoch));
+      if (session.viewer == null) {
+        unawaited(session.refreshViewer().catchError((Object _) => null));
+      }
       if (type == HikarinagiEntryType.lightNovel ||
           type == HikarinagiEntryType.manga) {
         final vols = type == HikarinagiEntryType.lightNovel
@@ -359,6 +367,51 @@ class _HikarinagiScreenState extends State<HikarinagiScreen> {
         _loadingVolumes = false;
         _error = e;
       });
+    }
+  }
+
+  Future<void> _loadRecordQuietly(
+    HikarinagiEntryType type,
+    int id,
+    int req,
+    int epoch,
+  ) async {
+    try {
+      final rec = await session.client.getRecord(type, id);
+      if (!mounted || req != _requestId || epoch != session.epoch) return;
+      setState(() => _record = rec);
+    } catch (_) {
+      // Missing status:read scope or transient error should not block catalog detail.
+    }
+  }
+
+  HikarinagiBangumiDraft? _currentBangumiDraft() {
+    final bgmId = widget.bangumiId;
+    if (bgmId == null || bgmId <= 0) return null;
+    final entry = widget.controller.bangumi.entry(bgmId);
+    if (entry == null) return null;
+    return HikarinagiBangumiDraft(
+      status: HikarinagiBangumiDraft.mapBangumiStatus(entry.status),
+      score: entry.rate,
+      comment: entry.comment,
+      isPrivate: entry.isPrivate,
+    );
+  }
+
+  Future<void> _openRecordSheet(HikarinagiWorkDetail work) async {
+    final epoch = session.epoch;
+    final result = await showHikarinagiRecordSheet(
+      context,
+      session: session,
+      workType: work.type,
+      workId: work.id,
+      title: work.title.displayTitle(preferChinese: context.isChinese),
+      initialRecord: _record,
+      bangumiDraft: _currentBangumiDraft(),
+    );
+    if (result == null || !mounted || epoch != session.epoch) return;
+    if (_selectedWork?.id == work.id && _selectedWork?.type == work.type) {
+      setState(() => _record = result.deleted ? null : result.record);
     }
   }
 
@@ -592,10 +645,38 @@ class _HikarinagiScreenState extends State<HikarinagiScreen> {
                 NouveauExpandableText(text: introText, collapsedMaxLines: 5),
               ],
               const SizedBox(height: 12),
+              if (_record != null && _record!.status != null) ...[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    NouveauChip(
+                      label: Text(
+                        [
+                          hikarinagiStatusLabel(context, _record!.status!),
+                          if (_record!.score != null) '${_record!.score}/10',
+                          if (_record!.statusPrivate)
+                            context.tr('私密', 'Private'),
+                        ].join(' · '),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  NouveauVineButton(
+                    label: _record == null
+                        ? context.tr('记录与收藏夹', 'Track & collect')
+                        : context.tr('编辑记录', 'Edit record'),
+                    icon: _record == null
+                        ? Icons.bookmark_add_outlined
+                        : Icons.edit_note_rounded,
+                    onPressed: () => _openRecordSheet(work),
+                  ),
                   NouveauButton(
                     variant: NouveauButtonVariant.outlined,
                     icon: const Icon(Icons.open_in_new_rounded, size: 17),

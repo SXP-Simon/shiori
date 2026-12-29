@@ -182,6 +182,16 @@ class HikarinagiSession extends ChangeNotifier {
     _notify();
   }
 
+  /// Fetches `/v4/me` and caches the viewer profile if the session epoch matches.
+  Future<CatalogUserDto?> refreshViewer() async {
+    if (!authenticated || _disposed) return null;
+    final startEpoch = _epoch;
+    final user = await client.fetchMe();
+    if (_disposed || _epoch != startEpoch) return null;
+    await cacheViewer(user, expectedEpoch: startEpoch);
+    return user;
+  }
+
   /// Clears credentials locally and revokes the remote token best-effort.
   Future<void> disconnect() async {
     final old = _account;
