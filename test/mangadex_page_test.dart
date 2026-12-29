@@ -22,6 +22,7 @@ Map<String, Object?> _edition(
   String id = _work,
   List<String> languages = const ['en', 'zh-hk'],
   String? series,
+  String? english,
 }) => {
   'id': id,
   'type': 'manga',
@@ -29,7 +30,7 @@ Map<String, Object?> _edition(
     'title': {'ja-ro': name},
     'contentRating': 'safe',
     'state': 'published',
-    'links': {'al': '9', 'bw': ?series},
+    'links': {'al': '9', 'bw': ?series, 'engtl': ?english},
     'availableTranslatedLanguages': languages,
   },
 };
@@ -374,6 +375,73 @@ void main() {
       expect(app.calls, hasLength(5));
     },
   );
+
+  testWidgets('English publisher appears only for an empty English result', (
+    tester,
+  ) async {
+    const link =
+        'https://www.viz.com/vizmanga/chapters/frieren-the-journeys-end';
+    final app = _Harness();
+    app.reply = (uri) async {
+      if (uri.path == '/manga') {
+        return _page(uri, [
+          _edition('Frieren', english: link, series: 'series/260459/list'),
+          _edition('Other', id: _variant),
+        ]);
+      }
+      return _page(uri, []);
+    };
+    await app.show(tester, scale: 1.6);
+    final publisher = find.text('VIZ Manga');
+    final volumes = find.text('BOOK☆WALKER');
+    await _tap(tester, find.byTooltip('Search'));
+    expect(publisher, findsNothing);
+    await _tap(tester, find.text('Frieren'));
+    expect(app.opened, isEmpty);
+    expect(volumes, findsOneWidget);
+    await _tap(tester, publisher);
+    expect(app.opened, [link]);
+    expect(app.calls, hasLength(2));
+    // At large text sizes the language chips scroll out of the sliver.
+    await tester.drag(publisher, const Offset(0, 700));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Japanese'));
+    expect(publisher, findsNothing);
+    expect(volumes, findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Other'));
+    expect(publisher, findsNothing);
+    expect(volumes, findsNothing);
+  });
+
+  testWidgets('an exact English chapter can be missing from a nonempty feed', (
+    tester,
+  ) async {
+    const link = 'https://mangaplus.shueisha.co.jp/titles/100056';
+    final app = _Harness();
+    app.reply = (uri) async => switch (uri.path) {
+      '/manga' => _page(uri, [_edition('Spies', english: link)]),
+      '/chapter' => _page(uri, [], total: 51),
+      _ => _page(uri, [_chapter('en')]),
+    };
+    await app.show(tester);
+    final publisher = find.text('MANGA Plus');
+    await _tap(tester, find.byTooltip('Search'));
+    await _tap(tester, find.text('Spies'));
+    expect(publisher, findsNothing);
+    await _tap(tester, find.text('Find chapter'));
+    await tester.enterText(find.byType(TextField), '5');
+    await _tap(tester, find.byTooltip('Search'));
+    expect(publisher, findsNothing);
+    await _tap(tester, find.text('Load more'));
+    expect(app.opened, isEmpty);
+    await _tap(tester, publisher);
+    expect(app.opened, [link]);
+    expect(app.calls, hasLength(4));
+    await _tap(tester, find.text('Japanese'));
+    expect(publisher, findsNothing);
+  });
 
   testWidgets('only an empty chapter list offers the chosen Japanese series', (
     tester,

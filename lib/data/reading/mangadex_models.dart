@@ -46,6 +46,8 @@ String _names(Map row, String type) => {
       _text(relation['attributes']['name']),
 }.where((s) => s.isNotEmpty).take(4).join(' · ');
 
+typedef MangaDexPublisher = ({String name, String url});
+
 class MangaDexTitle {
   const MangaDexTitle._({
     required this.id,
@@ -57,6 +59,7 @@ class MangaDexTitle {
     required this.match,
     required this.languages,
     required this.japaneseVolumesUrl,
+    required this.englishPublisher,
   });
 
   final String id, name, chineseName, englishName, authors;
@@ -64,6 +67,7 @@ class MangaDexTitle {
   final MangaDexMatch match;
   final Set<MangaDexLanguage> languages;
   final String? japaneseVolumesUrl;
+  final MangaDexPublisher? englishPublisher;
 
   String get url => 'https://mangadex.org/title/$id';
 
@@ -74,6 +78,25 @@ class MangaDexTitle {
       r'^series/([1-9][0-9]{0,9})(?:/list)?/?$',
     ).firstMatch(key)?.group(1);
     return id == null ? null : 'https://bookwalker.jp/series/$id/list/';
+  }
+
+  // Only outbound series pages. The catalogue can supply the final ID or
+  // slug, never an arbitrary host, chapter, reader, query or fragment.
+  static MangaDexPublisher? _publisher(Object? link) {
+    if (link is! String || link.length > 200) return null;
+    for (final (name, prefix, slug) in const [
+      ('VIZ Manga', 'https://www.viz.com/vizmanga/chapters/', true),
+      ('MANGA Plus', 'https://mangaplus.shueisha.co.jp/titles/', false),
+      ('Manga UP!', 'https://global.manga-up.com/manga/', false),
+    ]) {
+      if (!link.startsWith(prefix)) continue;
+      final id = link.substring(prefix.length);
+      final valid = slug
+          ? RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
+          : RegExp(r'^[1-9][0-9]{0,8}$');
+      if (valid.hasMatch(id)) return (name: name, url: '$prefix$id');
+    }
+    return null;
   }
 
   static MangaDexTitle? _parse(Map row, int? aniListId, int? malId) {
@@ -132,6 +155,7 @@ class MangaDexTitle {
           ? MangaDexMatch.mal
           : MangaDexMatch.unverified,
       japaneseVolumesUrl: _volumes(links is Map ? links['bw'] : null),
+      englishPublisher: _publisher(links is Map ? links['engtl'] : null),
       languages: {
         if (languages is List)
           for (final code in languages) ?MangaDexLanguage._translations[code],
