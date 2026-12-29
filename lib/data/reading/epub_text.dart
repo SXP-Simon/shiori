@@ -45,34 +45,23 @@ const _blocks = {
   'aside',
 };
 
-bool _hidden(XmlElement element) =>
-    _skip.contains(element.name.local.toLowerCase()) ||
+bool _hidden(_Element element) =>
+    _skip.contains(element.name.toLowerCase()) ||
     element.getAttribute('hidden') != null ||
     element.getAttribute('aria-hidden') == 'true';
 
-final _rubyIndent = RegExp(r'^[ \t\r\n]+$');
-
 // Whitespace between ruby tags can be XML indentation. Keep spaces within
 // the base text, and the author's word boundaries on either side of the ruby.
-String _text(XmlNode node) {
-  final text = node.value ?? '';
-  final parent = node.parent;
-  if (parent is XmlElement &&
-      parent.name.local.toLowerCase() == 'ruby' &&
-      _rubyIndent.hasMatch(text)) {
-    return '';
-  }
-  return text;
-}
+final _rubyIndent = RegExp(r'^[ \t\r\n]+$');
 
-String _label(XmlElement? element) {
+String _label(_Element? element) {
   if (element == null) return '';
   final buffer = StringBuffer();
-  void collect(XmlNode node) {
-    if (node is XmlText || node is XmlCDATA) {
-      buffer.write(_text(node));
-    } else if (node is XmlElement && !_hidden(node)) {
-      if (node.name.local.toLowerCase() == 'br') buffer.write(' ');
+  void collect(Object node) {
+    if (node is String) {
+      buffer.write(node);
+    } else if (node is _Element && !_hidden(node)) {
+      if (node.name.toLowerCase() == 'br') buffer.write(' ');
       node.children.forEach(collect);
     }
   }
@@ -87,7 +76,7 @@ enum _TextMode { prose, heading, pre }
 /// Collect only text. In particular, an image, CSS URL, script or anchor in a
 /// book never becomes an executable resource, a network call or a tap target.
 Iterable<EpubSection> _sections(
-  XmlElement body,
+  _Element body,
   Map<String, String> labels,
 ) sync* {
   final paragraphs = <String>[];
@@ -120,20 +109,20 @@ Iterable<EpubSection> _sections(
     }
   }
 
-  void visit(XmlNode node, _TextMode mode) {
-    if (node is XmlText || node is XmlCDATA) {
-      buffer.write(_text(node));
+  void visit(Object node, _TextMode mode) {
+    if (node is String) {
+      buffer.write(node);
       return;
     }
-    if (node is! XmlElement || _hidden(node)) return;
-    final tag = node.name.local.toLowerCase();
+    if (node is! _Element || _hidden(node)) return;
+    final tag = node.name.toLowerCase();
     final heading = _headings.contains(tag);
     final join = mode != _TextMode.prose && tag == 'br';
     final block = _blocks.contains(tag) && !join;
     if (block) flush(mode);
     final beginning = paragraphs.length;
     final id =
-        node.getAttribute('id', namespaceUri: '*') ??
+        node.getAttribute('id', anyPrefix: true) ??
         (tag == 'a' ? node.getAttribute('name') : null);
     if (id != null && id.isNotEmpty && labels.containsKey(id)) {
       flush(mode);
