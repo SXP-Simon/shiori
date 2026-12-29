@@ -339,7 +339,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           : bangumiCoverAt(s.coverUrl, math.min(available * dpr, 1200));
       final heroPosterUrl = s == null
           ? ''
-          : bangumiCoverAt(s.coverUrl, (available < 540 ? 110 : 136) * dpr * 1.2);
+          : bangumiCoverAt(
+              s.coverUrl,
+              (available < 540 ? 110 : 136) * dpr * 1.2,
+            );
       return Scaffold(
         body: RefreshIndicator(
           onRefresh: () => _load(force: true),
@@ -407,7 +410,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     isBookmarked: app.isBookmarked(slug),
                     onToggleBookmark: s == null
                         ? null
-                        : () => toggleBangumiBookmark(app, s),
+                        : () => toggleBangumiBookmark(app, s, context: context),
                     bookmarkTooltip: context.tr(
                       '加入 Shiori 书签',
                       'Bookmark in Shiori',
@@ -574,7 +577,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   if (s.ratings.isNotEmpty ||
                       s.collection.isNotEmpty ||
                       s.votes > 0)
-                    block(RepaintBoundary(child: _Ratings(subject: s)), top: 16),
+                    block(
+                      RepaintBoundary(child: _Ratings(subject: s)),
+                      top: 16,
+                    ),
                   if (metadata && !s.nsfw && !s.locked)
                     block(
                       BgmInfo(
@@ -705,8 +711,13 @@ class _Actions extends StatelessWidget {
             context,
             title: bgmTitle(app, subject),
             primaryUrl: subject.siteUrl,
-            subject: 'Bangumi',
-            score: subject.score > 0 ? '${subject.score}' : null,
+            subject: subject.type == 2 ? null : context.tr('条目', 'title'),
+            anime: AnimeShare(
+              title: bgmTitle(app, subject),
+              chinese: context.isChinese,
+              bangumi: subject,
+              source: detail,
+            ),
           ),
         ),
       ],

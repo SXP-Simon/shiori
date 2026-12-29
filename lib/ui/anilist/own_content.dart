@@ -187,7 +187,7 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
         session.recordReply(root, epoch, delta: -1);
       }
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-        aniListToast(
+        showSuccessToast(
           context,
           delete
               ? (context.isChinese ? '已删除$label' : 'Deleted $label')
@@ -196,7 +196,9 @@ class _OwnContentButtonState extends State<_OwnContentButton> {
       }
       onChanged?.call(rendered);
     } catch (e) {
-      if (mounted && active()) aniListToast(context, aniListError(context, e));
+      if (mounted && active()) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -291,10 +293,20 @@ class _PinActivityButtonState extends State<_PinActivityButton> {
         pinned: desired,
         isCurrent: current,
       );
-      if (current()) setState(() => _confirmed = desired);
+      if (current() && mounted) {
+        setState(() => _confirmed = desired);
+        showSuccessToast(
+          context,
+          desired
+              ? context.tr('已将动态置顶', 'Activity pinned')
+              : context.tr('已取消置顶', 'Activity unpinned'),
+        );
+      }
       controller.aniListSession.activitiesChanged(epoch);
     } catch (e) {
-      if (current() && mounted) aniListToast(context, aniListError(context, e));
+      if (current() && mounted) {
+        showErrorToast(context, aniListError(context, e));
+      }
     } finally {
       if (mounted) {
         setState(() {

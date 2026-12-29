@@ -6,6 +6,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/playback_sections.dart';
+import 'package:shiori/ui/player/skip_controls.dart';
 
 /// Sleep timer presets inspired by Kazumi's player overflow menu.
 enum SleepTimerMode {
@@ -537,6 +539,18 @@ class _CinemaEpisodesPanelState extends State<_CinemaEpisodesPanel> {
 }
 
 /// Opens the extensible top-right `⋮` misc player settings panel.
+Future<void> showCinemaSkipSettings(
+  BuildContext context, {
+  required ValueListenable<SkipSettings> settings,
+  required ValueChanged<SkipSettings> onChanged,
+}) => _showDarkCinemaPanel<void>(
+  context,
+  drawerWidth: 390,
+  builder: (_) => SkipSettingsPanel(settings: settings, onChanged: onChanged),
+);
+
+typedef CinemaInlineActions = ({VoidCallback capture, VoidCallback lock});
+
 Future<void> showCinemaMoreSheet(
   BuildContext context, {
   required ValueListenable<SleepTimerState> sleepTimer,
@@ -551,6 +565,11 @@ Future<void> showCinemaMoreSheet(
   bool? rememberSpeed,
   ValueChanged<bool>? onRememberSpeedChanged,
   Widget? audioTracksMenu,
+  ValueChanged<BuildContext>? onInputs,
+  ValueChanged<BuildContext>? onSkips,
+  CinemaInlineActions? inlineActions,
+  bool? autoPip,
+  ValueChanged<bool>? onAutoPipChanged,
 }) {
   return _showDarkCinemaPanel<void>(
     context,
@@ -567,6 +586,11 @@ Future<void> showCinemaMoreSheet(
       rememberSpeed: rememberSpeed,
       onRememberSpeedChanged: onRememberSpeedChanged,
       audioTracksMenu: audioTracksMenu,
+      onInputs: onInputs,
+      onSkips: onSkips,
+      inlineActions: inlineActions,
+      autoPip: autoPip,
+      onAutoPipChanged: onAutoPipChanged,
     ),
   );
 }
@@ -584,6 +608,11 @@ class _CinemaMorePanel extends StatefulWidget {
     this.rememberSpeed,
     this.onRememberSpeedChanged,
     this.audioTracksMenu,
+    this.onInputs,
+    this.onSkips,
+    this.inlineActions,
+    this.autoPip,
+    this.onAutoPipChanged,
   });
 
   final ValueListenable<SleepTimerState> sleepTimer;
@@ -598,6 +627,11 @@ class _CinemaMorePanel extends StatefulWidget {
   final bool? rememberSpeed;
   final ValueChanged<bool>? onRememberSpeedChanged;
   final Widget? audioTracksMenu;
+  final ValueChanged<BuildContext>? onInputs;
+  final ValueChanged<BuildContext>? onSkips;
+  final CinemaInlineActions? inlineActions;
+  final bool? autoPip;
+  final ValueChanged<bool>? onAutoPipChanged;
 
   @override
   State<_CinemaMorePanel> createState() => _CinemaMorePanelState();
@@ -605,6 +639,13 @@ class _CinemaMorePanel extends StatefulWidget {
 
 class _CinemaMorePanelState extends State<_CinemaMorePanel> {
   bool _sleepExpanded = false;
+  late bool _autoPip = widget.autoPip ?? true;
+
+  void _setAutoPip(bool value) {
+    setState(() => _autoPip = value);
+    widget.onAutoPipChanged?.call(value);
+  }
+
   late bool _autoNext = widget.autoNext ?? false;
   late bool _rememberSpeed = widget.rememberSpeed ?? true;
 
@@ -715,6 +756,33 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
               ],
             ),
           ),
+          if (widget.inlineActions case final actions?)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final (icon, label, run) in [
+                  (
+                    Icons.photo_camera_outlined,
+                    context.tr('截图', 'Take screenshot'),
+                    actions.capture,
+                  ),
+                  (
+                    Icons.lock_open_rounded,
+                    context.tr('锁定屏幕', 'Lock screen'),
+                    actions.lock,
+                  ),
+                ])
+                  IconButton(
+                    tooltip: label,
+                    color: Colors.white,
+                    icon: Icon(icon),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      run();
+                    },
+                  ),
+              ],
+            ),
           ValueListenableBuilder<SleepTimerState>(
             valueListenable: widget.sleepTimer,
             builder: (context, timer, _) => Column(
@@ -845,6 +913,22 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                 widget.onAutoNextChanged!(next);
               },
             ),
+          if (widget.autoPip != null)
+            _tile(
+              icon: Icons.picture_in_picture_alt_outlined,
+              title: context.tr('自动小窗播放', 'Automatic picture-in-picture'),
+              subtitle: context.tr(
+                '播放时回到桌面，自动进入小窗',
+                'Enter PiP when going Home during playback',
+              ),
+              highlighted: _autoPip,
+              trailing: Switch(
+                value: _autoPip,
+                activeThumbColor: accent,
+                onChanged: _setAutoPip,
+              ),
+              onTap: () => _setAutoPip(!_autoPip),
+            ),
           if (widget.onRememberSpeedChanged != null)
             _tile(
               icon: Icons.speed_rounded,
@@ -867,6 +951,30 @@ class _CinemaMorePanelState extends State<_CinemaMorePanel> {
                 setState(() => _rememberSpeed = next);
                 widget.onRememberSpeedChanged!(next);
               },
+            ),
+          if (widget.onSkips != null)
+            _tile(
+              icon: Icons.fast_forward_rounded,
+              title: context.tr('跳过设置', 'Skip settings'),
+              subtitle: context.tr(
+                '片头片尾、广告与快进按钮',
+                'Intros, endings, ads and forward button',
+              ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white70,
+              ),
+              onTap: () => widget.onSkips!(context),
+            ),
+          if (widget.onInputs != null)
+            _tile(
+              icon: Icons.tune_rounded,
+              title: context.tr('快捷键与手势', 'Shortcuts & gestures'),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: Colors.white70,
+              ),
+              onTap: () => widget.onInputs!(context),
             ),
           ValueListenableBuilder<BoxFit>(
             valueListenable: widget.videoFit,
