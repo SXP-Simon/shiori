@@ -223,6 +223,32 @@ void main() {
   );
 
   testWidgets(
+    'Pasted lines stay separate and full-width counts preserve an unknown volume',
+    (t) async {
+      final session = await _mount(t, chinese: true);
+      await session.save(const BangumiEntry(subject: _novel, progress: 12));
+      await _tap(t, _key('subject-16'));
+      await _tap(t, _key('bangumi-edit-reading'));
+      final chapters = _key('bangumi-chapters');
+      await t.enterText(chapters, '12\n5');
+      await _tap(t, _key('bangumi-save'));
+      expect(t.widget<TextField>(chapters).controller!.text, '12\n5');
+      expect(session.entry(16)!.progress, 12);
+      await t.enterText(chapters, '1７');
+      await _tap(t, _key('bangumi-chapters-plus'));
+      await _tap(t, _key('bangumi-save'));
+      final edited = session.entry(16)!;
+      expect((edited.progress, edited.volumeProgress), (18, null));
+      await _tap(t, _key('subject-16'));
+      await _tap(t, _key('bangumi-edit-reading'));
+      await t.enterText(_key('bangumi-volumes'), '０');
+      await _tap(t, _key('bangumi-save'));
+      final reset = session.entry(16)!;
+      expect((reset.progress, reset.volumeProgress), (18, 0));
+    },
+  );
+
+  testWidgets(
     'No implicit reading writes on cancel, status change or animation',
     (t) async {
       final session = await _mount(t, chinese: true, dark: true, scale: 1.8);
