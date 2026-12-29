@@ -491,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen> {
     };
     if (categories.isEmpty) return const SizedBox.shrink();
     // Keep all four shortcuts visible on phones at the normal text size.
-    // BgmStrip still scrolls for larger accessibility text.
+    // NouveauScrollStrip still scrolls for larger accessibility text.
     final compactLabels =
         !context.isChinese &&
         !mainland &&
@@ -540,7 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             children: [
               Expanded(
-                child: BgmStrip(
+                child: NouveauScrollStrip(
                   children: [
                     for (final tab in categories.entries)
                       Semantics(
@@ -805,7 +805,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 block(_shelf(padding, loading), inset: false),
               if (mainland && !loading && _selection.empty)
                 block(
-                  BgmStrip(
+                  NouveauScrollStrip(
                     padding: EdgeInsets.symmetric(horizontal: padding),
                     children: _shortcuts(),
                   ),

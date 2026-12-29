@@ -264,7 +264,7 @@ class BgmPersonRow extends StatelessWidget {
         if (person.actors.isNotEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 55, bottom: 10),
-            child: BgmStrip(
+            child: NouveauScrollStrip(
               children: [
                 for (final actor in person.actors)
                   ActionChip(
@@ -564,7 +564,7 @@ class _ProfileState extends State<_Profile> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                BgmTabs<bool>(
+                NouveauTabs<bool>.segmented(
                   selected: works,
                   options: {
                     true: context.tr('相关作品', 'Works'),

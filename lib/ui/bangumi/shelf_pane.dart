@@ -16,7 +16,6 @@ import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/ecosystem_icons.dart';
-import 'package:shiori/ui/widgets/shelf_connect_banner.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -208,7 +207,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            BgmUnderlineTabs<int>(
+            NouveauTabs<int>.underlined(
               key: const ValueKey('bgm-shelf-status-tabs'),
               padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
               options: tabOptions,
@@ -242,8 +241,11 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
   Widget _buildConnectBanner(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: ShelfConnectBanner(
-        service: 'Bangumi',
+      child: NouveauNoticeBanner(
+        compactMessage: context.tr('连接 Bangumi', 'Connect Bangumi'),
+        actionLabel: context.tr('连接', 'Connect'),
+        trailingIcon: Icons.chevron_right_rounded,
+        actionTooltip: context.tr('跨设备同步追番', 'Sync your list across devices'),
         leading: const BangumiIcon(size: 22),
         message: context.tr(
           '连接 Bangumi 同步云端追番（未登录也可本机记录）',

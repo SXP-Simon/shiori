@@ -43,7 +43,7 @@ class _GroupsPageState extends State<BgmGroupsPage> {
       controller: widget.controller,
       sort: _sort,
       before: [
-        BgmTabs<String>(
+        NouveauTabs<String>.segmented(
           padding: bgmPadding(context, top: 8, bottom: 8),
           options: {
             'updated': context.tr('最近活跃', 'Active'),

@@ -1056,7 +1056,7 @@ class _Credits extends StatelessWidget {
           children: [
             const NouveauSkeletonLine(fraction: .42, height: 15),
             const SizedBox(height: 12),
-            BgmStrip(
+            NouveauScrollStrip(
               children: List.generate(
                 7,
                 (_) => const SizedBox(
@@ -1174,7 +1174,7 @@ class _RelationShelfState extends State<_RelationShelf> {
           icon: Icons.hub_outlined,
           count: items.length,
         ),
-        BgmTabs<String>(
+        NouveauTabs<String>.segmented(
           options: {
             '': context.tr('全部', 'All'),
             for (final key in groups.keys) key: key,

@@ -500,7 +500,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
 
   Widget _buildActiveFiltersStrip(BuildContext context, EdgeInsets gap) {
     final selectedTags = _selectedTags;
-    return BgmStrip(
+    return NouveauScrollStrip(
       key: const ValueKey('bgm-active-filters'),
       padding: gap,
       children: [
@@ -602,10 +602,10 @@ class _BgmBrowseState extends State<BgmBrowse> {
         child: Row(
           children: [
             Expanded(
-              child: BgmStrip(
+              child: NouveauScrollStrip(
                 key: const ValueKey('bgm-search-presets'),
                 children: [
-                  BgmSelectPill<int>(
+                  NouveauSelectPill<int>(
                     key: const ValueKey('bgm-type-picker'),
                     options: typeOptions,
                     selected: type,
@@ -614,7 +614,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
                     onSelect: _setType,
                   ),
                   if (subjects)
-                    BgmSelectPill<String>(
+                    NouveauSelectPill<String>(
                       key: const ValueKey('bgm-sort-picker'),
                       options: sortOptions,
                       selected: activeSort,
@@ -655,7 +655,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
       if (query.isEmpty &&
           _recentQueries.isNotEmpty &&
           (subjects || local)) ...[
-        BgmStrip(
+        NouveauScrollStrip(
           padding: gap,
           children: [
             for (final item in _recentQueries)
@@ -1162,7 +1162,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
                 ),
               ),
             if (widget.selected.isNotEmpty) ...[
-              BgmStrip(
+              NouveauScrollStrip(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
                   for (final tag in widget.selected)
@@ -1178,7 +1178,7 @@ class _TagPickerSheetState extends State<_TagPickerSheet> {
               ),
               const SizedBox(height: 8),
             ],
-            BgmStrip(
+            NouveauScrollStrip(
               key: const ValueKey('bgm-tag-sheet-tabs'),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
@@ -1538,7 +1538,7 @@ class _FiltersState extends State<_Filters> {
                       ),
                       if (year > 0) ...[
                         BgmLabel(context.tr('精确月份', 'Exact month')),
-                        BgmTabs<int>(
+                        NouveauTabs<int>.segmented(
                           selected: month,
                           options: {
                             0: all,
@@ -1566,7 +1566,7 @@ class _FiltersState extends State<_Filters> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      BgmStrip(
+                      NouveauScrollStrip(
                         children: [
                           for (final kind in BgmTagKind.values)
                             () {
@@ -1629,13 +1629,13 @@ class _FiltersState extends State<_Filters> {
                         ],
                       ),
                       BgmLabel(context.tr('最低评分', 'Minimum rating')),
-                      BgmTabs<int>(
+                      NouveauTabs<int>.segmented(
                         options: {0: all, for (int n = 5; n <= 9; n++) n: '$n'},
                         selected: rating,
                         onSelect: (n) => setState(() => rating = n),
                       ),
                       BgmLabel(context.tr('最少评分人数', 'Minimum votes')),
-                      BgmTabs<int>(
+                      NouveauTabs<int>.segmented(
                         options: {
                           0: all,
                           for (final n in [100, 500, 1000, 5000]) n: '$n',

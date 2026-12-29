@@ -266,6 +266,8 @@ class _SourceReviewState extends State<_SourceReview> {
                   PrismGroupedCard(
                     children: [
                       PrismListRow(
+                        titleMaxLines: null,
+                        subtitleMaxLines: null,
                         leading: _usedMirrorFallback
                             ? const KazumiGlyphBadge(cdn: true)
                             : const PrismGlyphBadge(icon: Icons.public_rounded),

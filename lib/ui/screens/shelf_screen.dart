@@ -20,7 +20,6 @@ import 'package:shiori/ui/screens/theater_screen.dart';
 import 'package:shiori/ui/widgets/anilist_icon.dart';
 import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/download_library.dart';
-import 'package:shiori/ui/widgets/shelf_connect_banner.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 
 class ShelfScreen extends StatefulWidget {
@@ -1372,9 +1371,12 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
   Widget _buildConnectBanner(BuildContext context, double inset) {
     return Padding(
       padding: EdgeInsets.fromLTRB(inset, 6, inset, 10),
-      child: ShelfConnectBanner(
+      child: NouveauNoticeBanner(
         key: const ValueKey('shelf-connect-anilist'),
-        service: 'AniList',
+        compactMessage: context.tr('连接 AniList', 'Connect AniList'),
+        actionLabel: context.tr('连接', 'Connect'),
+        trailingIcon: Icons.chevron_right_rounded,
+        actionTooltip: context.tr('跨设备同步追番', 'Sync your list across devices'),
         leading: const AniListGlyphBadge(size: 32),
         title: context.tr('同步 AniList 追番列表', 'Sync your AniList'),
         message: context.tr(
@@ -1444,7 +1446,7 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (bookmarks.isNotEmpty)
-            BgmUnderlineTabs<bool>(
+            NouveauTabs<bool>.underlined(
               padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
               options: {
                 false: context.tr('AniList 追番', 'AniList'),

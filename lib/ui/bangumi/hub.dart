@@ -127,7 +127,7 @@ class _BangumiHubState extends State<BangumiHub> {
                 before: [
                   Padding(
                     padding: bgmPadding(context, bottom: 4),
-                    child: BgmTabs<bool>(
+                    child: NouveauTabs<bool>.segmented(
                       options: {
                         true: context.tr('角色', 'Characters'),
                         false: context.tr('人物', 'People'),
@@ -197,7 +197,7 @@ class _BangumiHubState extends State<BangumiHub> {
                   ),
                 ),
               if (!compact || tab != _Pane.discover)
-                BgmUnderlineTabs<_Pane>(
+                NouveauTabs<_Pane>.underlined(
                   padding: EdgeInsets.symmetric(
                     horizontal: x > 10 ? x - 10 : 6,
                   ),
@@ -397,10 +397,10 @@ class _LibraryState extends State<_Library> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                BgmStrip(
+                NouveauScrollStrip(
                   key: const ValueKey('bgm-library-filter-strip'),
                   children: [
-                    BgmSelectPill<int>(
+                    NouveauSelectPill<int>(
                       key: const ValueKey('bgm-library-type-picker'),
                       options: {
                         for (final v in [2, 1, 3, 4, 6]) v: bgmType(context, v),

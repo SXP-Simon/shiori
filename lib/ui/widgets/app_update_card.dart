@@ -156,6 +156,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                               ),
                               if (fullNotes.isNotEmpty && highlights.isNotEmpty)
                                 NouveauSectionLinkPill(
+                                  maxLines: null,
                                   label: _showFullNotes
                                       ? context.tr('收起详情', 'Show less')
                                       : context.tr('完整日志', 'Full notes'),

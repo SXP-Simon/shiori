@@ -186,6 +186,8 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
         : '$tierLabel  ·  $episodesText';
     final pending = _probing == road;
     return PrismListRow(
+      titleMaxLines: null,
+      subtitleMaxLines: null,
       title: road.name,
       subtitle: label,
       trailing: TextButton.icon(
@@ -429,6 +431,8 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             PrismListRow(
+                              titleMaxLines: null,
+                              subtitleMaxLines: null,
                               title: hit.title,
                               subtitle: hit.hint,
                               keepTrailingInline: true,

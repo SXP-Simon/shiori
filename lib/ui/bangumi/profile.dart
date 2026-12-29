@@ -110,7 +110,7 @@ class _UserPageState extends State<BgmUserPage> {
     final statuses = profile.counts[_type];
     final header = <Widget>[
       _Header(profile: profile),
-      BgmUnderlineTabs<_Page>(
+      NouveauTabs<_Page>.underlined(
         padding: EdgeInsets.symmetric(
           horizontal: bgmInset(context) > 10 ? bgmInset(context) - 10 : 6,
         ),
@@ -127,10 +127,10 @@ class _UserPageState extends State<BgmUserPage> {
         onSelect: (v) => setState(() => _page = v),
       ),
       switch (_page) {
-        _Page.collection => BgmStrip(
+        _Page.collection => NouveauScrollStrip(
           padding: tabsPadding,
           children: [
-            BgmSelectPill<int>(
+            NouveauSelectPill<int>(
               options: {
                 for (final type in _types)
                   type: _count(bgmType(context, type), profile.total(type)),
@@ -159,7 +159,7 @@ class _UserPageState extends State<BgmUserPage> {
               ),
           ],
         ),
-        _Page.favorites => BgmTabs<bool>(
+        _Page.favorites => NouveauTabs<bool>.segmented(
           padding: tabsPadding,
           selected: _characters,
           options: {
@@ -171,7 +171,7 @@ class _UserPageState extends State<BgmUserPage> {
           },
           onSelect: (v) => setState(() => _characters = v),
         ),
-        _Page.indexes => BgmTabs<bool>(
+        _Page.indexes => NouveauTabs<bool>.segmented(
           padding: tabsPadding,
           selected: _saved,
           options: {
@@ -180,7 +180,7 @@ class _UserPageState extends State<BgmUserPage> {
           },
           onSelect: (v) => setState(() => _saved = v),
         ),
-        _Page.friends => BgmTabs<bool>(
+        _Page.friends => NouveauTabs<bool>.segmented(
           padding: tabsPadding,
           selected: _followers,
           options: {
@@ -412,7 +412,7 @@ class _ProfileLoading extends StatelessWidget {
           ),
         ),
         for (var i = 0; i < 3; i++)
-          BgmStrip(
+          NouveauScrollStrip(
             padding: bgmPadding(context, top: 6, bottom: 6),
             children: List.generate(
               6,
@@ -744,7 +744,7 @@ class _IndexState extends State<BgmIndexPage> {
                 ],
               ),
             ),
-            BgmTabs<int>(
+            NouveauTabs<int>.segmented(
               padding: bgmPadding(context, top: 8, bottom: 6),
               selected: _type ?? 0,
               options: {

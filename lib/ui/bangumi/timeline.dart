@@ -45,7 +45,7 @@ class _TimelineState extends State<BgmUserTimeline> {
       request: _fetch,
       before: [
         ...widget.before,
-        BgmTabs<int>(
+        NouveauTabs<int>.segmented(
           padding: bgmPadding(context, top: 2, bottom: 8),
           selected: _category,
           options: {

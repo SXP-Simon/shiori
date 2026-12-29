@@ -287,7 +287,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
           return Column(
             children: [
               if (kinds.length > 1)
-                BgmTabs<int>(
+                NouveauTabs<int>.segmented(
                   padding: EdgeInsets.symmetric(horizontal: x, vertical: 6),
                   options: {
                     for (final t in kinds.toList()..sort())
@@ -619,7 +619,7 @@ class _BgmEpisodePageState extends State<BgmEpisodePage> {
                           ListenableBuilder(
                             listenable: session,
                             builder: (context, _) =>
-                                BgmTabs<BangumiEpisodeState>(
+                                NouveauTabs<BangumiEpisodeState>.segmented(
                                   options: {
                                     for (final state
                                         in BangumiEpisodeState.values)
@@ -802,7 +802,7 @@ class _BgmEpisodeDiscussionState extends State<BgmEpisodeDiscussion> {
                     onPressed: () => Navigator.pop(context, player),
                   ),
                 if (ranges.length > 1) ...[
-                  BgmTabs<int>(
+                  NouveauTabs<int>.segmented(
                     options: ranges,
                     selected: page,
                     onSelect: (first) => refresh(() => page = first),

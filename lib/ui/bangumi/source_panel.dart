@@ -978,7 +978,7 @@ class _FindMatchState extends State<_FindMatch> {
             ),
           ),
           if (titles.length > 1)
-            BgmStrip(
+            NouveauScrollStrip(
               children: [
                 for (final title in titles)
                   ActionChip(
@@ -1212,7 +1212,7 @@ class _EnglishMatchesState extends State<EnglishMatches> {
               ),
             ),
           ),
-          BgmStrip(
+          NouveauScrollStrip(
             children: [
               for (final name in names)
                 ActionChip(label: Text(name), onPressed: () => _search(name)),

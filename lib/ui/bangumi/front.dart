@@ -469,7 +469,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                       Row(
                         children: [
                           Expanded(
-                            child: BgmTabs<bool>(
+                            child: NouveauTabs<bool>.segmented(
                               selected: following,
                               options: {
                                 false: context.tr('全部', 'All'),
@@ -649,7 +649,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          BgmTabs<bool>(
+                          NouveauTabs<bool>.segmented(
                             selected: following,
                             options: {
                               false: context.tr('全部', 'All'),

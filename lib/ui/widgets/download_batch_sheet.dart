@@ -8,7 +8,6 @@ import 'package:shiori/data/sources/source_models.dart' show sourceTitles;
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
-import 'package:shiori/ui/bangumi/common.dart' show BgmTabs;
 import 'package:shiori/ui/widgets/download_actions.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_library.dart';
@@ -375,7 +374,7 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
             runSpacing: 6,
             children: [
               if (!_mainland)
-                BgmTabs<AudioTrack>(
+                NouveauTabs<AudioTrack>.segmented(
                   options: const {AudioTrack.sub: 'SUB', AudioTrack.dub: 'DUB'},
                   selected: _audio,
                   onSelect: _setAudio,
@@ -444,7 +443,7 @@ class _EpisodeDownloadSheetState extends State<_EpisodeDownloadSheet> {
             ],
             if (_ranges.length > 1) ...[
               const SizedBox(height: 12),
-              BgmTabs<int>(
+              NouveauTabs<int>.segmented(
                 options: _ranges,
                 selected: _page,
                 onSelect: (value) => setState(() => _page = value),

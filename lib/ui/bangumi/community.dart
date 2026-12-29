@@ -106,7 +106,7 @@ class _CommunityState extends State<BgmCommunity> {
       ],
       child: Column(
         children: [
-          BgmTabs(
+          NouveauTabs.segmented(
             padding: bgmPadding(context, top: 8, bottom: 10),
             options: {
               _Section.comments: context.tr('短评', 'Comments'),
