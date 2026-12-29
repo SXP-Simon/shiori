@@ -487,7 +487,7 @@ void main() {
       expect(find.textContaining('3 / 23 话'), findsOneWidget);
       expect(find.byTooltip('进度 +1'), findsNothing);
       await _tap(tester, find.text('最近更新'));
-      await _tap(tester, find.text('按进度'));
+      await _tap(tester, find.text('按已读话数'));
       expect(
         tester.getTopLeft(find.text('Sky')).dy,
         lessThan(tester.getTopLeft(find.text('Moon')).dy),
