@@ -33,7 +33,7 @@ class _BangumiHubState extends State<BangumiHub> {
   AppController get app => widget.controller;
   BangumiSession get session => app.bangumi;
   late _Pane tab = widget.embedded
-      ? (session.viewer != null || session.entries.isNotEmpty
+      ? (session.viewer != null || session.hasEntries
             ? _Pane.library
             : _Pane.discover)
       : _Pane.account;

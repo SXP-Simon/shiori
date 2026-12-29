@@ -468,9 +468,7 @@ class _AccountState extends State<_AccountSheet> {
                 Builder(
                   builder: (ctx) {
                     final conflicts = session.conflicts;
-                    final pending = session.entries
-                        .where((v) => session.pending(v.subjectId))
-                        .toList();
+                    final pending = session.pendingEntries;
                     return ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: MediaQuery.sizeOf(ctx).height * .4,
