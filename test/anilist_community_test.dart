@@ -73,9 +73,16 @@ const _entry = {
   'private': true,
   'media': {..._anime, 'episodes': 12},
 };
-const _rec = {'media': _anime, 'mediaRecommendation': _manga, 'rating': 90};
 
 class _Community {
+  _Community({AniListJson recommended = _manga})
+    : _rec = {
+        'media': _anime,
+        'mediaRecommendation': recommended,
+        'rating': 90,
+      };
+
+  final AniListJson _rec;
   final server = AniListFixture();
   late final controller = AppController(anilist: server.client);
   final writes = <AniListJson>[];
@@ -709,6 +716,79 @@ void main() {
       expect(c.writes.single, {'id': 52, 'text': 'Saved', 'parent': 71});
     },
   );
+
+  for (final path in [
+    'recommendations',
+    'anime/1/Title/recommendations',
+    'user/Reader/recommendations',
+  ]) {
+    Future<_Community> openRecommendations(WidgetTester t) async {
+      final c = _Community(
+        recommended: const {
+          'id': 3,
+          'type': 'ANIME',
+          'title': {'english': 'Second show'},
+        },
+      );
+      await c.open(
+        t,
+        aniListLinkPage(
+          c.controller,
+          AniListLink.parse('https://anilist.co/$path')!,
+        ),
+      );
+      expect(find.text('Second show'), findsOneWidget);
+      return c;
+    }
+
+    Finder vote(String label) => find.byWidgetPredicate(
+      (w) => w is NouveauIconButton && w.tooltip == label,
+    );
+
+    testWidgets('A stale vote cannot toggle twice on $path', (t) async {
+      final c = await openRecommendations(t);
+      for (final (label, rating) in [
+        ('推荐', 'RATE_UP'),
+        ('取消投票', 'NO_RATING'),
+        ('不推荐', 'RATE_DOWN'),
+      ]) {
+        final before = c.writes.length;
+        final button = vote(label);
+        await t.tap(button);
+        await t.idle(); // Deliver the mutation while the old button is visible.
+        await t.tap(button);
+        await t.pumpAndSettle();
+        expect(c.writes.skip(before), [
+          {'id': 1, 'other': 3, 'rating': rating},
+        ]);
+      }
+    });
+
+    testWidgets('A stale vote cannot cross viewers on $path', (t) async {
+      final c = await openRecommendations(t);
+      await _tap(t, vote('推荐'));
+      final respond = c.server.respond;
+      c.server.respond = (query, vars) => query.contains('Viewer')
+          ? {
+              'Viewer': {..._viewer, 'id': 456},
+            }
+          : respond(query, vars);
+      final login = c.controller.connectAniListWithToken('other');
+      await t.idle();
+      expect(c.controller.anilistUser?.id, 456);
+      await t.tap(vote('取消投票'));
+      await t.idle();
+      // Down is unselected for both viewers. Only the account check blocks it.
+      await t.tap(vote('不推荐'));
+      await t.pumpAndSettle();
+      await login;
+      expect(c.writes, [
+        {'id': 1, 'other': 3, 'rating': 'RATE_UP'},
+      ]);
+      await _tap(t, vote('不推荐'));
+      expect(c.writes.map((v) => v['rating']), ['RATE_UP', 'RATE_DOWN']);
+    });
+  }
 
   testWidgets('Review and recommendation votes can be changed and undone', (
     tester,
