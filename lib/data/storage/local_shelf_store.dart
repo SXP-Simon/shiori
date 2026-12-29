@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:shiori/core/rules/kazumi_rule.dart';
@@ -11,6 +12,7 @@ import 'package:shiori/data/storage/anilist_account.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/player_inputs.dart';
 
 /// Persistent local store backed by [SharedPreferences] for bookmarks,
 /// watch progress, cached home feed, custom KazumiRules, and user settings.
@@ -27,7 +29,9 @@ class LocalShelfStore {
   static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kCaptionStyle = 'shiori_caption_style_v1';
+  static const _kPlayerInputs = 'shiori_player_inputs_v1';
   static const String _kPlaybackRate = 'shiori_playback_rate_v1';
+  static const String _kAutoPip = 'shiori_auto_pip_v1';
   static const String _kRememberPlaybackRate =
       'shiori_remember_playback_rate_v1';
   static const String _kPreferredAudio = 'shiori_preferred_audio_v1';
@@ -347,6 +351,19 @@ class LocalShelfStore {
     ]);
   }
 
+  // Both the inline and fullscreen routes observe the same saved settings.
+  late final _playerInputs = ValueNotifier(
+    PlayerInputs.decode(_read<String>(_kPlayerInputs)),
+  );
+  ValueListenable<PlayerInputs> get playerInputs => _playerInputs;
+
+  Future<void> savePlayerInputs(PlayerInputs inputs) async {
+    if (!await _store.setString(_kPlayerInputs, inputs.encode())) {
+      throw LocalizedStateError('无法保存播放操作', 'Could not save player controls.');
+    }
+    _playerInputs.value = inputs;
+  }
+
   static const double minPlaybackRate = 0.25;
   static const double maxPlaybackRate = 4.0;
 
@@ -368,6 +385,10 @@ class LocalShelfStore {
         : 1.0;
     await _store.setDouble(_kPlaybackRate, clamped);
   }
+
+  bool loadAutoPip() => _read<bool>(_kAutoPip) ?? true;
+
+  Future<bool> saveAutoPip(bool value) => _store.setBool(_kAutoPip, value);
 
   bool loadRememberPlaybackRate() =>
       _read<bool>(_kRememberPlaybackRate) ?? true;

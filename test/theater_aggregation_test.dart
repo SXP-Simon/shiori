@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide AudioTrack;
 import 'package:media_kit/media_kit.dart' as native show AudioTrack;
@@ -27,6 +28,11 @@ import 'package:shiori_ui/shiori_ui.dart';
 class _Events extends PlatformPlayer {
   _Events() : super(configuration: const PlayerConfiguration());
   void playing(bool play) => playingController.add(play);
+  void dimensions(int width, int height) {
+    widthController.add(width);
+    heightController.add(height);
+  }
+
   void position(Duration pos) => positionController.add(pos);
   void duration(Duration value) => durationController.add(value);
   void complete() {
@@ -108,6 +114,10 @@ class _Backend extends Fake implements NativePlayer {
     state = state.copyWith(playing: false);
     _events.playing(false);
   }
+
+  @override
+  Future<void> playOrPause({bool notify = true, bool synchronized = true}) =>
+      state.playing ? pause() : play();
 
   @override
   Future<void> play({bool synchronized = true}) async {
@@ -566,7 +576,10 @@ class _Theater {
     await openMore();
     await tap('Sleep timer');
     await tap(setting);
-    await tester.tap(find.byTooltip('Close').last);
+    final close = find.byTooltip('Close').last;
+    await tester.ensureVisible(close);
+    await tester.pump();
+    await tester.tap(close.hitTestable());
     await drain();
   }
 
@@ -590,7 +603,7 @@ class _Theater {
   Future<void> releaseSwipe(TestGesture finger) async {
     await finger.up();
     await tester.pump();
-    // media_kit starts a three-second controls timer on pointer down.
+    // Let any seek feedback and control bars time out.
     await tester.pump(const Duration(seconds: 3));
   }
 
@@ -603,7 +616,221 @@ class _Theater {
   }
 }
 
+class _CinemaBridge {
+  _CinemaBridge(this.tester, {bool supported = true}) {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      switch (call.method) {
+        case 'supported':
+          return supported;
+        case 'playback':
+          updates.add(Map<String, dynamic>.from(call.arguments as Map));
+          return true;
+        case 'enter':
+          enters++;
+          return false;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+  }
+
+  final WidgetTester tester;
+  static const _channel = MethodChannel('io.shiori.nouveau.shiori/cinema');
+  final updates = <Map<String, dynamic>>[];
+  int enters = 0;
+  bool get armed => updates.last['autoEnter'] as bool;
+  bool get playing => updates.last['playing'] as bool;
+
+  Future<void> send(String method, [Object? args]) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      _channel.name,
+      _channel.codec.encodeMethodCall(MethodCall(method, args)),
+      (_) {},
+    );
+    await tester.pump();
+  }
+}
+
 void main() {
+  testWidgets(
+    'Home keeps one playing stream in PiP and interruption pauses it',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      expect(bridge.armed, isTrue);
+      expect(bridge.updates.last['aspect'], closeTo(16 / 9, .001));
+      final before = app.backend.state.position;
+      final stops = app.backend.stops;
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      await bridge.send('mode', true);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.paused);
+      await tester.pump();
+      expect(app.backend.stops, stops);
+      expect(app.backend.state.playing, isTrue);
+      expect(app.backend.state.position, before);
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      await bridge.send('control', 'forward');
+      expect(app.backend.seeks.last, before + const Duration(seconds: 10));
+      await bridge.send('control', 'pause');
+      expect(app.backend.state.playing, isFalse);
+      await bridge.send('control', 'play');
+      expect(bridge.playing, isTrue);
+      await bridge.send('interrupt');
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.playing, isFalse);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.inactive);
+      await bridge.send('mode', false);
+      lifecycle(AppLifecycleState.resumed);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.armed, isFalse);
+      await bridge.send('control', 'play');
+      expect(app.backend.state.playing, isFalse);
+      final center = tester.getCenter(find.byType(CinemaControls));
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(center);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      expect(bridge.armed, isTrue);
+      expect(app.backend.opened, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'automatic PiP waits for video dimensions and disarms on a source change',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      app.backend.video = false;
+      await app.show();
+      expect(bridge.playing, isTrue);
+      expect(bridge.armed, isFalse);
+      app.backend.state = app.backend.state.copyWith(width: 1280, height: 720);
+      app.backend._events.dimensions(1280, 720);
+      await tester.pump();
+      expect(bridge.armed, isTrue);
+      final gate = app.library.delays['A2'] = Completer<void>();
+      await app.tap('Next episode');
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isFalse);
+      app.backend.video = true;
+      gate.complete();
+      await app.drain();
+      expect(bridge.armed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'PiP follows playback and the current video route, including fullscreen',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.backend.pause();
+      await tester.pump();
+      expect(bridge.armed, isFalse);
+      await app.backend.play();
+      await tester.pump();
+      expect(bridge.armed, isTrue);
+      const videoChannel = MethodChannel('com.alexmercerind/media_kit_video');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(videoChannel, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(videoChannel, null));
+      await enterFullscreen(tester.element(find.byType(CinemaControls)));
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      await app.openMore();
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      await exitFullscreen(tester.element(find.byType(CinemaControls)));
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      await app.openDetails();
+      await tester.pump(const Duration(seconds: 32));
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'inline tools and opt-out remain reachable, manual PiP denial falls back to pause',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.openMore();
+      expect(find.byTooltip('Take screenshot').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Lock screen').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Skip 85 seconds').hitTestable(), findsOneWidget);
+      await app.tap('Automatic picture-in-picture');
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      final reopened = LocalShelfStore();
+      await reopened.init();
+      expect(reopened.loadAutoPip(), isFalse);
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      final controls = find.byType(CinemaControls);
+      tester.widget<CinemaControls>(controls).float(tester.element(controls));
+      await app.drain();
+      expect(bridge.enters, 1);
+      expect(app.backend.state.playing, isTrue);
+      await app.openMore();
+      await tester.tap(find.byTooltip('Lock screen'));
+      await app.drain();
+      expect(find.byTooltip('Unlock screen').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('Unlock screen'));
+      await app.drain();
+      expect(find.byType(CinemaTransport), findsOneWidget);
+      expect(find.byIcon(Icons.lock_open_rounded), findsNothing);
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.paused);
+      await tester.pump();
+      expect(app.backend.state.playing, isFalse);
+      lifecycle(AppLifecycleState.hidden);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'audio interruptions work without PiP and never restart a paused player',
+    (tester) async {
+      final bridge = _CinemaBridge(tester, supported: false);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      expect(bridge.armed, isFalse);
+      expect(bridge.playing, isTrue);
+      await bridge.send('interrupt');
+      await bridge.send('interrupt');
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.playing, isFalse);
+      await app.drain();
+      expect(app.backend.opened, hasLength(1));
+    },
+  );
+
   for (final english in [true, false]) {
     testWidgets(
       'theater keeps the playing ${english ? "DUB" : "mainland"} episode selected until download confirmation',
@@ -1356,6 +1583,70 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     return app;
   }
+
+  testWidgets(
+    'recording from More leaves playback alone and applies to the open episode',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      await app.openMore();
+      await app.tap('Shortcuts & gestures');
+      await app.tap('Play / pause');
+      await app.tap('Clear');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await app.drain();
+      await app.tap('Save');
+      await app.tap('Done');
+      await tester.tap(find.byTooltip('Close').last);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await app.drain();
+      expect(app.backend.state.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'theater double tap pauses and resumes, speed keys follow the menu',
+    (tester) async {
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final video = find.byType(CinemaControls).first;
+      expect(app.backend.state.playing, isTrue);
+      for (final playing in [false, true]) {
+        await tester.tap(video);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(video);
+        await app.drain();
+        expect(app.backend.state.playing, playing);
+      }
+      expect(app.backend.seeks, isEmpty);
+      for (final (key, rate) in [
+        (LogicalKeyboardKey.keyD, 1.25),
+        (LogicalKeyboardKey.keyA, 1.0),
+        (LogicalKeyboardKey.keyA, .75),
+        (LogicalKeyboardKey.keyS, 1.0),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(app.backend.state.rate, rate);
+        expect(
+          tester
+              .widget<NouveauCinemaSpeedPopupButton>(
+                find.byType(NouveauCinemaSpeedPopupButton).first,
+              )
+              .currentRate,
+          rate,
+        );
+      }
+      await tester.pump(const Duration(seconds: 4));
+    },
+  );
 
   testWidgets('a right double tap still seeks forward once', (tester) async {
     final app = await doubleTapForward(tester);

@@ -47,6 +47,7 @@ import 'package:shiori/ui/player/cinema_source_rect.dart';
 import 'package:shiori/ui/player/cinema_swipe_seek.dart';
 import 'package:shiori/ui/player/cinema_web_transition.dart';
 import 'package:shiori/ui/player/frame_dialog.dart';
+import 'package:shiori/ui/player/player_input_settings.dart';
 import 'package:shiori/ui/player/player_overlays.dart';
 import 'package:shiori/ui/player/source_picker.dart';
 import 'package:shiori/ui/player/web_player.dart';
@@ -329,7 +330,14 @@ class _TheaterScreenState extends State<TheaterScreen> {
 })();
 ''';
 
-  final _window = CinemaWindow();
+  late final _window = CinemaWindow(
+    control: _onWindowControl,
+    onInterrupt: _interruptPlayback,
+  );
+  late bool _autoPip;
+  bool _chineseControls = false;
+  ModalRoute<Object?>? _videoRoute;
+  ({Rect rect, Size viewSize})? _windowHint;
   late final _webTransition = CinemaWebTransition(_window);
   final _stageKey = GlobalKey();
   late final ValueNotifier<NouveauCaptionStyle> _captionStyle;
@@ -375,7 +383,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     available: () =>
         _liveNative &&
         !_resolving &&
-        !_suspendProbe &&
+        !_interactionSuspended &&
         _startCheck == null &&
         !_screenLocked.value,
     seekTo: _seekTo,
@@ -505,7 +513,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _playbackRate = widget.controller.store.loadPlaybackRate();
       _rateNotifier.value = _playbackRate;
     }
-    unawaited(_window.initialize());
+    _autoPip = widget.controller.store.loadAutoPip();
+    unawaited(_window.initialize().then((_) => _syncWindow()));
     final provided = widget._providedVideo;
     if (provided == null) {
       MediaKit.ensureInitialized();
@@ -538,7 +547,78 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (locked) _swipeSeek.cancel();
   }
 
+  // Inline and fullscreen each have a Video. A menu, detail page or another
+  // theater above both must never appear in a system PiP window.
+  void _trackWindow(BuildContext host) {
+    final route = ModalRoute.of(host);
+    _chineseControls = host.isChinese;
+    if (route?.isCurrent == true) _videoRoute = route;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !host.mounted) return;
+      if (route?.isCurrent == true) {
+        _windowHint = _hasFrame && !_inPictureInPicture
+            ? _sourceHint(host)
+            : null;
+      }
+      _syncWindow();
+    });
+  }
+
+  ({Rect rect, Size viewSize})? _sourceHint(BuildContext host) {
+    final state = _player.state;
+    final size = Size(state.width!.toDouble(), state.height!.toDouble());
+    final texture = _videoController?.notifier.value;
+    return texture?.id.value != null && texture?.rect.value?.size == size
+        ? cinemaSourceHint(host, size)
+        : null;
+  }
+
+  void _syncWindow() {
+    if (!mounted) return;
+    final state = _player.state;
+    final active =
+        _liveNative &&
+        state.playing &&
+        !state.completed &&
+        !_autoplayPaused &&
+        !_editingSources &&
+        !_capturing;
+    _window.sync(
+      playing: active,
+      autoEnter:
+          _autoPip &&
+          _videoRoute?.isCurrent == true &&
+          _startCheck == null &&
+          !_webTransition.waiting,
+      chinese: _chineseControls,
+      aspect: _hasFrame ? state.width! / state.height! : null,
+      source: _windowHint,
+    );
+  }
+
+  void _interruptPlayback() {
+    if (!mounted || !_liveNative || _autoplayPaused || !_player.state.playing) {
+      return;
+    }
+    unawaited(_pauseForNavigation());
+  }
+
+  void _onWindowControl(String button) {
+    if (!_liveNative) return;
+    switch (button) {
+      case 'play':
+        unawaited(_player.play());
+      case 'pause':
+        unawaited(_player.pause());
+      case 'back':
+        _seekBy(-10);
+      case 'forward':
+        _seekBy(10);
+    }
+  }
+
   void _onWindowModeChanged() {
+    _syncWindow();
     _swipeSeek.cancel();
     if (_window.value != CinemaMode.inline) {
       _setScreenLocked(false);
@@ -603,12 +683,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
     if (state == AppLifecycleState.resumed) {
       if (_liveNative) _checkGatewayStartup(_mediaGeneration);
       if (_online && _selection.active == null) _advance();
-    } else if ((state == AppLifecycleState.paused ||
-            state == AppLifecycleState.detached) &&
-        (_resolving || _openingGeneration != null || _webViewActive)) {
-      // Video pauses an existing native stream on backgrounding. Cover a
-      // still-pending open and WebView autoplay, which Video cannot see.
-      unawaited(_pauseForNavigation());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      if (_resolving || _openingGeneration != null || _webViewActive) {
+        unawaited(_pauseForNavigation());
+      } else {
+        _interruptPlayback();
+      }
     }
   }
 
@@ -625,6 +706,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       // A truncated native file may report EOF as well as paused. Remember
       // navigation explicitly so it cannot start a replacement behind detail.
       if (sleeping || _pauseReason == null) _pauseReason = reason;
+      _syncWindow();
       _probe?.suspend();
       _errorTimer?.cancel();
       _errorTimer = null;
@@ -858,6 +940,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _bgSnifferController = null;
     _releaseSubscription();
     _nativeGeneration = null;
+    _windowHint = null;
+    _syncWindow();
     _openingGeneration = null;
     _nativePlaying = false;
     _nativeHasPlayed = false;
@@ -940,10 +1024,13 @@ class _TheaterScreenState extends State<TheaterScreen> {
       !_webViewActive &&
       _selection.active != null;
 
-  bool get _suspendProbe {
+  // A user may manually seek or resume a paused stream after an interruption
+  // while automatic failover and episode changes must remain suspended.
+  bool get _suspendProbe => _autoplayPaused || _interactionSuspended;
+
+  bool get _interactionSuspended {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    return _autoplayPaused ||
-        _capturing ||
+    return _capturing ||
         _editingSources ||
         _webTransition.waiting ||
         _inPictureInPicture ||
@@ -1001,6 +1088,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   void _bindPlayerStreams() {
+    _subs.add(_player.stream.width.listen((_) => _syncWindow()));
+    _subs.add(_player.stream.height.listen((_) => _syncWindow()));
     _subs.add(
       _player.stream.position.listen((pos) {
         if (!_liveNative || !_hasFrame) return;
@@ -1020,7 +1109,6 @@ class _TheaterScreenState extends State<TheaterScreen> {
     );
     _subs.add(
       _player.stream.playing.listen((playing) {
-        unawaited(_window.syncPlaying(playing));
         if (!_liveNative) return;
         _nativePlaying = playing;
         _nativeHasPlayed |= playing;
@@ -1034,6 +1122,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
           _allowPlayback();
           _checkGatewayStartup(_mediaGeneration);
         }
+        _syncWindow();
       }),
     );
     _subs.add(
@@ -1102,6 +1191,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
   void _finishStartCheck(bool valid) {
     _startCheck?.complete(valid);
     _startCheck = null;
+    if (valid) _syncWindow();
   }
 
   void _seekForResume(Duration target) {
@@ -2298,6 +2388,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _resolveError = null;
     _resolving = false;
     final check = _openedAtTarget ? _startCheck = Completer<bool>() : null;
+    _syncWindow();
     _watchNative(generation, timeout);
     _onDuration(_player.state.duration);
     _sourceChanged();
@@ -2569,6 +2660,21 @@ class _TheaterScreenState extends State<TheaterScreen> {
         ),
       ),
     );
+  }
+
+  void _stepPlaybackRate(int direction) {
+    final rate = switch (direction) {
+      < 0 => _speedSteps.lastWhere(
+        (r) => r < _playbackRate,
+        orElse: () => _speedSteps.first,
+      ),
+      > 0 => _speedSteps.firstWhere(
+        (r) => r > _playbackRate,
+        orElse: () => _speedSteps.last,
+      ),
+      _ => 1.0,
+    };
+    if (rate != _playbackRate) unawaited(_setPlaybackRate(rate));
   }
 
   Future<void> _setPlaybackRate(double rate) async {
@@ -3142,12 +3248,12 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   void _seekBy(int deltaSeconds) {
     if (_webViewActive) return;
-    final maxSec = _duration.inSeconds;
-    final nextSec = (_position.inSeconds + deltaSeconds).clamp(
-      0,
-      maxSec > 0 ? maxSec : 999999,
-    );
-    _seekTo(Duration(seconds: nextSec));
+    final target = _position + Duration(seconds: deltaSeconds);
+    if (target.isNegative) return _seekTo(Duration.zero);
+    if (_duration > Duration.zero && target > _duration) {
+      return _seekTo(_duration);
+    }
+    _seekTo(target);
   }
 
   void _seekTo(Duration target) {
@@ -3516,30 +3622,11 @@ class _TheaterScreenState extends State<TheaterScreen> {
       return;
     }
     final state = _player.state;
-    final size = Size(state.width!.toDouble(), state.height!.toDouble());
-    final texture = _videoController?.notifier.value;
-    final source =
-        texture?.id.value != null && texture?.rect.value?.size == size
-        ? cinemaSourceHint(host, size)
-        : null;
     final ok = await _window.enter(
-      aspect: size.aspectRatio,
-      source: source,
+      aspect: state.width! / state.height!,
+      source: _sourceHint(host),
       playing: state.playing,
       chinese: host.isChinese,
-      control: (button) {
-        if (!mounted || _webViewActive) return;
-        switch (button) {
-          case 'play':
-            unawaited(_player.play());
-          case 'pause':
-            unawaited(_player.pause());
-          case 'back':
-            _seekBy(-10);
-          case 'forward':
-            _seekBy(10);
-        }
-      },
     );
     if (!ok && mounted) {
       _notice(
@@ -3690,6 +3777,33 @@ class _TheaterScreenState extends State<TheaterScreen> {
         onAutoNextChanged: _setAutoNext,
         rememberSpeed: _rememberSpeed,
         onRememberSpeedChanged: _setRememberSpeed,
+        autoPip: _window.value == CinemaMode.inline ? _autoPip : null,
+        onAutoPipChanged: (enabled) async {
+          _autoPip = enabled;
+          _syncWindow();
+          try {
+            if (await widget.controller.store.saveAutoPip(enabled)) return;
+          } on PlatformException {
+            // The in-memory choice still applies to this theater.
+          }
+          if (mounted && enabled == _autoPip) {
+            _notice(
+              context.tr(
+                '小窗设置仅本次有效',
+                'PiP setting applies to this session only.',
+              ),
+            );
+          }
+        },
+        inlineActions: cinemaMobileInline(host)
+            ? (
+                capture: () => _capture(host),
+                lock: () => _setScreenLocked(true),
+                skip: () => _seekBy(85),
+              )
+            : null,
+        onInputs: (sheet) =>
+            showPlayerInputSettings(sheet, widget.controller.store),
         audioTracksMenu: ValueListenableBuilder(
           valueListenable: _sourceRevision,
           builder: (sheet, _, _) {
@@ -3711,12 +3825,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
 
   Widget _nativeControls(VideoState state) => Builder(
     builder: (host) {
+      _trackWindow(host);
       if (isFullscreen(host)) {
         _webTransition.trackFullscreenRoute(ModalRoute.of(host));
       }
-      final controls = ValueListenableBuilder<List<EpisodeItem>>(
-        valueListenable: _episodesNotifier,
-        builder: (_, episodes, _) => CinemaControls(
+      final inputs = widget.controller.store.playerInputs;
+      final controls = ListenableBuilder(
+        listenable: Listenable.merge([_episodesNotifier, inputs]),
+        builder: (_, _) => CinemaControls(
+          inputs: inputs.value,
           video: state,
           player: _player,
           window: _window,
@@ -3726,11 +3843,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
           speed: _buildSpeedPopupButton(),
           subtitles: _buildSubtitlePopupButton(host),
           next: _buildNextEpisodeHudButton(),
+          onNext: () => _switchEpisode(_nextUrlNotifier.value),
+          onSpeedStep: _stepPlaybackRate,
           seek: _seekBy,
           capture: _capture,
           float: _enterSmallWindow,
           sources: _openServerSheet,
-          onEpisodes: episodes.length > 1 ? _openEpisodesSheet : null,
+          onEpisodes: _episodesNotifier.value.length > 1
+              ? _openEpisodesSheet
+              : null,
           onMore: _openMoreSheet,
           moreActive: _moreActiveNotifier,
           showInfo: _showPlayerInfo,
@@ -4010,6 +4131,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
               builder: (_, fit, _) => Video(
                 controller: controller,
                 wakelock: widget._providedVideo == null,
+                // The theater arbitrates lifecycle, PiP and audio focus once
+                // for both the inline and fullscreen Video widgets.
+                pauseUponEnteringBackgroundMode: false,
                 controls: _nativeControls,
                 fill: Colors.black,
                 fit: fit,
