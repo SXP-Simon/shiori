@@ -123,7 +123,7 @@ mixin _CatalogQueries on _AniListTransport {
       staff(sort:RELEVANCE, page:1, perPage:6) {
         pageInfo { hasNextPage } edges { $_staffFields }
       }
-      relations { edges { relationType node { $_cardFields } } }
+      relations { edges { relationType(version:2) node { $_cardFields } } }
     ''';
     const recommendations =
         '''

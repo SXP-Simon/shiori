@@ -266,6 +266,7 @@ class AniListRelatedItem {
     this.rating,
     this.userRating = 'NO_RATING',
     this.format = '',
+    this.year,
     this.averageScore,
   });
 
@@ -282,6 +283,9 @@ class AniListRelatedItem {
 
   factory AniListRelatedItem.fromEdge(AniListJson edge) {
     final node = _object(edge['node'] ?? edge['mediaRecommendation']);
+    final year = _asInt(
+      node['seasonYear'] ?? _object(node['startDate'])['year'],
+    );
     return AniListRelatedItem(
       id: _asInt(node['id']),
       kind: AniListKind.media(node['type']),
@@ -289,12 +293,14 @@ class AniListRelatedItem {
       coverUrl: _imageUrl(node['coverImage']),
       relationType: _string(edge['relationType']),
       format: _string(node['format']),
+      year: year > 0 ? year : null,
       averageScore: node['averageScore'] as int?,
       rating: edge['rating'] as int?,
       userRating: _string(edge['userRating'] ?? 'NO_RATING'),
     );
   }
   final String format;
+  final int? year;
   final int? averageScore;
 }
 
@@ -477,16 +483,29 @@ class AniListMediaInfo {
         .where((edge) => _asInt(_object(edge['node'])['id']) > 0)
         .map(AniListCharacterItem.fromEdge)
         .toList();
-    List<AniListRelatedItem> related(Object? nodes) => _objects(nodes)
-        .where(
-          (edge) =>
-              _object(edge['node'] ?? edge['mediaRecommendation'])['isAdult'] !=
-              true,
-        )
-        .map(AniListRelatedItem.fromEdge)
-        .where((m) => m.id > 0 && m.title.isNotEmpty)
-        .toList();
-    final relations = related(_object(map['relations'])['edges']);
+    final id = _asInt(map['id']);
+    List<AniListRelatedItem> related(Object? nodes, {bool series = false}) {
+      final result = <AniListRelatedItem>[];
+      final seen = <(int, String)>{};
+      for (final edge in _objects(nodes)) {
+        final node = _object(edge['node'] ?? edge['mediaRecommendation']);
+        if (node['isAdult'] == true) continue;
+        // A series shortcut must never guess a missing medium as anime.
+        if (series && !const {'ANIME', 'MANGA'}.contains(node['type'])) {
+          continue;
+        }
+        final item = AniListRelatedItem.fromEdge(edge);
+        if (item.id <= 0 || item.title.isEmpty) continue;
+        if (series &&
+            (item.id == id || !seen.add((item.id, item.relationType)))) {
+          continue;
+        }
+        result.add(item);
+      }
+      return result;
+    }
+
+    final relations = related(_object(map['relations'])['edges'], series: true);
     final recommendations = related(_object(map['recommendations'])['nodes']);
 
     final rawDesc = (map['description'] ?? '').toString();
@@ -500,7 +519,6 @@ class AniListMediaInfo {
         .replaceAll(RegExp(r'\n{3,}'), '\n\n')
         .trim();
 
-    final id = _asInt(map['id']);
     return AniListMediaInfo(
       id: id,
       kind: AniListKind.media(map['type']),
