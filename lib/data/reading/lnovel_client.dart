@@ -99,6 +99,13 @@ class LNovelClient {
     return bytes.takeBytes();
   }
 
+  ({DateTime until, Duration delay})? get retryWindow {
+    final until = _retryAt;
+    if (until == null) return null;
+    final delay = until.difference(_now());
+    return delay > Duration.zero ? (until: until, delay: delay) : null;
+  }
+
   DateTime _retryAfter(String? value) {
     final now = _now();
     if (value != null) {

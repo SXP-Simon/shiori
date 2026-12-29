@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
@@ -31,7 +34,29 @@ class NovelSourceScreen extends StatefulWidget {
   State<NovelSourceScreen> createState() => _NovelSourceScreenState();
 }
 
-class _NovelSourceScreenState extends State<NovelSourceScreen> {
+// Wake the controls once. Another directory request may have extended
+// the same limit while this screen was in the background.
+mixin _RetryWindow<T extends StatefulWidget> on State<T> {
+  DateTime? _retryAt;
+  Timer? _wake;
+
+  void _checkLimit(LNovelClient client) {
+    final window = client.retryWindow;
+    _retryAt = window?.until;
+    if (window != null) {
+      _wake = Timer(window.delay, () => setState(() => _checkLimit(client)));
+    }
+  }
+
+  @override
+  void dispose() {
+    _wake?.cancel();
+    super.dispose();
+  }
+}
+
+class _NovelSourceScreenState extends State<NovelSourceScreen>
+    with _RetryWindow {
   static final _directory = LNovelClient();
 
   LNovelClient get _client => widget.client ?? _directory;
@@ -82,6 +107,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
       _catalog = catalog;
     } catch (error) {
       _error = error;
+      if (mounted && error == LNovelFailure.limited) _checkLimit(_client);
     } finally {
       if (mounted) setState(() => _request = null);
     }
@@ -215,6 +241,7 @@ class _NovelSourceScreenState extends State<NovelSourceScreen> {
       ),
       busy: loading,
       refresh: () => _load(refresh: true),
+      retryAt: _retryAt,
       error: _error,
       header: [
         NouveauSearchBar(
@@ -281,7 +308,7 @@ class _Volumes extends StatefulWidget {
   State<_Volumes> createState() => _VolumesState();
 }
 
-class _VolumesState extends State<_Volumes> {
+class _VolumesState extends State<_Volumes> with _RetryWindow {
   Future<LNovelDetails>? _request;
   bool _reverse = false;
   int? _last;
@@ -302,6 +329,7 @@ class _VolumesState extends State<_Volumes> {
           : (_reverse ? volumes.length - index - 1 : index);
       return result;
     } on LNovelFailure catch (error) {
+      if (mounted && error == LNovelFailure.limited) _checkLimit(widget.client);
       if (mounted && error == LNovelFailure.unavailable) {
         await widget.history.clear(book: book.id);
       }
@@ -356,6 +384,7 @@ class _VolumesState extends State<_Volumes> {
         busy: busy,
         startAt: result == null ? null : _start,
         refresh: () => setState(() => _request = null),
+        retryAt: _retryAt,
         error: busy ? null : snapshot.error,
         header: [
           Text(book.name, style: Theme.of(context).textTheme.titleLarge),
@@ -490,6 +519,7 @@ Widget _page(
   required bool busy,
   required Object? error,
   required VoidCallback refresh,
+  required DateTime? retryAt,
   required List<Widget> header,
   required List<Widget> results,
   required int count,
@@ -522,7 +552,7 @@ Widget _page(
         ),
       IconButton(
         tooltip: context.tr('刷新目录', 'Refresh catalog'),
-        onPressed: busy ? null : refresh,
+        onPressed: busy || retryAt != null ? null : refresh,
         icon: const Icon(Icons.refresh_rounded),
       ),
       const SizedBox(width: 6),
@@ -554,10 +584,14 @@ Widget _page(
                     ],
                     if (error != null) ...[
                       NouveauNoticeBanner(
-                        message: _failure(context, error),
+                        message: retryAt == null
+                            ? _failure(context, error)
+                            : _waitMessage(context, retryAt),
                         icon: Icons.error_outline_rounded,
-                        onTap: refresh,
-                        actionLabel: context.tr('重试', 'Retry'),
+                        onTap: retryAt == null ? refresh : null,
+                        actionLabel: retryAt == null
+                            ? context.tr('重试', 'Retry')
+                            : null,
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -617,10 +651,20 @@ Widget _directoryList({
   );
 }
 
+String _waitMessage(BuildContext context, DateTime until) {
+  final time = DateFormat.Md(
+    Localizations.localeOf(context).languageCode,
+  ).add_Hms().format(until.toLocal().add(const Duration(microseconds: 999999)));
+  return context.tr(
+    'lnovel 请求较多，请在 $time 后重试。',
+    'lnovel rate limit reached. Try again after $time.',
+  );
+}
+
 String _failure(BuildContext context, Object error) => switch (error) {
   LNovelFailure.limited => context.tr(
-    'lnovel 请求较多，请稍后重试。',
-    'lnovel is rate limiting requests. Try again later.',
+    '现在可以重试 lnovel 了。',
+    'You can try lnovel again.',
   ),
   LNovelFailure.unavailable => context.tr(
     '书目已下架或暂时不可用。',

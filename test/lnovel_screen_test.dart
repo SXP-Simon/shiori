@@ -16,6 +16,9 @@ import 'package:shiori/ui/reading/novel_source_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class _Directory extends Fake implements LNovelClient {
+  @override
+  ({DateTime until, Duration delay})? retryWindow;
+
   final refreshes = <bool>[];
   final requests = <Completer<LNovelCatalog>>[];
   final books = <int>[];
@@ -689,10 +692,23 @@ void main() {
       expect(row('夜航'), findsOneWidget);
       expect(directory.refreshes, [false]);
       await tap(tester, find.byTooltip('Refresh catalog'));
+      directory.retryWindow = (
+        until: DateTime(2026, 7, 15, 0, 2, 29, 500),
+        delay: const Duration(seconds: 6),
+      );
       directory.requests.last.completeError(LNovelFailure.limited);
       await tester.pumpAndSettle();
-      expect(find.textContaining('rate limiting'), findsOneWidget);
+      expect(find.textContaining('7/15'), findsOneWidget);
+      expect(find.textContaining('00:02:30'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      final refresh = find.widgetWithIcon(IconButton, Icons.refresh_rounded);
+      expect(tester.widget<IconButton>(refresh).onPressed, isNull);
       expect(row('夜航'), findsOneWidget);
+      directory.retryWindow = null;
+      await tester.pump(const Duration(seconds: 6));
+      expect(directory.refreshes, [false, true]);
+      expect(tester.widget<IconButton>(refresh).onPressed, isNotNull);
+      expect(find.textContaining('00:02:30'), findsNothing);
       await tap(tester, find.text('Retry'));
       directory.requests.last.complete(_catalog);
       await tester.pumpAndSettle();
@@ -705,6 +721,35 @@ void main() {
       expect(directory.books, isEmpty);
     },
   );
+
+  testWidgets('volume retries respect a longer shared limit and stop on exit', (
+    tester,
+  ) async {
+    await mount(tester, compact: true);
+    directory.requests.single.complete(_catalog);
+    await tester.pumpAndSettle();
+    await tap(tester, row('夜航'));
+    directory.retryWindow = (
+      until: DateTime(2026, 7, 14, 22, 10, 15),
+      delay: const Duration(seconds: 4),
+    );
+    directory.listings.single.completeError(LNovelFailure.limited);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('22:10:15'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    directory.retryWindow = (
+      until: DateTime(2026, 7, 14, 22, 20, 15),
+      delay: const Duration(minutes: 10),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.textContaining('22:20:15'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    expect(directory.books, [7]);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(row('夜航'), findsOneWidget);
+    expect(opened, isEmpty);
+  });
 
   testWidgets(
     'narrow Chinese layout supports title switching, retry and an empty volume listing',
