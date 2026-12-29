@@ -63,6 +63,7 @@ enum _TheaterPanelTab { episodes, comments }
 // Only same-episode handoffs have a known, previously playing timeline.
 // Restored history still waits for the new media to report its duration.
 typedef _ResumeTarget = ({Duration position, bool direct});
+typedef _TrackingTarget = ({bool bangumi, int epoch, int id, int episode});
 
 enum _PlaybackMode { localFile, nativeHls, subscription, sniffer, webView }
 
@@ -476,10 +477,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   DateTime? _lastWatchSampleAt;
   PlaybackWatchdog? _probe;
   late final AppLifecycleListener _lifecycle;
-  final _syncedBangumiEpisodes = <(int, int, int)>{};
-  final _bangumiMisses = <(int, int, int), int>{};
-  final _syncedAniListEpisodes = <(int, int, int)>{};
-  DateTime? _nextSyncAttempt;
+  final _syncedEpisodes = <_TrackingTarget>{};
+  final _bangumiMisses = <_TrackingTarget, int>{};
+  final _retryAfter = <_TrackingTarget, DateTime>{};
 
   // Episode list & inline comments panel state
   bool _sidebarOpen = true;
@@ -1361,6 +1361,24 @@ class _TheaterScreenState extends State<TheaterScreen> {
     _switchEpisode(_nextEpisodeWatchUrl());
   }
 
+  _TrackingTarget? get _trackingTarget {
+    final controller = widget.controller;
+    final bangumi = _trackBangumi;
+    final id = bangumi
+        ? controller.bangumiSubjectFor(_effectiveSlug)
+        : _aniListId;
+    final episode = _currentEpisodeNumber;
+    if (id == null || id <= 0 || episode <= 0) return null;
+    return (
+      bangumi: bangumi,
+      epoch: bangumi
+          ? controller.bangumi.epoch
+          : controller.aniListSession.epoch,
+      id: id,
+      episode: episode,
+    );
+  }
+
   void _maybeAutoSync() {
     if (!mounted ||
         _pendingResume != null ||
@@ -1379,96 +1397,71 @@ class _TheaterScreenState extends State<TheaterScreen> {
         _player.state.buffering) {
       return;
     }
-    if (_trackBangumi) {
-      final controller = widget.controller;
-      final id = controller.bangumiSubjectFor(_effectiveSlug);
-      final episode = _currentEpisodeNumber;
-      if (id == null ||
-          episode <= 0 ||
-          _nextSyncAttempt?.isAfter(DateTime.now()) == true) {
+    if (!_trackBangumi) {
+      if (durSec < 60 ||
+          !widget.controller.isAniListAuthenticated ||
+          !widget.controller.anilistAutoSync) {
         return;
       }
-      final key = (controller.bangumi.epoch, id, episode);
-      if ((_bangumiMisses[key] ?? 0) >= 2 ||
-          bangumiWatch(_currentWatchUrl)?.episode == 0) {
+      if (_aniListMatch.canRetry) {
+        _loadAniListRecommendations();
         return;
       }
-      if (_syncedBangumiEpisodes.add(key)) {
-        unawaited(_syncBangumi(key, _effectiveSlug, _currentWatchUrl));
-      }
+    }
+    final target = _trackingTarget;
+    if (target == null) return;
+    if (_retryAfter[target]?.isAfter(DateTime.now()) == true) return;
+    if (target.bangumi &&
+        ((_bangumiMisses[target] ?? 0) >= 2 ||
+            bangumiWatch(_currentWatchUrl)?.episode == 0)) {
       return;
     }
-    if (durSec < 60 ||
-        !widget.controller.isAniListAuthenticated ||
-        !widget.controller.anilistAutoSync) {
-      return;
-    }
-    if (_aniListMatch.canRetry) {
-      _loadAniListRecommendations();
-      return;
-    }
-    final epNum = _currentEpisodeNumber;
-    final mediaId = _aniListId;
-    if (mediaId == null || mediaId <= 0 || epNum <= 0) return;
-    if (_nextSyncAttempt?.isAfter(DateTime.now()) == true) return;
-    final key = (widget.controller.aniListSession.epoch, mediaId, epNum);
-    if (!_syncedAniListEpisodes.add(key)) return;
-    unawaited(_syncProgress(key));
+    if (_syncedEpisodes.add(target)) unawaited(_syncProgress(target));
   }
 
-  Future<void> _syncBangumi(
-    (int, int, int) key,
-    String slug,
-    String url,
-  ) async {
+  // A late failure can release its own key, but cannot delay another episode,
+  // linked title, account or tracking service.
+  bool _deferSync(_TrackingTarget target, String url) {
+    _syncedEpisodes.remove(target);
+    if (_currentWatchUrl != url || _trackingTarget != target) {
+      return false;
+    }
+    _retryAfter[target] = DateTime.now().add(const Duration(minutes: 1));
+    return true;
+  }
+
+  Future<void> _syncProgress(_TrackingTarget target) async {
+    final url = _currentWatchUrl;
     try {
+      if (!target.bangumi) {
+        await widget.controller.syncAniListProgress(
+          mediaId: target.id,
+          episodeNumber: target.episode,
+          automatic: true,
+        );
+        return;
+      }
       final marked = await widget.controller.markBangumiPlayed(
-        slug,
-        key.$3,
+        _effectiveSlug,
+        target.episode,
         url,
       );
-      if (!mounted || key.$1 != widget.controller.bangumi.epoch) return;
-      if (marked) return;
-      _syncedBangumiEpisodes.remove(key);
       // One retry in this episode, plus a fresh chance on a replay.
-      if (_currentWatchUrl == url) {
-        _bangumiMisses[key] = (_bangumiMisses[key] ?? 0) + 1;
-        _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
+      if (mounted && !marked && _deferSync(target, url)) {
+        _bangumiMisses[target] = (_bangumiMisses[target] ?? 0) + 1;
       }
     } catch (_) {
-      if (!mounted || key.$1 != widget.controller.bangumi.epoch) return;
-      _syncedBangumiEpisodes.remove(key);
-      if (_currentWatchUrl != url) return;
-      _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
+      if (!mounted || !_deferSync(target, url)) return;
       _notice(
-        context.tr(
-          '未能更新 Bangumi，本地播放记录仍会保留',
-          'Bangumi could not update. Your local progress is safe.',
-        ),
-      );
-    }
-  }
-
-  Future<void> _syncProgress((int, int, int) key) async {
-    try {
-      await widget.controller.syncAniListProgress(
-        mediaId: key.$2,
-        episodeNumber: key.$3,
-        automatic: true,
-      );
-    } catch (_) {
-      if (!mounted || key.$1 != widget.controller.aniListSession.epoch) return;
-      _syncedAniListEpisodes.remove(key);
-      _nextSyncAttempt = DateTime.now().add(const Duration(minutes: 1));
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr(
-              'AniList 同步失败，本地进度已保留，稍后自动重试',
-              'AniList sync failed. Progress saved locally. We’ll retry later.',
-            ),
-          ),
-        ),
+        target.bangumi
+            ? context.tr(
+                '未能更新 Bangumi，本地播放记录仍会保留',
+                'Bangumi could not update. Your local progress is safe.',
+              )
+            : context.tr(
+                'AniList 同步失败，本地进度已保留，稍后自动重试',
+                'AniList sync failed. Progress saved locally. We’ll retry later.',
+              ),
       );
     }
   }
@@ -3245,7 +3238,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
       _episodeHasPlayed = false;
       _pendingResume = null;
       _audioChoice = _captionChoice = null;
-      _nextSyncAttempt = null;
+      _retryAfter.clear();
       _bangumiMisses.clear();
     });
     _resolveAndPlay(preservePosition: null);
