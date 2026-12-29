@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/material.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -33,7 +34,7 @@ class _BangumiHubState extends State<BangumiHub> {
   AppController get app => widget.controller;
   BangumiSession get session => app.bangumi;
   late _Pane tab = widget.embedded
-      ? (session.viewer != null || session.entries.isNotEmpty
+      ? (session.viewer != null || session.hasEntries
             ? _Pane.library
             : _Pane.discover)
       : _Pane.account;
@@ -389,11 +390,11 @@ class _LibraryState extends State<_Library> {
     }).toList();
     final loading = anime && items.isEmpty ? _titles.loading(context) : null;
     if (highScore) {
-      items.sort(
-        (a, b) => a.rate == b.rate
-            ? b.updatedAt.compareTo(a.updatedAt)
-            : b.rate.compareTo(a.rate),
-      );
+      final firstRate = items.firstOrNull?.rate;
+      if (items.any((item) => item.rate != firstRate)) {
+        // Keep the shelf's update order for equal ratings.
+        mergeSort(items, compare: (a, b) => b.rate.compareTo(a.rate));
+      }
     }
     late final hints = _titleHints(items);
     final x = bgmInset(context);

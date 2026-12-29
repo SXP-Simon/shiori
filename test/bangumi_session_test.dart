@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shiori/data/bangumi/bangumi_shelf.dart';
 import 'package:shiori/data/bangumi/bangumi_store.dart';
 import 'package:shiori/state/bangumi_session.dart';
 
@@ -224,6 +225,39 @@ void main() {
       expect(restored.entries, isEmpty);
       expect(restored.episodeState(102), BangumiEpisodeState.none);
       expect(api.meCalls, 0);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  test(
+    'Pending changes follow shelf order across types and accounts',
+    () async {
+      const synced = BangumiEntry(
+        subject: BangumiSubject(id: 42, name: 'Other'),
+      );
+      final shelf = BangumiShelf()
+        ..put(_watch, enqueue: false)
+        ..put(synced, enqueue: false)
+        ..put(_read, enqueue: false)
+        ..put(_read.copyWith(rate: 9), enqueue: true)
+        ..put(_watch.copyWith(rate: 8), enqueue: true);
+      await BangumiStore().save(_alice.id, shelf.toJson());
+      final api = _Server();
+      final session = await _session(api);
+      expect(session.hasEntries, isFalse);
+      await session.save(_read);
+      expect(session.hasEntries, isTrue);
+      expect(session.pendingEntries, isEmpty);
+      await session.login(_a);
+      expect(session.pendingEntries.map((e) => e.subjectId), [15, 99]);
+      session.pendingEntries.clear();
+      expect(session.pendingCount, 2);
+      await session.resolve(15, keepLocal: false);
+      expect(session.pendingEntries.single.subjectId, 99);
+      await session.logout();
+      expect(session.pendingEntries, isEmpty);
+      await session.removeLocal(99);
+      expect(session.hasEntries, isFalse);
       expect(api.writes, isEmpty);
     },
   );

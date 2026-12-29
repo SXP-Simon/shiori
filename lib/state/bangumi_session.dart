@@ -73,6 +73,7 @@ class BangumiSession extends ChangeNotifier {
   bool get syncing => _synchronizing != null || _importing;
   bool get hasMore => hasMoreFor(2);
   bool get loaded => loadedFor(2);
+  bool get hasEntries => _shelf.entries.isNotEmpty;
   bool hasMoreFor(int type) =>
       authenticated &&
       (!_pages.containsKey(type) || _pages[type]!.next != null);
@@ -90,6 +91,16 @@ class BangumiSession extends ChangeNotifier {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(_shelf.syncedAt * 1000);
   List<BangumiEntry> get entries => _newestFirst(_shelf.entries.values);
+
+  List<BangumiEntry> get pendingEntries {
+    if (_shelf.pending.isEmpty) return [];
+    if (pendingCount == 1) return [?entry(_shelf.pending.keys.single)];
+    if (pendingCount == _shelf.entries.length) return entries;
+    // Same-second changes follow shelf order even if queued in reverse.
+    return _newestFirst(
+      _shelf.entries.values.where((item) => pending(item.subjectId)),
+    );
+  }
 
   List<BangumiEntry> _newestFirst(Iterable<BangumiEntry> rows) {
     final result = rows.toList();
