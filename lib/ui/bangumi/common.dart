@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi/bangumi_models.dart';
+import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
@@ -38,6 +39,41 @@ bool bgmMatchesTitle(AppController app, BangumiSubject s, String query) {
       matches(s.nameCn) ||
       s.aliases.any(matches) ||
       s.type == 2 && matches(app.catalog.index.englishTitle(s.id) ?? '');
+}
+
+/// Only call the returned lookup on a miss in the current visible list.
+/// English titles are already matched literally by bgmMatchesTitle.
+class BgmTitleLookup {
+  BgmTitleLookup(this._onReady);
+  final ValueChanged<TitleIndex> _onReady;
+  // Three letters can span punctuation, e.g. K-ON! or Yu-Gi-Oh!
+  static final _english = RegExp('[a-z].*[a-z].*[a-z]');
+  TitleIndex? _preparing;
+  bool _waiting = false;
+
+  bool Function(int)? fallback(TitleIndex index, String query, {bool? han}) {
+    _waiting = false;
+    han ??= TitleIndex.hasHanPair(query);
+    if (index.prepared) return han ? index.bangumiTitleMatcher(query) : null;
+    if (!han && !_english.hasMatch(query)) return null;
+    return (_) {
+      if (!_waiting && _preparing != index) unawaited(_prepare(index));
+      _waiting = true;
+      return false;
+    };
+  }
+
+  Widget? loading(BuildContext context) => _waiting
+      ? BgmMessage(context.tr('正在搜索本地译名…', 'Searching local titles…'))
+      : null;
+
+  Future<void> _prepare(TitleIndex index) async {
+    _preparing = index;
+    await index.prepare();
+    if (_preparing != index) return;
+    _preparing = null;
+    _onReady(index);
+  }
 }
 
 String bgmType(BuildContext context, int type) => switch (type) {

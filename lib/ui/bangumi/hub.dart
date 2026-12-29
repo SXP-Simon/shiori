@@ -253,9 +253,7 @@ class _LibraryState extends State<_Library> {
   int type = 2;
   int status = 0;
   final _filterText = TextEditingController();
-  // Count letters across punctuation, e.g. K-ON! or Yu-Gi-Oh!
-  static final _english = RegExp('[a-z].*[a-z].*[a-z]');
-  TitleIndex? _preparing;
+  late final _titles = BgmTitleLookup(_titlesReady);
   String filter = '';
   bool highScore = false;
   BangumiSession get session => widget.app.bangumi;
@@ -286,11 +284,7 @@ class _LibraryState extends State<_Library> {
     );
   }
 
-  Future<void> _prepareTitles(TitleIndex index) async {
-    _preparing = index;
-    await index.prepare();
-    if (_preparing != index) return;
-    _preparing = null;
+  void _titlesReady(TitleIndex index) {
     // Rebuild with the current filter, never the query that started the load.
     if (mounted && widget.app.catalog.index == index && type == 2) {
       setState(() {});
@@ -312,11 +306,7 @@ class _LibraryState extends State<_Library> {
     final index = app.catalog.index;
     final anime = type == 2 && loaded.isNotEmpty;
     final local = anime && TitleIndex.hasHanPair(filter);
-    // English names already use literal matching in bgmMatchesTitle.
-    final prepare =
-        anime && !index.prepared && (local || _english.hasMatch(filter));
-    final matches = local ? index.bangumiTitleMatcher(filter) : null;
-    var waiting = false;
+    final matches = anime ? _titles.fallback(index, filter, han: local) : null;
     final items = loaded.where((v) {
       if (status > 0 && v.status.code != status) return false;
       if (bgmMatchesTitle(app, v.subject, filter) ||
@@ -324,10 +314,9 @@ class _LibraryState extends State<_Library> {
           v.tags.any((s) => s.toLowerCase().contains(filter))) {
         return true;
       }
-      if (prepare) waiting = true;
       return matches?.call(v.subjectId) == true;
     }).toList();
-    if (waiting && _preparing != index) unawaited(_prepareTitles(index));
+    final loading = anime && items.isEmpty ? _titles.loading(context) : null;
     if (highScore) {
       items.sort(
         (a, b) => a.rate == b.rate
@@ -507,11 +496,7 @@ class _LibraryState extends State<_Library> {
             );
           }
           if (i > items.length) {
-            if (items.isEmpty && waiting) {
-              return BgmMessage(
-                context.tr('正在搜索本地译名…', 'Searching local titles…'),
-              );
-            }
+            if (loading != null) return loading;
             return Column(
               children: [
                 if (items.isEmpty && !session.syncing)
