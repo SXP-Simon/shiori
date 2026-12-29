@@ -158,10 +158,17 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
       if (mounted &&
           _hit == selected &&
           ModalRoute.isCurrentOf(context) == true) {
+        showSuccessToast(
+          context,
+          context.tr('已保存片源匹配', 'Source match saved'),
+          icon: Icons.link_rounded,
+        );
         Navigator.pop(context);
       }
     } catch (error) {
-      if (mounted && _hit == selected) _notice(context, _error(context, error));
+      if (mounted && _hit == selected) {
+        showErrorToast(context, _error(context, error));
+      }
     }
   }
 
@@ -310,6 +317,10 @@ class _SourceMatchScreenState extends State<SourceMatchScreen> {
                         onPressed: () => _save(
                           context,
                           widget.library.clearMatch(entry.id, subject!),
+                          message: context.tr(
+                            '已解除片源匹配',
+                            'Source match cleared',
+                          ),
                         ),
                         child: Text(context.tr('解除', 'Clear')),
                       ),
