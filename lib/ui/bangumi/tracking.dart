@@ -3,6 +3,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/state/bangumi_session.dart';
+import 'package:shiori/ui/widgets/entry_number_input.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -116,11 +117,18 @@ class _TrackingSheet extends StatefulWidget {
 class _TrackingState extends State<_TrackingSheet> {
   BangumiSession get session => widget.session;
   BangumiSubject get subject => widget.subject;
+  bool get _isBook => subject.type == 1;
   late final int _epoch;
   late final BangumiEntry? _entry = session.entry(subject.id);
   late BangumiStatus _status = _entry?.status ?? BangumiStatus.watching;
   late int _rate = _entry?.rate ?? 0;
   late bool _private = _entry?.isPrivate ?? true;
+  late final _chapters = TextEditingController(
+    text: '${_entry?.progress ?? 0}',
+  );
+  late final _volumes = TextEditingController(
+    text: '${_entry?.volStatus ?? 0}',
+  );
   late final _tags = TextEditingController(text: _entry?.tags.join(' '));
   late final _comment = TextEditingController(text: _entry?.comment);
   bool _busy = false;
@@ -135,10 +143,15 @@ class _TrackingState extends State<_TrackingSheet> {
 
   @override
   void dispose() {
+    _chapters.dispose();
+    _volumes.dispose();
     _tags.dispose();
     _comment.dispose();
     super.dispose();
   }
+
+  bool _invalidNumber(TextEditingController controller) =>
+      controller.text.trim().isNotEmpty && controller.wholeNumber == null;
 
   Future<void> _save({bool remove = false}) async {
     if (_busy || session.epoch != _epoch) return;
@@ -183,6 +196,21 @@ class _TrackingState extends State<_TrackingSheet> {
         if (!mounted || confirmed != true || _epoch != session.epoch) return;
         await session.removeLocal(subject.id);
       } else {
+        int? chapters;
+        int? volumes;
+        if (_isBook) {
+          chapters = _chapters.wholeNumber;
+          volumes = _volumes.wholeNumber;
+          if (chapters == null || volumes == null) {
+            setState(() {
+              _error = LocalizedArgumentError(
+                '请用非负整数填写话数和卷数，填 0 可重置。',
+                'Enter whole numbers for chapters and volumes. Use 0 to reset.',
+              );
+            });
+            return;
+          }
+        }
         final tags = _tags.text.trim() == (_entry?.tags.join(' ') ?? '')
             ? _entry?.tags ?? const <String>[]
             : _tags.text
@@ -195,6 +223,8 @@ class _TrackingState extends State<_TrackingSheet> {
           status: _status,
           isPrivate: _private,
           rate: _status == BangumiStatus.wish ? 0 : _rate,
+          progress: _isBook ? chapters! : (_entry?.progress ?? 0),
+          volStatus: _isBook ? volumes! : (_entry?.volStatus ?? 0),
           comment: _comment.text.trim(),
           tags: tags,
         );
@@ -210,15 +240,122 @@ class _TrackingState extends State<_TrackingSheet> {
     }
   }
 
+  Widget _bookCounter({
+    required Key fieldKey,
+    required Key decreaseKey,
+    required Key increaseKey,
+    required String label,
+    required String decreaseTooltip,
+    required String increaseTooltip,
+    required TextEditingController controller,
+    required int total,
+    required String unit,
+  }) {
+    final text = Theme.of(context).textTheme;
+    final value = controller.counterValue;
+    final invalid = _invalidNumber(controller);
+    const max = 999999;
+    void setValue(int next) {
+      controller.text = '$next';
+      setState(() => _error = null);
+    }
+
+    return ExcludeFocus(
+      excluding: _busy,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(label, style: text.labelLarge),
+              Text(
+                total > 0
+                    ? context.tr('共 $total $unit', '$total $unit total')
+                    : unit,
+                style: text.labelMedium?.copyWith(
+                  color: context.nouveau.scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              NouveauIconButton(
+                key: decreaseKey,
+                tooltip: decreaseTooltip,
+                onPressed: !_busy && value != null && value > 0
+                    ? () => setValue(value - 1)
+                    : null,
+                icon: const Icon(Icons.remove_circle_outline_rounded),
+              ),
+              Expanded(
+                child: NouveauPillFieldSurface(
+                  height:
+                      (MediaQuery.textScalerOf(context).scale(16) * 1.6 + 16)
+                          .clamp(44.0, 130.0),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Center(
+                    child: Semantics(
+                      label: label,
+                      child: NouveauTextField(
+                        fieldKey: fieldKey,
+                        controller: controller,
+                        enabled: !_busy,
+                        keyboardType: TextInputType.number,
+                        // Multi-line prevents Flutter from flattening pasted
+                        // line breaks (e.g. "1\n2" -> "12").
+                        minLines: 1,
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        textAlignVertical: TextAlignVertical.center,
+                        textInputAction: TextInputAction.next,
+                        variant: NouveauFieldStyle.embedded,
+                        size: NouveauControlSize.compact,
+                        onChanged: (_) => setState(() => _error = null),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              NouveauIconButton(
+                key: increaseKey,
+                tooltip: increaseTooltip,
+                onPressed: !_busy && value != null && value < max
+                    ? () => setValue(value + 1)
+                    : null,
+                icon: const Icon(Icons.add_circle_outline_rounded),
+              ),
+            ],
+          ),
+          if (invalid) ...[
+            const SizedBox(height: 4),
+            NouveauFormMessage.error(
+              context.tr(
+                '请输入非负整数（不支持小数或换行）',
+                'Enter a non-negative whole number (no decimals or line breaks).',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _field(
     TextEditingController controller,
     String label,
     String hint, {
+    Key? fieldKey,
     int lines = 1,
   }) {
     return NouveauEditorSurface(
       height: null,
       child: NouveauTextField(
+        fieldKey: fieldKey,
         controller: controller,
         enabled: !_busy,
         minLines: lines == 1 ? 1 : 3,
@@ -274,6 +411,7 @@ class _TrackingState extends State<_TrackingSheet> {
               ])
                 NouveauSelectablePill(
                   key: ValueKey('bangumi-status-${state.name}'),
+                  enabled: !_busy,
                   label: bangumiStatusLabel(context, state, type: subject.type),
                   selected: state == _status,
                   onTap: () {
@@ -282,6 +420,32 @@ class _TrackingState extends State<_TrackingSheet> {
                 ),
             ],
           ),
+          if (_isBook) ...[
+            const SizedBox(height: 16),
+            _bookCounter(
+              fieldKey: const ValueKey('bangumi-book-chapters'),
+              decreaseKey: const ValueKey('bangumi-book-chapters-dec'),
+              increaseKey: const ValueKey('bangumi-book-chapters-inc'),
+              label: context.tr('已读话数', 'Chapters read'),
+              decreaseTooltip: context.tr('减少话数', 'Decrease chapters'),
+              increaseTooltip: context.tr('增加话数', 'Increase chapters'),
+              controller: _chapters,
+              total: subject.episodeCount,
+              unit: context.tr('话', 'ch'),
+            ),
+            const SizedBox(height: 10),
+            _bookCounter(
+              fieldKey: const ValueKey('bangumi-book-volumes'),
+              decreaseKey: const ValueKey('bangumi-book-volumes-dec'),
+              increaseKey: const ValueKey('bangumi-book-volumes-inc'),
+              label: context.tr('已读卷数', 'Volumes read'),
+              decreaseTooltip: context.tr('减少卷数', 'Decrease volumes'),
+              increaseTooltip: context.tr('增加卷数', 'Increase volumes'),
+              controller: _volumes,
+              total: subject.volumes,
+              unit: context.tr('卷', 'vol'),
+            ),
+          ],
           const SizedBox(height: 16),
           if (_status != BangumiStatus.wish) ...[
             Wrap(
@@ -309,6 +473,7 @@ class _TrackingState extends State<_TrackingSheet> {
                 for (int i = 1; i <= 10; i++)
                   NouveauSelectablePill(
                     key: ValueKey('bangumi-rate-$i'),
+                    enabled: !_busy,
                     label: '$i',
                     selected: i == _rate,
                     onTap: () {
@@ -327,12 +492,14 @@ class _TrackingState extends State<_TrackingSheet> {
             _tags,
             context.tr('标签', 'Tags'),
             context.tr('空格分隔，最多 10 个', 'Up to 10, separated by spaces'),
+            fieldKey: const ValueKey('bangumi-tags'),
           ),
           const SizedBox(height: 12),
           _field(
             _comment,
             context.tr('短评', 'Comment'),
             context.tr('记下你的想法', 'Your thoughts'),
+            fieldKey: const ValueKey('bangumi-comment'),
             lines: 7,
           ),
           const SizedBox(height: 12),
@@ -397,7 +564,7 @@ class _TrackingState extends State<_TrackingSheet> {
               ),
             ],
           ),
-          if (subject.type == 1)
+          if (_isBook)
             Align(
               alignment: Alignment.centerLeft,
               child: NouveauButton(
@@ -409,8 +576,12 @@ class _TrackingState extends State<_TrackingSheet> {
                     'Update reading progress on Bangumi',
                   ),
                 ),
-                onPressed: () =>
-                    ShioriShare.openWithFeedback(context, subject.siteUrl),
+                onPressed: _busy
+                    ? null
+                    : () => ShioriShare.openWithFeedback(
+                        context,
+                        subject.siteUrl,
+                      ),
               ),
             ),
           if (entry != null)

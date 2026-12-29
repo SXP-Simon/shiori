@@ -176,6 +176,11 @@ extension on _AccountState {
                               '已看 ${value.progress} 集',
                               '${value.progress} episodes seen',
                             ),
+                          if (value.subject.type == 1)
+                            ctx.tr(
+                              '已读 ${value.progress} 话 · ${value.volStatus} 卷',
+                              '${value.progress} ch · ${value.volStatus} vol',
+                            ),
                           if (value.rate > 0) '${value.rate}/10',
                           value.isPrivate
                               ? ctx.tr('私密', 'Private')
@@ -245,10 +250,15 @@ extension on _AccountState {
               ],
               const SizedBox(height: 12),
               Text(
-                ctx.tr(
-                  '保留本机会上传这部番的修改。使用云端会舍弃这部番尚未同步的修改。',
-                  'Keep local to upload your changes for this title. Use Bangumi to discard these unsynced changes.',
-                ),
+                item.subject.type == 1
+                    ? ctx.tr(
+                        '保留本机会上传这本书的修改。使用云端会舍弃这本书尚未同步的修改。',
+                        'Keep local to upload your changes for this book. Use Bangumi to discard these unsynced changes.',
+                      )
+                    : ctx.tr(
+                        '保留本机会上传这部番的修改。使用云端会舍弃这部番尚未同步的修改。',
+                        'Keep local to upload your changes for this title. Use Bangumi to discard these unsynced changes.',
+                      ),
                 style: text.bodySmall,
               ),
               const SizedBox(height: 14),
