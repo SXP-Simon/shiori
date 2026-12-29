@@ -121,7 +121,7 @@ class HomeSelection {
     final tiles = feed?.featured ?? const <AnimeCardItem>[];
     final featured = <String, AnimeCardItem>{
       for (final card in tiles)
-        if (HomeCatalog.validCard(card)) card.slug: card,
+        if (HomeFeed.validCard(card)) card.slug: card,
     };
     final popular = <String, double>{};
     void add(List<AnimeCardItem> items, double base) {
@@ -149,7 +149,7 @@ class HomeSelection {
       ...?feed?.topAll,
       if (_current) ..._extra.englishArchive.values.map((v) => v.card),
     ]) {
-      if (!HomeCatalog.validCard(card) || _items.containsKey(card.slug)) {
+      if (!HomeFeed.validCard(card) || _items.containsKey(card.slug)) {
         continue;
       }
       final match =
@@ -221,7 +221,7 @@ class HomeSelection {
     // may add counts, but mustn't change a rank or drop playable metadata.
     final ranked = <String>{};
     fill(allTime, feed?.topAll, (row, item) {
-      if (!HomeCatalog.validCard(item)) return row;
+      if (!HomeFeed.validCard(item)) return row;
       if (!ranked.add(item.slug)) return row.withReleaseTracks(item);
       return row.withChartCard(item);
     });
@@ -229,7 +229,7 @@ class HomeSelection {
   }
 
   static HomeCandidate _withTracks(HomeCandidate row, AnimeCardItem item) =>
-      HomeCatalog.validCard(item) ? row.withReleaseTracks(item) : row;
+      HomeFeed.validCard(item) ? row.withReleaseTracks(item) : row;
 
   void _profile() {
     _taste.seen.addAll(app.hiddenRecommendations);

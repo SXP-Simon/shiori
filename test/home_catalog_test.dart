@@ -92,6 +92,59 @@ void main() {
     catalog = build();
   });
 
+  test('whitespace-only titles cannot count as a playable feed', () {
+    final item = homeCard(99, title: '  ', jp: '　');
+    expect(
+      HomeFeed(
+        featured: [item],
+        fresh: [item],
+        topWeek: [item],
+        topAll: [item],
+      ).isEmpty,
+      isTrue,
+    );
+  });
+
+  test('unusable home rows cannot replace the last playable feed', () async {
+    final app = AppController(
+      store: store,
+      client: source,
+      anilist: api.client,
+    );
+    addTearDown(app.dispose);
+    final cached = source.feed;
+    await app.refreshHome(includeSeason: false);
+
+    final untitled = homeCard(7, title: '');
+    source.feed = HomeFeed(
+      featured: [untitled],
+      fresh: const [],
+      topWeek: [untitled],
+      topAll: [],
+    );
+    await app.refreshHome(includeSeason: false);
+    expect(app.homeFeed, same(cached));
+    expect(app.homeError, isNotNull);
+    expect(store.loadCachedHome()!.fresh.first.slug, cached.fresh.first.slug);
+
+    await store.saveCachedHome(source.feed);
+    expect(store.loadCachedHome(), isNull);
+
+    // A single native title is enough, even without an episode count.
+    source.feed.topAll.add(
+      const AnimeCardItem(
+        slug: 'show-7',
+        infoUrl: '',
+        enTitle: '',
+        jpTitle: '夏の列車',
+        posterUrl: '',
+      ),
+    );
+    await app.refreshHome(includeSeason: false);
+    expect(app.homeError, isNull);
+    expect(store.loadCachedHome()!.topAll.single.jpTitle, '夏の列車');
+  });
+
   test('only real animation premieres in this quarter qualify', () {
     final period = SchedulePeriod.current(homeDay);
     bool qualifies(String date) =>
