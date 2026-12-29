@@ -334,6 +334,36 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 
 void main() {
   setUp(mockCredentials);
+  testWidgets('AniList MANGA with NOVEL format is shared as a novel', (
+    t,
+  ) async {
+    final api = _Catalog()
+      ..anime = const AniListMediaInfo(
+        id: 13,
+        kind: AniListKind.manga,
+        format: 'NOVEL',
+        siteUrl: 'https://anilist.co/manga/13',
+        nativeTitle: '海风邮局',
+        details: AniListMediaDetails(volumes: 5),
+      );
+    final controller = await _boot(t, api);
+    await t.pumpWidget(
+      _app(
+        AniListMediaDetailScreen(
+          controller: controller,
+          mediaId: 13,
+          initialKind: AniListKind.manga,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await _tap(t, find.text('分享'));
+    expect(find.text('复制小说信息'), findsOneWidget);
+    expect(find.text('复制漫画信息'), findsNothing);
+    expect(find.textContaining('5 卷'), findsWidgets);
+    expect(api.mediaRequests, hasLength(1));
+  });
+
   testWidgets(
     'Tied aliases require a choice and a failed source leaves the other available',
     (tester) async {

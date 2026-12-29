@@ -27,6 +27,53 @@ const _show = BangumiSubject(
 final _intro = AnimeShare(title: '乒乓', chinese: true, bangumi: _show);
 
 void main() {
+  test('AniList volumes are independent of chapters and anime episodes', () {
+    String facts(AniListMediaInfo media, {bool chinese = false}) =>
+        AnimeShare(title: 'Post', chinese: chinese, aniList: media).facts;
+    const novel = AniListMediaInfo(
+      id: 3,
+      kind: AniListKind.manga,
+      format: 'NOVEL',
+      siteUrl: 'https://anilist.co/manga/3',
+      details: AniListMediaDetails(volumes: 1),
+    );
+    expect(facts(novel), 'Novel · 1 volume');
+    expect(facts(novel, chinese: true), '小说 · 1 卷');
+    const comic = AniListMediaInfo(
+      id: 4,
+      kind: AniListKind.manga,
+      format: 'MANGA',
+      siteUrl: 'https://anilist.co/manga/4',
+      details: AniListMediaDetails(chapters: 36, volumes: 4),
+    );
+    expect(facts(comic), 'Manga · 36 chapters · 4 volumes');
+    expect(facts(comic, chinese: true), '漫画 · 36 话 · 4 卷');
+    expect(
+      facts(
+        const AniListMediaInfo(
+          id: 5,
+          siteUrl: 'https://anilist.co/anime/5',
+          episodes: 12,
+          details: AniListMediaDetails(volumes: 3),
+        ),
+      ),
+      '12 episodes',
+    );
+    for (final unknown in [null, 0, -1]) {
+      expect(
+        facts(
+          AniListMediaInfo(
+            id: 6,
+            kind: AniListKind.manga,
+            siteUrl: 'https://anilist.co/manga/6',
+            details: AniListMediaDetails(volumes: unknown),
+          ),
+        ),
+        isEmpty,
+      );
+    }
+  });
+
   test(
     'Bangumi text includes its original title, main episode count, genre, credit and synopsis',
     () {
