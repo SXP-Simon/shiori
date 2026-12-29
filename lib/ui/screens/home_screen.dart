@@ -475,7 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _shelf(double padding, double contentWidth, bool loading) {
+  Widget _shelf(double padding, bool loading) {
     final categories = <_Tray, String>{
       if (_selection.season.isNotEmpty || loading)
         _Tray.season: context.tr('当季新番', 'This season'),
@@ -519,7 +519,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(padding, 8, padding, 6),
-          child: _shelfHeading(categories, active, contentWidth, loading),
+          child: _shelfHeading(categories, active, loading),
         ),
         if (isFresh)
           Padding(
@@ -572,119 +572,34 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _shelfHeading(
     Map<_Tray, String> categories,
     _Tray active,
-    double width,
     bool loading,
-  ) {
-    void select(_Tray value) => setState(() => _tray = value);
-    final viewAll = NouveauIconButton(
-      tooltip: context.tr('查看全部', 'View all'),
-      icon: const Icon(Icons.chevron_right_rounded),
-      onPressed: () => _all(active),
-    );
-    Widget tabs(Map<_Tray, String>? shortLabels) => Expanded(
-      child: NouveauTabs<_Tray>.headings(
-        options: categories,
-        selected: active,
-        onSelect: select,
-        adaptToWidth: true,
-        shortLabels: shortLabels,
-      ),
-    );
-    if (!mainland || loading) {
-      return Row(
-        children: [
-          tabs(
-            !mainland && !context.isChinese && categories.length >= 3
-                ? const {
-                    _Tray.season: 'Season',
-                    _Tray.trending: 'Weekly',
-                    _Tray.updates: 'Latest',
-                    _Tray.allTime: 'All time',
-                  }
-                : null,
-          ),
-          viewAll,
-        ],
-      );
-    }
-
-    final shortLabels = {
-      _Tray.season: context.tr('新番', 'Season'),
-      _Tray.trending: context.tr('热门', 'Trending'),
-      _Tray.updates: app.catalog.bundledWeek
-          ? context.tr('内置', 'Local')
-          : context.tr('今日', 'Today'),
-    };
-    final items = _shortcuts();
-    final text = Theme.of(context).textTheme;
-    final weekday = '${bgmWeekday(context, day.weekday)} · JST';
-
-    // Budget for the wider of the date and the chevron so switching trays
-    // won't move the menu to a different row. Use the actual content width,
-    // which may be smaller than the window beside a navigation rail.
-    double measure(String caption, TextStyle? style) =>
-        TextPainter.computeWidth(
-          text: TextSpan(text: caption, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-          maxLines: 1,
-        ).ceilToDouble();
-    final endWidth = categories.containsKey(_Tray.updates)
-        ? math.max(kMinInteractiveDimension, measure(weekday, text.labelSmall))
-        : kMinInteractiveDimension;
-    final end = SizedBox(
-      width: endWidth,
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: active == _Tray.updates
-            ? Text(weekday, style: text.labelSmall)
-            : viewAll,
-      ),
-    );
-    final tabWidth =
-        measure(
-          categories.keys.map((key) => shortLabels[key]).join(),
-          text.titleMedium?.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
-        ) +
-        categories.length * 12;
-    final actionWidth = width - tabWidth - endWidth;
-    final menu = NouveauMenu<_BangumiShortcut>(
-      tooltip: context.tr('Bangumi 快捷入口', 'Bangumi shortcuts'),
-      items: items,
-      onSelect: _openShortcut,
-    );
-    // At accessibility sizes, keep every category visible and selectable
-    // even if the compact tab labels no longer fit beside the menu.
-    if (actionWidth < kMinInteractiveDimension) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final category in categories.entries)
-            NouveauSelectablePill(
-              label: category.value,
-              selected: category.key == active,
-              onTap: () => select(category.key),
-            ),
-          menu,
-          end,
-        ],
-      );
-    }
-    // Leave room for each shortcut's icon, gap and button padding.
-    final inlineWidth =
-        measure(items.map((item) => item.label).join(), text.labelLarge) +
-        items.length * 56;
-    return Row(
-      children: [
-        tabs(shortLabels),
-        if (actionWidth >= inlineWidth) ..._shortcutButtons(items) else menu,
-        end,
-      ],
-    );
-  }
+  ) => NouveauHeadingBar<_Tray, _BangumiShortcut>(
+    options: categories,
+    selected: active,
+    onSelect: (value) => setState(() => _tray = value),
+    shortLabels: {
+      if (mainland) ...{
+        _Tray.season: context.tr('新番', 'Season'),
+        _Tray.trending: context.tr('热门', 'Trending'),
+        _Tray.updates: app.catalog.bundledWeek
+            ? context.tr('内置', 'Local')
+            : context.tr('今日', 'Today'),
+      } else if (!context.isChinese && categories.length >= 3) ...{
+        _Tray.season: 'Season',
+        _Tray.trending: 'Weekly',
+        _Tray.updates: 'Latest',
+        _Tray.allTime: 'All time',
+      },
+    },
+    actions: mainland && !loading ? _shortcuts() : const [],
+    actionsTooltip: context.tr('Bangumi 快捷入口', 'Bangumi shortcuts'),
+    onAction: _openShortcut,
+    onViewAll: _all,
+    trailingLabels: {
+      if (mainland && categories.containsKey(_Tray.updates))
+        _Tray.updates: '${bgmWeekday(context, day.weekday)} · JST',
+    },
+  );
 
   List<NouveauMenuItem<_BangumiShortcut>> _shortcuts() => [
     if (_selection.watching)
@@ -708,18 +623,6 @@ class _HomeScreenState extends State<HomeScreen> {
       label: context.tr('离线番库', 'Offline catalog'),
       icon: Icons.offline_bolt_outlined,
     ),
-  ];
-
-  List<Widget> _shortcutButtons(
-    List<NouveauMenuItem<_BangumiShortcut>> items,
-  ) => [
-    for (final item in items)
-      NouveauButton(
-        variant: NouveauButtonVariant.text,
-        icon: Icon(item.icon, size: 17),
-        label: Text(item.label),
-        onPressed: () => _openShortcut(item.value),
-      ),
   ];
 
   void _openShortcut(_BangumiShortcut shortcut) {
@@ -844,12 +747,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 block(RepaintBoundary(child: _hero(width))),
               if (!loading && _selection.empty) block(_empty()),
               if (loading || !_selection.empty)
-                block(_shelf(padding, width, loading), inset: false),
+                block(_shelf(padding, loading), inset: false),
               if (mainland && !loading && _selection.empty)
                 block(
-                  Wrap(
+                  NouveauActionButtons<_BangumiShortcut>(
                     alignment: WrapAlignment.center,
-                    children: _shortcutButtons(_shortcuts()),
+                    items: _shortcuts(),
+                    onSelect: _openShortcut,
                   ),
                 ),
               if (rows.isNotEmpty ||
