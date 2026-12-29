@@ -207,6 +207,35 @@ void main() {
     return (visible..sort()).first;
   }
 
+  void expectReadingOrder(
+    WidgetTester tester,
+    Finder item,
+    int index,
+    int count,
+  ) {
+    final row = tester.getSemantics(item);
+    expect(row.indexInParent, index);
+    final list = row.parent!;
+    expect(list.scrollChildCount, count);
+    var next = list.scrollIndex!;
+    list.visitChildren((child) {
+      if (!child.flagsCollection.isHidden) expect(child.indexInParent, next++);
+      return true;
+    });
+  }
+
+  testWidgets('exposes paragraph positions on both sides of a saved place', (
+    tester,
+  ) async {
+    await mount(tester, initial: start);
+    expectReadingOrder(tester, paragraph(850), 850, 1000);
+    for (final offset in [-180.0, -1600.0, 560.0]) {
+      await scroll(tester, offset);
+      final first = firstVisible(tester);
+      expectReadingOrder(tester, paragraph(first), first, 1000);
+    }
+  });
+
   Future<int> fling(WidgetTester tester, {bool back = false}) async {
     final scrollable = find.byType(CustomScrollView);
     await tester.fling(scrollable, Offset(0, back ? 440 : -440), 2400);
@@ -395,9 +424,15 @@ void main() {
         skipOffstage: false,
       );
       expect(built.evaluate().length, lessThan(30));
-      expect(find.text('Chapter 2046').hitTestable(), findsOneWidget);
+      final active = find.text('Chapter 2046').hitTestable();
+      expect(active, findsOneWidget);
       expect(find.text('Chapter 2045').hitTestable(), findsOneWidget);
-      await tap(tester, find.text('Chapter 2045'));
+      expectReadingOrder(tester, active, 2046, 2048);
+      final previous = tester.getRect(
+        find.ancestor(of: find.text('Chapter 2045'), matching: built),
+      );
+      await tester.tapAt(previous.bottomCenter - const Offset(0, 1));
+      await tester.pumpAndSettle();
       expect(find.text('Body 2045'), findsOneWidget);
       expect(saved.single.section, 2045);
     },
@@ -434,10 +469,13 @@ void main() {
       skipOffstage: false,
     );
     expect(tiles.evaluate().length, lessThan(30));
+    expectReadingOrder(tester, find.text('Letter 0'), 0, 2047);
     await search('snow');
     expect(find.text('No matching chapters'), findsOneWidget);
     await tap(tester, find.byTooltip('Clear'));
-    expect(find.text('Letter 1999').hitTestable(), findsOneWidget);
+    final active = find.text('Letter 1999').hitTestable();
+    expect(active, findsOneWidget);
+    expectReadingOrder(tester, active, 1999, 2048);
     await search('  niGHT  ');
     expect(find.text('Extra').hitTestable(), findsOneWidget);
     expect(saved, isEmpty);
