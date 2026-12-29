@@ -5,6 +5,7 @@ import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/state/app_controller.dart';
 
+import 'catalog.dart';
 import 'common.dart';
 import 'navigation.dart';
 
@@ -86,11 +87,22 @@ class AniListCastSection extends StatelessWidget {
                 : Icons.people_outline_rounded,
             trailing: NouveauSectionLinkPill(
               label: context.tr('全部', 'All'),
-              onTap: () => openAniListRef(
+              onTap: () => pushAniListPage(
                 context,
-                controller,
-                media.ref,
-                section: staff ? 'staff' : 'characters',
+                AniListMediaSectionScreen(
+                  controller: controller,
+                  media: media.ref,
+                  tab: staff
+                      ? AniListMediaTab.staff
+                      : AniListMediaTab.characters,
+                  initialCharacters:
+                      !staff && media.details.hasMoreCharacters == false
+                      ? media.characters
+                      : null,
+                  initialStaff: staff && media.details.hasMoreStaff == false
+                      ? media.details.staff
+                      : null,
+                ),
               ),
             ),
           ),

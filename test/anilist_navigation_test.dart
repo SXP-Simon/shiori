@@ -174,6 +174,17 @@ class _Catalog extends AniListClient {
   final profiles = <AniListKey>[];
   final credits = <AniListCreditType>[];
   final roles = <(String?, String?)>[];
+  final staffRequests = <int>[];
+
+  @override
+  Future<AniListPage<AniListRef>> fetchStaff({
+    required int mediaId,
+    int page = 1,
+    String? token,
+  }) async {
+    staffRequests.add(mediaId);
+    return const AniListPage([_actor]);
+  }
 
   @override
   Future<AniListUser> fetchViewer(String token) async =>
@@ -623,6 +634,73 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final more in [false, true, null]) {
+    testWidgets('Cast and staff reuse only complete previews (next: $more)', (
+      tester,
+    ) async {
+      AniListJson roster(int id, String name) => {
+        if (more != null) 'pageInfo': {'hasNextPage': more},
+        'edges': [
+          {
+            'node': {
+              'id': id,
+              'name': {'full': name},
+            },
+          },
+        ],
+      };
+      final api = _Catalog()
+        ..anime = AniListMediaInfo.fromGraphQl({
+          'id': _anime.id,
+          'type': 'ANIME',
+          'title': {'english': 'Polar Opposites'},
+          'characters': roster(111, 'Preview character'),
+          'staff': roster(222, 'Preview director'),
+        });
+      final controller = await _boot(tester, api);
+      await tester.pumpWidget(
+        _app(
+          AniListMediaDetailScreen(controller: controller, mediaId: _anime.id),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder all(bool staff) => find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is AniListCastSection && w.staff == staff,
+        ),
+        matching: find.text('全部'),
+      );
+      await _tap(tester, all(false));
+      expect(api.roles, hasLength(more == false ? 0 : 1));
+      if (more == false) {
+        expect(find.text('Preview character'), findsOneWidget);
+        await _tap(tester, find.text('日语').first);
+        await _tap(tester, find.text('英语').last);
+        expect(api.roles.single, ('ENGLISH', null));
+        expect(find.text('Preview character'), findsNothing);
+        controller.aniListSession.reset();
+        await tester.pumpAndSettle();
+        expect(api.roles, [('ENGLISH', null), ('ENGLISH', null)]);
+      }
+      expect(find.text(_cast.name), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, all(true));
+      expect(api.staffRequests, hasLength(more == false ? 0 : 1));
+      if (more == false) {
+        expect(find.text('Preview director'), findsOneWidget);
+        await tester
+            .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+            .onRefresh();
+        await tester.pumpAndSettle();
+        expect(find.text('Preview director'), findsNothing);
+      }
+      expect(api.staffRequests.single, _anime.id);
+      expect(find.text(_actor.name), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'AniList opens the matching Shiori show and handles cast failures independently',

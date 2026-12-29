@@ -374,6 +374,7 @@ class AniListPagedView<T> extends StatefulWidget {
     required this.requestKey,
     required this.load,
     required this.itemBuilder,
+    this.initialItems,
     this.header,
     this.emptyLabel,
     this.posters = false,
@@ -385,6 +386,9 @@ class AniListPagedView<T> extends StatefulWidget {
     this.inset,
   });
   final Object requestKey;
+  // A complete list, used only on first mount. Refresh and filter changes
+  // always start at page one with the current viewer.
+  final List<T>? initialItems;
   final Future<AniListPage<T>> Function(int page) load;
   final Widget Function(BuildContext context, T item) itemBuilder;
   final Widget? header;
@@ -415,7 +419,12 @@ class _AniListPagedViewState<T> extends State<AniListPagedView<T>> {
   @override
   void initState() {
     super.initState();
-    _load(reset: true);
+    if (widget.initialItems case final items?) {
+      _items.addAll(items);
+      _more = false;
+    } else {
+      _load(reset: true);
+    }
     _scroll.addListener(_onScroll);
   }
 
