@@ -205,7 +205,9 @@ void main() {
     (tester) async {
       final catalog = _Catalog();
       final app = await _start(tester, catalog: catalog);
-      expect(find.text('Latest updates'), findsOneWidget);
+      final latest = find.text('Latest');
+      expect(latest, findsOneWidget);
+      expect(tester.widget<Text>(latest).semanticsLabel, 'Latest updates');
       expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Details'), findsOneWidget);
       await tester.tap(find.text('Dub'));
@@ -234,6 +236,7 @@ void main() {
       expect(catalog.filters.last.genres, {'Action'});
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.text('最新更新'), findsOneWidget);
       expect(find.text('当前筛选暂无更新'), findsOneWidget);
 
       await _dock(tester, '放送表');
