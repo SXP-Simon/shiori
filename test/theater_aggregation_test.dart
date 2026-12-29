@@ -41,6 +41,7 @@ class _Events extends PlatformPlayer {
 
   void position(Duration pos) => positionController.add(pos);
   void duration(Duration value) => durationController.add(value);
+  void subtitle(List<String> lines) => subtitleController.add(lines);
   void complete() {
     // Backends can reset completion and report the same end again after pause.
     completedController.add(false);
@@ -193,6 +194,11 @@ class _Backend extends Fake implements NativePlayer {
     _events.position(at);
   }
 
+  void cue(String text) {
+    state = state.copyWith(subtitle: [text, '']);
+    _events.subtitle(state.subtitle);
+  }
+
   void buffer(bool active) {
     state = state.copyWith(buffering: active);
     _events.buffering(active);
@@ -219,6 +225,20 @@ class _Video extends Fake implements VideoController {
   final Player player;
   @override
   final notifier = ValueNotifier<PlatformVideoController?>(null);
+}
+
+// Expose a texture to media_kit's real Video widget. The test observes the
+// attached render object, without requiring a decoder or native pixels.
+class _VideoOutput extends PlatformVideoController {
+  _VideoOutput(Player player)
+    : super(player, const VideoControllerConfiguration()) {
+    id.value = 7;
+    rect.value = const Rect.fromLTWH(0, 0, 1280, 720);
+  }
+
+  @override
+  Future<void> setSize({int? width, int? height}) =>
+      throw UnsupportedError('Android output size follows the video');
 }
 
 class _Library extends SourceLibrary {
@@ -1451,6 +1471,101 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(bridge.armed, isFalse);
       expect(bridge.playing, isFalse);
+    },
+  );
+
+  testWidgets(
+    'PiP retains the video and caption through focus loss until explicit play',
+    (tester) async {
+      final bridge = _CinemaBridge(tester);
+      final app = _Theater(tester);
+      await app.show();
+      await app.confirm();
+      final output = _VideoOutput(app.video.player);
+      addTearDown(output.dispose);
+      app.video.notifier.value = output;
+      app.backend._events.dimensions(1280, 720);
+      app.backend.cue('Evening breeze');
+      await app.drain();
+      await app.showControls();
+      final video = find.byType(Video, skipOffstage: false);
+      final texture = find.byType(Texture, skipOffstage: false);
+      final play = find.byType(NouveauCinemaPlayPauseButton).hitTestable();
+      final state = tester.state<VideoState>(video);
+      final surface = tester.renderObject(texture);
+      final position = app.backend.state.position;
+      const pipSize = Size(192, 108);
+      expect(play, findsOneWidget);
+
+      void checkStage({required bool pip}) {
+        expect(tester.state<VideoState>(video), same(state));
+        expect(tester.renderObject(texture), same(surface));
+        expect(surface.attached, isTrue);
+        expect(tester.widget<Texture>(texture).textureId, output.id.value);
+        expect(
+          find.byType(CinemaControls, skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<NouveauCinemaCaption>(find.byType(NouveauCinemaCaption))
+              .pip,
+          pip,
+        );
+        final cue = find.text('Evening breeze');
+        expect(tester.getRect(video).contains(tester.getCenter(cue)), isTrue);
+        expect(app.backend.opened, hasLength(1));
+        expect(app.backend.seeks, isEmpty);
+        expect(app.backend.state.position, position);
+        if (!pip) return;
+        expect(tester.getSize(video), pipSize);
+        for (final hidden in [
+          NouveauTheaterWorkbench,
+          NouveauCinemaTopBar,
+          CinemaTransport,
+          NouveauCinemaSeekBar,
+        ]) {
+          expect(find.byType(hidden, skipOffstage: false), findsNothing);
+        }
+      }
+
+      checkStage(pip: false);
+      // A visible Android PiP activity is paused (Flutter inactive), not
+      // stopped. Only the player itself pauses when audio focus is lost.
+      final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+      lifecycle(AppLifecycleState.inactive);
+      await bridge.send('mode', true);
+      await tester.binding.setSurfaceSize(pipSize);
+      await app.drain();
+      expect(app.backend.state.playing, isTrue);
+      checkStage(pip: true);
+      await bridge.send('interrupt');
+      await tester.pump(const Duration(seconds: 5));
+      expect(app.backend.state.playing, isFalse);
+      expect(bridge.playing, isFalse);
+      checkStage(pip: true);
+
+      await tester.binding.setSurfaceSize(const Size(390, 850));
+      await bridge.send('mode', false);
+      lifecycle(AppLifecycleState.resumed);
+      await app.drain();
+      checkStage(pip: false);
+      await app.showControls();
+      expect(
+        tester.widget<NouveauCinemaPlayPauseButton>(play).playing,
+        isFalse,
+      );
+      await tester.tap(play);
+      await app.drain();
+      expect(bridge.armed, isTrue);
+      expect(app.backend.state.playing, isTrue);
+      checkStage(pip: false);
+      app.backend.cue('');
+      await app.drain();
+      expect(
+        find.byType(NouveauCinemaCaption, skipOffstage: false),
+        findsNothing,
+      );
     },
   );
 
