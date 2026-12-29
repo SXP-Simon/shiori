@@ -311,6 +311,9 @@ class _ChaptersState extends State<_Chapters> {
           showLanguage: language == MangaDexLanguage.chinese,
         ),
         volumesUrl: title.japaneseVolumesUrl,
+        publisher: language == MangaDexLanguage.english
+            ? title.englishPublisher
+            : null,
         empty: context.tr(
           '该语言暂无可用章节。试试其他语言或查看原站。',
           'No available chapters in this language. Try another language or check MangaDex.',
@@ -426,6 +429,9 @@ class _ChapterLookupState extends State<_ChapterLookup> {
               id: (item) => item.id,
               row: (item) => _chapter(context, item, showLanguage: true),
               volumesUrl: widget.title.japaneseVolumesUrl,
+              publisher: language == MangaDexLanguage.english
+                  ? widget.title.englishPublisher
+                  : null,
               empty: context.tr(
                 '没有找到这一话。试试其他语言或返回查看目录。',
                 'Chapter not found. Try another language or go back to the directory.',
@@ -607,6 +613,7 @@ class _Results<T> extends StatefulWidget {
     required this.row,
     required this.empty,
     this.volumesUrl,
+    this.publisher,
   });
 
   final MangaDexClient Function() createClient;
@@ -615,6 +622,7 @@ class _Results<T> extends StatefulWidget {
   final Widget Function(T) row;
   final String empty;
   final String? volumesUrl;
+  final MangaDexPublisher? publisher;
 
   @override
   State<_Results<T>> createState() => _ResultsState<T>();
@@ -726,19 +734,31 @@ class _ResultsState<T> extends State<_Results<T>> {
     if (_items.isNotEmpty) return const SizedBox.shrink();
     final notice = NouveauNoticeBanner(message: widget.empty);
     final url = widget.volumesUrl;
-    if (url == null) return notice;
+    final publisher = widget.publisher;
+    if (url == null && publisher == null) return notice;
     return Column(
       children: [
         notice,
-        _ResultRow(
-          title: 'BOOK☆WALKER',
-          subtitle: context.tr(
-            '在日本店查看本系列的分卷与试读信息',
-            'View volumes and preview details in the Japanese store',
+        if (publisher != null)
+          _ResultRow(
+            title: publisher.name,
+            subtitle: context.tr(
+              '查看英文版作品页，章节与地区限制以原站为准',
+              'View the English edition. Chapter availability varies by region.',
+            ),
+            trailing: Icons.open_in_new_rounded,
+            onTap: () => ShioriShare.openWithFeedback(context, publisher.url),
           ),
-          trailing: Icons.open_in_new_rounded,
-          onTap: () => ShioriShare.openWithFeedback(context, url),
-        ),
+        if (url != null)
+          _ResultRow(
+            title: 'BOOK☆WALKER',
+            subtitle: context.tr(
+              '在日本店查看本系列的分卷与试读信息',
+              'View volumes and preview details in the Japanese store',
+            ),
+            trailing: Icons.open_in_new_rounded,
+            onTap: () => ShioriShare.openWithFeedback(context, url),
+          ),
       ],
     );
   }

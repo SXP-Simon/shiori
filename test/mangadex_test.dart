@@ -201,6 +201,50 @@ void main() {
     },
   );
 
+  test('English publisher links require a canonical series path', () async {
+    const viz = 'https://www.viz.com/vizmanga/chapters/';
+    const plus = 'https://mangaplus.shueisha.co.jp/titles/';
+    const up = 'https://global.manga-up.com/manga/';
+    final links = [
+      '${viz}frieren-the-journeys-end',
+      '${plus}100056',
+      '${up}149',
+      'http://global.manga-up.com/manga/1',
+      'https://global.manga-up.com.example.org/manga/149',
+      'https://www.viz.com@other.example/vizmanga/chapters/title',
+      '${viz}redirect/path',
+      '${viz}a%2fb',
+      '${viz}title?token=no',
+      '${viz}title#part',
+      '${viz}a\nb',
+      '${plus}100056\n',
+      '${plus}001',
+      '${up}0',
+      '${up}1/../2',
+      'https://mangaplus.shueisha.co.jp/viewer/1234',
+      42,
+      null,
+    ];
+    final client = _client(
+      (request) async => _page([
+        for (final link in links)
+          _title(
+            'Edition',
+            attrs: {
+              'links': {'engtl': link},
+            },
+          ),
+      ]),
+    );
+    final result = await client.search('Edition');
+    expect(result.items.map((item) => item.englishPublisher), [
+      (name: 'VIZ Manga', url: links[0]),
+      (name: 'MANGA Plus', url: links[1]),
+      (name: 'Manga UP!', url: links[2]),
+      ...List.filled(links.length - 3, null),
+    ]);
+  });
+
   test('series keys never introduce a host, credentials or query', () async {
     final keys = [
       'series/206645',
