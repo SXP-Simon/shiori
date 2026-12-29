@@ -710,6 +710,127 @@ void main() {
   }
 
   testWidgets(
+    'Same-name anime links show only safe origins and keep their targets',
+    (tester) async {
+      const name = 'Official Site';
+      const first = 'https://show.example.org/series?from=editor#preview';
+      const second = 'https://anime.example.org/watch';
+      const third = 'https://anime.example.org:8443/other';
+      const sameOrigin = 'https://show.example.org/trailer';
+      final api = _Catalog()
+        ..anime = AniListMediaInfo(
+          id: _anime.id,
+          siteUrl: _anime.siteUrl,
+          englishTitle: _anime.englishTitle,
+          details: AniListMediaDetails.fromGraphQl({
+            'externalLinks': [
+              for (final url in [
+                first,
+                second,
+                second,
+                third,
+                sameOrigin,
+                '/staff/${_actor.id}',
+                'https://private:password@hidden.example.org/series',
+                'ftp://server.example.org/path',
+                '/relative-link',
+                'https://[broken.example.org',
+              ])
+                {'site': name, 'language': 'Japanese', 'url': url},
+              {'site': name, 'language': 'English', 'url': first},
+              {'site': name, 'language': 'English', 'url': '/not-a-route'},
+              {
+                'site': name,
+                'language': 'English',
+                'url': second,
+                'isDisabled': true,
+              },
+            ],
+          }),
+        );
+      final opened = <String>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        opened.add(call.arguments['url'] as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final controller = await _boot(tester, api, size: const Size(320, 2800));
+      await tester.pumpWidget(
+        _app(
+          AniListMediaDetailScreen(controller: controller, mediaId: _anime.id),
+          scale: 1.65,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      final rows = tester.widgetList<PrismListRow>(
+        find.widgetWithText(PrismListRow, 'Official Site · Japanese'),
+      );
+      expect(rows.map((row) => row.subtitle), [
+        'https://show.example.org',
+        'https://anime.example.org',
+        'https://anime.example.org:8443',
+        'https://show.example.org',
+        'AniList',
+      ]);
+      final privateParts = RegExp(
+        r'/series|/trailer|from=editor|#preview|private:|password|'
+        r'hidden\.example|server\.example|relative-link|broken\.example',
+      );
+      expect(find.textContaining(privateParts), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp(r'https://show\.example\.org')),
+        findsWidgets,
+      );
+      expect(find.bySemanticsLabel(privateParts), findsNothing);
+      for (final target in [
+        find.text('https://anime.example.org'),
+        find.text('https://anime.example.org:8443'),
+        find.text('https://show.example.org').last,
+        find.text('https://show.example.org').first,
+        find.widgetWithText(NouveauTheaterRoutePill, 'Official Site · English'),
+      ]) {
+        await _tap(tester, target);
+      }
+      await _tap(tester, find.widgetWithText(PrismListRow, 'AniList'));
+      expect(api.profiles, [_actor.key]);
+      expect(opened, [second, third, sameOrigin, first, first]);
+      expect(api.mediaRequests, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Anime with no usable links omits the external links section', (
+    tester,
+  ) async {
+    final api = _Catalog()
+      ..anime = const AniListMediaInfo(
+        id: 21,
+        siteUrl: 'https://anilist.co/anime/21',
+        englishTitle: 'Evening Tide',
+        details: AniListMediaDetails(
+          externalLinks: [
+            (site: 'Password', url: 'https://login:secret@example.org'),
+            (site: 'Unsupported', url: 'ftp://example.org'),
+            (site: 'Unknown route', url: '/not-a-route'),
+          ],
+        ),
+      );
+    final controller = await _boot(tester, api, size: const Size(390, 2400));
+    await tester.pumpWidget(
+      _app(AniListMediaDetailScreen(controller: controller, mediaId: 21)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('作品档案'), findsOneWidget);
+    expect(find.text('相关链接'), findsNothing);
+    for (final site in ['Password', 'Unsupported', 'Unknown route']) {
+      expect(find.text(site), findsNothing);
+    }
+  });
+
+  testWidgets(
     'A verified source keeps the selected cast when AniList goes offline',
     (tester) async {
       final api = _Catalog();

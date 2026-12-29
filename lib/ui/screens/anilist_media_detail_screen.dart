@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
+import 'package:shiori/data/anilist/anilist_link.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -365,6 +366,7 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
   ) {
     final inset = aniListInset(width);
     final details = media.details;
+    final externalLinks = _externalLinks(context, media).toList();
     final recommendations = controller.aniListSession.recommended(media);
     final direct = <String, List<AniListRelatedItem>>{};
     final others = <AniListRelatedItem>[];
@@ -663,29 +665,78 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
             heading(context.tr('题材与标签', 'Genres & tags'), Icons.tag_rounded),
             padded(_tags(context, media)),
           ],
-          if (details.externalLinks.isNotEmpty) ...[
+          if (externalLinks.isNotEmpty) ...[
             heading(context.tr('相关链接', 'External links'), Icons.link_rounded),
-            padded(
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final link in details.externalLinks)
-                    NouveauTheaterRoutePill(
-                      label: link.site,
-                      icon: Icons.open_in_new_rounded,
-                      iconColor: scheme.primary,
-                      onTap: () =>
-                          openAniListUrl(context, controller, link.url),
-                    ),
-                ],
-              ),
-            ),
+            padded(Wrap(spacing: 8, runSpacing: 8, children: externalLinks)),
           ],
           SizedBox(height: MediaQuery.paddingOf(context).bottom + 36),
         ],
       ),
     );
+  }
+
+  Iterable<Widget> _externalLinks(
+    BuildContext context,
+    AniListMediaInfo media,
+  ) sync* {
+    final links = media.details.externalLinks;
+    final ink = context.nouveau.scheme.primary;
+    Widget pill(String site, String url) => NouveauTheaterRoutePill(
+      label: site,
+      icon: Icons.open_in_new_rounded,
+      iconColor: ink,
+      onTap: () => openAniListUrl(context, controller, url),
+    );
+    if (media.kind != AniListKind.anime) {
+      for (final link in links) {
+        yield pill(link.site, link.url);
+      }
+      return;
+    }
+
+    // The display name includes the language. Preserve site and URL order.
+    final sites = <String, Set<({String url, String source})>>{};
+    for (final link in links) {
+      final source = _linkSource(link.url);
+      if (source == null) continue;
+      (sites[link.site] ??= {}).add((url: link.url, source: source));
+    }
+    for (final MapEntry(key: site, value: targets) in sites.entries) {
+      if (targets.length == 1) {
+        yield pill(site, targets.single.url);
+        continue;
+      }
+      yield PrismGroupedCard(
+        children: [
+          for (final (index, target) in targets.indexed)
+            PrismListRow(
+              leading: Text(
+                '${index + 1}',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              title: site,
+              titleMaxLines: null,
+              subtitle: target.source,
+              subtitleMaxLines: null,
+              trailing: Icon(Icons.open_in_new_rounded, color: ink),
+              onTap: () => openAniListUrl(context, controller, target.url),
+            ),
+        ],
+      );
+    }
+  }
+
+  // Keep paths, query parameters, fragments and credentials out of labels.
+  String? _linkSource(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty) {
+      return uri.origin;
+    }
+    // Relative and app links can still open via openAniListUrl.
+    return AniListLink.parse(url, relative: true) != null ? 'AniList' : null;
   }
 
   Widget _archive(BuildContext context, AniListMediaInfo media) {
