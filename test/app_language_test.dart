@@ -205,7 +205,9 @@ void main() {
     (tester) async {
       final catalog = _Catalog();
       final app = await _start(tester, catalog: catalog);
-      expect(find.text('Latest updates'), findsOneWidget);
+      final updates = find.text('Latest');
+      expect(updates.hitTestable(), findsOneWidget);
+      expect(tester.getSemantics(updates).label, 'Latest updates');
       expect(find.text('Watch now'), findsOneWidget);
       expect(find.text('Details'), findsOneWidget);
       await tester.tap(find.text('Dub'));
