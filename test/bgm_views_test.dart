@@ -1812,6 +1812,8 @@ void main() {
         ),
       ),
     );
+    // Finish the strip's initial reveal before scrolling to another tab.
+    await _frames(t);
     await _tap(t, find.text('Stats'));
     expect(find.text('7.00'), findsOneWidget);
     await _tap(t, find.text('Library'));
