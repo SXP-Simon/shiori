@@ -129,6 +129,55 @@ void main() {
     },
   );
 
+  testWidgets('All relations distinguishes the original novel and manga', (
+    t,
+  ) async {
+    final api = _fixture([
+      ..._series,
+      _edge('SOURCE', _source),
+      _edge('SOURCE', {..._source, 'id': 41, 'isAdult': true}),
+    ]);
+    await _show(t, api);
+    await _tap(t, '全部 · 6');
+    expect(find.text('原作 · 小说 · #7'), findsOneWidget);
+    expect(find.text('改编 · 漫画 · #8'), findsOneWidget);
+    expect(find.text('续作 · TV · 2024 · #4'), findsOneWidget);
+    expect(find.textContaining('#41'), findsNothing);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(api.calls, hasLength(1));
+    await _tap(t, '全部 · 6');
+    await _tap(t, '原作 · 小说 · #7');
+    expect(api.variables, {'id': 7});
+    expect(api.calls, hasLength(2));
+  });
+
+  testWidgets('A related book with no format stays a book across sign-out', (
+    t,
+  ) async {
+    final api = _fixture([
+      _edge('SOURCE', {..._source, 'format': null}),
+      _edge('ADAPTATION', _comic),
+    ]);
+    final app = await _show(t, api, compact: true);
+    await _tap(t, '全部 · 2');
+    app.aniListSession.reset();
+    await t.pumpAndSettle();
+    await _tap(t, '原作 · 书籍 · #7');
+    expect(
+      api.calls.map((call) => call.data['variables']['id']),
+      everyElement(1),
+    );
+  });
+
+  testWidgets('A single relation keeps the existing poster only', (t) async {
+    final api = _fixture([_edge('SOURCE', _source)]);
+    await _show(t, api);
+    expect(find.text('全部 · 1'), findsNothing);
+    await _tap(t, '夏日列车');
+    expect(api.variables, {'id': 7});
+  });
+
   testWidgets(
     'Multiple sequels ask which release to open and respect cancellation',
     (t) async {
