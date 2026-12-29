@@ -282,9 +282,10 @@ void main() {
       final zip = Archive()
         ..add(ArchiveFile.bytes('10.png', comicPageBytes(10, 8)))
         ..add(ArchiveFile.bytes('2.png', comicPageBytes(2, 8)));
+      final bytes = ZipEncoder().encodeBytes(zip);
       picker
         ..extensions = ['cbz', 'zip']
-        ..file = XFile.fromData(ZipEncoder().encodeBytes(zip));
+        ..file = XFile.fromData(bytes);
       await _start(t, scale: 1.3);
 
       Future<void> page(String action, int number) async {
@@ -314,6 +315,11 @@ void main() {
       await page('next', 2);
       await t.pageBack();
       await t.pumpAndSettle();
+      // A fresh store using the original whole-file digest sees the same page.
+      final legacy = await t.runAsync(
+        () => LocalReadingStore().open(LocalBookFormat.cbz, bytes),
+      );
+      expect(legacy?.initial?.section, 1);
       await page('open', 2);
       await t.pageBack();
       await t.pumpAndSettle();

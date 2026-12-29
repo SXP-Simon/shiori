@@ -23,15 +23,15 @@ Future<Widget?> loadLocalReader(
   if (!active() || bytes == null) return null;
   if (bytes.length > format.maxBytes) throw LocalBookPickFailure.tooLarge;
   if (format == LocalBookFormat.cbz) {
-    final session = await LocalReadingStore.instance.open(format, bytes);
-    return CbzReaderScreen(bytes: bytes, session: session);
+    return CbzReaderScreen(bytes: bytes);
   }
   final (book, fingerprint) = await compute(_readEpub, bytes);
-  if (!active()) return null;
   final session = await LocalReadingStore.instance.openIdentified(
     format,
     fingerprint,
+    active: active,
   );
+  if (session == null) return null;
   return EpubReaderScreen(book: book, session: session);
 }
 

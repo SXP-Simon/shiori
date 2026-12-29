@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:shiori/data/scene_search.dart' show sceneImageType;
 
 import 'local_archive.dart';
+import 'local_reading_store.dart';
 
 enum CbzFailure implements Exception {
   invalid,
@@ -22,11 +23,13 @@ const _maxArchive = 32 * 1024 * 1024;
 const _maxPage = 12 * 1024 * 1024;
 
 typedef _StoredPage = ({int offset, int length});
+typedef _Index = (SendPort, int, LocalBookFingerprint);
 
 /// One short volume per reader. Keep the index and archive in one worker.
 /// The display already holds the selected bytes. Only inflated images have
 /// to cross back from the worker.
 class CbzBook {
+  late final LocalBookFingerprint _fingerprint;
   Uint8List? _source;
   Isolate? _worker;
   ReceivePort? _port;
@@ -35,6 +38,9 @@ class CbzBook {
   int _length = 0;
   bool _closed = false;
   bool _reading = false;
+
+  /// Available after a successful [open].
+  LocalBookFingerprint get fingerprint => _fingerprint;
 
   /// The selected archive belongs to this session. As for LocalArchive,
   /// callers must not modify its contents before [close].
@@ -57,7 +63,8 @@ class CbzBook {
         throw CbzFailure.closed;
       }
       _worker = worker;
-      final (requests, length) = await _next() as (SendPort, int);
+      final (requests, length, fingerprint) = await _next() as _Index;
+      _fingerprint = fingerprint;
       _requests = requests;
       return _length = length;
     } catch (error) {
@@ -117,7 +124,7 @@ class CbzBook {
     if (event is CbzFailure) throw event;
     if (event is TransferableTypedData ||
         event is _StoredPage ||
-        event is (SendPort, int)) {
+        event is _Index) {
       return event;
     }
     // Unexpected exit or worker error. Do not expose archive names or data.
@@ -158,8 +165,9 @@ void _serve((TransferableTypedData, SendPort) input) {
       output.send(CbzFailure.noPages);
       return;
     }
+    final fingerprint = LocalBookFingerprint(source);
     final requests = ReceivePort();
-    output.send((requests.sendPort, pages.length));
+    output.send((requests.sendPort, pages.length, fingerprint));
     requests.cast<int>().listen((index) {
       try {
         final entry = pages[index].$1;

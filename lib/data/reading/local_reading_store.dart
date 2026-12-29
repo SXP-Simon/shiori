@@ -50,25 +50,31 @@ class LocalReadingStore {
   Future<LocalReadingSession> open(LocalBookFormat format, Uint8List bytes) =>
       _ordered(() async {
         final fingerprint = await compute(LocalBookFingerprint.new, bytes);
-        return _session(format, fingerprint);
+        return _session(format, fingerprint, await _read());
       });
 
-  Future<LocalReadingSession> openIdentified(
+  Future<LocalReadingSession?> openIdentified(
     LocalBookFormat format,
-    LocalBookFingerprint fingerprint,
-  ) => _ordered(() => _session(format, fingerprint));
+    LocalBookFingerprint fingerprint, {
+    required bool Function() active,
+  }) => _ordered(() async {
+    // The reader may have closed while indexing or waiting for a prior save.
+    if (!active()) return null;
+    final positions = await _read();
+    return active() ? _session(format, fingerprint, positions) : null;
+  });
 
   // Bind callbacks here, outside the scope of the original byte buffer.
-  Future<LocalReadingSession> _session(
+  LocalReadingSession _session(
     LocalBookFormat format,
     LocalBookFingerprint fingerprint,
-  ) async {
+    _Positions? positions,
+  ) {
     final id = '${format.name}:${fingerprint._digest}';
     final token = Object();
     _active.remove(id);
     _active[id] = token;
     if (_active.length > _limit) _active.remove(_active.keys.first);
-    final positions = await _read();
     return LocalReadingSession(
       initial: positions?[id],
       save: (value) => _change(id, token, value),
