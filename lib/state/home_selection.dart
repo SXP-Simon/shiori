@@ -121,7 +121,7 @@ class HomeSelection {
     final tiles = feed?.featured ?? const <AnimeCardItem>[];
     final featured = <String, AnimeCardItem>{
       for (final card in tiles)
-        if (HomeCatalog.validCard(card)) card.slug: card,
+        if (HomeFeed.validCard(card)) card.slug: card,
     };
     final popular = <String, double>{};
     void add(List<AnimeCardItem> items, double base) {
@@ -149,7 +149,7 @@ class HomeSelection {
       ...?feed?.topAll,
       if (_current) ..._extra.englishArchive.values.map((v) => v.card),
     ]) {
-      if (!HomeCatalog.validCard(card) || _items.containsKey(card.slug)) {
+      if (!HomeFeed.validCard(card) || _items.containsKey(card.slug)) {
         continue;
       }
       final match =
@@ -227,7 +227,7 @@ class HomeSelection {
     fill(
       allTime,
       feed?.topAll,
-      (row, item) => !identical(item, row.card) && HomeCatalog.validCard(item)
+      (row, item) => !identical(item, row.card) && HomeFeed.validCard(item)
           ? HomeCandidate(item)
           : row,
     );
@@ -241,7 +241,7 @@ class HomeSelection {
     final addsTrack =
         (item.subCount > 0 && card.subCount <= 0) ||
         (item.dubCount > 0 && card.dubCount <= 0);
-    if (!addsTrack || !HomeCatalog.validCard(item)) return row;
+    if (!addsTrack || !HomeFeed.validCard(item)) return row;
     return HomeCandidate(
       AnimeCardItem(
         slug: card.slug,

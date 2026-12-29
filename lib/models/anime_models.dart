@@ -115,8 +115,19 @@ class HomeFeed {
   final List<AnimeCardItem> topWeek;
   final List<AnimeCardItem> topAll;
 
+  static bool validCard(AnimeCardItem c) =>
+      c.slug.isNotEmpty &&
+      (c.infoUrl.isNotEmpty ||
+          RegExp(r'^[A-Za-z0-9_-]{1,255}$').hasMatch(c.slug)) &&
+      (c.enTitle.isNotEmpty || c.jpTitle.isNotEmpty);
+
+  // A parsed page can contain links but no displayable card. Keep the
+  // previous home in that case, and accept even one usable section.
   bool get isEmpty =>
-      featured.isEmpty && fresh.isEmpty && topWeek.isEmpty && topAll.isEmpty;
+      !featured.any(validCard) &&
+      !fresh.any(validCard) &&
+      !topWeek.any(validCard) &&
+      !topAll.any(validCard);
 
   Map<String, dynamic> toJson() => {
     'featured': featured.map((e) => e.toJson()).toList(),
