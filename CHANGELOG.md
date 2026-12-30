@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.11-pre.1
+
+- **OKLCH dual-token color system & custom brand themes**: Introduce a perceptually uniform OKLCH dual-token color engine (`NouveauOklch` / `NouveauDualTokenScale`) with clear functional roles across the app—Primary for main CTAs, active tabs, and playback progress; Secondary for filters, exploration cues, and auxiliary chips. Add **Settings → Custom dual-token theme** (`NouveauDualTokenEditor`) with 12 swatches, OKLCH sliders, HEX input, primary/secondary swap, and local persistence.
+- **Pure smoked-black dark mode & ceramic-glaze posters**: Replace tinted dark gradients on taste maps, composition strips, and share posters with a clean smoked-black obsidian backdrop (`#0A0A0D`), subtle glass borders, and same-family OKLCH glaze tones; refine `Coral Rose` secondary tones to cool rose-plum.
+- **Expressive context-aware mascot system (7 moods)**: Graduate large `ShioriCrest` placeholders and empty states (`> 40px`) from the static bookmark ribbon to the theme-adapted **Shiori Spirit** mascot inside a breathable ambient ring while keeping small icons (`<= 40px`) compact. Add **`oops`** (`> <` eyes, wavy mouth, sweat drop, drooping leaf, and `^ ^` cheering tap bounce) for load failures and offline states, **`shy`** for R18-restricted and account-changed screens, plus `curious`, `explorer`, `cozy`, `nostalgic`, and `balanced` with smart auto-inference and keyboard-safe `ExcludeFocus`.
+- **Fluid nested swipe gestures & R18 protection**: Upgrade nested horizontal pagers with elastic gliding tabs (`NouveauPagerController`), add Animeko-style R18 content restriction (enabled by default, configurable in Settings to restrict, blur covers, or show), and add the `AGPL-3.0` license.
+- Dependency pin: `shiori_ui` (`91b8fee`).
+
 ## v0.0.10
 
 - **In-page swipe gestures & dock re-tap**: Add smooth horizontal swipe navigation (`NouveauSwipePager`) across the Bangumi & AniList schedules (day-to-day), Bangumi & AniList hubs, and Library tabs (My Anime / History / Cache), with touch/trackpad ergonomics that preserve desktop text selection and short-landscape scrollability. Re-tapping the active dock or rail tab now smoothly scrolls the page back to top.
