@@ -435,6 +435,8 @@ class _TheaterScreenState extends State<TheaterScreen> {
   final _aniListMatch = AniListPlaybackMatch();
   Map<int, String> _episodeThumbnails = const {};
   int? _thumbnailAniListId;
+  String _thumbnailSettingsKey = '';
+  bool _loadingThumbnails = false;
   int? _thumbnailBgmId;
   bool _awaitingDetail = false;
   int? _localEpisodeNumber;
@@ -1617,32 +1619,68 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _ensureEpisodeThumbnails() async {
+    final settings = widget.controller.episodeThumbnailSettings;
+    if (!settings.enabled) {
+      if (mounted && (_episodeThumbnails.isNotEmpty || _loadingThumbnails)) {
+        setState(() {
+          _episodeThumbnails = const {};
+          _loadingThumbnails = false;
+          _thumbnailSettingsKey = settings.cacheKey;
+        });
+      }
+      return;
+    }
     final bgmId = bangumiIdFromUrl(_detail?.infoUrl ?? widget.infoUrl ?? '');
-    if (bgmId == null || bgmId <= 0 || _thumbnailBgmId == bgmId) return;
+    if (bgmId == null || bgmId <= 0) return;
+    if (_thumbnailBgmId == bgmId &&
+        _thumbnailSettingsKey == settings.cacheKey) {
+      return;
+    }
     _thumbnailBgmId = bgmId;
+    _thumbnailSettingsKey = settings.cacheKey;
     try {
       final cross = await widget.controller.catalog.index.find(bangumi: bgmId);
       final aniListId = cross?.aniList;
       final malId = cross?.mal;
       final key = aniListId ?? malId;
-      if (key == null || key <= 0 || _thumbnailAniListId == key) return;
+      if (key == null || key <= 0) return;
       _thumbnailAniListId = key;
+      if (mounted) {
+        setState(() => _loadingThumbnails = true);
+      }
+      final media = _aniListMatch.media;
       final thumbs = await EpisodeThumbnailService.shared.fetch(
+        settings: settings,
         aniListId: aniListId,
         malId: malId,
-        existing: _aniListMatch.media?.episodeThumbnails ?? const {},
-        fallback: aniListId != null && aniListId > 0
+        title: [
+          if (media?.romajiTitle.isNotEmpty == true) media!.romajiTitle,
+          if (_detail?.romajiTitle.isNotEmpty == true) _detail!.romajiTitle,
+          if (_detail?.jpTitle.isNotEmpty == true) _detail!.jpTitle,
+          if (_detail?.enTitle.isNotEmpty == true) _detail!.enTitle,
+        ].firstOrNull,
+        year: media?.seasonYear ?? int.tryParse(_detail?.year ?? ''),
+        expectedEpisodes: media?.episodes ?? _detail?.episodes.length,
+        existing: media?.episodeThumbnails ?? const {},
+        fetchAniList: aniListId != null && aniListId > 0
             ? () => widget.controller.anilist.fetchStreamingEpisodes(aniListId)
             : null,
       );
       if (mounted &&
           _thumbnailBgmId == bgmId &&
           _thumbnailAniListId == key &&
-          thumbs.isNotEmpty) {
-        setState(() => _episodeThumbnails = thumbs);
+          _thumbnailSettingsKey == settings.cacheKey) {
+        setState(() {
+          _episodeThumbnails = thumbs;
+          _loadingThumbnails = false;
+        });
       }
     } catch (_) {
-      // Optional enrichment only; never disrupt playback.
+      if (mounted &&
+          _thumbnailBgmId == bgmId &&
+          _thumbnailSettingsKey == settings.cacheKey) {
+        setState(() => _loadingThumbnails = false);
+      }
     }
   }
 
@@ -4823,10 +4861,15 @@ class _TheaterScreenState extends State<TheaterScreen> {
       episodes: rawEpisodes.isEmpty
           ? null
           : () {
-              final thumbnails =
-                  _aniListMatch.media?.episodeThumbnails.isNotEmpty == true
-                  ? _aniListMatch.media!.episodeThumbnails
-                  : _episodeThumbnails;
+              final stillsEnabled =
+                  widget.controller.episodeThumbnailSettings.enabled;
+              final thumbnails = !stillsEnabled
+                  ? const <int, String>{}
+                  : (_episodeThumbnails.isNotEmpty
+                        ? _episodeThumbnails
+                        : (_aniListMatch.media?.episodeThumbnails ??
+                              const <int, String>{}));
+              final loadingStills = stillsEnabled && _loadingThumbnails;
               final items = [
                 for (final ep in rawEpisodes)
                   NouveauEpisodeItem(
@@ -4848,6 +4891,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     : '${rawEpisodes.length} eps',
                 currentEpisodeNumber: epNum,
                 watchedEpisodes: watchedSet,
+                loadingThumbnails: loadingStills,
                 episodes: items,
                 onSelectEpisode: (item) =>
                     _switchEpisode((item.data as EpisodeItem).watchUrl),
@@ -4859,6 +4903,7 @@ class _TheaterScreenState extends State<TheaterScreen> {
                     dubLabel: context.tr('英配', 'DUB'),
                     currentEpisodeNumber: epNum,
                     watchedEpisodes: watchedSet,
+                    loadingThumbnails: loadingStills,
                     episodes: items,
                   );
                   if (picked != null && mounted) {

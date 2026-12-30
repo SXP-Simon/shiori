@@ -14,6 +14,7 @@ import 'package:shiori/data/bangumi_bridge.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/data/downloads/hls_download_manager.dart';
 import 'package:shiori/data/downloads/subscription_download.dart';
+import 'package:shiori/data/episode_thumbnails.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/services/watch_network.dart';
@@ -118,6 +119,8 @@ class AppController extends ChangeNotifier {
   AppLanguage _appLanguage = AppLanguage.en;
   TitleLanguage _titleLanguage = TitleLanguage.en;
   AudioTrack _preferredAudio = AudioTrack.sub;
+  EpisodeThumbnailSettings _episodeThumbnailSettings =
+      const EpisodeThumbnailSettings();
 
   HomeFeed? _homeFeed;
   bool _homeLoading = false;
@@ -150,6 +153,8 @@ class AppController extends ChangeNotifier {
   AppLanguage get appLanguage => _appLanguage;
   TitleLanguage get titleLanguage => _titleLanguage;
   AudioTrack get preferredAudio => _preferredAudio;
+  EpisodeThumbnailSettings get episodeThumbnailSettings =>
+      _episodeThumbnailSettings;
 
   HomeFeed? get homeFeed => _homeFeed;
   bool get homeLoading => _homeLoading;
@@ -298,6 +303,7 @@ class AppController extends ChangeNotifier {
     }
     _titleLanguage = store.loadTitleLanguage();
     _preferredAudio = store.loadPreferredAudio();
+    _episodeThumbnailSettings = store.loadEpisodeThumbnailSettings();
 
     _bookmarks
       ..clear()
@@ -652,6 +658,16 @@ class AppController extends ChangeNotifier {
     _preferredAudio = value;
     notifyListeners();
     await store.savePreferredAudio(value);
+  }
+
+  Future<void> setEpisodeThumbnailSettings(
+    EpisodeThumbnailSettings value,
+  ) async {
+    if (_episodeThumbnailSettings == value) return;
+    _episodeThumbnailSettings = value;
+    EpisodeThumbnailService.shared.clearCache();
+    notifyListeners();
+    await store.saveEpisodeThumbnailSettings(value);
   }
 
   Future<void> setPreferredSource(String slug, String sourceKey) async {

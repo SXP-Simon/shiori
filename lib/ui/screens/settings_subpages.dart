@@ -7,6 +7,7 @@ import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/anime_models.dart';
 import 'package:shiori/state/app_controller.dart';
 import 'package:shiori/ui/player/player_input_settings.dart';
+import 'package:shiori/ui/screens/episode_thumbnails_settings_screen.dart';
 import 'package:shiori/ui/widgets/app_update_card.dart';
 import 'package:shiori/ui/widgets/download_actions.dart';
 
@@ -47,6 +48,24 @@ class PlaybackStorageSettingsScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: () =>
                         showPlayerInputSettings(context, controller.store),
+                  ),
+                  PrismListRow(
+                    leading: const PrismGlyphBadge(
+                      icon: Icons.photo_library_outlined,
+                    ),
+                    title: context.tr('剧集剧照', 'Episode stills'),
+                    subtitle: episodeThumbnailSettingsSummary(
+                      context,
+                      controller.episodeThumbnailSettings,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => EpisodeThumbnailsSettingsScreen(
+                          controller: controller,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),

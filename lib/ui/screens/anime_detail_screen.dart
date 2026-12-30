@@ -63,6 +63,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   AudioTrack? _audioOverride;
   Map<int, String> _aniZipThumbnails = const {};
   String _thumbnailKey = '';
+  String _thumbnailSettingsKey = '';
+  bool _loadingThumbnails = false;
 
   @override
   void initState() {
@@ -179,16 +181,60 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     int? malId,
     Map<int, String> existing = const {},
   }) async {
+    final settings = widget.controller.episodeThumbnailSettings;
+    if (!settings.enabled) {
+      if (mounted && (_aniZipThumbnails.isNotEmpty || _loadingThumbnails)) {
+        setState(() {
+          _aniZipThumbnails = const {};
+          _loadingThumbnails = false;
+          _thumbnailSettingsKey = settings.cacheKey;
+        });
+      }
+      return;
+    }
     final key = '${aniListId ?? 0}:${malId ?? 0}';
-    if (key == '0:0' || _thumbnailKey == key) return;
+    if (key == '0:0') return;
+    if (_thumbnailKey == key && _thumbnailSettingsKey == settings.cacheKey) {
+      return;
+    }
     _thumbnailKey = key;
-    final thumbs = await EpisodeThumbnailService.shared.fetch(
-      aniListId: aniListId,
-      malId: malId,
-      existing: existing,
-    );
-    if (mounted && _thumbnailKey == key && thumbs.isNotEmpty) {
-      setState(() => _aniZipThumbnails = thumbs);
+    _thumbnailSettingsKey = settings.cacheKey;
+    final media = _anilistMedia;
+    if (mounted) {
+      setState(() => _loadingThumbnails = true);
+    }
+    try {
+      final thumbs = await EpisodeThumbnailService.shared.fetch(
+        settings: settings,
+        aniListId: aniListId,
+        malId: malId,
+        title: [
+          if (media?.romajiTitle.isNotEmpty == true) media!.romajiTitle,
+          if (_detail?.romajiTitle.isNotEmpty == true) _detail!.romajiTitle,
+          if (_detail?.jpTitle.isNotEmpty == true) _detail!.jpTitle,
+          if (_detail?.enTitle.isNotEmpty == true) _detail!.enTitle,
+        ].firstOrNull,
+        year: media?.seasonYear ?? int.tryParse(_detail?.year ?? ''),
+        expectedEpisodes: media?.episodes ?? _detail?.episodes.length,
+        existing: existing,
+        fetchAniList: aniListId != null && aniListId > 0
+            ? () => widget.controller.anilist.fetchStreamingEpisodes(aniListId)
+            : null,
+      );
+      if (mounted &&
+          _thumbnailKey == key &&
+          _thumbnailSettingsKey == settings.cacheKey) {
+        setState(() {
+          _aniZipThumbnails = thumbs;
+          _loadingThumbnails = false;
+        });
+      }
+    } catch (_) {
+      if (mounted &&
+          _thumbnailKey == key &&
+          _thumbnailSettingsKey == settings.cacheKey) {
+        setState(() => _loadingThumbnails = false);
+      }
     }
   }
 
@@ -398,15 +444,19 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       dubLabel: context.tr('英配', 'DUB'),
       currentEpisodeNumber: progress?.episodeNumber,
       watchedEpisodes: progress?.watchedEpisodes ?? const <int>{},
+      loadingThumbnails:
+          widget.controller.episodeThumbnailSettings.enabled &&
+          _loadingThumbnails,
       episodes: [
         for (final ep in detail.episodes)
           NouveauEpisodeItem(
             number: ep.number,
             title: ep.title,
-            thumbnailUrl:
-                _aniZipThumbnails[ep.number] ??
-                _anilistMedia?.episodeThumbnails[ep.number] ??
-                '',
+            thumbnailUrl: widget.controller.episodeThumbnailSettings.enabled
+                ? (_aniZipThumbnails[ep.number] ??
+                      _anilistMedia?.episodeThumbnails[ep.number] ??
+                      '')
+                : '',
             hasDub: ep.hasDub,
             data: ep,
           ),
@@ -812,6 +862,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                               currentEpisodeNumber: progress?.episodeNumber,
                               watchedEpisodes:
                                   progress?.watchedEpisodes ?? const <int>{},
+                              loadingThumbnails:
+                                  widget
+                                      .controller
+                                      .episodeThumbnailSettings
+                                      .enabled &&
+                                  _loadingThumbnails,
                               onViewAll: () => _openEpisodeSheet(
                                 context,
                                 detail,
@@ -826,10 +882,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                     number: ep.number,
                                     title: ep.title,
                                     thumbnailUrl:
-                                        _aniZipThumbnails[ep.number] ??
-                                        _anilistMedia?.episodeThumbnails[ep
-                                            .number] ??
-                                        '',
+                                        widget
+                                            .controller
+                                            .episodeThumbnailSettings
+                                            .enabled
+                                        ? (_aniZipThumbnails[ep.number] ??
+                                              _anilistMedia
+                                                  ?.episodeThumbnails[ep
+                                                  .number] ??
+                                              '')
+                                        : '',
                                     hasDub: ep.hasDub,
                                     data: ep,
                                   ),

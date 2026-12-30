@@ -64,6 +64,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
   late int sourceRevision;
   Map<int, String> _episodeThumbnails = const {};
   int? _thumbnailAniListId;
+  String _thumbnailSettingsKey = '';
+  bool _loadingThumbnails = false;
   @override
   void initState() {
     super.initState();
@@ -139,22 +141,61 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
   }
 
   Future<void> _loadEpisodeThumbnails({int? aniListId, int? malId}) async {
+    final settings = app.episodeThumbnailSettings;
+    if (!settings.enabled) {
+      if (mounted && (_episodeThumbnails.isNotEmpty || _loadingThumbnails)) {
+        setState(() {
+          _episodeThumbnails = const {};
+          _loadingThumbnails = false;
+          _thumbnailSettingsKey = settings.cacheKey;
+        });
+      }
+      return;
+    }
     final key = aniListId ?? malId;
-    if (key == null || _thumbnailAniListId == key) return;
+    if (key == null) return;
+    if (_thumbnailAniListId == key &&
+        _thumbnailSettingsKey == settings.cacheKey) {
+      return;
+    }
     _thumbnailAniListId = key;
+    _thumbnailSettingsKey = settings.cacheKey;
+    final currentSubject = subject;
+    final yearMatch = RegExp(r'^(\d{4})').firstMatch(currentSubject?.date ?? '');
+    final year = yearMatch == null ? null : int.tryParse(yearMatch.group(1)!);
+    if (mounted) {
+      setState(() => _loadingThumbnails = true);
+    }
     try {
       final thumbs = await EpisodeThumbnailService.shared.fetch(
+        settings: settings,
         aniListId: aniListId,
         malId: malId,
-        fallback: aniListId != null && aniListId > 0
+        title: currentSubject?.name.isNotEmpty == true
+            ? currentSubject!.name
+            : currentSubject?.nameCn,
+        year: year,
+        expectedEpisodes: currentSubject != null && currentSubject.episodeCount > 0
+            ? currentSubject.episodeCount
+            : null,
+        fetchAniList: aniListId != null && aniListId > 0
             ? () => app.anilist.fetchStreamingEpisodes(aniListId)
             : null,
       );
-      if (mounted && _thumbnailAniListId == key && thumbs.isNotEmpty) {
-        setState(() => _episodeThumbnails = thumbs);
+      if (mounted &&
+          _thumbnailAniListId == key &&
+          _thumbnailSettingsKey == settings.cacheKey) {
+        setState(() {
+          _episodeThumbnails = thumbs;
+          _loadingThumbnails = false;
+        });
       }
     } catch (_) {
-      // Optional enrichment only; Mainland users never see an error banner.
+      if (mounted &&
+          _thumbnailAniListId == key &&
+          _thumbnailSettingsKey == settings.cacheKey) {
+        setState(() => _loadingThumbnails = false);
+      }
     }
   }
 
@@ -310,12 +351,16 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
       watchedLabel: context.tr('已看完', 'Watched'),
       currentEpisodeNumber: current,
       watchedEpisodes: watched,
+      loadingThumbnails:
+          app.episodeThumbnailSettings.enabled && _loadingThumbnails,
       episodes: [
         for (final e in detail.episodes)
           NouveauEpisodeItem(
             number: e.number,
             title: e.title,
-            thumbnailUrl: _episodeThumbnails[e.number] ?? '',
+            thumbnailUrl: app.episodeThumbnailSettings.enabled
+                ? (_episodeThumbnails[e.number] ?? '')
+                : '',
             subtitle: indexed[e.number]?.airdate ?? '',
             hasDub: e.hasDub,
             data: e,
@@ -633,7 +678,12 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                         subject: s,
                         episodes: episodes,
                         detail: detail,
-                        thumbnails: _episodeThumbnails,
+                        thumbnails: app.episodeThumbnailSettings.enabled
+                            ? _episodeThumbnails
+                            : const {},
+                        loadingThumbnails:
+                            app.episodeThumbnailSettings.enabled &&
+                            _loadingThumbnails,
                         horizontalPadding: x,
                         onOpenSheet: () =>
                             _openEpisodeSheet(context, s, detail),
@@ -992,6 +1042,7 @@ class _EpisodePreviewStrip extends StatelessWidget {
     required this.horizontalPadding,
     required this.onOpenSheet,
     this.thumbnails = const {},
+    this.loadingThumbnails = false,
   });
   final AppController app;
   final AnimeDetail detail;
@@ -1000,6 +1051,7 @@ class _EpisodePreviewStrip extends StatelessWidget {
   final double horizontalPadding;
   final VoidCallback onOpenSheet;
   final Map<int, String> thumbnails;
+  final bool loadingThumbnails;
 
   @override
   Widget build(BuildContext context) {
@@ -1038,6 +1090,7 @@ class _EpisodePreviewStrip extends StatelessWidget {
       watchedLabel: context.tr('已看完', 'Watched'),
       currentEpisodeNumber: current,
       watchedEpisodes: watched,
+      loadingThumbnails: loadingThumbnails,
       onViewAll: onOpenSheet,
       episodes: [
         for (final e in detail.episodes)

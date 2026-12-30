@@ -13,6 +13,7 @@ import 'package:shiori/data/storage/anilist_account.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/episode_thumbnail_settings.dart';
 import 'package:shiori/models/player_inputs.dart';
 import 'package:shiori/models/playback_sections.dart';
 
@@ -32,6 +33,7 @@ class LocalShelfStore {
   static const String _kTitleLanguage = 'shiori_title_language_v1';
   static const String _kCaptionStyle = 'shiori_caption_style_v1';
   static const _kSkipSettings = 'shiori_skip_settings_v1';
+  static const _kEpisodeThumbnails = 'shiori_episode_thumbnails_v1';
   static const _kPlayerInputs = 'shiori_player_inputs_v1';
   static const String _kPlaybackRate = 'shiori_playback_rate_v1';
   static const String _kAutoPip = 'shiori_auto_pip_v1';
@@ -497,6 +499,19 @@ class LocalShelfStore {
 
   Future<bool> saveSkipSettings(SkipSettings value) =>
       _store.setString(_kSkipSettings, jsonEncode(value.toJson()));
+
+  EpisodeThumbnailSettings loadEpisodeThumbnailSettings() {
+    final value = _read<String>(_kEpisodeThumbnails);
+    if (value == null) return const EpisodeThumbnailSettings();
+    try {
+      return EpisodeThumbnailSettings.fromJson(jsonDecode(value));
+    } on FormatException {
+      return const EpisodeThumbnailSettings();
+    }
+  }
+
+  Future<bool> saveEpisodeThumbnailSettings(EpisodeThumbnailSettings value) =>
+      _store.setString(_kEpisodeThumbnails, jsonEncode(value.toJson()));
 
   bool loadAutoPip() => _read<bool>(_kAutoPip) ?? true;
 
