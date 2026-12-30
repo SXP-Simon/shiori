@@ -427,7 +427,9 @@ void main() {
       final action = find.widgetWithText(NouveauVineButton, 'Find anime');
       _centered(
         tester,
-        top: tester.getBottomLeft(find.textContaining('JST weekly plan')).dy,
+        top: tester
+            .getBottomLeft(find.textContaining('Sorted by popularity · JST'))
+            .dy,
         bottom: tester.getTopLeft(find.byType(PrismGlassDock)).dy,
         last: action,
       );
