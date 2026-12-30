@@ -19,6 +19,7 @@ import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/ani_skip.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/episode_thumbnails.dart';
 import 'package:shiori/data/downloads/download_models.dart';
 import 'package:shiori/data/nine_anime/stream_resolver.dart';
 import 'package:shiori/data/sources/source_http.dart' show sourceFailure;
@@ -1616,22 +1617,27 @@ class _TheaterScreenState extends State<TheaterScreen> {
   }
 
   Future<void> _ensureEpisodeThumbnails() async {
-    if (_aniListMatch.media?.episodeThumbnails.isNotEmpty == true) return;
     final bgmId = bangumiIdFromUrl(_detail?.infoUrl ?? widget.infoUrl ?? '');
     if (bgmId == null || bgmId <= 0 || _thumbnailBgmId == bgmId) return;
     _thumbnailBgmId = bgmId;
     try {
       final cross = await widget.controller.catalog.index.find(bangumi: bgmId);
       final aniListId = cross?.aniList;
-      if (aniListId == null || aniListId <= 0) return;
-      if (_thumbnailAniListId == aniListId) return;
-      _thumbnailAniListId = aniListId;
-      final thumbs = await widget.controller.anilist.fetchStreamingEpisodes(
-        aniListId,
+      final malId = cross?.mal;
+      final key = aniListId ?? malId;
+      if (key == null || key <= 0 || _thumbnailAniListId == key) return;
+      _thumbnailAniListId = key;
+      final thumbs = await EpisodeThumbnailService.shared.fetch(
+        aniListId: aniListId,
+        malId: malId,
+        existing: _aniListMatch.media?.episodeThumbnails ?? const {},
+        fallback: aniListId != null && aniListId > 0
+            ? () => widget.controller.anilist.fetchStreamingEpisodes(aniListId)
+            : null,
       );
       if (mounted &&
           _thumbnailBgmId == bgmId &&
-          _thumbnailAniListId == aniListId &&
+          _thumbnailAniListId == key &&
           thumbs.isNotEmpty) {
         setState(() => _episodeThumbnails = thumbs);
       }

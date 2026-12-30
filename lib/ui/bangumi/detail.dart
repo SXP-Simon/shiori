@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/episode_thumbnails.dart';
 import 'package:shiori/data/sources/source_library.dart';
 import 'package:shiori/data/title_index.dart';
 import 'package:shiori/l10n/app_language.dart';
@@ -21,6 +22,7 @@ import 'package:shiori/ui/bangumi/navigation.dart';
 import 'package:shiori/ui/bangumi/people.dart';
 import 'package:shiori/ui/bangumi/shelf_pane.dart';
 import 'package:shiori/ui/bangumi/revisions.dart';
+import 'package:shiori/ui/bangumi/series_timeline.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
@@ -128,18 +130,27 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
         subject ??= value.subject;
       });
       final aniListId = value.aniList;
-      if (aniListId != null && aniListId > 0) {
-        unawaited(_loadEpisodeThumbnails(aniListId));
+      final malId = value.mal;
+      if ((aniListId != null && aniListId > 0) ||
+          (malId != null && malId > 0)) {
+        unawaited(_loadEpisodeThumbnails(aniListId: aniListId, malId: malId));
       }
     }
   }
 
-  Future<void> _loadEpisodeThumbnails(int aniListId) async {
-    if (_thumbnailAniListId == aniListId) return;
-    _thumbnailAniListId = aniListId;
+  Future<void> _loadEpisodeThumbnails({int? aniListId, int? malId}) async {
+    final key = aniListId ?? malId;
+    if (key == null || _thumbnailAniListId == key) return;
+    _thumbnailAniListId = key;
     try {
-      final thumbs = await app.anilist.fetchStreamingEpisodes(aniListId);
-      if (mounted && _thumbnailAniListId == aniListId && thumbs.isNotEmpty) {
+      final thumbs = await EpisodeThumbnailService.shared.fetch(
+        aniListId: aniListId,
+        malId: malId,
+        fallback: aniListId != null && aniListId > 0
+            ? () => app.anilist.fetchStreamingEpisodes(aniListId)
+            : null,
+      );
+      if (mounted && _thumbnailAniListId == key && thumbs.isNotEmpty) {
         setState(() => _episodeThumbnails = thumbs);
       }
     } catch (_) {
@@ -1445,68 +1456,12 @@ class _RelationShelfState extends State<_RelationShelf> {
   String tag = '';
 
   void _openTimeline(BuildContext context, List<BangumiSubject> all) {
-    final prequels = all
-        .where(
-          (e) =>
-              e.relation.contains('前传') ||
-              e.relation.toLowerCase().contains('prequel'),
-        )
-        .toList();
-    final sequels = all
-        .where(
-          (e) =>
-              e.relation.contains('续集') ||
-              e.relation.toLowerCase().contains('sequel'),
-        )
-        .toList();
-    final mainline = prequels.isNotEmpty || sequels.isNotEmpty
-        ? [...prequels, widget.subject, ...sequels]
-        : [widget.subject, ...all.where((e) => e.type == 2).take(12)];
-
-    String metaOf(BangumiSubject s) => [
-      if (s.year > 0) '${s.year}',
-      if (s.platform.isNotEmpty) s.platform else bgmType(context, s.type),
-      if (s.episodeCount > 0 && s.type == 2)
-        context.tr('${s.episodeCount} 话', '${s.episodeCount} eps'),
-    ].join(' · ');
-
-    final nodes = <NouveauRelationTimelineNode>[
-      for (var i = 0; i < mainline.length; i++)
-        () {
-          final entrySubject = mainline[i];
-          final isCurrent = entrySubject.id == widget.subject.id;
-          final tracked = widget.app.bangumi.entry(entrySubject.id);
-          final statusLabel = isCurrent
-              ? context.tr('当前', 'Current')
-              : tracked != null
-              ? bangumiStatusLabel(
-                  context,
-                  tracked.status,
-                  type: entrySubject.type,
-                )
-              : '';
-          return NouveauRelationTimelineNode(
-            label: context.tr('第 ${i + 1} 部', 'Part ${i + 1}'),
-            statusLabel: statusLabel,
-            title: bgmTitle(widget.app, entrySubject),
-            meta: metaOf(entrySubject),
-            posterUrl: entrySubject.coverUrl.isNotEmpty
-                ? bangumiCoverAt(entrySubject.coverUrl, 240)
-                : '',
-            isCurrent: isCurrent,
-            hasProgress: tracked != null,
-            onTap: isCurrent
-                ? null
-                : () => openBgmSubject(context, widget.app, entrySubject),
-          );
-        }(),
-    ];
-
     pushBgm<void>(
       context,
-      RelationTimelineScreen(
-        seriesTitle: bgmTitle(widget.app, widget.subject),
-        nodes: nodes,
+      BgmSeriesTimelineScreen(
+        app: widget.app,
+        origin: widget.subject,
+        initialRelations: all,
       ),
     );
   }

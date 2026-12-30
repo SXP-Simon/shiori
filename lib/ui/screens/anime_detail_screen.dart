@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 import 'package:shiori/core/share/shiori_share.dart';
 import 'package:shiori/data/anilist/anilist_match.dart';
 import 'package:shiori/data/bangumi_bridge.dart';
+import 'package:shiori/data/episode_thumbnails.dart';
 import 'package:shiori/ui/bangumi/detail.dart';
 import 'package:shiori/ui/bangumi/source_panel.dart';
 import 'package:shiori/data/anilist/anilist_models.dart';
@@ -58,6 +61,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   bool _loading = true;
   Object? _error;
   AudioTrack? _audioOverride;
+  Map<int, String> _aniZipThumbnails = const {};
+  String _thumbnailKey = '';
 
   @override
   void initState() {
@@ -152,6 +157,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         _matching = false;
         _aniListError = null;
       });
+      unawaited(
+        _loadEpisodeThumbnails(
+          aniListId: media?.id ?? detail.anilistId,
+          malId: media?.idMal ?? detail.malId,
+          existing: media?.episodeThumbnails ?? const {},
+        ),
+      );
     } catch (e) {
       if (current()) {
         setState(() {
@@ -159,6 +171,24 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           _aniListError = e;
         });
       }
+    }
+  }
+
+  Future<void> _loadEpisodeThumbnails({
+    int? aniListId,
+    int? malId,
+    Map<int, String> existing = const {},
+  }) async {
+    final key = '${aniListId ?? 0}:${malId ?? 0}';
+    if (key == '0:0' || _thumbnailKey == key) return;
+    _thumbnailKey = key;
+    final thumbs = await EpisodeThumbnailService.shared.fetch(
+      aniListId: aniListId,
+      malId: malId,
+      existing: existing,
+    );
+    if (mounted && _thumbnailKey == key && thumbs.isNotEmpty) {
+      setState(() => _aniZipThumbnails = thumbs);
     }
   }
 
@@ -373,7 +403,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           NouveauEpisodeItem(
             number: ep.number,
             title: ep.title,
-            thumbnailUrl: _anilistMedia?.episodeThumbnails[ep.number] ?? '',
+            thumbnailUrl:
+                _aniZipThumbnails[ep.number] ??
+                _anilistMedia?.episodeThumbnails[ep.number] ??
+                '',
             hasDub: ep.hasDub,
             data: ep,
           ),
@@ -793,6 +826,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                     number: ep.number,
                                     title: ep.title,
                                     thumbnailUrl:
+                                        _aniZipThumbnails[ep.number] ??
                                         _anilistMedia?.episodeThumbnails[ep
                                             .number] ??
                                         '',
