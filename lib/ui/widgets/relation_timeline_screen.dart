@@ -84,7 +84,7 @@ String formatCompactStat(BuildContext context, int value) {
 String formatAirDateLabel(BuildContext context, String raw) {
   final s = raw.trim();
   if (s.isEmpty) return '';
-  final m = RegExp(r'^(\d{4})[-/.](\d{1,2})').firstMatch(s);
+  final m = RegExp(r'(\d{4})(?:[-/.]|年)\s*(\d{1,2})').firstMatch(s);
   if (m != null) {
     final y = m.group(1)!;
     final mo = int.tryParse(m.group(2)!) ?? 0;

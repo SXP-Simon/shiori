@@ -17,6 +17,20 @@ int _timestamp(Object? value) {
   return (DateTime.tryParse(_s(value))?.millisecondsSinceEpoch ?? 0) ~/ 1000;
 }
 
+final _infoDatePattern = RegExp(
+  r'(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?|(\d{4})-(\d{1,2})(?:-(\d{1,2}))?',
+);
+
+String _dateFromInfo(String info) {
+  if (info.isEmpty) return '';
+  final m = _infoDatePattern.firstMatch(info);
+  if (m == null) return '';
+  final y = m.group(1) ?? m.group(4)!;
+  final mo = (m.group(2) ?? m.group(5)!).padLeft(2, '0');
+  final d = (m.group(3) ?? m.group(6))?.padLeft(2, '0');
+  return d == null ? '$y-$mo' : '$y-$mo-$d';
+}
+
 String _image(Object? input) {
   final images = _map(input);
   for (final raw in [
@@ -150,15 +164,20 @@ class BangumiSubject {
           ..._values(item['value'] ?? item['values']),
     }..remove('');
     final platform = json['platform'];
+    final summary = _s(
+      json['summary'] ?? json['short_summary'] ?? json['info'],
+    );
+    final rawDate = _s(
+      json['date'] ?? json['air_date'] ?? _map(json['airtime'])['date'],
+    );
+    final infoDate = rawDate.isNotEmpty ? rawDate : _dateFromInfo(summary);
     return BangumiSubject(
       id: _i(json['id']),
       type: _i(json['type'] ?? 2),
       name: _s(json['name']),
       nameCn: _s(json['name_cn'] ?? json['nameCN'] ?? info['中文名']),
-      summary: _s(json['summary'] ?? json['short_summary'] ?? json['info']),
-      date: _s(
-        json['date'] ?? json['air_date'] ?? _map(json['airtime'])['date'],
-      ),
+      summary: summary,
+      date: infoDate,
       coverUrl: _image(json['images'] ?? json['image']),
       platform: _s(
         _map(platform)['typeCN'] ?? _map(platform)['type'] ?? platform,

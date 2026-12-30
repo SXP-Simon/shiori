@@ -787,20 +787,28 @@ class BgmRecommendations extends StatelessWidget {
             NouveauRecommendationRow(
               title: bgmTitle(controller, other),
               imageUrl: bangumiCoverAt(other.coverUrl, 360),
-              dateLabel: formatAirDateLabel(context, other.date),
+              dateLabel: [
+                formatAirDateLabel(context, other.date),
+                if (other.platform.isNotEmpty) other.platform,
+              ].where((s) => s.isNotEmpty).join(' · '),
               statsLabel: [
-                if (other.popularity > 0)
-                  context.tr(
-                    '${formatCompactStat(context, other.popularity)} 收藏',
-                    '${formatCompactStat(context, other.popularity)} saved',
-                  ),
                 if (other.score > 0)
                   context.tr(
                     '${other.score.toStringAsFixed(1)} 分',
                     other.score.toStringAsFixed(1),
                   ),
+                if (other.popularity > 0)
+                  context.tr(
+                    '${formatCompactStat(context, other.popularity)} 收藏',
+                    '${formatCompactStat(context, other.popularity)} saved',
+                  )
+                else if (other.votes > 0)
+                  context.tr(
+                    '${formatCompactStat(context, other.votes)} 人评',
+                    '${formatCompactStat(context, other.votes)} votes',
+                  ),
+                if (other.rank > 0) '#${other.rank}',
               ].join(' · '),
-              badge: other.platform.isNotEmpty ? other.platform : null,
               onTap: () => _open(context, controller, other, beforeOpen),
             ),
       ],
