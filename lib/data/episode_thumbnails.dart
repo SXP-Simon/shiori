@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:ech_http/ech_http.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:shiori/models/episode_thumbnail_settings.dart';
 
@@ -11,32 +16,44 @@ export 'package:shiori/models/episode_thumbnail_settings.dart';
 /// When [EpisodeThumbnailSettings.enabled] is `false`, zero network requests
 /// are issued and an empty map is returned immediately.
 ///
+/// `api.ani.zip` sits behind Cloudflare and natively advertises ECH (`HTTPS`
+/// DNS records). When direct HTTPS fails and no mock client is injected, the
+/// resolver automatically falls back to an ECH handshake via AliDNS DoH.
+///
 /// Only positive integer main episode keys and `https://` URLs are accepted.
 class EpisodeThumbnailService {
-  EpisodeThumbnailService({Dio? aniZipDio, Dio? tmdbDio})
-    : _aniZipDio =
-          aniZipDio ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'https://api.ani.zip',
-              connectTimeout: const Duration(seconds: 6),
-              receiveTimeout: const Duration(seconds: 8),
-              headers: const {'User-Agent': 'SXP-Simon/shiori'},
-            ),
-          ),
-      _tmdbDio =
-          tmdbDio ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'https://api.themoviedb.org/3',
-              connectTimeout: const Duration(seconds: 6),
-              receiveTimeout: const Duration(seconds: 8),
-              headers: const {'User-Agent': 'SXP-Simon/shiori'},
-            ),
-          );
+  EpisodeThumbnailService({
+    Dio? aniZipDio,
+    Dio? tmdbDio,
+    Future<Map<String, dynamic>?> Function(Uri uri)? aniZipEchGet,
+  }) : _aniZipDio =
+           aniZipDio ??
+           Dio(
+             BaseOptions(
+               baseUrl: 'https://api.ani.zip',
+               connectTimeout: const Duration(seconds: 6),
+               receiveTimeout: const Duration(seconds: 8),
+               headers: const {'User-Agent': 'SXP-Simon/shiori'},
+             ),
+           ),
+       _tmdbDio =
+           tmdbDio ??
+           Dio(
+             BaseOptions(
+               baseUrl: 'https://api.themoviedb.org/3',
+               connectTimeout: const Duration(seconds: 6),
+               receiveTimeout: const Duration(seconds: 8),
+               headers: const {'User-Agent': 'SXP-Simon/shiori'},
+             ),
+           ),
+       _aniZipEchGet = aniZipEchGet,
+       _allowDefaultEch = aniZipDio == null;
 
   final Dio _aniZipDio;
   final Dio _tmdbDio;
+  final Future<Map<String, dynamic>?> Function(Uri uri)? _aniZipEchGet;
+  final bool _allowDefaultEch;
+  http.Client? _echClient;
 
   static final EpisodeThumbnailService shared = EpisodeThumbnailService();
 
@@ -236,21 +253,67 @@ class EpisodeThumbnailService {
   }
 
   Future<Map<int, String>> _fetchAniZip({int? aniListId, int? malId}) async {
+    final query = <String, dynamic>{
+      if (aniListId != null) 'anilist_id': aniListId else 'mal_id': malId,
+    };
     try {
       final resp = await _aniZipDio.get<Map<String, dynamic>>(
         '/mappings',
-        queryParameters: {
-          if (aniListId != null) 'anilist_id': aniListId else 'mal_id': malId,
-        },
+        queryParameters: query,
       );
       final data = resp.data;
       if (data != null) {
         return parseAniZipEpisodes(data['episodes']);
       }
     } catch (_) {
-      // Optional enrichment only.
+      // Direct fetch failed — try Cloudflare ECH fallback for api.ani.zip.
+      final uri = Uri.https(
+        'api.ani.zip',
+        '/mappings',
+        query.map((k, v) => MapEntry(k, '$v')),
+      );
+      final data = await _fetchAniZipViaEch(uri);
+      if (data != null) {
+        return parseAniZipEpisodes(data['episodes']);
+      }
     }
     return const {};
+  }
+
+  Future<Map<String, dynamic>?> _fetchAniZipViaEch(Uri uri) async {
+    if (_aniZipEchGet != null) {
+      try {
+        return await _aniZipEchGet(uri);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!_allowDefaultEch || Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    try {
+      final client = _echClient ??= EchClient(
+        connectTimeout: const Duration(milliseconds: 2500),
+        timeout: const Duration(seconds: 10),
+        maxConcurrentRequests: 6,
+        resolver: DohEchResolver(
+          client: http.Client(),
+          endpoint: Uri.https('dns.alidns.com', '/resolve'),
+          hosts: const {'api.ani.zip'},
+        ),
+      );
+      final resp = await client.get(
+        uri,
+        headers: const {'User-Agent': 'SXP-Simon/shiori'},
+      );
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (_) {
+      // Optional enrichment only; silently ignore if ECH is unavailable.
+    }
+    return null;
   }
 
   Future<Map<int, String>> _fetchTmdb({

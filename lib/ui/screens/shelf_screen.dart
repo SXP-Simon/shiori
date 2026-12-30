@@ -182,23 +182,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
               },
             ),
             Expanded(
-              child: IndexedStack(
+              child: NouveauSwipePager(
+                count: 3,
                 index: _pane,
-                children: [
-                  // Keep each scroll position after the pane's first visit.
-                  for (var index = 0; index < 3; index++)
-                    if (_visited.contains(index))
-                      TickerMode(
-                        enabled: _pane == index,
-                        child: switch (index) {
-                          0 => _buildBookmarksPane(context),
-                          1 => _buildHistoryPane(context),
-                          _ => DownloadLibrary(controller: widget.controller),
-                        },
-                      )
-                    else
-                      const SizedBox.shrink(),
-                ],
+                onIndexChanged: _setPane,
+                itemBuilder: (context, index) => switch (index) {
+                  0 => _buildBookmarksPane(context),
+                  1 => _buildHistoryPane(context),
+                  _ => DownloadLibrary(controller: widget.controller),
+                },
               ),
             ),
           ],
@@ -1140,7 +1132,7 @@ class _HistoryRecordCard extends StatelessWidget {
       onDelete: onDelete,
       onOpenDetail: onOpenDetail,
       detailTooltip: context.tr('查看详情', 'Details'),
-      deleteTooltip: context.tr('删除记录', 'Remove'),
+      deleteTooltip: context.tr('移除记录', 'Remove from history'),
     );
   }
 }

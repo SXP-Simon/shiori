@@ -161,7 +161,15 @@ class WatchNetwork extends HttpOverrides {
         _bangumiEndpoints.matches(url)) {
       return NetworkService.bangumi;
     }
-    if (under('anilist.co') || under('anili.st')) return NetworkService.aniList;
+    if (under('anilist.co') ||
+        under('anili.st') ||
+        url.host == 'api.ani.zip' ||
+        url.host == 'artworks.thetvdb.com' ||
+        url.host == 'img1.ak.crunchyroll.com' ||
+        url.host == 'api.themoviedb.org' ||
+        url.host == 'image.tmdb.org') {
+      return NetworkService.aniList;
+    }
     if (isBuiltInSourceFile(url)) return NetworkService.sourceCatalogs;
     if (_knownPlayer(url.host) || _dynamicNineAnimeHosts.contains(url.host)) {
       return NetworkService.nineAnime;

@@ -219,23 +219,18 @@ class _AniListScreenState extends State<AniListScreen> {
                   },
                 ),
               Expanded(
-                child: IndexedStack(
+                child: NouveauSwipePager(
+                  key: ValueKey(_epoch),
+                  count: _Pane.values.length,
                   index: _tab.index,
-                  sizing: StackFit.expand,
-                  children: [
-                    for (final tab in _Pane.values)
-                      if (_visited.contains(tab))
-                        TickerMode(
-                          key: ValueKey((
-                            tab,
-                            tab == _Pane.discover ? 0 : _epoch,
-                          )),
-                          enabled: tab == _tab,
-                          child: _page(context, tab, user, inset, clearance),
-                        )
-                      else
-                        const SizedBox.shrink(),
-                  ],
+                  onIndexChanged: (i) => _select(_Pane.values[i]),
+                  itemBuilder: (context, i) {
+                    final tab = _Pane.values[i];
+                    return KeyedSubtree(
+                      key: ValueKey((tab, tab == _Pane.discover ? 0 : _epoch)),
+                      child: _page(context, tab, user, inset, clearance),
+                    );
+                  },
                 ),
               ),
             ],

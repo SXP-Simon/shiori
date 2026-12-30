@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.10
+
+- **In-page swipe gestures & dock re-tap**: Add smooth horizontal swipe navigation (`NouveauSwipePager`) across the Bangumi & AniList schedules (day-to-day), Bangumi & AniList hubs, and Library tabs (My Anime / History / Cache), with touch/trackpad ergonomics that preserve desktop text selection and short-landscape scrollability. Re-tapping the active dock or rail tab now smoothly scrolls the page back to top.
+- **Schedule layout, accuracy & noise filtering**: Default the weekly Bangumi schedule to popularity order (`doing` + `votes`) instead of subject IDs, collapse the multi-row filter pills into a single breathable control strip (`All / Following`, `Sort` selector, and a `Filter` bottom sheet with Dropped / Watched / Noise toggles), and keep tracked shows always visible.
+- **Configurable episode stills & ECH fallback**: Upgrade detail and playback pages to 16:9 episode cards (`NouveauEpisodeStrip` & `showNouveauEpisodeSheet`) with flowing `NouveauStreamingShimmer` loading surfaces. Add **Settings → Playback & downloads → Episode stills** prioritizing AniList `streamingEpisodes` first, with optional fallback to AniZip (`api.ani.zip`, with automatic Cloudflare ECH fallback and AniList proxy routing), user-supplied TMDB v3/v4 keys, or complete disablement.
+- **Actionable detail hero, recommendations & series timeline**: Redesign Bangumi and AniList/English Dub detail headers with poster-side air date, status/episode count, 5-star rating, collection bar, full-width play CTA, and explicit **SUB / DUB** switching. Upgrade recommendations to 3-line `NouveauRecommendationRow` cards and add a bidirectional BFS **Series timeline** view.
+- **History cards, diagnostics & layout polish**: Remove duplicate top-right dismiss buttons on History cards, separate service titles from hostnames in Connection Diagnostics to prevent truncation, eliminate redundant AniList episode-still requests when media metadata is already loaded, and preserve offline non-anime type badges.
+- Dependency pin: `shiori_ui` `0.3.0-pre.17` (`392408b`).
+
 ## v0.0.10-pre.2
 
 - **Configurable episode stills (Android preview)**: Add **Settings → Playback & downloads → Episode stills** to disable still fetching completely (zero requests) or select the fallback queried strictly **after** AniList `streamingEpisodes`: AniList only, AniZip community (`api.ani.zip`), or user-supplied TMDB API key (supports both v3 key and v4 Bearer token with in-app connection testing).

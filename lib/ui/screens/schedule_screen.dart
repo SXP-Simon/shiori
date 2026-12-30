@@ -566,61 +566,150 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 960),
               child: LayoutBuilder(
-                builder: (context, bounds) => NouveauRefreshIndicator(
-                  onRefresh: _tab == _ScheduleTab.recent
-                      ? () => _loadForDay(selectedDate, forceRefresh: true)
-                      : () => _loadSeason(forceRefresh: true),
-                  child: CustomScrollView(
-                    key: PageStorageKey(
-                      _tab == _ScheduleTab.recent ? selectedKey : seasonKey,
-                    ),
-                    physics: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
-                    ),
-                    slivers: [
-                      if (bounds.maxHeight >= 680)
-                        PinnedHeaderSliver(child: header)
-                      else
-                        SliverToBoxAdapter(child: header),
-                      if (_tab == _ScheduleTab.recent) ...[
-                        if (_hasError && entries.isNotEmpty)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: PrismListRow(
-                                title: context.tr(
-                                  '无法刷新放送表，正在显示上次排期',
-                                  'Could not refresh the schedule. Showing previous listings.',
+                builder: (context, bounds) {
+                  if (_tab == _ScheduleTab.recent && bounds.maxHeight >= 520) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        header,
+                        Expanded(
+                          child: NouveauSwipePager(
+                            key: ValueKey(_window),
+                            count: days.length,
+                            index: safeIdx,
+                            onIndexChanged: _selectDay,
+                            itemBuilder: (context, i) {
+                              final dayDate = days[i];
+                              final dayKey = _dateKey(dayDate);
+                              final dayEntries =
+                                  _cache[dayKey] ?? const <ScheduleEntry>[];
+                              final dayActive = _activeSlotIndex(dayEntries);
+                              final isActiveDay = i == safeIdx;
+                              return NouveauRefreshIndicator(
+                                onRefresh: () =>
+                                    _loadForDay(dayDate, forceRefresh: true),
+                                child: CustomScrollView(
+                                  key: PageStorageKey(dayKey),
+                                  physics: const BouncingScrollPhysics(
+                                    parent: AlwaysScrollableScrollPhysics(),
+                                  ),
+                                  slivers: [
+                                    if (isActiveDay &&
+                                        _hasError &&
+                                        dayEntries.isNotEmpty)
+                                      SliverToBoxAdapter(
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            8,
+                                            16,
+                                            0,
+                                          ),
+                                          child: PrismListRow(
+                                            title: context.tr(
+                                              '无法刷新放送表，正在显示上次排期',
+                                              'Could not refresh the schedule. Showing previous listings.',
+                                            ),
+                                            trailing: const Icon(
+                                              Icons.refresh_rounded,
+                                            ),
+                                            onTap: () => _loadForDay(
+                                              dayDate,
+                                              forceRefresh: true,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    _timeline(
+                                      dayEntries,
+                                      dayActive,
+                                      lang,
+                                      dayDate: dayDate,
+                                      isLoading: isActiveDay && _loading,
+                                      hasError: isActiveDay && _hasError,
+                                    ),
+                                  ],
                                 ),
-                                trailing: const Icon(Icons.refresh_rounded),
-                                onTap: () => _loadForDay(
-                                  selectedDate,
-                                  forceRefresh: true,
-                                ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
-                        _timeline(entries, activeIndex, lang),
-                      ] else ...[
-                        if (seasonOffline)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: PrismListRow(
-                                title: context.tr(
-                                  'AniList 暂时不可用，已切换本地离线番库排期',
-                                  'AniList unavailable — showing offline catalog schedule',
-                                ),
-                                trailing: const Icon(Icons.refresh_rounded),
-                                onTap: () => _loadSeason(forceRefresh: true),
-                              ),
-                            ),
-                          ),
-                        _seasonGrid(seasonItems, bounds.maxWidth),
+                        ),
                       ],
-                    ],
-                  ),
-                ),
+                    );
+                  }
+                  return NouveauRefreshIndicator(
+                    onRefresh: _tab == _ScheduleTab.recent
+                        ? () => _loadForDay(selectedDate, forceRefresh: true)
+                        : () => _loadSeason(forceRefresh: true),
+                    child: CustomScrollView(
+                      key: PageStorageKey(
+                        _tab == _ScheduleTab.recent ? selectedKey : seasonKey,
+                      ),
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
+                      slivers: [
+                        if (bounds.maxHeight >= 680)
+                          PinnedHeaderSliver(child: header)
+                        else
+                          SliverToBoxAdapter(child: header),
+                        if (_tab == _ScheduleTab.recent) ...[
+                          if (_hasError && entries.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  0,
+                                ),
+                                child: PrismListRow(
+                                  title: context.tr(
+                                    '无法刷新放送表，正在显示上次排期',
+                                    'Could not refresh the schedule. Showing previous listings.',
+                                  ),
+                                  trailing: const Icon(Icons.refresh_rounded),
+                                  onTap: () => _loadForDay(
+                                    selectedDate,
+                                    forceRefresh: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          _timeline(
+                            entries,
+                            activeIndex,
+                            lang,
+                            dayDate: selectedDate,
+                            isLoading: _loading,
+                            hasError: _hasError,
+                          ),
+                        ] else ...[
+                          if (seasonOffline)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  0,
+                                ),
+                                child: PrismListRow(
+                                  title: context.tr(
+                                    'AniList 暂时不可用，已切换本地离线番库排期',
+                                    'AniList unavailable — showing offline catalog schedule',
+                                  ),
+                                  trailing: const Icon(Icons.refresh_rounded),
+                                  onTap: () => _loadSeason(forceRefresh: true),
+                                ),
+                              ),
+                            ),
+                          _seasonGrid(seasonItems, bounds.maxWidth),
+                        ],
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -685,26 +774,26 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   Widget _timeline(
     List<ScheduleEntry> entries,
     int activeIndex,
-    TitleLanguage lang,
-  ) {
-    if (_loading && entries.isEmpty) {
+    TitleLanguage lang, {
+    required DateTime dayDate,
+    required bool isLoading,
+    required bool hasError,
+  }) {
+    if (isLoading && entries.isEmpty) {
       return const SliverToBoxAdapter(
         child: NouveauTimelineSkeleton(shrinkWrap: true),
       );
     }
     if (entries.isEmpty) {
       return NouveauCrestEmptyState.sliver(
-        title: _hasError
+        title: hasError
             ? context.tr('暂时无法加载放送表', 'Could not load the schedule')
             : context.tr('当日暂无排期番剧', 'No shows scheduled for this day'),
         bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
         actionIcon: Icons.refresh_rounded,
-        actionLabel: _hasError ? context.tr('重新加载', 'Retry') : null,
-        onAction: _hasError
-            ? () => _loadForDay(
-                _activeDays[_selectedDayIndex],
-                forceRefresh: true,
-              )
+        actionLabel: hasError ? context.tr('重新加载', 'Retry') : null,
+        onAction: hasError
+            ? () => _loadForDay(dayDate, forceRefresh: true)
             : null,
       );
     }

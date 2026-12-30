@@ -548,12 +548,15 @@ void main() {
       expect(find.text('Sousou no Frieren'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('选集列表'),
+        find.text('选集'),
         240,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('选集列表'), findsOneWidget);
-      expect(find.text('28'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
+      final strip = tester.widget<NouveauEpisodeStrip>(
+        find.byType(NouveauEpisodeStrip),
+      );
+      expect(strip.episodes.last.number, 28);
       expect(tester.takeException(), isNull);
     },
   );

@@ -136,7 +136,12 @@ void main() {
         await _launch(t, size, scale: 2, chinese: false);
         Future<void> reach(Finder action) async {
           final scroll = find
-              .ancestor(of: action, matching: find.byType(Scrollable))
+              .ancestor(
+                of: action,
+                matching: find.byWidgetPredicate(
+                  (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+                ),
+              )
               .last;
           final position = t.state<ScrollableState>(scroll).position;
           position.jumpTo(position.maxScrollExtent);

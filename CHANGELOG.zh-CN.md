@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.10
+
+- **页内滑动切换与底栏重按回顶**：新增 `NouveauSwipePager` 横向滑动切换，覆盖 Bangumi / AniList 放送表按日切换、Bangumi / AniList 社区子页以及书签匣（我的追番 / 观看历史 / 离线缓存）；仅响应触控与触控板滑动（不干扰桌面端文字选择），并在短横屏自动回退为整页滚动；重复点击当前底部悬浮栏或侧边栏图标即可平滑回到顶部。
+- **放送表布局精简、排序与降噪**：Bangumi 周表默认按热度（在看 + 评分人数）排序；将原先占满两行的 6 个胶囊收拢为单行呼吸感操作条（`全部 / 追番`、`排序` 下拉与 `筛选` 底部抽屉，内置隐藏已弃 / 隐藏已看 / 精简冷门开关），同时确保已追番条目绝不被误隐藏。
+- **可配置剧集剧照与 ECH 回退**：详情页与播放页全面升级为带集数、每集标题、进度与 `NouveauStreamingShimmer` 流动骨架屏的 16:9 剧集卡片；新增 `设置 → 播放与缓存 → 剧集剧照`，严格优先 AniList `streamingEpisodes`，缺失时可按需启用 AniZip（`api.ani.zip`，支持自动 Cloudflare ECH 回退并纳入 AniList 代理分组）、自备 TMDB v3/v4 密钥或一键关闭。
+- **详情页首屏升级、推荐行与系列关系图**：Bangumi 与 AniList/英配详情页首屏展示开播时间、集数/状态、五星评分、追番操作栏、通栏主播放按钮及显式「日配 SUB / 英配 DUB」切换；推荐列表升级为三行信息的 `NouveauRecommendationRow`，并新增基于双向 BFS 的纵向「系列关系图」。
+- **历史卡片、连接诊断与细节修复**：移除观看历史卡片右上角重复的关闭按钮，保留清晰的单删除操作；拆分连接诊断列表的标题与域名展示，消除长服务名截断；消除已加载 AniList 详情时的重复 `streamingEpisodes` 请求，并修复离线非动画条目类型徽标缺失。
+- 依赖更新：锁定 `shiori_ui` `0.3.0-pre.17`（`392408b`）。
+
 ## v0.0.10-pre.2
 
 - **可配置剧集剧照服务（Android 预览版）**：新增 `设置 → 播放与缓存 → 剧集剧照`，支持一键关闭剧照（零网络请求）或选择补充源：**严格优先 AniList `streamingEpisodes`**，缺失时再按配置使用「仅 AniList」「AniZip 社区映射（`api.ani.zip`）」或自备「TMDB 密钥」（支持 v3 API Key 与 v4 Bearer Token，内置连接测试）。

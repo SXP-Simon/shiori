@@ -249,4 +249,34 @@ void main() {
     expect(await failService.testTmdbKey('bad-key'), isFalse);
     expect(await failService.testTmdbKey('   '), isFalse);
   });
+
+  test('AniZip falls back to ECH when direct HTTPS fails', () async {
+    Uri? seenEchUri;
+    final service = EpisodeThumbnailService(
+      aniZipDio: _mockDio((_) => {}, statusCode: 503),
+      aniZipEchGet: (uri) async {
+        seenEchUri = uri;
+        return {
+          'episodes': {
+            '1': {'image': 'https://artworks.thetvdb.com/ech-ep1.jpg'},
+          },
+        };
+      },
+    );
+
+    final result = await service.fetch(
+      settings: const EpisodeThumbnailSettings(
+        enabled: true,
+        provider: EpisodeThumbnailProvider.aniZip,
+      ),
+      aniListId: 2167,
+      fetchAniList: () async => const {},
+    );
+
+    expect(
+      seenEchUri.toString(),
+      'https://api.ani.zip/mappings?anilist_id=2167',
+    );
+    expect(result, {1: 'https://artworks.thetvdb.com/ech-ep1.jpg'});
+  });
 }

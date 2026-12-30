@@ -391,19 +391,21 @@ void main() {
     await a.open(
       t,
       Scaffold(
-        body: ValueListenableBuilder<BangumiEpisode>(
-          valueListenable: chapter,
-          builder: (_, episode, _) {
-            final n = episode.number.toInt();
-            return BangumiSourcePanel(
-              controller: a.app,
-              detail: _show.playback(_episodes),
-              slug: _show.slug,
-              currentEpisode: n,
-              watchUrl: bangumiWatchUrl(15, episode.id, n),
-              beforeOpen: () => pause.future,
-            );
-          },
+        body: SingleChildScrollView(
+          child: ValueListenableBuilder<BangumiEpisode>(
+            valueListenable: chapter,
+            builder: (_, episode, _) {
+              final n = episode.number.toInt();
+              return BangumiSourcePanel(
+                controller: a.app,
+                detail: _show.playback(_episodes),
+                slug: _show.slug,
+                currentEpisode: n,
+                watchUrl: bangumiWatchUrl(15, episode.id, n),
+                beforeOpen: () => pause.future,
+              );
+            },
+          ),
         ),
       ),
     );

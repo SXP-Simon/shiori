@@ -500,7 +500,9 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (s.date.isNotEmpty || s.platform.isNotEmpty)
+                              if (s.date.isNotEmpty ||
+                                  s.platform.isNotEmpty ||
+                                  s.type != 2)
                                 Wrap(
                                   spacing: 6,
                                   runSpacing: 6,

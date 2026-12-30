@@ -839,21 +839,19 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             bangumiEndpoints: draftEndpoints,
           ))
         : widget.controller.network;
-    String probeTitle(WatchProbe p) {
-      final name = switch (p) {
-        WatchProbe.bangumi => context.tr('Bangumi API', 'Bangumi API'),
-        WatchProbe.recommendations => context.tr('推荐索引', 'Recommendations'),
-        WatchProbe.bangumiCover => context.tr('番剧封面', 'Covers'),
-        WatchProbe.animekoSubs => context.tr('Animeko 订阅目录', 'Animeko catalog'),
-        WatchProbe.kazumiRules => context.tr('Kazumi 规则目录', 'Kazumi catalog'),
-        WatchProbe.aniList => 'AniList',
-        WatchProbe.nineAnime => '9anime',
-      };
-      final host = network.service(p.uri) == NetworkService.bangumi
-          ? network.bangumiEndpoints.resolve(p.uri).host
-          : p.uri.host;
-      return '$name · $host';
-    }
+    String probeName(WatchProbe p) => switch (p) {
+      WatchProbe.bangumi => context.tr('Bangumi API', 'Bangumi API'),
+      WatchProbe.recommendations => context.tr('推荐索引', 'Recommendations'),
+      WatchProbe.bangumiCover => context.tr('番剧封面', 'Covers'),
+      WatchProbe.animekoSubs => context.tr('Animeko 订阅目录', 'Animeko catalog'),
+      WatchProbe.kazumiRules => context.tr('Kazumi 规则目录', 'Kazumi catalog'),
+      WatchProbe.aniList => 'AniList',
+      WatchProbe.nineAnime => '9anime',
+    };
+    String probeHost(WatchProbe p) =>
+        network.service(p.uri) == NetworkService.bangumi
+        ? network.bangumiEndpoints.resolve(p.uri).host
+        : p.uri.host;
 
     final customSummary = [
       if (draftEndpoints.api.isNotEmpty) Uri.parse(draftEndpoints.api).host,
@@ -967,8 +965,9 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                             icon: Icons.public_rounded,
                           ),
                         },
-                        title: probeTitle(p),
+                        title: probeName(p),
                         subtitle: [
+                          probeHost(p),
                           ?_route(p, network),
                           if (_results[p] case final r?) _label(r),
                         ].join(' · '),

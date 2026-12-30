@@ -43,6 +43,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
 
   final _searchFocus = FocusNode();
   final ValueNotifier<int> _shelfPaneNotifier = ValueNotifier<int>(0);
+  final List<ScrollController> _tabScrolls = List<ScrollController>.generate(
+    5,
+    (_) => ScrollController(),
+  );
   int _selectedIndex = 0;
   final _visited = <int>{0};
 
@@ -162,6 +166,9 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     _updateCoordinator.dispose();
     _searchFocus.dispose();
     _shelfPaneNotifier.dispose();
+    for (final c in _tabScrolls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -203,6 +210,26 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     });
   }
 
+  void _onReselectTab(int index) {
+    if (index < 0 || index >= _tabScrolls.length) return;
+    final controller = _tabScrolls[index];
+    if (!controller.hasClients) return;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    for (final position in controller.positions) {
+      if (position.pixels > 0) {
+        if (reduceMotion) {
+          position.jumpTo(0);
+        } else {
+          position.animateTo(
+            0,
+            duration: NouveauMotion.quick,
+            curve: NouveauMotion.curve,
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return NouveauAdaptiveShell(
@@ -210,6 +237,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       railDecoration: const NouveauSprig(),
       selectedIndex: _selectedIndex,
       onSelect: _onSelectTab,
+      onReselect: _onReselectTab,
       icons: _dockIcons,
       labels: [
         context.tr('首页', 'Home'),
@@ -223,7 +251,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       pages: [
         for (var i = 0; i < _pages.length; i++)
           _visited.contains(i)
-              ? SafeArea(bottom: false, child: _pages[i])
+              ? PrimaryScrollController(
+                  controller: _tabScrolls[i],
+                  child: SafeArea(bottom: false, child: _pages[i]),
+                )
               : const SizedBox.shrink(),
       ],
     );

@@ -504,7 +504,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('选集列表'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
       expect(find.byType(AniListCastSection), findsNothing);
       await _tap(tester, find.text('同步 AniList'));
       expect(find.text('选择匹配的 AniList 作品'), findsOneWidget);
@@ -614,7 +614,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       double top(String text) => tester.getTopLeft(find.text(text)).dy;
-      expect(top('角色与声优'), greaterThan(top('选集列表')));
+      expect(top('角色与声优'), greaterThan(top('选集')));
       expect(top('角色与声优'), lessThan(top('系列观看顺序')));
       await _tap(tester, find.byKey(const ValueKey('cast-character-281250')));
       expect(find.text('角色档案'), findsOneWidget);
@@ -842,7 +842,7 @@ void main() {
       api.fail = true;
       await _tap(tester, find.text('在 Shiori 搜源观看'));
       expect(find.byType(AnimeDetailScreen), findsOneWidget);
-      expect(find.text('选集列表'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
       expect(api.mediaRequests, [(_anime.id, null, null)]);
       expect(find.byType(AniListCastSection), findsOneWidget);
       expect(find.text('角色与声优暂未加载'), findsNothing);
@@ -922,7 +922,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('选集列表'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
       expect(find.text('角色与声优暂未加载'), findsOneWidget);
       api.fail = false;
       await _tap(tester, find.text('角色与声优暂未加载'));
@@ -957,7 +957,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('角色与声优暂未加载'), findsNothing);
-      expect(find.text('选集列表'), findsOneWidget);
+      expect(find.text('选集'), findsOneWidget);
       await tester.pumpWidget(
         _app(
           AniListProfileScreen(

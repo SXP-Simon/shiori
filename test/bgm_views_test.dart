@@ -1256,13 +1256,13 @@ void main() {
         f.host(AnimeDetailScreen(controller: app, infoUrl: _sample.siteUrl)),
       );
       await _frames(t);
-      expect(find.byType(NouveauEpisodePillGrid), findsOneWidget);
+      expect(find.byType(NouveauEpisodeStrip), findsOneWidget);
       expect(f.english.log, isEmpty);
       await _tap(t, find.text('Add sources'));
       expect(find.byType(SourceSettingsScreen), findsOneWidget);
       await t.pageBack();
       await _frames(t);
-      await _tap(t, find.text('Episodes'));
+      await _tap(t, find.widgetWithText(NouveauTheaterRoutePill, 'Episodes'));
       expect(find.byType(BgmEpisodeList), findsOneWidget);
       await _tap(t, find.text('最后一班列车'));
       expect(find.byType(BgmEpisodePage), findsOneWidget);
@@ -1286,10 +1286,10 @@ void main() {
       f.sources.enabledCount = 2;
       await t.pumpWidget(f.host(BangumiDetailScreen(controller: app, id: 15)));
       await _frames(t);
-      expect(find.byType(NouveauEpisodePillGrid), findsNothing);
+      expect(find.byType(NouveauEpisodeStrip), findsNothing);
       await _tap(t, find.text('Find episodes'));
-      final picker = t.widget<NouveauEpisodePillGrid>(
-        find.byType(NouveauEpisodePillGrid),
+      final picker = t.widget<NouveauEpisodeStrip>(
+        find.byType(NouveauEpisodeStrip),
       );
       expect(picker.episodes.map((v) => v.number), [1, 7]);
       expect(f.sources.scans, 1);
@@ -1466,10 +1466,7 @@ void main() {
           f.host(ConnectionSettings(controller: f.app), dark: dark, scale: 1.3),
         );
         await _frames(t);
-        final row = find.widgetWithText(
-          PrismListRow,
-          'Bangumi API · api.bgm.tv',
-        );
+        final row = find.widgetWithText(PrismListRow, 'Bangumi API');
         final idle = t.getRect(
           find.descendant(of: row, matching: find.byIcon(Icons.replay_rounded)),
         );
@@ -1510,14 +1507,14 @@ void main() {
     // Flutter's test HTTP client rejects every request. No saved proxy or
     // credential should change when a user tries a draft, even on failure.
     await _frames(t);
-    for (final title in [
-      'AniList · graphql.anilist.co',
-      '9anime · 9anime.ms',
+    for (final (title, host) in [
+      ('AniList', 'graphql.anilist.co'),
+      ('9anime', '9anime.ms'),
     ]) {
       final row = find.widgetWithText(PrismListRow, title);
       expect(
         t.widget<PrismListRow>(row).subtitle,
-        startsWith('Proxy · Unavailable'),
+        startsWith('$host · Proxy · Unavailable'),
       );
     }
     expect(
@@ -1526,11 +1523,11 @@ void main() {
     );
     expect(find.textContaining('Browse via jsDelivr'), findsOneWidget);
     expect(app.network.address, isEmpty);
-    await _tap(t, find.text('AniList'));
+    await _tap(t, find.text('AniList').last);
     await _tap(t, find.text('9anime, native playback and downloads'));
     expect(find.text('Test without saving'), findsNothing);
     expect(find.textContaining('Select a service'), findsOneWidget);
-    await _tap(t, find.text('AniList'));
+    await _tap(t, find.text('AniList').last);
     await _tap(t, find.text('Save connection settings'));
     expect(app.network.address, 'localhost:3128');
     expect(app.network.services, {NetworkService.aniList});
@@ -1555,15 +1552,15 @@ void main() {
       final modes = find.byType(PrismSegmentedPill<BangumiConnection>);
       Finder option(String label) =>
           find.descendant(of: modes, matching: find.text(label));
-      final cover = find.widgetWithText(PrismListRow, 'Covers · lain.bgm.tv');
+      final cover = find.widgetWithText(PrismListRow, 'Covers');
       await _tap(t, option('Direct'));
-      expect(t.widget<PrismListRow>(cover).subtitle, 'Direct');
+      expect(t.widget<PrismListRow>(cover).subtitle, 'lain.bgm.tv · Direct');
       await t.tap(cover);
       await _frames(t);
       expect(app.network.bangumiConnection, BangumiConnection.auto);
       expect(f.api.calls, isEmpty);
       await _tap(t, option('ECH'));
-      expect(t.widget<PrismListRow>(cover).subtitle, 'ECH');
+      expect(t.widget<PrismListRow>(cover).subtitle, 'lain.bgm.tv · ECH');
       expect(find.textContaining('AliDNS'), findsOneWidget);
       await _tap(t, find.text('Save'));
       expect(app.network.bangumiConnection, BangumiConnection.ech);
@@ -1608,16 +1605,18 @@ void main() {
     await t.enterText(apiField, 'https://bgm-api.example.com/v');
     await t.enterText(imgField, 'bgm-img.example.com');
     await _frames(t);
+    final apiRow = find.widgetWithText(PrismListRow, 'Bangumi API');
+    expect(apiRow, findsOneWidget);
     expect(
-      find.widgetWithText(PrismListRow, 'Bangumi API · bgm-api.example.com'),
-      findsOneWidget,
+      t.widget<PrismListRow>(apiRow).subtitle,
+      'bgm-api.example.com · Custom',
     );
-    final coverRow = find.widgetWithText(
-      PrismListRow,
-      'Covers · bgm-img.example.com',
-    );
+    final coverRow = find.widgetWithText(PrismListRow, 'Covers');
     expect(coverRow, findsOneWidget);
-    expect(t.widget<PrismListRow>(coverRow).subtitle, 'Custom');
+    expect(
+      t.widget<PrismListRow>(coverRow).subtitle,
+      'bgm-img.example.com · Custom',
+    );
     expect(app.network.bangumiEndpoints.isEmpty, isTrue);
 
     await _tap(t, find.text('Save'));
@@ -1892,16 +1891,14 @@ void main() {
     expect(find.text('Find episodes'), findsOneWidget);
     expect(f.api.calls, isNot(contains('recommendations')));
     await _tap(t, find.text('Find episodes'));
-    final grid = t.widget<NouveauEpisodePillGrid>(
-      find.byType(NouveauEpisodePillGrid),
+    final grid = t.widget<NouveauEpisodeStrip>(
+      find.byType(NouveauEpisodeStrip),
     );
     expect(grid.episodes.map((v) => v.number), [1, 7]);
     f.api.delay!.complete();
     await _frames(t);
     expect(
-      t
-          .widget<NouveauEpisodePillGrid>(find.byType(NouveauEpisodePillGrid))
-          .episodes,
+      t.widget<NouveauEpisodeStrip>(find.byType(NouveauEpisodeStrip)).episodes,
       hasLength(12),
     );
     expect(f.sources.scans, 1);
@@ -2441,8 +2438,8 @@ void main() {
         f.host(BangumiDetailScreen(controller: app, id: _sample.id)),
       );
       await _frames(t);
-      final grid = t.widget<NouveauEpisodePillGrid>(
-        find.byType(NouveauEpisodePillGrid),
+      final grid = t.widget<NouveauEpisodeStrip>(
+        find.byType(NouveauEpisodeStrip),
       );
       expect(grid.currentEpisodeNumber, 4);
       expect(grid.watchedEpisodes, isEmpty);

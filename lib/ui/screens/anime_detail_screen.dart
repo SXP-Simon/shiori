@@ -217,7 +217,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         year: media?.seasonYear ?? int.tryParse(_detail?.year ?? ''),
         expectedEpisodes: media?.episodes ?? _detail?.episodes.length,
         existing: existing,
-        fetchAniList: aniListId != null && aniListId > 0
+        fetchAniList: media == null && aniListId != null && aniListId > 0
             ? () => widget.controller.anilist.fetchStreamingEpisodes(aniListId)
             : null,
       );

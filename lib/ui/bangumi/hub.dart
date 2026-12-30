@@ -219,23 +219,12 @@ class _BangumiHubState extends State<BangumiHub> {
                   onSelect: _switch,
                 ),
               Expanded(
-                child: IndexedStack(
+                child: NouveauSwipePager(
                   key: ValueKey((session, session.epoch)),
+                  count: _Pane.values.length,
                   index: tab.index,
-                  sizing: StackFit.expand,
-                  children: [
-                    for (final pane in _Pane.values)
-                      if (visited.contains(pane))
-                        TickerMode(
-                          enabled: tab == pane,
-                          child: ExcludeFocus(
-                            excluding: tab != pane,
-                            child: _pane(pane),
-                          ),
-                        )
-                      else
-                        const SizedBox.shrink(),
-                  ],
+                  onIndexChanged: (i) => _switch(_Pane.values[i]),
+                  itemBuilder: (context, i) => _pane(_Pane.values[i]),
                 ),
               ),
             ],

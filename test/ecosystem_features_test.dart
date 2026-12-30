@@ -235,11 +235,11 @@ https://cdn.example.com/hls/high/part2.ts
       expect(find.text('分享'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('选集列表'),
+        find.text('选集'),
         220,
         scrollable: find.byType(Scrollable).first,
       );
-      final epsTop = tester.getTopLeft(find.text('选集列表')).dy;
+      final epsTop = tester.getTopLeft(find.text('选集')).dy;
 
       await tester.scrollUntilVisible(
         find.text('番剧档案'),
