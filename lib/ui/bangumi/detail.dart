@@ -492,7 +492,10 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     // same picture is used across the wide header.
                     backdropAlignment: const Alignment(0, -.57),
                     posterPlaceholder: const Center(
-                      child: ShioriCrest(size: 58),
+                      child: ShioriCrest(
+                        size: 62,
+                        mood: NouveauMascotMood.cozy,
+                      ),
                     ),
                     backdropPlaceholder: const Align(
                       alignment: AlignmentDirectional.bottomEnd,
@@ -613,6 +616,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     '可在「设置 → R18 内容限制」中调整为模糊封面或直接显示。',
                     'Change the R18 content filter in Settings to blur or show adult titles.',
                   ),
+                  mascotMood: NouveauMascotMood.shy,
                   bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
                   crestSize: 56,
                 ),
@@ -622,6 +626,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                   NouveauCrestEmptyState.sliver(
                     title: context.tr('条目加载失败', 'Could not load the title.'),
                     subtitle: bgmError(context, null),
+                    mascotMood: NouveauMascotMood.oops,
                     actionLabel: context.tr('重试', 'Retry'),
                     actionIcon: Icons.refresh_rounded,
                     onAction: () => _load(force: true),

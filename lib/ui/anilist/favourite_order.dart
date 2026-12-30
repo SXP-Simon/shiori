@@ -246,6 +246,7 @@ class _OrderPageState extends State<_OrderPage> {
               '账号已变更，请重新打开',
               'Account changed. Reopen this page.',
             ),
+            mascotMood: NouveauMascotMood.shy,
             actionLabel: context.tr('返回', 'Back'),
             onAction: () => Navigator.maybePop(context),
           ),
@@ -314,6 +315,7 @@ class _OrderPageState extends State<_OrderPage> {
         return NouveauCrestEmptyState(
           title: kind,
           subtitle: aniListError(context, _error!),
+          mascotMood: NouveauMascotMood.oops,
         );
       }
       if (_error != null) return AniListFailure(_error!, retry: _load);

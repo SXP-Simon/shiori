@@ -959,6 +959,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                 '暂时无法加载番剧详情，请检查网络后重试',
                                 'Could not load anime details. Check your connection and try again.',
                               ),
+                        mascotMood: NouveauMascotMood.oops,
                         actionLabel: context.tr('重试', 'Retry'),
                         actionIcon: Icons.refresh_rounded,
                         onAction: () => _loadDetail(refresh: true),

@@ -31,7 +31,10 @@ void main() {
       // Select TMDB -> reveals sensitive key field
       await tester.tap(find.text('TMDB'));
       await tester.pumpAndSettle();
-      expect(controller.episodeThumbnailSettings.provider, EpisodeThumbnailProvider.tmdb);
+      expect(
+        controller.episodeThumbnailSettings.provider,
+        EpisodeThumbnailProvider.tmdb,
+      );
       expect(find.byType(NouveauTextField), findsOneWidget);
 
       // Enter key and save

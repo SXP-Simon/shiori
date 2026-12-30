@@ -219,10 +219,7 @@ class EpisodeThumbnailService {
               extra = const {};
             case EpisodeThumbnailProvider.aniZip:
               if (validAl != null || validMal != null) {
-                extra = await _fetchAniZip(
-                  aniListId: validAl,
-                  malId: validMal,
-                );
+                extra = await _fetchAniZip(aniListId: validAl, malId: validMal);
               }
             case EpisodeThumbnailProvider.tmdb:
               if (cleanTitle.isNotEmpty && settings.hasTmdbKey) {

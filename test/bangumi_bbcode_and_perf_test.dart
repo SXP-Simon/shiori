@@ -74,8 +74,10 @@ void main() {
       expect(identical(first, second), isTrue);
 
       expect(first.imageCount, 2);
-      expect(first.blocks.whereType<BgmCodeBlock>().single.code,
-          '[b]not bold[/b] (bgm38)');
+      expect(
+        first.blocks.whereType<BgmCodeBlock>().single.code,
+        '[b]not bold[/b] (bgm38)',
+      );
 
       final images = first.blocks.whereType<BgmImageBlock>().toList();
       expect(images, hasLength(2));
@@ -91,14 +93,14 @@ void main() {
       expect(smiley.id, 38);
       expect(smiley.url, 'https://lain.bgm.tv/img/smiles/tv/15.gif');
 
-      final mention = last.inlines
-          .whereType<BgmTextInline>()
-          .firstWhere((e) => e.mention != null);
+      final mention = last.inlines.whereType<BgmTextInline>().firstWhere(
+        (e) => e.mention != null,
+      );
       expect(mention.mention, 'bob');
 
-      final sized = last.inlines
-          .whereType<BgmTextInline>()
-          .firstWhere((e) => e.text == 'big');
+      final sized = last.inlines.whereType<BgmTextInline>().firstWhere(
+        (e) => e.text == 'big',
+      );
       expect(sized.style.fontSize, 24.0);
       expect(sized.style.color, const Color(0xFFFF0000));
     });

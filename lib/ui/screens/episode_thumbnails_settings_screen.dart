@@ -20,10 +20,7 @@ String episodeThumbnailSettingsSummary(
     ),
     EpisodeThumbnailProvider.tmdb =>
       settings.hasTmdbKey
-          ? context.tr(
-              'AniList 优先 · TMDB 补充',
-              'AniList first · TMDB fallback',
-            )
+          ? context.tr('AniList 优先 · TMDB 补充', 'AniList first · TMDB fallback')
           : context.tr(
               'TMDB 未填写密钥（仅 AniList）',
               'TMDB key missing (AniList only)',
@@ -34,10 +31,7 @@ String episodeThumbnailSettingsSummary(
 /// Settings sub-page allowing users to disable episode stills or choose the
 /// fallback provider queried after AniList `streamingEpisodes`.
 class EpisodeThumbnailsSettingsScreen extends StatefulWidget {
-  const EpisodeThumbnailsSettingsScreen({
-    super.key,
-    required this.controller,
-  });
+  const EpisodeThumbnailsSettingsScreen({super.key, required this.controller});
 
   final AppController controller;
 

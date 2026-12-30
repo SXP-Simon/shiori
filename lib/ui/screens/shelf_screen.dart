@@ -857,21 +857,71 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     children: [
                       for (final kind in BotanicalPalette.values)
                         Expanded(
-                          child: NouveauBotanicalOrb(
-                            label: context.tr(
-                              kind.displayLabelZh,
-                              kind.displayLabelEn,
-                            ),
-                            color: NouveauPalette.of(
-                              kind,
-                              scheme.brightness,
-                            ).swatchColor,
-                            selected: controller.palette == kind,
-                            onTap: () => controller.setPalette(kind),
+                          child: Builder(
+                            builder: (context) {
+                              final preset = NouveauPalette.of(
+                                kind,
+                                scheme.brightness,
+                              );
+                              return NouveauBotanicalOrb(
+                                label: context.tr(
+                                  kind.displayLabelZh,
+                                  kind.displayLabelEn,
+                                ),
+                                color: preset.swatchColor,
+                                secondaryColor: preset.companionAccent,
+                                selected:
+                                    !controller.hasCustomBrandColors &&
+                                    controller.palette == kind,
+                                onTap: () => controller.setPalette(kind),
+                              );
+                            },
                           ),
                         ),
                     ],
                   ),
+                ),
+                PrismListRow(
+                  leading: const PrismGlyphBadge(
+                    icon: Icons.colorize_rounded,
+                    secondary: true,
+                  ),
+                  title: context.tr('自定义双色主题', 'Custom dual-token colors'),
+                  subtitle: context.tr(
+                    '自由设定主色（核心操作）与辅助色（筛选探索）',
+                    'Customize primary (core actions) & secondary (cues)',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Builder(
+                        builder: (context) {
+                          final (pSeed, sSeed) = controller.activeBrandSeeds(
+                            scheme.brightness,
+                          );
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              NouveauDualTokenSwatch(
+                                primary: pSeed,
+                                secondary: sSeed,
+                              ),
+                              if (controller.hasCustomBrandColors) ...[
+                                const SizedBox(width: 8),
+                                NouveauFactPill(
+                                  label: context.tr('自定义', 'Custom'),
+                                  tone: NouveauFactTone.secondary,
+                                ),
+                              ],
+                              const SizedBox(width: 4),
+                              const Icon(Icons.chevron_right_rounded, size: 18),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  onTap: () => _openDualTokenCustomizer(context, controller),
                 ),
                 PrismListRow(
                   leading: const PrismGlyphBadge(icon: Icons.language_rounded),
@@ -916,6 +966,38 @@ class _ShelfScreenState extends State<ShelfScreen> {
       ),
     );
   }
+}
+
+Future<void> _openDualTokenCustomizer(
+  BuildContext context,
+  AppController controller,
+) {
+  return showNouveauGlassBottomSheet<void>(
+    context: context,
+    title: context.tr('自定义双色品牌主题', 'Custom dual-token theme'),
+    titleIcon: Icons.palette_rounded,
+    child: ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final brightness = Theme.of(context).brightness;
+        final (primary, secondary) = controller.activeBrandSeeds(brightness);
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: SingleChildScrollView(
+            child: NouveauDualTokenEditor(
+              primary: primary,
+              secondary: secondary,
+              isCustom: controller.hasCustomBrandColors,
+              onChanged: (p, s) => controller.setCustomBrandColors(p, s),
+              onReset: controller.clearCustomBrandColors,
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _KazumiRuleSheet extends StatefulWidget {

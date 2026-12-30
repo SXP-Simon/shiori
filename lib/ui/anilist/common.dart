@@ -131,6 +131,7 @@ class AniListFailure extends StatelessWidget {
     return state(
       title: context.tr('加载失败', 'Could not load'),
       subtitle: aniListError(context, error),
+      mascotMood: NouveauMascotMood.oops,
       actionLabel: context.tr('重试', 'Retry'),
       actionIcon: Icons.refresh_rounded,
       onAction: retry,

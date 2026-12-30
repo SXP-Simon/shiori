@@ -127,6 +127,7 @@ class _PicksState extends State<_Picks> {
               '收藏一部在看或看过的动画，再来找相似作品。低于 6 分的作品不会用于推荐。',
               'Start with a show you’re watching or have finished. Ratings below 6 are excluded.',
             ),
+            mascotMood: NouveauMascotMood.explorer,
             actionLabel: context.tr('探索', 'Explore'),
             actionIcon: Icons.explore_rounded,
             onAction: () => openBangumiSearch(context, app, focus: false),

@@ -118,6 +118,8 @@ class AppController extends ChangeNotifier {
   late final UpdateController updates;
 
   BotanicalPalette _palette = BotanicalPalette.defaultPalette;
+  Color? _customPrimaryColor;
+  Color? _customSecondaryColor;
   ThemeMode _themeMode = ThemeMode.system;
   AppLanguage _appLanguage = AppLanguage.en;
   TitleLanguage _titleLanguage = TitleLanguage.en;
@@ -153,6 +155,20 @@ class AppController extends ChangeNotifier {
   int _clipboardSuppressDepth = 0;
 
   BotanicalPalette get palette => _palette;
+  Color? get customPrimaryColor => _customPrimaryColor;
+  Color? get customSecondaryColor => _customSecondaryColor;
+  bool get hasCustomBrandColors =>
+      _customPrimaryColor != null && _customSecondaryColor != null;
+
+  /// Active dual-token seed pair (either user-customized or the active preset).
+  (Color, Color) activeBrandSeeds(Brightness brightness) {
+    if (hasCustomBrandColors) {
+      return (_customPrimaryColor!, _customSecondaryColor!);
+    }
+    final tokens = NouveauPalette.of(_palette, brightness).tokens;
+    return (tokens.primarySeed, tokens.secondarySeed);
+  }
+
   ThemeMode get themeMode => _themeMode;
   AppLanguage get appLanguage => _appLanguage;
   TitleLanguage get titleLanguage => _titleLanguage;
@@ -281,13 +297,27 @@ class AppController extends ChangeNotifier {
     final builtIn = _builtInRule();
     await store.init();
 
-    final appearance = (_palette, _themeMode, _appLanguage);
+    final appearance = (
+      _palette,
+      _customPrimaryColor,
+      _customSecondaryColor,
+      _themeMode,
+      _appLanguage,
+    );
     final pIdx = store.loadPaletteIndex();
     // A persisted zero is an explicit choice of Celadon.
     _palette =
         pIdx != null && pIdx >= 0 && pIdx < BotanicalPalette.values.length
         ? BotanicalPalette.values[pIdx]
         : BotanicalPalette.defaultPalette;
+    final (customPrimary, customSecondary) = store.loadCustomBrandColors();
+    if (customPrimary != null && customSecondary != null) {
+      _customPrimaryColor = Color(customPrimary);
+      _customSecondaryColor = Color(customSecondary);
+    } else {
+      _customPrimaryColor = null;
+      _customSecondaryColor = null;
+    }
     final tIdx = store.loadThemeModeIndex();
     if (tIdx >= 0 && tIdx < ThemeMode.values.length) {
       _themeMode = ThemeMode.values[tIdx];
@@ -303,7 +333,14 @@ class AppController extends ChangeNotifier {
     _appLanguage = store.loadAppLanguage();
     // Update the launch surface without notifying library observers until
     // the sources, accounts and downloads have also been restored.
-    if (appearance != (_palette, _themeMode, _appLanguage)) {
+    if (appearance !=
+        (
+          _palette,
+          _customPrimaryColor,
+          _customSecondaryColor,
+          _themeMode,
+          _appLanguage,
+        )) {
       onAppearanceRestored?.call();
     }
     _titleLanguage = store.loadTitleLanguage();
@@ -633,10 +670,35 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setPalette(BotanicalPalette value) async {
-    if (_palette == value) return;
+    final clearedCustom = hasCustomBrandColors;
+    if (_palette == value && !clearedCustom) return;
     _palette = value;
+    _customPrimaryColor = null;
+    _customSecondaryColor = null;
     notifyListeners();
     await store.savePaletteIndex(value.index);
+    if (clearedCustom) {
+      await store.saveCustomBrandColors(null, null);
+    }
+  }
+
+  Future<void> setCustomBrandColors(Color primary, Color secondary) async {
+    if (_customPrimaryColor?.toARGB32() == primary.toARGB32() &&
+        _customSecondaryColor?.toARGB32() == secondary.toARGB32()) {
+      return;
+    }
+    _customPrimaryColor = primary;
+    _customSecondaryColor = secondary;
+    notifyListeners();
+    await store.saveCustomBrandColors(primary.toARGB32(), secondary.toARGB32());
+  }
+
+  Future<void> clearCustomBrandColors() async {
+    if (!hasCustomBrandColors) return;
+    _customPrimaryColor = null;
+    _customSecondaryColor = null;
+    notifyListeners();
+    await store.saveCustomBrandColors(null, null);
   }
 
   Future<void> setThemeMode(ThemeMode value) async {

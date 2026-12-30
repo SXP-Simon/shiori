@@ -238,8 +238,7 @@ Color? parseBgmColor(String? raw) {
   if (value.startsWith('#')) {
     final hex = value.substring(1);
     if (hex.length == 3 && _hexOnly.hasMatch(hex)) {
-      final expanded =
-          '${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}';
+      final expanded = '${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}';
       final parsed = int.tryParse(expanded, radix: 16);
       return parsed == null ? null : Color(0xFF000000 | parsed);
     }
@@ -531,9 +530,16 @@ BgmBbcodeDocument _parseInternal(String rawSource) {
         var urlText = raw;
         var trailing = '';
         while (urlText.isNotEmpty &&
-            const {'.', ',', '!', '?', ';', ':', ')', ']'}.contains(
-              urlText[urlText.length - 1],
-            )) {
+            const {
+              '.',
+              ',',
+              '!',
+              '?',
+              ';',
+              ':',
+              ')',
+              ']',
+            }.contains(urlText[urlText.length - 1])) {
           if (urlText.endsWith(')') &&
               '('.allMatches(urlText).length >=
                   ')'.allMatches(urlText).length) {

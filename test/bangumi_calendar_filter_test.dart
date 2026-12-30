@@ -67,10 +67,7 @@ void main() {
   };
 
   test('defaults to popularity order and filters noise/dropped/nsfw', () {
-    final res = filterBangumiCalendarItems(
-      items: sample,
-      statusOf: statusOf,
-    );
+    final res = filterBangumiCalendarItems(items: sample, statusOf: statusOf);
     expect(res.items.map((e) => e.id).toList(), [300, 600, 500, 200]);
     expect(res.hiddenCount, 3); // 100 (zero), 400 (dropped), 700 (nsfw)
   });
@@ -97,18 +94,21 @@ void main() {
     expect(res.items.last.id, 100);
   });
 
-  test('airtime sort orders known times first, then falls back to popularity', () {
-    final res = filterBangumiCalendarItems(
-      items: sample,
-      statusOf: statusOf,
-      sort: BangumiCalendarSort.airtime,
-      times: {
-        500: DateTime.utc(2026, 10, 5, 14, 0),
-        200: DateTime.utc(2026, 10, 5, 16, 30),
-      },
-    );
-    expect(res.items.map((e) => e.id).toList(), [500, 200, 300, 600]);
-  });
+  test(
+    'airtime sort orders known times first, then falls back to popularity',
+    () {
+      final res = filterBangumiCalendarItems(
+        items: sample,
+        statusOf: statusOf,
+        sort: BangumiCalendarSort.airtime,
+        times: {
+          500: DateTime.utc(2026, 10, 5, 14, 0),
+          200: DateTime.utc(2026, 10, 5, 16, 30),
+        },
+      );
+      expect(res.items.map((e) => e.id).toList(), [500, 200, 300, 600]);
+    },
+  );
 
   test('tracked entries are never hidden as low-activity noise', () {
     final res = filterBangumiCalendarItems(

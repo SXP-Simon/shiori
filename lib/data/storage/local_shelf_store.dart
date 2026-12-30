@@ -29,6 +29,9 @@ class LocalShelfStore {
   static const String _kCachedHome = 'shiori_cached_home_v1';
   static const String _kCustomRules = 'shiori_custom_rules_v1';
   static const String _kPaletteIndex = 'shiori_palette_index_v1';
+  static const String _kCustomPrimaryColor = 'shiori_custom_primary_color_v1';
+  static const String _kCustomSecondaryColor =
+      'shiori_custom_secondary_color_v1';
   static const String _kThemeModeIndex = 'shiori_theme_mode_index_v1';
   static const String _kAppLanguage = 'shiori_app_language_v1';
   static const String _kTitleLanguage = 'shiori_title_language_v1';
@@ -408,6 +411,19 @@ class LocalShelfStore {
 
   Future<void> savePaletteIndex(int index) async {
     await _store.setInt(_kPaletteIndex, index);
+  }
+
+  (int?, int?) loadCustomBrandColors() =>
+      (_read<int>(_kCustomPrimaryColor), _read<int>(_kCustomSecondaryColor));
+
+  Future<void> saveCustomBrandColors(int? primary, int? secondary) async {
+    if (primary == null || secondary == null) {
+      await _store.remove(_kCustomPrimaryColor);
+      await _store.remove(_kCustomSecondaryColor);
+      return;
+    }
+    await _store.setInt(_kCustomPrimaryColor, primary);
+    await _store.setInt(_kCustomSecondaryColor, secondary);
   }
 
   int loadThemeModeIndex() => _read<int>(_kThemeModeIndex) ?? 0;

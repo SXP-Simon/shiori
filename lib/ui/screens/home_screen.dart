@@ -842,6 +842,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             child: NouveauButton(
                               variant: NouveauButtonVariant.text,
+                              secondary: true,
                               onPressed: () => showHomeRecommendationSheet(
                                 context,
                                 app,
@@ -854,6 +855,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           NouveauButton(
                             variant: NouveauButtonVariant.text,
+                            secondary: true,
                             key: const ValueKey('home-shuffle'),
                             onPressed: _shuffle,
                             icon: const Icon(Icons.shuffle_rounded, size: 18),

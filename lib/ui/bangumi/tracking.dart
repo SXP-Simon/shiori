@@ -49,6 +49,7 @@ class BangumiTrackingButton extends StatelessWidget {
     builder: (ctx, _) {
       final item = session.entry(subject.id);
       return NouveauVineButton(
+        secondary: item == null,
         label: item == null
             ? ctx.tr('加入收藏', 'Add to collection')
             : bangumiStatusLabel(ctx, item.status, type: subject.type),

@@ -42,9 +42,9 @@ SourceExportResult exportSources(
       .toList(growable: false);
   final ordered = sortByTier
       ? (filtered.indexed.toList()..sort((a, b) {
-            final cmp = a.$2.effectiveTier.compareTo(b.$2.effectiveTier);
-            return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
-          }))
+              final cmp = a.$2.effectiveTier.compareTo(b.$2.effectiveTier);
+              return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
+            }))
             .map((item) => item.$2)
             .toList(growable: false)
       : filtered;
@@ -64,9 +64,11 @@ SourceExportResult exportSources(
           skipped++;
           continue;
         }
-        final rule = _cloneMap(entry.toStorage()['rule'] as Map<String, dynamic>);
-        final args = (rule['arguments'] as Map<String, dynamic>?) ??
-            <String, dynamic>{};
+        final rule = _cloneMap(
+          entry.toStorage()['rule'] as Map<String, dynamic>,
+        );
+        final args =
+            (rule['arguments'] as Map<String, dynamic>?) ?? <String, dynamic>{};
         // Animeko schemaVersion 2 uses 0..4 for source-level tier.
         args['tier'] = entry.effectiveTier.clamp(0, 4);
         if (entry.channelTiers.isNotEmpty) {

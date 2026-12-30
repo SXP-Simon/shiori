@@ -169,24 +169,21 @@ class SourceEntry {
   SourceEntry withUserAgentMode(SourceUserAgentMode next) =>
       _copy(id, enabled, next);
 
-  SourceEntry _copy(
-    String id,
-    bool enabled, [
-    SourceUserAgentMode? uaMode,
-  ]) => SourceEntry._(
-    slot: slot,
-    id: id,
-    revision: revision,
-    name: name,
-    version: version,
-    base: base,
-    domains: domains,
-    data: data,
-    format: format,
-    directory: directory,
-    enabled: enabled,
-    userAgentMode: uaMode ?? userAgentMode,
-  );
+  SourceEntry _copy(String id, bool enabled, [SourceUserAgentMode? uaMode]) =>
+      SourceEntry._(
+        slot: slot,
+        id: id,
+        revision: revision,
+        name: name,
+        version: version,
+        base: base,
+        domains: domains,
+        data: data,
+        format: format,
+        directory: directory,
+        enabled: enabled,
+        userAgentMode: uaMode ?? userAgentMode,
+      );
 
   JsonMap toStorage() => {
     if (id != revision) 'legacyId': id,

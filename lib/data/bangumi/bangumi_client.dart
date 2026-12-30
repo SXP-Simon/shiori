@@ -544,15 +544,12 @@ class BangumiClient {
         web ? '/p1/search/subjects' : '/v0/search/subjects',
         BangumiSubject.fromJson,
         catalog: ratingCount.isEmpty && effectiveNsfw == false,
-        include: web
-            ? (allowNsfw ? _publicCardAllowNsfw : _publicCard)
-            : null,
+        include: web ? (allowNsfw ? _publicCardAllowNsfw : _publicCard) : null,
         offset: offset,
         limit: limit,
         maximum: 20,
         maximumOffset: 1000,
-        accept: (s) =>
-            _visible(s) && (effectiveNsfw != true || s.nsfw),
+        accept: (s) => _visible(s) && (effectiveNsfw != true || s.nsfw),
         search: {
           'keyword': keyword.trim(),
           'sort': sort,

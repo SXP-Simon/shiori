@@ -368,6 +368,7 @@ class _HomeTasteScreenState extends State<HomeTasteScreen> {
                         NouveauButton(
                           variant: NouveauButtonVariant.text,
                           size: NouveauControlSize.compact,
+                          secondary: true,
                           onPressed: _saving
                               ? null
                               : () => _openCatalogSheet(context),
@@ -427,7 +428,10 @@ class _HomeTasteScreenState extends State<HomeTasteScreen> {
                     const SizedBox(height: 8),
                     PrismListRow(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      leading: const PrismGlyphBadge(icon: Icons.sell_outlined),
+                      leading: const PrismGlyphBadge(
+                        icon: Icons.sell_outlined,
+                        secondary: true,
+                      ),
                       title: context.tr('管理全部题材', 'Browse all tags'),
                       subtitle: topical.length > topMapItems.length
                           ? context.tr(

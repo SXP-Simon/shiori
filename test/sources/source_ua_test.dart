@@ -12,7 +12,10 @@ void main() {
   test(
     'default User-Agent uses Desktop Chrome and per-source override persists without changing source ID',
     () async {
-      expect(XPathRuleEngine.defaultUserAgent, XPathRuleEngine.desktopUserAgent);
+      expect(
+        XPathRuleEngine.defaultUserAgent,
+        XPathRuleEngine.desktopUserAgent,
+      );
       expect(XPathRuleEngine.defaultUserAgent, isNot(contains('Mobile')));
       expect(XPathRuleEngine.mobileUserAgent, contains('Mobile'));
 

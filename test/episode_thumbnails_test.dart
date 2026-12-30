@@ -49,7 +49,10 @@ void main() {
       expect(restored.tmdbApiKey, 'abc123');
       expect(restored.hasTmdbKey, isTrue);
       expect(restored.usesThirdParty, isTrue);
-      expect(EpisodeThumbnailSettings.fromJson('bad'), const EpisodeThumbnailSettings());
+      expect(
+        EpisodeThumbnailSettings.fromJson('bad'),
+        const EpisodeThumbnailSettings(),
+      );
     },
   );
 
@@ -74,23 +77,26 @@ void main() {
     },
   );
 
-  test('pickBestTmdbTvId favors animation, Japanese language, and matching year', () {
-    final id = EpisodeThumbnailService.pickBestTmdbTvId([
-      {
-        'id': 101,
-        'original_language': 'en',
-        'genre_ids': [18],
-        'first_air_date': '2024-01-01',
-      },
-      {
-        'id': 202,
-        'original_language': 'ja',
-        'genre_ids': [16, 35],
-        'first_air_date': '2023-04-04',
-      },
-    ], year: 2023);
-    expect(id, 202);
-  });
+  test(
+    'pickBestTmdbTvId favors animation, Japanese language, and matching year',
+    () {
+      final id = EpisodeThumbnailService.pickBestTmdbTvId([
+        {
+          'id': 101,
+          'original_language': 'en',
+          'genre_ids': [18],
+          'first_air_date': '2024-01-01',
+        },
+        {
+          'id': 202,
+          'original_language': 'ja',
+          'genre_ids': [16, 35],
+          'first_air_date': '2023-04-04',
+        },
+      ], year: 2023);
+      expect(id, 202);
+    },
+  );
 
   test('disabled mode makes zero requests and returns empty map', () async {
     var aniListCalls = 0;
@@ -117,70 +123,78 @@ void main() {
     expect(aniZipCalls, 0);
   });
 
-  test('AniList-only mode queries AniList and never calls third-party', () async {
-    var aniListCalls = 0;
-    var aniZipCalls = 0;
-    final service = EpisodeThumbnailService(
-      aniZipDio: _mockDio((_) {
-        aniZipCalls++;
-        return {
-          'episodes': {
-            '1': {'image': 'https://artworks.thetvdb.com/ep1.jpg'},
-          },
-        };
-      }),
-    );
+  test(
+    'AniList-only mode queries AniList and never calls third-party',
+    () async {
+      var aniListCalls = 0;
+      var aniZipCalls = 0;
+      final service = EpisodeThumbnailService(
+        aniZipDio: _mockDio((_) {
+          aniZipCalls++;
+          return {
+            'episodes': {
+              '1': {'image': 'https://artworks.thetvdb.com/ep1.jpg'},
+            },
+          };
+        }),
+      );
 
-    final result = await service.fetch(
-      settings: const EpisodeThumbnailSettings(
-        enabled: true,
-        provider: EpisodeThumbnailProvider.none,
-      ),
-      aniListId: 141911,
-      fetchAniList: () async {
-        aniListCalls++;
-        return {1: 'https://anilist.example/ep1.jpg'};
-      },
-    );
+      final result = await service.fetch(
+        settings: const EpisodeThumbnailSettings(
+          enabled: true,
+          provider: EpisodeThumbnailProvider.none,
+        ),
+        aniListId: 141911,
+        fetchAniList: () async {
+          aniListCalls++;
+          return {1: 'https://anilist.example/ep1.jpg'};
+        },
+      );
 
-    expect(result, {1: 'https://anilist.example/ep1.jpg'});
-    expect(aniListCalls, 1);
-    expect(aniZipCalls, 0);
-  });
+      expect(result, {1: 'https://anilist.example/ep1.jpg'});
+      expect(aniListCalls, 1);
+      expect(aniZipCalls, 0);
+    },
+  );
 
-  test('AniZip mode tries AniList first and never overwrites AniList stills', () async {
-    final order = <String>[];
-    final service = EpisodeThumbnailService(
-      aniZipDio: _mockDio((_) {
-        order.add('anizip');
-        return {
-          'episodes': {
-            '1': {'image': 'https://artworks.thetvdb.com/override-attempt.jpg'},
-            '2': {'image': 'https://artworks.thetvdb.com/ep2.jpg'},
-          },
-        };
-      }),
-    );
+  test(
+    'AniZip mode tries AniList first and never overwrites AniList stills',
+    () async {
+      final order = <String>[];
+      final service = EpisodeThumbnailService(
+        aniZipDio: _mockDio((_) {
+          order.add('anizip');
+          return {
+            'episodes': {
+              '1': {
+                'image': 'https://artworks.thetvdb.com/override-attempt.jpg',
+              },
+              '2': {'image': 'https://artworks.thetvdb.com/ep2.jpg'},
+            },
+          };
+        }),
+      );
 
-    final result = await service.fetch(
-      settings: const EpisodeThumbnailSettings(
-        enabled: true,
-        provider: EpisodeThumbnailProvider.aniZip,
-      ),
-      aniListId: 141911,
-      expectedEpisodes: 2,
-      fetchAniList: () async {
-        order.add('anilist');
-        return {1: 'https://anilist.example/ep1.jpg'};
-      },
-    );
+      final result = await service.fetch(
+        settings: const EpisodeThumbnailSettings(
+          enabled: true,
+          provider: EpisodeThumbnailProvider.aniZip,
+        ),
+        aniListId: 141911,
+        expectedEpisodes: 2,
+        fetchAniList: () async {
+          order.add('anilist');
+          return {1: 'https://anilist.example/ep1.jpg'};
+        },
+      );
 
-    expect(order, ['anilist', 'anizip']);
-    expect(result, {
-      1: 'https://anilist.example/ep1.jpg',
-      2: 'https://artworks.thetvdb.com/ep2.jpg',
-    });
-  });
+      expect(order, ['anilist', 'anizip']);
+      expect(result, {
+        1: 'https://anilist.example/ep1.jpg',
+        2: 'https://artworks.thetvdb.com/ep2.jpg',
+      });
+    },
+  );
 
   test('TMDB mode supports v3 key and fills only missing episodes', () async {
     final seenPaths = <String>[];
@@ -231,24 +245,27 @@ void main() {
     });
   });
 
-  test('TMDB mode sends Bearer header for v4 tokens and verifies key', () async {
-    String? seenAuth;
-    final token = 'eyJhbGciOiJIUzI1NiJ9.payload.sig';
-    final okService = EpisodeThumbnailService(
-      tmdbDio: _mockDio((options) {
-        seenAuth = options.headers['Authorization']?.toString();
-        return {'images': {}};
-      }),
-    );
-    expect(await okService.testTmdbKey(token), isTrue);
-    expect(seenAuth, 'Bearer $token');
+  test(
+    'TMDB mode sends Bearer header for v4 tokens and verifies key',
+    () async {
+      String? seenAuth;
+      final token = 'eyJhbGciOiJIUzI1NiJ9.payload.sig';
+      final okService = EpisodeThumbnailService(
+        tmdbDio: _mockDio((options) {
+          seenAuth = options.headers['Authorization']?.toString();
+          return {'images': {}};
+        }),
+      );
+      expect(await okService.testTmdbKey(token), isTrue);
+      expect(seenAuth, 'Bearer $token');
 
-    final failService = EpisodeThumbnailService(
-      tmdbDio: _mockDio((_) => {}, statusCode: 401),
-    );
-    expect(await failService.testTmdbKey('bad-key'), isFalse);
-    expect(await failService.testTmdbKey('   '), isFalse);
-  });
+      final failService = EpisodeThumbnailService(
+        tmdbDio: _mockDio((_) => {}, statusCode: 401),
+      );
+      expect(await failService.testTmdbKey('bad-key'), isFalse);
+      expect(await failService.testTmdbKey('   '), isFalse);
+    },
+  );
 
   test('AniZip falls back to ECH when direct HTTPS fails', () async {
     Uri? seenEchUri;

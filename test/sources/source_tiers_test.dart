@@ -231,10 +231,12 @@ void main() {
         fetch: (_) => Stream.fromIterable(batches),
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(
-        series.roadsFor(1).map((r) => '${r.sourceName}:${r.name}'),
-        ['Giri:简中', 'Giri:繁中', 'Backup:主线', 'Giri:杜比'],
-      );
+      expect(series.roadsFor(1).map((r) => '${r.sourceName}:${r.name}'), [
+        'Giri:简中',
+        'Giri:繁中',
+        'Backup:主线',
+        'Giri:杜比',
+      ]);
     },
   );
 }

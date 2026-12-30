@@ -125,6 +125,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
   Timer? _clipboardTimer;
   bool _clipboardSheetOpen = false;
   BotanicalPalette? _palette;
+  Color? _customPrimary;
+  Color? _customSecondary;
   ThemeMode? _themeMode;
   AppLanguage? _appLanguage;
   Brightness? _brightness;
@@ -195,10 +197,20 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
 
   void _syncAppearanceFields() {
     final c = widget.controller;
-    if (_palette != c.palette) {
+    if (_palette != c.palette ||
+        _customPrimary != c.customPrimaryColor ||
+        _customSecondary != c.customSecondaryColor) {
       _palette = c.palette;
-      ThemeData buildTheme(Brightness brightness) =>
-          buildNouveauTheme(c.palette, brightness);
+      _customPrimary = c.customPrimaryColor;
+      _customSecondary = c.customSecondaryColor;
+      ThemeData buildTheme(Brightness brightness) => c.hasCustomBrandColors
+          ? buildNouveauThemeFromSeeds(
+              primary: c.customPrimaryColor!,
+              secondary: c.customSecondaryColor!,
+              brightness: brightness,
+              kind: c.palette,
+            )
+          : buildNouveauTheme(c.palette, brightness);
 
       _lightTheme = buildTheme(Brightness.light);
       _darkTheme = buildTheme(Brightness.dark);
@@ -211,6 +223,8 @@ class _ShioriAppState extends State<ShioriApp> with WidgetsBindingObserver {
     if (!mounted) return;
     final c = widget.controller;
     if (_palette == c.palette &&
+        _customPrimary == c.customPrimaryColor &&
+        _customSecondary == c.customSecondaryColor &&
         _themeMode == c.themeMode &&
         _appLanguage == c.appLanguage) {
       return;

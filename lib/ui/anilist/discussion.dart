@@ -419,6 +419,7 @@ class _AniListDiscussionScreenState extends State<AniListDiscussionScreen> {
           if (_deleted(post)) {
             return NouveauCrestEmptyState(
               title: context.tr('这条动态已删除', 'Activity deleted'),
+              mascotMood: NouveauMascotMood.oops,
             );
           }
           final inset = aniListInset(box.maxWidth);

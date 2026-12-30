@@ -139,7 +139,8 @@ void main() {
               .ancestor(
                 of: action,
                 matching: find.byWidgetPredicate(
-                  (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+                  (w) =>
+                      w is Scrollable && w.axisDirection == AxisDirection.down,
                 ),
               )
               .last;

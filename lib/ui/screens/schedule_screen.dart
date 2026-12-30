@@ -751,6 +751,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         title: _seasonError
             ? context.tr('暂时无法加载季度番表', 'Could not load seasonal schedule')
             : context.tr('该季度暂无收录番剧', 'No anime found for this season'),
+        mascotMood: _seasonError
+            ? NouveauMascotMood.oops
+            : NouveauMascotMood.curious,
         bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
         actionIcon: Icons.refresh_rounded,
         actionLabel: _seasonError ? context.tr('重新加载', 'Retry') : null,
@@ -808,6 +811,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         title: hasError
             ? context.tr('暂时无法加载放送表', 'Could not load the schedule')
             : context.tr('当日暂无排期番剧', 'No shows scheduled for this day'),
+        mascotMood: hasError
+            ? NouveauMascotMood.oops
+            : NouveauMascotMood.curious,
         bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
         actionIcon: Icons.refresh_rounded,
         actionLabel: hasError ? context.tr('重新加载', 'Retry') : null,

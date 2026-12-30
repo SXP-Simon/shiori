@@ -21,6 +21,7 @@ class StartupScreen extends StatelessWidget {
               '请解锁设备后重试。',
               'Unlock your device and try again.',
             ),
+            mascotMood: NouveauMascotMood.oops,
             actionIcon: Icons.refresh_rounded,
             actionLabel: context.tr('重试', 'Retry'),
             onAction: onRetry,

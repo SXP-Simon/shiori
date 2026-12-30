@@ -134,6 +134,7 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
   Widget build(BuildContext context) {
     final portrait = widget.portrait;
     final zh = context.isChinese;
+    final effectiveBrightness = _brightness ?? Theme.of(context).brightness;
     final activeFacets = portrait.topicalFacets
         .where((f) => f.stage != FacetLifecycleStage.cooling)
         .take(6)
@@ -156,18 +157,23 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
       actionIcon: _save ? Icons.download_rounded : Icons.ios_share_rounded,
       onAction: _export,
       busy: _busy,
-      brightness: _brightness ?? Theme.of(context).brightness,
+      brightness: effectiveBrightness,
       onBrightnessChanged: (value) => setState(() => _brightness = value),
       lightLabel: context.tr('浅色', 'Light'),
       darkLabel: context.tr('深色', 'Dark'),
-      child: NouveauTasteShareCard(
-        key: const ValueKey('shiori-taste-share-artwork'),
-        captureKey: _art,
-        title: tasteSummaryTitle(context, portrait),
-        slices: tasteCompositionSlices(context, portrait.componentShares),
-        facets: activeFacets,
-        footerNote: context.tr('来查查最近你的成分', 'Check your anime mix'),
-        footerLink: 'github.com/SXP-Simon/shiori',
+      child: Builder(
+        builder: (posterContext) => NouveauTasteShareCard(
+          key: const ValueKey('shiori-taste-share-artwork'),
+          captureKey: _art,
+          title: tasteSummaryTitle(posterContext, portrait),
+          slices: tasteCompositionSlices(
+            posterContext,
+            portrait.componentShares,
+          ),
+          facets: activeFacets,
+          footerNote: posterContext.tr('来查查最近你的成分', 'Check your anime mix'),
+          footerLink: 'github.com/SXP-Simon/shiori',
+        ),
       ),
     );
   }

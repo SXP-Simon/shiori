@@ -81,6 +81,7 @@ class AniListProfileEditor extends StatelessWidget {
                 '请从当前账号重新打开',
                 'Reopen the editor from your account.',
               ),
+              mascotMood: NouveauMascotMood.shy,
               actionLabel: context.tr('返回', 'Back'),
               onAction: () => Navigator.maybePop(context),
             ),

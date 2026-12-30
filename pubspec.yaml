@@ -48,7 +48,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: fe5703a035f296f13e423efdac61003d20fae165
+      ref: 91b8feeb29e46d75530fac490215d6e0c424e9c0
   shiori_recommend:
     git:
       url: https://github.com/SXP-Simon/shiori-recommend.git
