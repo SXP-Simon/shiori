@@ -230,11 +230,18 @@ mixin _CatalogQueries on _AniListTransport {
     String? country,
     String? format,
     String? status,
+    bool? isAdult,
     int page = 1,
     int perPage = 24,
     String? token,
   }) async {
-    const query =
+    final effectiveAdult = !allowAdult ? false : isAdult;
+    final adultClause = switch (effectiveAdult) {
+      false => ', isAdult:false',
+      true => ', isAdult:true',
+      null => '',
+    };
+    final query =
         '''
       query (\$page:Int!, \$perPage:Int!, \$type:MediaType!, \$sort:[MediaSort], \$search:String,
         \$season:MediaSeason, \$seasonYear:Int, \$year:String, \$genre:String, \$tag:String,
@@ -242,7 +249,7 @@ mixin _CatalogQueries on _AniListTransport {
         Page(page:\$page, perPage:\$perPage) {
           pageInfo { hasNextPage }
           media(type:\$type, sort:\$sort, search:\$search, season:\$season, seasonYear:\$seasonYear,
-            startDate_like:\$year, genre:\$genre, tag:\$tag,format:\$format, status:\$status, countryOfOrigin:\$country, isAdult:false) {
+            startDate_like:\$year, genre:\$genre, tag:\$tag,format:\$format, status:\$status, countryOfOrigin:\$country$adultClause) {
             $_cardFields idMal siteUrl bannerImage status season episodes chapters duration
             popularity favourites genres isRecommendationBlocked studios(isMain:true) { nodes { name } }
           }
@@ -275,7 +282,11 @@ mixin _CatalogQueries on _AniListTransport {
       data['Page'],
       'media',
       AniListMediaInfo.fromGraphQl,
-      where: _publicMedia,
+      where: switch (effectiveAdult) {
+        false => _publicMedia,
+        true => (m) => _anyValidMedia(m) && m['isAdult'] == true,
+        null => _anyValidMedia,
+      },
     );
   }
 

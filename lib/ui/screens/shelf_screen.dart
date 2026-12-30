@@ -46,6 +46,7 @@ enum _HistoryModeFilter { all, mainland, english }
 
 class _ShelfScreenState extends State<ShelfScreen> {
   late int _pane;
+  late final NouveauPagerController _pager;
   final _visited = <int>{};
   _HistoryModeFilter _historyFilter = _HistoryModeFilter.all;
   late final Future<PackageInfo> _package = PackageInfo.fromPlatform();
@@ -54,6 +55,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   void initState() {
     super.initState();
     _visit(widget.paneNotifier?.value ?? 0);
+    _pager = NouveauPagerController(initialPage: _pane);
     widget.paneNotifier?.addListener(_onExternalPaneChanged);
   }
 
@@ -69,6 +71,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
   @override
   void dispose() {
+    _pager.dispose();
     widget.paneNotifier?.removeListener(_onExternalPaneChanged);
     super.dispose();
   }
@@ -155,6 +158,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                       compact: compact,
                       adaptToWidth: true,
                       selected: _pane,
+                      progress: _pager,
                       onChanged: _setPane,
                       options: [
                         PillOption(
@@ -183,6 +187,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
             ),
             Expanded(
               child: NouveauSwipePager(
+                controller: _pager,
                 count: 3,
                 index: _pane,
                 onIndexChanged: _setPane,
@@ -560,6 +565,78 @@ class _ShelfScreenState extends State<ShelfScreen> {
     );
   }
 
+  Future<void> _openNsfwModeSheet(BuildContext context) async {
+    final controller = widget.controller;
+    final picked = await showNouveauModalSheet<NsfwMode>(
+      context: context,
+      builder: (ctx) => NouveauGlassBottomSheet(
+        title: ctx.tr('R18 内容限制', 'R18 content filter'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              ctx.tr(
+                '默认开启隐藏限制；放宽分级前需确认年满 18 周岁',
+                'Hidden by default. Relaxing this filter requires 18+ confirmation.',
+              ),
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            for (final mode in NsfwMode.values) ...[
+              NouveauChoiceCard(
+                selected: controller.nsfwMode == mode,
+                leading: Icon(switch (mode) {
+                  NsfwMode.hide => Icons.shield_outlined,
+                  NsfwMode.blur => Icons.blur_on_rounded,
+                  NsfwMode.show => Icons.visibility_outlined,
+                }),
+                title: switch (mode) {
+                  NsfwMode.hide => ctx.tr('隐藏（默认）', 'Hide (Default)'),
+                  NsfwMode.blur => ctx.tr('模糊封面', 'Blur covers'),
+                  NsfwMode.show => ctx.tr('直接显示', 'Show directly'),
+                },
+                subtitle: switch (mode) {
+                  NsfwMode.hide => ctx.tr(
+                    '屏蔽所有 R18 条目，并隐藏搜索与探索中的分级筛选',
+                    'Exclude all R18 entries and hide rating filters in search',
+                  ),
+                  NsfwMode.blur => ctx.tr(
+                    '允许搜索与查看 R18 条目，封面默认覆盖毛玻璃与 R18 遮罩',
+                    'Allow R18 search and details with frosted cover blur',
+                  ),
+                  NsfwMode.show => ctx.tr(
+                    '直接显示 R18 条目与原图封面（保留 R18 标签提示）',
+                    'Display R18 entries and artwork directly with an R18 tag',
+                  ),
+                },
+                onTap: () => Navigator.of(ctx).pop(mode),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == controller.nsfwMode || !context.mounted) {
+      return;
+    }
+    if (controller.nsfwMode.restricted && picked.allowAdult) {
+      final confirmed = await showNouveauConfirmation(
+        context: context,
+        title: context.tr('年满 18 周岁确认', 'Age confirmation (18+)'),
+        message: context.tr(
+          '放宽 R18 内容限制后，搜索与探索页面将展示可能包含成人向内容的条目。请确认你已年满 18 周岁。',
+          'Relaxing the R18 filter allows adult entries in search and explore. Please confirm that you are 18 or older.',
+        ),
+        confirmLabel: context.tr('我已年满 18 周岁', 'I am 18 or older'),
+        cancelLabel: context.tr('保持隐藏', 'Keep hidden'),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    await controller.setNsfwMode(picked);
+  }
+
   Widget _buildAtelierPane(BuildContext context) {
     final controller = widget.controller;
     final scheme = Theme.of(context).colorScheme;
@@ -700,6 +777,27 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     value: controller.clipboardLinkDetect,
                     onChanged: _setClipboard,
                   ),
+                ),
+                PrismListRow(
+                  key: const ValueKey('settings-r18-row'),
+                  leading: const PrismGlyphBadge(icon: Icons.shield_outlined),
+                  title: context.tr('R18 内容限制', 'R18 content filter'),
+                  subtitle: switch (controller.nsfwMode) {
+                    NsfwMode.hide => context.tr(
+                      '隐藏（默认）· 屏蔽 R18 条目与搜索分级筛选',
+                      'Hide (default) · Excludes R18 titles and rating filters',
+                    ),
+                    NsfwMode.blur => context.tr(
+                      '模糊封面 · 允许搜索 R18，封面默认毛玻璃模糊',
+                      'Blur covers · R18 allowed with frosted cover veil',
+                    ),
+                    NsfwMode.show => context.tr(
+                      '直接显示 · 显示 R18 条目与原图封面',
+                      'Show · Displays R18 titles and covers directly',
+                    ),
+                  },
+                  onTap: () => _openNsfwModeSheet(context),
+                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 ),
                 ListenableBuilder(
                   listenable: controller.updates,
@@ -1157,8 +1255,15 @@ class _AniListShelfPane extends StatefulWidget {
 
 class _AniListShelfPaneState extends State<_AniListShelfPane> {
   bool _showLocal = false;
+  late final NouveauPagerController _subPager = NouveauPagerController();
 
   AppController get app => widget.controller;
+
+  @override
+  void dispose() {
+    _subPager.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_AniListShelfPane oldWidget) {
@@ -1240,12 +1345,21 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
 
     if (authenticated) {
       final x = bgmInset(context);
+      final hasLocal = bookmarks.isNotEmpty;
+      final library = AniListLibrary(
+        key: ValueKey('shelf.anilist.${viewer.id}'),
+        controller: app,
+        userId: viewer.id,
+        initialStatus: AniListMediaStatus.current,
+        bottom: NouveauAdaptiveShell.scrollPaddingOf(context),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (bookmarks.isNotEmpty)
+          if (hasLocal)
             NouveauTabs<bool>.underlined(
               padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
+              progress: _subPager,
               options: {
                 false: context.tr('AniList 追番', 'AniList'),
                 true: '${context.tr('本机书签', 'Local')} ${bookmarks.length}',
@@ -1254,24 +1368,15 @@ class _AniListShelfPaneState extends State<_AniListShelfPane> {
               onSelect: (v) => setState(() => _showLocal = v),
             ),
           Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Keep the same collection, filters and scroll position even
-                // when the first or last local bookmark changes the tab bar.
-                Visibility(
-                  visible: !_showLocal,
-                  maintainState: true,
-                  child: AniListLibrary(
-                    key: ValueKey('shelf.anilist.${viewer.id}'),
-                    controller: app,
-                    userId: viewer.id,
-                    initialStatus: AniListMediaStatus.current,
-                    bottom: NouveauAdaptiveShell.scrollPaddingOf(context),
-                  ),
-                ),
-                if (_showLocal) _buildLocalGrid(context, bookmarks),
-              ],
+            // Keep the same collection, filters and scroll position even when
+            // the first or last local bookmark changes the tab bar.
+            child: NouveauSwipePager(
+              controller: _subPager,
+              count: hasLocal ? 2 : 1,
+              index: hasLocal && _showLocal ? 1 : 0,
+              onIndexChanged: (i) => setState(() => _showLocal = i == 1),
+              itemBuilder: (context, index) =>
+                  index == 0 ? library : _buildLocalGrid(context, bookmarks),
             ),
           ),
         ],

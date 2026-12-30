@@ -74,6 +74,13 @@ class BgmCommunity extends StatefulWidget {
 class _CommunityState extends State<BgmCommunity> {
   _Section _section = _Section.comments;
   int _revision = 0;
+  late final NouveauPagerController _pager = NouveauPagerController();
+
+  @override
+  void dispose() {
+    _pager.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -108,6 +115,7 @@ class _CommunityState extends State<BgmCommunity> {
         children: [
           NouveauTabs.segmented(
             padding: bgmPadding(context, top: 8, bottom: 10),
+            progress: _pager,
             options: {
               _Section.comments: context.tr('短评', 'Comments'),
               _Section.board: context.tr('话题', 'Topics'),
@@ -118,8 +126,16 @@ class _CommunityState extends State<BgmCommunity> {
             onSelect: (v) => setState(() => _section = v),
           ),
           Expanded(
-            child: section == _Section.indexes
-                ? BgmIndexList(
+            child: NouveauSwipePager(
+              controller: _pager,
+              count: _Section.values.length,
+              index: section.index,
+              onIndexChanged: (i) =>
+                  setState(() => _section = _Section.values[i]),
+              itemBuilder: (context, i) {
+                final tabSection = _Section.values[i];
+                if (tabSection == _Section.indexes) {
+                  return BgmIndexList(
                     controller: app,
                     identity: (id, _revision),
                     onChanged: () {
@@ -127,24 +143,27 @@ class _CommunityState extends State<BgmCommunity> {
                     },
                     request: (offset) =>
                         service.subjectIndexes(id, offset: offset),
-                  )
-                : BgmPaged<BangumiPost>(
-                    identity: (id, section),
-                    request: (offset) => switch (section) {
-                      _Section.board => service.topics(id, offset: offset),
-                      _Section.reviews => service.reviews(id, offset: offset),
-                      _ => service.comments(id, offset: offset),
-                    },
-                    itemKey: (p) => p.id,
-                    loading: const BgmDiscussionSkeleton(),
-                    sliver: (items) => BgmPostList(
-                      controller: app,
-                      items: items,
-                      isReview: section == _Section.comments
-                          ? null
-                          : section == _Section.reviews,
-                    ),
+                  );
+                }
+                return BgmPaged<BangumiPost>(
+                  identity: (id, tabSection),
+                  request: (offset) => switch (tabSection) {
+                    _Section.board => service.topics(id, offset: offset),
+                    _Section.reviews => service.reviews(id, offset: offset),
+                    _ => service.comments(id, offset: offset),
+                  },
+                  itemKey: (p) => p.id,
+                  loading: const BgmDiscussionSkeleton(),
+                  sliver: (items) => BgmPostList(
+                    controller: app,
+                    items: items,
+                    isReview: tabSection == _Section.comments
+                        ? null
+                        : tabSection == _Section.reviews,
                   ),
+                );
+              },
+            ),
           ),
         ],
       ),

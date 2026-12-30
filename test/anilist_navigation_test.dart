@@ -227,6 +227,7 @@ class _Catalog extends AniListClient {
     String? country,
     String? format,
     String? status,
+    bool? isAdult,
     int page = 1,
     int perPage = 24,
     String? token,

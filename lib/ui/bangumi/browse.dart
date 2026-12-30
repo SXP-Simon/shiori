@@ -148,6 +148,8 @@ class _BgmBrowseState extends State<BgmBrowse> {
       : widget.sort;
   String query = '';
   int revision = 0;
+  bool _r18Only = false;
+  bool get _effectiveR18Only => app.nsfwMode.allowAdult && _r18Only;
   bool get local => type == _offline;
   bool get subjects => type < 10;
   List<String> get _selectedTags => bgmParseTags(filter.tag);
@@ -156,14 +158,20 @@ class _BgmBrowseState extends State<BgmBrowse> {
       filter.season != null ||
       filter.rating > 0 ||
       filter.votes > 0 ||
-      filter.tag.isNotEmpty;
+      filter.tag.isNotEmpty ||
+      _effectiveR18Only;
   bool get trending =>
-      type == 2 && sort == 'trend' && filter == _none && query.isEmpty;
+      type == 2 &&
+      sort == 'trend' &&
+      filter == _none &&
+      query.isEmpty &&
+      !_effectiveR18Only;
   int get criteria =>
       (filter.year != null ? 1 : 0) +
       _selectedTags.length +
       (filter.rating > 0 ? 1 : 0) +
-      (filter.votes > 0 ? 1 : 0);
+      (filter.votes > 0 ? 1 : 0) +
+      (_effectiveR18Only ? 1 : 0);
 
   @override
   void initState() {
@@ -439,6 +447,7 @@ class _BgmBrowseState extends State<BgmBrowse> {
       ),
       rating: [if (filter.rating > 0) '>=${filter.rating}'],
       ratingCount: [if (filter.votes > 0) '>=${filter.votes}'],
+      nsfw: resolveAdultQueryFilter(mode: app.nsfwMode, r18Only: _r18Only),
     );
   }
 
@@ -460,6 +469,17 @@ class _BgmBrowseState extends State<BgmBrowse> {
         selected: seasonActive,
         onTap: _toggleThisSeason,
       ),
+      if (app.nsfwMode.allowAdult)
+        NouveauSelectablePill(
+          key: const ValueKey('bgm-preset-r18'),
+          icon: Icons.shield_outlined,
+          label: 'R18',
+          selected: _r18Only,
+          onTap: () => setState(() {
+            _r18Only = !_r18Only;
+            if (_r18Only && sort == 'trend') sort = 'heat';
+          }),
+        ),
       NouveauSelectablePill(
         key: const ValueKey('bgm-preset-top'),
         icon: Icons.star_rounded,
@@ -689,7 +709,15 @@ class _BgmBrowseState extends State<BgmBrowse> {
           ),
         ),
     ];
-    final identity = (type, query, sort, filter, revision);
+    final identity = (
+      type,
+      query,
+      sort,
+      filter,
+      revision,
+      app.nsfwMode,
+      _effectiveR18Only,
+    );
     final body = subjects || local
         ? BgmPaged<BangumiSubject>(
             identity: identity,

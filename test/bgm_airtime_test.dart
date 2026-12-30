@@ -188,9 +188,10 @@ void main() {
       await t.tap(find.text('Schedule'));
       await t.pump();
       await t.tap(find.text('Sat'));
-      await t.pump();
+      await t.pumpAndSettle();
       now = now.add(const Duration(seconds: 1));
       await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
       expect(find.text('Show 6'), findsOneWidget);
       final strip = t.widget<NouveauDayPillStrip>(
         find.byType(NouveauDayPillStrip),
@@ -199,7 +200,7 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       now = now.add(const Duration(days: 2));
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await t.pump();
+      await t.pumpAndSettle();
       expect(find.text('Show 7'), findsOneWidget);
       expect((api.weeks, api.charts), (3, 3));
       await t.tap(find.text('Home'));

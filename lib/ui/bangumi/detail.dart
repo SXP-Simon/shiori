@@ -161,7 +161,9 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
     _thumbnailAniListId = key;
     _thumbnailSettingsKey = settings.cacheKey;
     final currentSubject = subject;
-    final yearMatch = RegExp(r'^(\d{4})').firstMatch(currentSubject?.date ?? '');
+    final yearMatch = RegExp(
+      r'^(\d{4})',
+    ).firstMatch(currentSubject?.date ?? '');
     final year = yearMatch == null ? null : int.tryParse(yearMatch.group(1)!);
     if (mounted) {
       setState(() => _loadingThumbnails = true);
@@ -175,7 +177,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
             ? currentSubject!.name
             : currentSubject?.nameCn,
         year: year,
-        expectedEpisodes: currentSubject != null && currentSubject.episodeCount > 0
+        expectedEpisodes:
+            currentSubject != null && currentSubject.episodeCount > 0
             ? currentSubject.episodeCount
             : null,
         fetchAniList: aniListId != null && aniListId > 0
@@ -456,10 +459,11 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
           ? context.tr('停止查找', 'Stop search')
           : context.tr('查找剧集', 'Find episodes');
       final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
-      final heroBackdropUrl = s == null
+      final hideArtwork = s == null || (s.nsfw && app.nsfwMode.restricted);
+      final heroBackdropUrl = hideArtwork
           ? ''
           : bangumiCoverAt(s.coverUrl, math.min(available * dpr, 1200));
-      final heroPosterUrl = s == null
+      final heroPosterUrl = hideArtwork
           ? ''
           : bangumiCoverAt(
               s.coverUrl,
@@ -502,11 +506,14 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                             children: [
                               if (s.date.isNotEmpty ||
                                   s.platform.isNotEmpty ||
-                                  s.type != 2)
+                                  s.type != 2 ||
+                                  s.nsfw)
                                 Wrap(
                                   spacing: 6,
                                   runSpacing: 6,
                                   children: [
+                                    if (s.nsfw)
+                                      const NouveauFactPill(label: 'R18'),
                                     if (s.date.isNotEmpty)
                                       NouveauFactPill(
                                         label: formatAirDateLabel(
@@ -599,7 +606,17 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     icon: Icons.cloud_off_outlined,
                   ),
                 ),
-              if (s == null) ...[
+              if (s != null && s.nsfw && app.nsfwMode.restricted) ...[
+                NouveauCrestEmptyState.sliver(
+                  title: context.tr('已开启 R18 内容限制', 'Hidden by R18 filter'),
+                  subtitle: context.tr(
+                    '可在「设置 → R18 内容限制」中调整为模糊封面或直接显示。',
+                    'Change the R18 content filter in Settings to blur or show adult titles.',
+                  ),
+                  bottomPadding: NouveauAdaptiveShell.bottomInsetOf(context),
+                  crestSize: 56,
+                ),
+              ] else if (s == null) ...[
                 if (loading) block(const NouveauParagraphSkeleton(), top: 22),
                 if (failed)
                   NouveauCrestEmptyState.sliver(

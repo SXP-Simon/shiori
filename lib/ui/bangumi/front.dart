@@ -98,6 +98,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
       <String, _SeasonalSnapshot>{};
   bool _seasonLoading = false;
   int _seasonRequest = 0;
+  late final NouveauPagerController _dayPager = NouveauPagerController();
 
   @override
   void initState() {
@@ -105,6 +106,12 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     data.index.prepare().then((_) {
       if (mounted) setState(() {});
     });
+  }
+
+  @override
+  void dispose() {
+    _dayPager.dispose();
+    super.dispose();
   }
 
   static const _maxSeasonCache = 24;
@@ -277,10 +284,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                 NouveauSwitchTile(
                   title: Text(ctx.tr('隐藏已抛弃', 'Hide dropped')),
                   subtitle: Text(
-                    ctx.tr(
-                      '不显示你已标记为「抛弃」的番剧',
-                      'Hide titles marked as dropped',
-                    ),
+                    ctx.tr('不显示你已标记为「抛弃」的番剧', 'Hide titles marked as dropped'),
                   ),
                   value: _hideDropped,
                   onChanged: (v) => toggle(() => _hideDropped = v),
@@ -316,11 +320,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
     );
   }
 
-  ({
-    List<BangumiSubject> items,
-    int hiddenCount,
-    Map<int, DateTime> times,
-  })
+  ({List<BangumiSubject> items, int hiddenCount, Map<int, DateTime> times})
   _resolveDay(DateTime date, DateTime now) {
     final day = date.weekday;
     final rawDay = data.calendar[day] ?? const <BangumiSubject>[];
@@ -376,8 +376,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     '${s.score.toStringAsFixed(1)} 分',
                     s.score.toStringAsFixed(1),
                   ),
-                if (doing > 0)
-                  zh ? '$doing 人在看' : '$doing watching',
+                if (doing > 0) zh ? '$doing 人在看' : '$doing watching',
                 if (time == null) context.tr('时刻待定', 'Time unavailable'),
               ];
               return NouveauCatalogTile(
@@ -412,7 +411,9 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
         ),
       if (loading || items.isNotEmpty)
         SliverToBoxAdapter(
-          child: SizedBox(height: NouveauAdaptiveShell.scrollPaddingOf(context)),
+          child: SizedBox(
+            height: NouveauAdaptiveShell.scrollPaddingOf(context),
+          ),
         ),
     ];
   }
@@ -619,6 +620,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
             NouveauDayPillStrip(
               height: 64,
               padding: EdgeInsets.symmetric(horizontal: x),
+              progress: _dayPager,
               items: [
                 for (final d in dates)
                   NouveauDayPillItem(
@@ -655,10 +657,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   selected: _calendarSort,
                   highlighted: _calendarSort != BangumiCalendarSort.popularity,
                   options: {
-                    BangumiCalendarSort.popularity: context.tr(
-                      '热度',
-                      'Popular',
-                    ),
+                    BangumiCalendarSort.popularity: context.tr('热度', 'Popular'),
                     BangumiCalendarSort.rating: context.tr('评分', 'Top rated'),
                     BangumiCalendarSort.airtime: context.tr('时刻', 'Airtime'),
                   },
@@ -718,8 +717,16 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   Expanded(
                     child: NouveauSwipePager(
                       key: ValueKey(_window),
+                      controller: _dayPager,
                       count: dates.length,
                       index: selected,
+                      onBoundarySwipe: (dir) {
+                        if (dir < 0 && _window == _BgmDayWindow.next7) {
+                          _switchWindow(_BgmDayWindow.past7, now);
+                        } else if (dir > 0 && _window == _BgmDayWindow.past7) {
+                          _switchWindow(_BgmDayWindow.next7, now);
+                        }
+                      },
                       onIndexChanged: (n) => setState(
                         () => selectedDate =
                             (_window == _BgmDayWindow.next7 && n == 0)

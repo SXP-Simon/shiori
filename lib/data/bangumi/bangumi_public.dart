@@ -39,6 +39,9 @@ bool _publicCard(BangumiJson row) =>
     row['locked'] == false &&
     (row['redirect'] ?? 0) == 0;
 
+bool _publicCardAllowNsfw(BangumiJson row) =>
+    row['locked'] == false && (row['redirect'] ?? 0) == 0;
+
 extension _PublicCatalog on BangumiClient {
   // Briefly prefer the working endpoint after a confirmed outage, so opening
   // the episode list does not trigger a second timeout for the same title.

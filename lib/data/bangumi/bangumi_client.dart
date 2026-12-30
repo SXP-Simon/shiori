@@ -151,6 +151,10 @@ class BangumiClient {
   final _active = <CancelToken, bool>{};
   bool _disposed = false;
 
+  /// Whether age-restricted (R18 / NSFW) subjects are allowed by user settings.
+  /// Defaults to `false` so R18 restriction is enforced out of the box.
+  bool allowNsfw = false;
+
   void bind(BangumiUser? viewer, String token) {
     if (viewer != null &&
         (!validBangumiToken(token) ||
@@ -465,7 +469,7 @@ class BangumiClient {
         web &&
             (data['redirect'] != 0 ||
                 data['locked'] != false ||
-                data['nsfw'] != false)) {
+                (!allowNsfw && data['nsfw'] != false))) {
       throw _invalid();
     }
     return item;
@@ -480,7 +484,7 @@ class BangumiClient {
       if (key is! int || key < 1 || key > 7) continue;
       result[key] = _array(day['items'] ?? [])
           .map(BangumiSubject.fromJson)
-          .where((s) => _visible(s) && s.type == 2)
+          .where((s) => !s.nsfw && _visible(s) && s.type == 2)
           .toList();
     }
     if (result.isEmpty) throw _invalid();
@@ -488,7 +492,7 @@ class BangumiClient {
   });
 
   bool _visible(BangumiSubject s) =>
-      s.id > 0 && !s.nsfw && !s.locked && s.title.isNotEmpty;
+      s.id > 0 && (allowNsfw || !s.nsfw) && !s.locked && s.title.isNotEmpty;
 
   Future<BangumiPage<BangumiSubject>> browse({
     String sort = 'rank',
@@ -529,37 +533,44 @@ class BangumiClient {
     List<String> rating = const [],
     List<String> ratingCount = const [],
     List<String> rank = const [],
+    bool? nsfw,
     int type = 2,
     int offset = 0,
     int limit = 20,
-  }) => _catalog(
-    (web) => _page(
-      web ? '/p1/search/subjects' : '/v0/search/subjects',
-      BangumiSubject.fromJson,
-      catalog: ratingCount.isEmpty,
-      include: web ? _publicCard : null,
-      offset: offset,
-      limit: limit,
-      maximum: 20,
-      maximumOffset: 1000,
-      accept: _visible,
-      search: {
-        'keyword': keyword.trim(),
-        'sort': sort,
-        'filter': {
-          'type': [type],
-          'nsfw': false,
-          if (tags.isNotEmpty) (web ? 'tags' : 'tag'): tags,
-          if (airDates.isNotEmpty) (web ? 'date' : 'air_date'): airDates,
-          if (metaTags.isNotEmpty) (web ? 'metaTags' : 'meta_tags'): metaTags,
-          if (rating.isNotEmpty) 'rating': rating,
-          if (ratingCount.isNotEmpty) 'rating_count': ratingCount,
-          if (rank.isNotEmpty) 'rank': rank,
+  }) {
+    final effectiveNsfw = !allowNsfw ? false : nsfw;
+    return _catalog(
+      (web) => _page(
+        web ? '/p1/search/subjects' : '/v0/search/subjects',
+        BangumiSubject.fromJson,
+        catalog: ratingCount.isEmpty && effectiveNsfw == false,
+        include: web
+            ? (allowNsfw ? _publicCardAllowNsfw : _publicCard)
+            : null,
+        offset: offset,
+        limit: limit,
+        maximum: 20,
+        maximumOffset: 1000,
+        accept: (s) =>
+            _visible(s) && (effectiveNsfw != true || s.nsfw),
+        search: {
+          'keyword': keyword.trim(),
+          'sort': sort,
+          'filter': {
+            'type': [type],
+            'nsfw': ?effectiveNsfw,
+            if (tags.isNotEmpty) (web ? 'tags' : 'tag'): tags,
+            if (airDates.isNotEmpty) (web ? 'date' : 'air_date'): airDates,
+            if (metaTags.isNotEmpty) (web ? 'metaTags' : 'meta_tags'): metaTags,
+            if (rating.isNotEmpty) 'rating': rating,
+            if (ratingCount.isNotEmpty) 'rating_count': ratingCount,
+            if (rank.isNotEmpty) 'rank': rank,
+          },
         },
-      },
-    ),
-    compatible: ratingCount.isEmpty,
-  );
+      ),
+      compatible: ratingCount.isEmpty && effectiveNsfw == false,
+    );
+  }
 
   Future<List<BangumiSubject>> relations(int id) => _catalog((web) async {
     if (web) return _webRelations(id);

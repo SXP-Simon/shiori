@@ -143,6 +143,7 @@ class HomeBangumi extends BangumiClient {
     List<String> rating = const [],
     List<String> ratingCount = const [],
     List<String> rank = const [],
+    bool? nsfw,
     int type = 2,
     int offset = 0,
     int limit = 20,

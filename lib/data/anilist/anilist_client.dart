@@ -43,6 +43,9 @@ AniListJson _node(Object? value, [(String, String)? message]) {
 bool _publicMedia(AniListJson map) =>
     map['isAdult'] != true && map['id'] is int && (map['id'] as int) > 0;
 
+bool _anyValidMedia(AniListJson map) =>
+    map['id'] is int && (map['id'] as int) > 0;
+
 class AniListAuthorizationError extends LocalizedStateError {
   AniListAuthorizationError({bool viewer = false})
     : super(
@@ -73,6 +76,10 @@ abstract class _AniListTransport {
           );
 
   final Dio _dio;
+
+  /// Whether age-restricted (R18 / adult) entries are allowed by user settings.
+  /// Defaults to `false` so R18 restriction is enforced out of the box.
+  bool allowAdult = false;
   void Function(String credential)? onUnauthorized;
   DateTime? _retryAt;
   final _pending = <(String, String, String), Future<AniListJson>>{};

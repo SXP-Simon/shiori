@@ -139,6 +139,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
 
   AppController get app => widget.controller;
   BangumiSession get session => app.bangumi;
+  late final NouveauPagerController _statusPager = NouveauPagerController();
 
   @override
   void initState() {
@@ -152,6 +153,12 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         unawaited(_load());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _statusPager.dispose();
+    super.dispose();
   }
 
   Future<void> _load({bool next = false}) async {
@@ -210,6 +217,13 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
         final x = bgmInset(context);
         final more = session.hasMoreFor(2);
 
+        final tabKeys = <int>[
+          for (final s in _statusOrder) s.code,
+          if (legacy.isNotEmpty) _localTab,
+        ];
+        final tabIndex = tabKeys
+            .indexOf(activeTab)
+            .clamp(0, tabKeys.length - 1);
         final tabOptions = <int, String>{
           for (final s in _statusOrder)
             s.code:
@@ -224,6 +238,7 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
             NouveauTabs<int>.underlined(
               key: const ValueKey('bgm-shelf-status-tabs'),
               padding: EdgeInsets.symmetric(horizontal: x > 10 ? x - 10 : 6),
+              progress: _statusPager,
               options: tabOptions,
               selected: activeTab,
               onSelect: (v) => setState(() {
@@ -233,18 +248,31 @@ class _BangumiShelfPaneState extends State<BangumiShelfPane> {
             ),
             if (session.syncing) const NouveauProgressBar(height: 2),
             Expanded(
-              child: activeTab == _localTab
-                  ? _buildLegacyGrid(context, legacy)
-                  : _buildStatusList(
-                      context,
-                      status:
-                          BangumiStatus.parse(activeTab) ??
-                          BangumiStatus.watching,
-                      entries:
-                          grouped[BangumiStatus.parse(activeTab)] ?? const [],
-                      inset: x,
-                      hasMore: more,
-                    ),
+              child: NouveauSwipePager(
+                key: const ValueKey('bgm-shelf-status-pager'),
+                controller: _statusPager,
+                count: tabKeys.length,
+                index: tabIndex,
+                onIndexChanged: (i) => setState(() {
+                  _selectedTab = tabKeys[i];
+                  _userPickedTab = true;
+                }),
+                itemBuilder: (context, i) {
+                  final code = tabKeys[i];
+                  if (code == _localTab) {
+                    return _buildLegacyGrid(context, legacy);
+                  }
+                  final status =
+                      BangumiStatus.parse(code) ?? BangumiStatus.watching;
+                  return _buildStatusList(
+                    context,
+                    status: status,
+                    entries: grouped[status] ?? const [],
+                    inset: x,
+                    hasMore: more,
+                  );
+                },
+              ),
             ),
           ],
         );

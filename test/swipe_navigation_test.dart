@@ -87,42 +87,43 @@ Widget _wrap(Widget child) => MaterialApp(
 void main() {
   setUpAll(loadShioriFonts);
 
-  testWidgets('ShelfScreen swipes horizontally across My Anime, History, and Cache', (
-    t,
-  ) async {
-    t.view.devicePixelRatio = 1;
-    t.view.physicalSize = const Size(390, 844);
-    addTearDown(t.view.reset);
+  testWidgets(
+    'ShelfScreen swipes horizontally across My Anime, History, and Cache',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
 
-    final app = await _createApp(t, mode: const ['english', 'aniList']);
-    final pane = ValueNotifier<int>(0);
-    addTearDown(pane.dispose);
+      final app = await _createApp(t, mode: const ['english', 'aniList']);
+      final pane = ValueNotifier<int>(0);
+      addTearDown(pane.dispose);
 
-    await t.pumpWidget(
-      _wrap(
-        NouveauPage(
-          body: ShelfScreen(controller: app, paneNotifier: pane),
+      await t.pumpWidget(
+        _wrap(
+          NouveauPage(
+            body: ShelfScreen(controller: app, paneNotifier: pane),
+          ),
         ),
-      ),
-    );
-    await t.pumpAndSettle();
+      );
+      await t.pumpAndSettle();
 
-    expect(pane.value, 0);
-    expect(find.byType(NouveauSwipePager), findsOneWidget);
+      expect(pane.value, 0);
+      expect(find.byType(NouveauSwipePager), findsOneWidget);
 
-    await t.fling(find.byType(NouveauSwipePager), const Offset(-260, 0), 900);
-    await t.pumpAndSettle();
-    expect(pane.value, 1);
+      await t.fling(find.byType(NouveauSwipePager), const Offset(-260, 0), 900);
+      await t.pumpAndSettle();
+      expect(pane.value, 1);
 
-    await t.fling(find.byType(NouveauSwipePager), const Offset(-260, 0), 900);
-    await t.pumpAndSettle();
-    expect(pane.value, 2);
+      await t.fling(find.byType(NouveauSwipePager), const Offset(-260, 0), 900);
+      await t.pumpAndSettle();
+      expect(pane.value, 2);
 
-    await t.fling(find.byType(NouveauSwipePager), const Offset(260, 0), 900);
-    await t.pumpAndSettle();
-    expect(pane.value, 1);
-    expect(t.takeException(), isNull);
-  });
+      await t.fling(find.byType(NouveauSwipePager), const Offset(260, 0), 900);
+      await t.pumpAndSettle();
+      expect(pane.value, 1);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('BangumiHub swipes horizontally across sub-tabs', (t) async {
     t.view.devicePixelRatio = 1;
@@ -131,11 +132,7 @@ void main() {
 
     final app = await _createApp(t);
     await t.pumpWidget(
-      _wrap(
-        NouveauPage(
-          body: BangumiHub(controller: app, embedded: true),
-        ),
-      ),
+      _wrap(NouveauPage(body: BangumiHub(controller: app, embedded: true))),
     );
     await t.pumpAndSettle();
 
@@ -251,4 +248,74 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
   });
+
+  testWidgets(
+    'ShelfScreen + BangumiShelfPane 2-level nested pager hands off at inner boundary',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
+
+      final app = await _createApp(t);
+      final pane = ValueNotifier<int>(0);
+      addTearDown(pane.dispose);
+
+      await t.pumpWidget(
+        _wrap(
+          NouveauPage(
+            body: ShelfScreen(controller: app, paneNotifier: pane),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      final innerPager = find.byKey(const ValueKey('bgm-shelf-status-pager'));
+      expect(innerPager, findsOneWidget);
+      expect(pane.value, 0);
+
+      // Swipe across remaining inner Bangumi status tabs to the rightmost edge
+      final innerWidget = t.widget<NouveauSwipePager>(innerPager);
+      final startIdx = innerWidget.index;
+      final lastIdx = innerWidget.count - 1;
+      for (var step = startIdx + 1; step <= lastIdx; step++) {
+        await t.fling(innerPager, const Offset(-260, 0), 900);
+        await t.pumpAndSettle();
+        expect(t.widget<NouveauSwipePager>(innerPager).index, step);
+        expect(pane.value, 0);
+      }
+
+      // Now at rightmost inner status tab: one more swipe left hands off to ShelfScreen (0 -> 1: 观看历史)!
+      await t.fling(innerPager, const Offset(-260, 0), 900);
+      await t.pumpAndSettle();
+      expect(pane.value, 1);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'BangumiCalendar boundary swipe seamlessly crosses from Next7 to Past7',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(390, 844);
+      addTearDown(t.view.reset);
+
+      final app = await _createApp(t);
+      await t.runAsync(() => app.catalog.refresh());
+      final today = DateTime(2026, 4, 6); // Monday
+      await t.pumpWidget(
+        _wrap(
+          NouveauPage(
+            body: BangumiCalendar(controller: app, today: today),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      // At index 0 (Today in Next7), drag right past left boundary -> flips to Past7 (Yesterday = Sunday = 周7热番)
+      await t.drag(find.byType(NouveauSwipePager), const Offset(150, 0));
+      await t.pumpAndSettle();
+      expect(find.textContaining('周7热番'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 }

@@ -41,6 +41,8 @@ class _AniListScreenState extends State<AniListScreen> {
   bool _refreshing = false;
   AppController get controller => widget.controller;
 
+  late final NouveauPagerController _pager;
+
   @override
   void initState() {
     super.initState();
@@ -48,12 +50,14 @@ class _AniListScreenState extends State<AniListScreen> {
     _tab = widget.embedded
         ? (controller.hasAniListProfile ? _Pane.library : _Pane.discover)
         : _Pane.sync;
+    _pager = NouveauPagerController(initialPage: _tab.index);
     _visited.add(_tab);
     controller.aniListSession.addListener(_accountChanged);
   }
 
   @override
   void dispose() {
+    _pager.dispose();
     controller.aniListSession.removeListener(_accountChanged);
     super.dispose();
   }
@@ -207,7 +211,7 @@ class _AniListScreenState extends State<AniListScreen> {
                     inset,
                     12,
                   ),
-
+                  progress: _pager,
                   selected: _tab,
                   onSelect: _select,
                   options: {
@@ -221,6 +225,7 @@ class _AniListScreenState extends State<AniListScreen> {
               Expanded(
                 child: NouveauSwipePager(
                   key: ValueKey(_epoch),
+                  controller: _pager,
                   count: _Pane.values.length,
                   index: _tab.index,
                   onIndexChanged: (i) => _select(_Pane.values[i]),

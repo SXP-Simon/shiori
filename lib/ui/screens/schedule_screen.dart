@@ -53,6 +53,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   bool _seasonLoading = false;
   bool _seasonError = false;
   int _seasonRequest = 0;
+  late final NouveauPagerController _dayPager = NouveauPagerController(
+    initialPage: _selectedDayIndex,
+  );
+
+  @override
+  void dispose() {
+    _dayPager.dispose();
+    super.dispose();
+  }
 
   void _putDailyCache(String key, List<ScheduleEntry> entries) {
     _cache.remove(key);
@@ -472,6 +481,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         MediaQuery.textScalerOf(context).scale(12) / 12;
                     return NouveauDayPillStrip(
                       height: 66,
+                      progress: _dayPager,
                       items: List<NouveauDayPillItem>.generate(
                         days.length,
                         (i) => NouveauDayPillItem(
@@ -575,8 +585,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                         Expanded(
                           child: NouveauSwipePager(
                             key: ValueKey(_window),
+                            controller: _dayPager,
                             count: days.length,
                             index: safeIdx,
+                            onBoundarySwipe: (dir) {
+                              if (dir < 0 && _window == _DayWindow.next7) {
+                                _switchWindow(_DayWindow.past7);
+                              } else if (dir > 0 &&
+                                  _window == _DayWindow.past7) {
+                                _switchWindow(_DayWindow.next7);
+                              }
+                            },
                             onIndexChanged: _selectDay,
                             itemBuilder: (context, i) {
                               final dayDate = days[i];

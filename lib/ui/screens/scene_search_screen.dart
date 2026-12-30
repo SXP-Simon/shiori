@@ -161,7 +161,9 @@ class _SceneSearchScreenState extends State<SceneSearchScreen> {
         cancelToken: token,
       );
       if (!_current(token)) return;
-      _matches = matches.where((match) => !match.isAdult).toList();
+      _matches = widget.controller.nsfwMode.restricted
+          ? matches.where((match) => !match.isAdult).toList()
+          : matches;
     } catch (error) {
       if (!mounted || !_current(token)) return;
       _error = switch (error is SceneSearchFailure ? error.issue : null) {

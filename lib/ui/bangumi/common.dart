@@ -515,24 +515,38 @@ class _Poster extends StatelessWidget {
   final VoidCallback onTap;
   final String? badge;
   @override
-  Widget build(BuildContext context) => NouveauPosterCard(
-    // Leave room for the hover zoom and avoid a second resample near the
-    // exact device resolution, especially on standard-density desktops.
-    title: bgmTitle(controller, subject),
-    posterUrl: bangumiCoverAt(
-      subject.coverUrl,
-      tileWidth * math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
-    ),
-    fallbackUrl: subject.coverUrl,
-    badgeFallback:
-        badge ??
-        (subject.score > 0
-            ? '★ ${subject.score.toStringAsFixed(1)}'
-            : subject.relation.isNotEmpty
-            ? subject.relation
-            : subject.platform),
-    onTap: onTap,
-  );
+  Widget build(BuildContext context) {
+    final mode = controller.nsfwMode;
+    final card = NouveauPosterCard(
+      // Leave room for the hover zoom and avoid a second resample near the
+      // exact device resolution, especially on standard-density desktops.
+      title: bgmTitle(controller, subject),
+      posterUrl: bangumiCoverAt(
+        subject.coverUrl,
+        tileWidth * math.max(1.5, MediaQuery.devicePixelRatioOf(context) * 1.2),
+      ),
+      fallbackUrl: subject.coverUrl,
+      badgeFallback:
+          badge ??
+          (subject.nsfw && !mode.blurCovers
+              ? 'R18'
+              : subject.score > 0
+              ? '★ ${subject.score.toStringAsFixed(1)}'
+              : subject.relation.isNotEmpty
+              ? subject.relation
+              : subject.platform),
+      onTap: onTap,
+    );
+    if (subject.nsfw && mode.blurCovers) {
+      return NouveauSensitiveMask(
+        masked: true,
+        badge: 'R18',
+        compact: true,
+        child: card,
+      );
+    }
+    return card;
+  }
 }
 
 class BgmShelf extends StatelessWidget {

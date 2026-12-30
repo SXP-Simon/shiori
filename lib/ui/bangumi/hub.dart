@@ -39,8 +39,19 @@ class _BangumiHubState extends State<BangumiHub> {
             : _Pane.discover)
       : _Pane.account;
   late final visited = <_Pane>{tab};
+  late final NouveauPagerController _pager = NouveauPagerController(
+    initialPage: tab.index,
+  );
+  late final NouveauPagerController _favPager = NouveauPagerController();
   bool characters = true;
   _Statistics? _stats;
+
+  @override
+  void dispose() {
+    _pager.dispose();
+    _favPager.dispose();
+    super.dispose();
+  }
 
   void _switch(_Pane next) {
     FocusScope.of(context).unfocus();
@@ -118,18 +129,13 @@ class _BangumiHubState extends State<BangumiHub> {
                   ),
                 ],
               )
-            : BgmPaged<BangumiPerson>(
-                identity: (session.epoch, characters),
-                request: (offset) => session.client.favorites(
-                  user.username,
-                  isCharacter: characters,
-                  offset: offset,
-                ),
-                itemKey: (v) => v.id,
-                before: [
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Padding(
                     padding: bgmPadding(context, bottom: 4),
                     child: NouveauTabs<bool>.segmented(
+                      progress: _favPager,
                       options: {
                         true: context.tr('角色', 'Characters'),
                         false: context.tr('人物', 'People'),
@@ -138,12 +144,35 @@ class _BangumiHubState extends State<BangumiHub> {
                       onSelect: (v) => setState(() => characters = v),
                     ),
                   ),
+                  Expanded(
+                    child: NouveauSwipePager(
+                      key: ValueKey(('bgm-fav', session.epoch)),
+                      controller: _favPager,
+                      count: 2,
+                      index: characters ? 0 : 1,
+                      onIndexChanged: (i) =>
+                          setState(() => characters = i == 0),
+                      itemBuilder: (context, i) {
+                        final isChar = i == 0;
+                        return BgmPaged<BangumiPerson>(
+                          identity: (session.epoch, isChar),
+                          request: (offset) => session.client.favorites(
+                            user.username,
+                            isCharacter: isChar,
+                            offset: offset,
+                          ),
+                          itemKey: (v) => v.id,
+                          sliver: (items) =>
+                              BgmPeopleList(controller: app, items: items),
+                          loading: Padding(
+                            padding: bgmPadding(context),
+                            child: const NouveauParagraphSkeleton(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ],
-                sliver: (items) => BgmPeopleList(controller: app, items: items),
-                loading: Padding(
-                  padding: bgmPadding(context),
-                  child: const NouveauParagraphSkeleton(),
-                ),
               ),
     };
   }
@@ -208,6 +237,7 @@ class _BangumiHubState extends State<BangumiHub> {
                   padding: EdgeInsets.symmetric(
                     horizontal: x > 10 ? x - 10 : 6,
                   ),
+                  progress: _pager,
                   options: {
                     _Pane.library: context.tr('收藏', 'Library'),
                     _Pane.discover: context.tr('探索', 'Explore'),
@@ -221,6 +251,7 @@ class _BangumiHubState extends State<BangumiHub> {
               Expanded(
                 child: NouveauSwipePager(
                   key: ValueKey((session, session.epoch)),
+                  controller: _pager,
                   count: _Pane.values.length,
                   index: tab.index,
                   onIndexChanged: (i) => _switch(_Pane.values[i]),

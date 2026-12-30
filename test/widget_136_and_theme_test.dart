@@ -152,6 +152,7 @@ class _StubAniList extends AniListClient {
     String? search,
     String? season,
     int? seasonYear,
+    bool? isAdult,
     int page = 1,
     int perPage = 24,
     String? token,
@@ -576,6 +577,7 @@ void main() {
       await tester.tap(find.text('书签匣'));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('观看历史'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       final cardFinder = find.byType(ResumeBackdropCard);

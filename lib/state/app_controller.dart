@@ -26,6 +26,7 @@ import 'package:shiori/data/storage/local_shelf_store.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/l10n/localized_error.dart';
 import 'package:shiori/models/anime_models.dart';
+import 'package:shiori/models/content_restriction.dart';
 import 'package:shiori/services/updates/update_controller.dart';
 import 'package:shiori/state/anilist_session.dart';
 import 'package:shiori/state/home_catalog.dart';
@@ -34,6 +35,8 @@ import 'package:shiori_ui/shiori_ui.dart';
 
 export 'package:shiori/data/bangumi_bridge.dart'
     show ViewingMode, TrackingService;
+export 'package:shiori/models/content_restriction.dart'
+    show NsfwMode, resolveAdultQueryFilter;
 
 class AppController extends ChangeNotifier {
   AppController({
@@ -121,6 +124,7 @@ class AppController extends ChangeNotifier {
   AudioTrack _preferredAudio = AudioTrack.sub;
   EpisodeThumbnailSettings _episodeThumbnailSettings =
       const EpisodeThumbnailSettings();
+  NsfwMode _nsfwMode = NsfwMode.hide;
 
   HomeFeed? _homeFeed;
   bool _homeLoading = false;
@@ -155,6 +159,7 @@ class AppController extends ChangeNotifier {
   AudioTrack get preferredAudio => _preferredAudio;
   EpisodeThumbnailSettings get episodeThumbnailSettings =>
       _episodeThumbnailSettings;
+  NsfwMode get nsfwMode => _nsfwMode;
 
   HomeFeed? get homeFeed => _homeFeed;
   bool get homeLoading => _homeLoading;
@@ -304,6 +309,9 @@ class AppController extends ChangeNotifier {
     _titleLanguage = store.loadTitleLanguage();
     _preferredAudio = store.loadPreferredAudio();
     _episodeThumbnailSettings = store.loadEpisodeThumbnailSettings();
+    _nsfwMode = store.loadNsfwMode();
+    bangumi.client.allowNsfw = _nsfwMode.allowAdult;
+    anilist.allowAdult = _nsfwMode.allowAdult;
 
     _bookmarks
       ..clear()
@@ -668,6 +676,15 @@ class AppController extends ChangeNotifier {
     EpisodeThumbnailService.shared.clearCache();
     notifyListeners();
     await store.saveEpisodeThumbnailSettings(value);
+  }
+
+  Future<void> setNsfwMode(NsfwMode value) async {
+    if (_nsfwMode == value) return;
+    _nsfwMode = value;
+    bangumi.client.allowNsfw = value.allowAdult;
+    anilist.allowAdult = value.allowAdult;
+    notifyListeners();
+    await store.saveNsfwMode(value);
   }
 
   Future<void> setPreferredSource(String slug, String sourceKey) async {

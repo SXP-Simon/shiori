@@ -261,7 +261,12 @@ class BangumiCatalog extends ChangeNotifier {
     try {
       if (v == null) return null;
       final s = BangumiSubject.fromJson(v['subject'] as BangumiJson);
-      if (s.id != id || s.nsfw || s.locked || s.title.isEmpty) return null;
+      if (s.id != id ||
+          (!client.allowNsfw && s.nsfw) ||
+          s.locked ||
+          s.title.isEmpty) {
+        return null;
+      }
       final e = (v['episodes'] as List)
           .whereType<BangumiJson>()
           .map((m) => BangumiEpisode.fromJson(m))

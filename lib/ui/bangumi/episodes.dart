@@ -199,9 +199,11 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
   bool reverse = false;
   final _queryController = TextEditingController();
   final _filter = ValueNotifier('');
+  late final NouveauPagerController _tabPager = NouveauPagerController();
 
   @override
   void dispose() {
+    _tabPager.dispose();
     _filter.dispose();
     _queryController.dispose();
     super.dispose();
@@ -213,7 +215,7 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
     final subject = widget.subject;
     final session = app.bangumi;
     final all = widget.episodes;
-    final kinds = all.map((v) => v.type).toSet();
+    final sortedKinds = all.map((v) => v.type).toSet().toList()..sort();
     final main = playbackEpisodes(subject.id, all);
     final aliases = app.catalog.index.aliasesFor(subject.id);
     final detail = subject.playback(all, extraAliases: aliases);
@@ -222,7 +224,9 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
         bangumiWatch(item.watchUrl)!.episode: item,
     };
     final record = (subject: subject, episodes: all);
-    final validTab = kinds.contains(tab) ? tab : kinds.firstOrNull ?? 0;
+    final validTab = sortedKinds.contains(tab)
+        ? tab
+        : sortedKinds.firstOrNull ?? 0;
 
     void filter(String value) {
       _filter.value = value.trim().toLowerCase();
@@ -250,34 +254,149 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
         listenable: Listenable.merge([session, _filter]),
         builder: (context, _) {
           final query = _filter.value;
-          final number =
-              validTab == 0 && query.isNotEmpty && _numbered.hasMatch(query)
-              ? sourceEpisodeNumber(query)
-              : null;
-          final rows =
-              all.where((e) {
-                if (e.type != validTab) return false;
-                if (query.isEmpty ||
-                    e.nameCn.toLowerCase().contains(query) ||
-                    e.name.toLowerCase().contains(query)) {
-                  return true;
-                }
-                return number == null
-                    ? _label(e).toLowerCase().contains(query)
-                    : e.number == number;
-              }).toList()..sort(
-                (a, b) => reverse
-                    ? b.sort.compareTo(a.sort)
-                    : a.sort.compareTo(b.sort),
-              );
           final x = bgmInset(context);
+
+          Widget buildList(int kindTab) {
+            final number =
+                kindTab == 0 && query.isNotEmpty && _numbered.hasMatch(query)
+                ? sourceEpisodeNumber(query)
+                : null;
+            final rows =
+                all.where((e) {
+                  if (e.type != kindTab) return false;
+                  if (query.isEmpty ||
+                      e.nameCn.toLowerCase().contains(query) ||
+                      e.name.toLowerCase().contains(query)) {
+                    return true;
+                  }
+                  return number == null
+                      ? _label(e).toLowerCase().contains(query)
+                      : e.number == number;
+                }).toList()..sort(
+                  (a, b) => reverse
+                      ? b.sort.compareTo(a.sort)
+                      : a.sort.compareTo(b.sort),
+                );
+            return ListView.builder(
+              padding: EdgeInsets.fromLTRB(x, 6, x, 52),
+              itemCount: rows.length + 1,
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (all.length > 12)
+                        NouveauTextField(
+                          controller: _queryController,
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          hint: context.tr('查找集数或标题', 'Find an episode'),
+                          suffixIcon: query.isNotEmpty
+                              ? NouveauIconButton(
+                                  tooltip: context.tr('清空', 'Clear'),
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () {
+                                    _queryController.clear();
+                                    filter('');
+                                  },
+                                )
+                              : null,
+                          onChanged: filter,
+                        ),
+                      BgmLabel(
+                        context.tr('分集进度', 'Episodes'),
+                        count: rows.length,
+                      ),
+                      if (rows.isEmpty)
+                        BgmMessage(
+                          context.tr('没有符合的章节', 'No matching episodes.'),
+                        ),
+                    ],
+                  );
+                }
+                final e = rows[i - 1], item = byId[rows[i - 1].id];
+                final status = session.episodeState(e.id);
+                final name =
+                    app.titleLanguage == TitleLanguage.jp && e.name.isNotEmpty
+                    ? e.name
+                    : e.title;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: NouveauEpisodeRow<int>(
+                    label: _label(e),
+                    title: name,
+                    metadata: [
+                      e.airdate,
+                      e.duration,
+                      if (e.comments > 0)
+                        context.tr(
+                          '${e.comments} 条讨论',
+                          '${e.comments} comments',
+                        ),
+                    ].where((s) => s.isNotEmpty).join(' · '),
+                    onOpen: () => pushBgm<void>(
+                      context,
+                      BgmEpisodePage(
+                        controller: app,
+                        id: e.id,
+                        initial: e,
+                        record: record,
+                      ),
+                    ),
+                    onPlay: item == null
+                        ? null
+                        : () => playBgmEpisode(context, app, detail, item),
+                    playLabel: context.tr('播放', 'Play'),
+                    statusIcon: _stateIcon(status),
+                    highlighted: status == BangumiEpisodeState.watched,
+                    selected: status.index,
+                    states: {
+                      for (final v in BangumiEpisodeState.values)
+                        v.index: _stateName(context, v),
+                    },
+                    commands: {
+                      if (item != null)
+                        -1: context.tr('看到这里', 'Watched through here'),
+                    },
+                    onSelected: (choice) {
+                      if (choice < 0) {
+                        final through = main.entries
+                            .where(
+                              (v) =>
+                                  v.key <= e.number &&
+                                  session.episodeState(v.value.id) !=
+                                      BangumiEpisodeState.watched,
+                            )
+                            .map((v) => v.value)
+                            .toList();
+                        if (through.isNotEmpty) {
+                          _mark(
+                            context,
+                            app,
+                            subject,
+                            through,
+                            BangumiEpisodeState.watched,
+                          );
+                        }
+                      } else {
+                        _mark(context, app, subject, [
+                          e,
+                        ], BangumiEpisodeState.values[choice]);
+                      }
+                    },
+                  ),
+                );
+              },
+            );
+          }
+
           return Column(
             children: [
-              if (kinds.length > 1)
+              if (sortedKinds.length > 1)
                 NouveauTabs<int>.segmented(
                   padding: EdgeInsets.symmetric(horizontal: x, vertical: 6),
+                  progress: _tabPager,
                   options: {
-                    for (final t in kinds.toList()..sort())
+                    for (final t in sortedKinds)
                       t: switch (t) {
                         0 => context.tr('正片', 'Main'),
                         1 => context.tr('特别篇', 'Specials'),
@@ -293,121 +412,18 @@ class _BgmEpisodeListState extends State<BgmEpisodeList> {
                   onSelect: (v) => setState(() => tab = v),
                 ),
               Expanded(
-                child: ListView.builder(
-                  padding: EdgeInsets.fromLTRB(x, 6, x, 52),
-                  itemCount: rows.length + 1,
-                  itemBuilder: (context, i) {
-                    if (i == 0) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (all.length > 12)
-                            NouveauTextField(
-                              controller: _queryController,
-                              prefixIcon: const Icon(Icons.search_rounded),
-                              hint: context.tr('查找集数或标题', 'Find an episode'),
-                              suffixIcon: query.isNotEmpty
-                                  ? NouveauIconButton(
-                                      tooltip: context.tr('清空', 'Clear'),
-                                      icon: const Icon(Icons.close_rounded),
-                                      onPressed: () {
-                                        _queryController.clear();
-                                        filter('');
-                                      },
-                                    )
-                                  : null,
-                              onChanged: filter,
-                            ),
-                          BgmLabel(
-                            context.tr('分集进度', 'Episodes'),
-                            count: rows.length,
-                          ),
-                          if (rows.isEmpty)
-                            BgmMessage(
-                              context.tr('没有符合的章节', 'No matching episodes.'),
-                            ),
-                        ],
-                      );
-                    }
-                    final e = rows[i - 1], item = byId[rows[i - 1].id];
-                    final status = session.episodeState(e.id);
-                    final name =
-                        app.titleLanguage == TitleLanguage.jp &&
-                            e.name.isNotEmpty
-                        ? e.name
-                        : e.title;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: NouveauEpisodeRow<int>(
-                        label: _label(e),
-                        title: name,
-                        metadata: [
-                          e.airdate,
-                          e.duration,
-                          if (e.comments > 0)
-                            context.tr(
-                              '${e.comments} 条讨论',
-                              '${e.comments} comments',
-                            ),
-                        ].where((s) => s.isNotEmpty).join(' · '),
-                        onOpen: () => pushBgm<void>(
-                          context,
-                          BgmEpisodePage(
-                            controller: app,
-                            id: e.id,
-                            initial: e,
-                            record: record,
-                          ),
-                        ),
-                        onPlay: item == null
-                            ? null
-                            : () => playBgmEpisode(context, app, detail, item),
-                        playLabel: context.tr('播放', 'Play'),
-                        statusIcon: _stateIcon(status),
-                        highlighted: status == BangumiEpisodeState.watched,
-                        selected: status.index,
-                        states: {
-                          for (final v in BangumiEpisodeState.values)
-                            v.index: _stateName(context, v),
-                        },
-                        commands: {
-                          if (item != null)
-                            -1: context.tr('看到这里', 'Watched through here'),
-                        },
-                        onSelected: (choice) {
-                          if (choice < 0) {
-                            final through = main.entries
-                                .where(
-                                  (v) =>
-                                      v.key <= e.number &&
-                                      session.episodeState(v.value.id) !=
-                                          BangumiEpisodeState.watched,
-                                )
-                                .map((v) => v.value)
-                                .toList();
-                            if (through.isNotEmpty) {
-                              _mark(
-                                context,
-                                app,
-                                subject,
-                                through,
-                                BangumiEpisodeState.watched,
-                              );
-                            }
-                          } else {
-                            _mark(
-                              context,
-                              app,
-                              subject,
-                              [e],
-                              BangumiEpisodeState.values[choice],
-                            );
-                          }
-                        },
-                      ),
-                    );
-                  },
-                ),
+                child: sortedKinds.length > 1
+                    ? NouveauSwipePager(
+                        controller: _tabPager,
+                        count: sortedKinds.length,
+                        index: sortedKinds
+                            .indexOf(validTab)
+                            .clamp(0, sortedKinds.length - 1),
+                        onIndexChanged: (i) =>
+                            setState(() => tab = sortedKinds[i]),
+                        itemBuilder: (context, i) => buildList(sortedKinds[i]),
+                      )
+                    : buildList(validTab),
               ),
             ],
           );

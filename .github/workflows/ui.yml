@@ -59,4 +59,5 @@ jobs:
             test/bgm_empty_geometry_test.dart test/library_empty_geometry_test.dart \
             test/anilist_empty_layout_test.dart test/detail_empty_geometry_test.dart \
             test/player_sections_test.dart test/home_taste_portrait_test.dart \
-            test/swipe_navigation_test.dart test/episode_thumbnails_test.dart
+            test/swipe_navigation_test.dart test/episode_thumbnails_test.dart \
+            test/content_restriction_test.dart

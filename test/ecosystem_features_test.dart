@@ -283,7 +283,7 @@ https://cdn.example.com/hls/high/part2.ts
 
     expect(find.text('离线缓存'), findsOneWidget);
     await tester.tap(find.text('离线缓存'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
     expect(find.text('暂无离线缓存'), findsOneWidget);
 
     await tester.pumpWidget(
