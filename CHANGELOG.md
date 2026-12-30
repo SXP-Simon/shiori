@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.10-pre.2
+
+- **Configurable episode stills (Android preview)**: Add **Settings → Playback & downloads → Episode stills** to disable still fetching completely (zero requests) or select the fallback queried strictly **after** AniList `streamingEpisodes`: AniList only, AniZip community (`api.ani.zip`), or user-supplied TMDB API key (supports both v3 key and v4 Bearer token with in-app connection testing).
+- **Episode card shimmer loading**: Show flowing `NouveauStreamingShimmer` surfaces while episode still URLs are being resolved or decoded, fading smoothly to the photo with scrim once decoded and falling back cleanly when disabled or unavailable.
+- **Bangumi schedule accuracy & filtering**: Default the weekly Bangumi calendar to popularity order (`doing` + `votes`) instead of raw subject IDs. Add compact `Popular / Top rated / Airtime` sort pills and `Hide dropped / Hide watched / Filter noise` toggles (defaulting dropped and zero-activity/NSFW noise hidden without ever hiding tracked titles), show filtered counts, and display status, rating, and watching count on airtime list rows.
+- **Detail, recommendation & series timeline fixes**: Remove duplicate episode pill grids on detail pages; fill missing date/platform and score/collection lines on Bangumi recommendation rows; upgrade multi-season series relation timelines via bidirectional BFS over prequel/sequel links; keep narrow large-text `NouveauEpisodeStrip` and `NouveauStarRating` layouts overflow-free.
+- Dependency pin: `shiori_ui` `0.3.0-pre.16` (`b5dc67e`).
+
 ## v0.0.10-pre.1
 
 - **Actionable detail hero (Android preview)**: Surface air date, status/episode count, and a 5-star rating directly beside the poster on Bangumi and AniList/English Dub detail pages, followed by collection counts + status button, a full-width primary play bar (with quick episode sheet trigger), and an above-the-fold 16:9 episode preview strip.

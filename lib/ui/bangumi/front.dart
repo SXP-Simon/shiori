@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shiori/data/bangumi_airing.dart';
+import 'package:shiori/data/bangumi_calendar_filter.dart';
 import 'package:shiori/data/bangumi_catalog.dart';
 import 'package:shiori/l10n/app_language.dart';
 import 'package:shiori/models/schedule_period.dart';
@@ -10,6 +11,7 @@ import 'package:shiori/state/bangumi_session.dart';
 import 'package:shiori/ui/bangumi/browse.dart';
 import 'package:shiori/ui/bangumi/common.dart';
 import 'package:shiori/ui/bangumi/navigation.dart';
+import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/screens/home_screen.dart';
 import 'package:shiori/ui/widgets/schedule_period_sheet.dart';
@@ -78,7 +80,13 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
   _BgmCalendarMode _mode = _BgmCalendarMode.recent;
   _BgmDayWindow _window = _BgmDayWindow.next7;
   DateTime? selectedDate;
-  bool following = false, byTime = false;
+  bool following = false;
+  BangumiCalendarSort _calendarSort = BangumiCalendarSort.popularity;
+  bool _hideDropped = true;
+  bool _hideWatched = false;
+  bool _hideLowActivity = true;
+
+  bool get _byTime => _calendarSort == BangumiCalendarSort.airtime;
 
   // Kazumi-style seasonal / custom date-range state.
   late SchedulePeriod _period = SchedulePeriod.current(
@@ -257,6 +265,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
       var activeDate = now;
       var isTodaySelected = true;
       var items = const <BangumiSubject>[];
+      var hiddenCount = 0;
       final times = <int, DateTime>{};
       if (isRecent) {
         dates = _window == _BgmDayWindow.past7
@@ -276,14 +285,9 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
         final day = activeDate.weekday;
         isTodaySelected = _window == _BgmDayWindow.next7 && selected == 0;
 
-        items = (data.calendar[day] ?? const <BangumiSubject>[]).where((s) {
-          final status = app.bangumi.entry(s.id)?.status;
-          return !following ||
-              status == BangumiStatus.watching ||
-              status == BangumiStatus.wish;
-        }).toList();
-        if (byTime) {
-          for (final item in items) {
+        final rawDay = data.calendar[day] ?? const <BangumiSubject>[];
+        if (_byTime) {
+          for (final item in rawDay) {
             final time =
                 data.index.broadcastForDate(item.id, activeDate) ??
                 data.index.broadcast(
@@ -293,30 +297,65 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                 );
             if (time != null) times[item.id] = time;
           }
-          items.sort((a, b) {
-            final ta = times[a.id], tb = times[b.id];
-            if (ta == null && tb == null) return a.id.compareTo(b.id);
-            if (ta == null) return 1;
-            if (tb == null) return -1;
-            return ta.compareTo(tb);
-          });
         }
+        final filtered = filterBangumiCalendarItems(
+          items: rawDay,
+          statusOf: (id) => app.bangumi.entry(id)?.status,
+          onlyFollowing: following,
+          hideDropped: _hideDropped,
+          hideWatched: _hideWatched,
+          hideLowActivity: _hideLowActivity,
+          sort: _calendarSort,
+          times: times,
+        );
+        items = filtered.items;
+        hiddenCount = filtered.hiddenCount;
       }
 
       // Seasonal / custom period data (Kazumi-style).
       _SeasonalSnapshot? seasonSnap;
       var filteredByFollow = const <BangumiSubject>[];
+      var seasonHiddenCount = 0;
       final weekdayCounts = <int, int>{};
       var seasonItems = const <BangumiSubject>[];
       if (!isRecent) {
         seasonSnap = _seasonCache[_seasonKey(_period, _seasonSort)];
         final rawSeasonal = seasonSnap?.items ?? const <BangumiSubject>[];
-        filteredByFollow = rawSeasonal.where((s) {
-          final status = app.bangumi.entry(s.id)?.status;
-          return !following ||
-              status == BangumiStatus.watching ||
-              status == BangumiStatus.wish;
-        }).toList();
+        final filteredSeason = filterBangumiCalendarItems(
+          items: rawSeasonal,
+          statusOf: (id) => app.bangumi.entry(id)?.status,
+          onlyFollowing: following,
+          hideDropped: _hideDropped,
+          hideWatched: _hideWatched,
+          hideLowActivity: _hideLowActivity,
+          sort: _seasonSort == 'rank'
+              ? BangumiCalendarSort.rating
+              : BangumiCalendarSort.popularity,
+        );
+        filteredByFollow = _seasonSort == 'date'
+            ? (rawSeasonal.where((s) {
+                final status = app.bangumi.entry(s.id)?.status;
+                if (following &&
+                    status != BangumiStatus.watching &&
+                    status != BangumiStatus.wish) {
+                  return false;
+                }
+                if (_hideDropped && status == BangumiStatus.dropped) {
+                  return false;
+                }
+                if (_hideWatched && status == BangumiStatus.completed) {
+                  return false;
+                }
+                if (_hideLowActivity &&
+                    !following &&
+                    status == null &&
+                    isBangumiCalendarNoise(s)) {
+                  return false;
+                }
+                return true;
+              }).toList())
+            : filteredSeason.items;
+        seasonHiddenCount = filteredSeason.hiddenCount;
         for (final s in filteredByFollow) {
           final wd = _weekdayOf(s.date);
           if (wd != null) weekdayCounts[wd] = (weekdayCounts[wd] ?? 0) + 1;
@@ -352,12 +391,16 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     children: [
                       if (_mode == _BgmCalendarMode.recent)
                         NouveauIconButton(
-                          tooltip: byTime
+                          tooltip: _byTime
                               ? context.tr('查看封面', 'Show posters')
                               : context.tr('查看放送时刻', 'Show airtimes'),
-                          onPressed: () => setState(() => byTime = !byTime),
+                          onPressed: () => setState(
+                            () => _calendarSort = _byTime
+                                ? BangumiCalendarSort.popularity
+                                : BangumiCalendarSort.airtime,
+                          ),
                           icon: Icon(
-                            byTime
+                            _byTime
                                 ? Icons.grid_view_rounded
                                 : Icons.schedule_rounded,
                           ),
@@ -482,10 +525,76 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final (sort, label) in [
+                            (
+                              BangumiCalendarSort.popularity,
+                              context.tr('热度', 'Popular'),
+                            ),
+                            (
+                              BangumiCalendarSort.rating,
+                              context.tr('评分', 'Top rated'),
+                            ),
+                            (
+                              BangumiCalendarSort.airtime,
+                              context.tr('时刻', 'Airtime'),
+                            ),
+                          ])
+                            NouveauSelectablePill(
+                              label: label,
+                              selected: _calendarSort == sort,
+                              onTap: () =>
+                                  setState(() => _calendarSort = sort),
+                            ),
+                          NouveauSelectablePill(
+                            label: context.tr('隐藏已弃', 'Hide dropped'),
+                            selected: _hideDropped,
+                            onTap: () =>
+                                setState(() => _hideDropped = !_hideDropped),
+                          ),
+                          NouveauSelectablePill(
+                            label: context.tr('隐藏已看', 'Hide watched'),
+                            selected: _hideWatched,
+                            onTap: () =>
+                                setState(() => _hideWatched = !_hideWatched),
+                          ),
+                          if (!following)
+                            NouveauSelectablePill(
+                              label: context.tr('精简冷门', 'Filter noise'),
+                              selected: _hideLowActivity,
+                              onTap: () => setState(
+                                () => _hideLowActivity = !_hideLowActivity,
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       Text(
-                        '${_dateCaption(context, activeDate, now)} · '
-                        '${byTime ? context.tr('时刻来自 bangumi-data，实际更新以片源为准', 'Airtimes from bangumi-data; actual release times vary') : context.tr('按日本时间排列 · 覆盖前 7 天至后 7 天', 'JST weekly plan · Covers past 7 to next 7 days')}',
+                        [
+                          _dateCaption(context, activeDate, now),
+                          if (_byTime)
+                            context.tr(
+                              '时刻来自 bangumi-data，实际更新以片源为准',
+                              'Airtimes from bangumi-data; actual release times vary',
+                            )
+                          else if (_calendarSort == BangumiCalendarSort.rating)
+                            context.tr('按评分排序', 'Sorted by rating')
+                          else
+                            context.tr(
+                              '按热度排序 · 日本时间',
+                              'Sorted by popularity · JST',
+                            ),
+                          if (hiddenCount > 0)
+                            context.tr(
+                              '已过滤 $hiddenCount 项',
+                              '$hiddenCount filtered',
+                            ),
+                        ].join(' · '),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       if (data.weekOffline) _OfflineInfo(app: app),
@@ -493,7 +602,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                   ),
                 ),
               ),
-              if (items.isNotEmpty && byTime)
+              if (items.isNotEmpty && _byTime)
                 SliverPadding(
                   padding: EdgeInsets.symmetric(horizontal: x, vertical: 8),
                   sliver: SliverList.separated(
@@ -501,6 +610,20 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final s = items[i], time = times[s.id];
+                      final status = app.bangumi.entry(s.id)?.status;
+                      final doing = s.collection['doing'] ?? 0;
+                      final parts = <String>[
+                        if (status != null) bangumiStatusLabel(context, status),
+                        if (s.score > 0 && s.votes > 0)
+                          context.tr(
+                            '${s.score.toStringAsFixed(1)} 分',
+                            s.score.toStringAsFixed(1),
+                          ),
+                        if (doing > 0)
+                          context.tr('$doing 人在看', '$doing watching'),
+                        if (time == null)
+                          context.tr('时刻待定', 'Time unavailable'),
+                      ];
                       return NouveauCatalogTile(
                         onTap: () => openBgmSubject(context, app, s),
                         leading: BgmFace(
@@ -510,9 +633,7 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                         ),
                         title: bgmTitle(app, s),
                         titleLines: 2,
-                        subtitle: time == null
-                            ? context.tr('时刻待定', 'Time unavailable')
-                            : '',
+                        subtitle: parts.join(' · '),
                         accent: time == null
                             ? ''
                             : bgmBroadcastTime(context, time),
@@ -633,16 +754,43 @@ class _BangumiCalendarState extends State<BangumiCalendar> {
                                 unawaited(_loadSeason());
                               },
                             ),
+                          NouveauSelectablePill(
+                            label: context.tr('隐藏已弃', 'Hide dropped'),
+                            selected: _hideDropped,
+                            onTap: () =>
+                                setState(() => _hideDropped = !_hideDropped),
+                          ),
+                          NouveauSelectablePill(
+                            label: context.tr('隐藏已看', 'Hide watched'),
+                            selected: _hideWatched,
+                            onTap: () =>
+                                setState(() => _hideWatched = !_hideWatched),
+                          ),
+                          if (!following)
+                            NouveauSelectablePill(
+                              label: context.tr('精简冷门', 'Filter noise'),
+                              selected: _hideLowActivity,
+                              onTap: () => setState(
+                                () => _hideLowActivity = !_hideLowActivity,
+                              ),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        seasonSnap?.offline == true
-                            ? context.tr(
-                                '${_period.startDate} ~ ${_period.endDate} · 当前为离线番库结果',
-                                '${_period.startDate} – ${_period.endDate} · Offline index results',
-                              )
-                            : '${_period.startDate} ~ ${_period.endDate}',
+                        [
+                          seasonSnap?.offline == true
+                              ? context.tr(
+                                  '${_period.startDate} ~ ${_period.endDate} · 当前为离线番库结果',
+                                  '${_period.startDate} – ${_period.endDate} · Offline index results',
+                                )
+                              : '${_period.startDate} ~ ${_period.endDate}',
+                          if (seasonHiddenCount > 0)
+                            context.tr(
+                              '已过滤 $seasonHiddenCount 项',
+                              '$seasonHiddenCount filtered',
+                            ),
+                        ].join(' · '),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
