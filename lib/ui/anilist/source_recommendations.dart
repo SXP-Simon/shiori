@@ -12,6 +12,7 @@ import 'catalog.dart';
 import 'common.dart';
 import 'discover.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
+import 'package:shiori/ui/widgets/relation_timeline_screen.dart';
 import 'navigation.dart';
 
 /// Shared by the original detail page and both layouts of the player. Never
@@ -189,7 +190,6 @@ class _AniListSourceRecommendationsState
       return const SizedBox.shrink();
     }
     final inset = widget.inset;
-    final width = widget.compact ? 112.0 : 124.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -286,55 +286,95 @@ class _AniListSourceRecommendationsState
               ),
             ),
           )
+        else if (count == 0)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: Column(
+              children: [
+                for (var i = 0; i < 4; i++)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        NouveauStreamingShimmer(
+                          width: 124,
+                          height: 70,
+                          radius: 12,
+                        ),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              NouveauSkeletonLine(fraction: 0.85, height: 14),
+                              SizedBox(height: 8),
+                              NouveauSkeletonLine(fraction: 0.45, height: 11),
+                              SizedBox(height: 6),
+                              NouveauSkeletonLine(fraction: 0.55, height: 11),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          )
         else
-          SizedBox(
-            height: width / .67 + NouveauPosterLayout.captionHeight(context),
-            child: NouveauDragScroll(
-              child: ListView.separated(
-                key: ValueKey((media?.id, source, community)),
-                primary: false,
-                padding: EdgeInsets.symmetric(horizontal: inset),
-                scrollDirection: Axis.horizontal,
-                physics: count == 0
-                    ? const NeverScrollableScrollPhysics()
-                    : const BouncingScrollPhysics(),
-                itemCount: count == 0 ? 10 : count,
-                separatorBuilder: (_, _) =>
-                    SizedBox(width: widget.compact ? 12 : 14),
-                itemBuilder: (context, index) => SizedBox(
-                  width: width,
-                  child: count == 0
-                      ? NouveauPosterSkeleton(index: index)
-                      : source
-                      ? _sourceCard(widget.fallback[index])
-                      : _card(items[index]),
-                ),
-              ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final index in List.generate(
+                  count > (widget.compact ? 6 : 12)
+                      ? (widget.compact ? 6 : 12)
+                      : count,
+                  (i) => i,
+                ))
+                  source
+                      ? _sourceRow(widget.fallback[index])
+                      : _row(items[index]),
+              ],
             ),
           ),
       ],
     );
   }
 
-  Widget _card(AniListRelatedItem item) => NouveauPosterCard(
+  Widget _row(AniListRelatedItem item) => NouveauRecommendationRow(
     title: item.title,
-    posterUrl: item.coverUrl,
-    badgeFallback: item.averageScore != null
-        ? '★ ${item.averageScore}%'
-        : item.format,
+    imageUrl: item.coverUrl,
+    dateLabel: [
+      if (item.year != null && item.year! > 0) '${item.year}',
+      if (item.format.isNotEmpty)
+        aniListLabel(item.format, chinese: context.isChinese),
+    ].join(' · '),
+    statsLabel: [
+      if (item.averageScore != null && item.averageScore! > 0)
+        context.tr('${item.averageScore}% 好评', '${item.averageScore}% score'),
+      if (item.rating != null && item.rating! > 0)
+        context.tr(
+          '${formatCompactStat(context, item.rating!)} 人推荐',
+          '${formatCompactStat(context, item.rating!)} recs',
+        ),
+    ].join(' · '),
     onTap: () {
       widget.beforeOpen?.call();
       openAniListRef(context, widget.controller, item.ref);
     },
   );
 
-  Widget _sourceCard(AnimeCardItem item) => NouveauPosterCard(
+  Widget _sourceRow(AnimeCardItem item) => NouveauRecommendationRow(
     title: item.titleFor(widget.controller.titleLanguage),
-    posterUrl: item.posterUrl,
-    fallbackUrl: item.backdropUrl,
-    subCount: item.subCount,
-    dubCount: item.dubCount,
-    badgeFallback: item.latestEp,
+    imageUrl: item.backdropUrl.isNotEmpty ? item.backdropUrl : item.posterUrl,
+    dateLabel: item.meta,
+    statsLabel: [
+      if (item.subCount > 0) 'SUB ${item.subCount}',
+      if (item.dubCount > 0)
+        context.tr('英配 ${item.dubCount}', 'DUB ${item.dubCount}'),
+    ].join(' · '),
+    badge: item.dubCount > 0 ? context.tr('英配', 'DUB') : null,
     onTap: () {
       widget.beforeOpen?.call();
       widget.onOpenSource(item);

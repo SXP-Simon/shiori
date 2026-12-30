@@ -432,6 +432,9 @@ class _TheaterScreenState extends State<TheaterScreen> {
   AnimeDetail? _detail;
   WatchSession? _session;
   final _aniListMatch = AniListPlaybackMatch();
+  Map<int, String> _episodeThumbnails = const {};
+  int? _thumbnailAniListId;
+  int? _thumbnailBgmId;
   bool _awaitingDetail = false;
   int? _localEpisodeNumber;
   int? get _aniListId => _aniListMatch.id;
@@ -1609,6 +1612,32 @@ class _TheaterScreenState extends State<TheaterScreen> {
         : (zh ? '第 $epNum 集' : 'Episode $epNum');
     _episodesNotifier.value = _detail?.episodes ?? const <EpisodeItem>[];
     _nextUrlNotifier.value = _nextEpisodeWatchUrl();
+    unawaited(_ensureEpisodeThumbnails());
+  }
+
+  Future<void> _ensureEpisodeThumbnails() async {
+    if (_aniListMatch.media?.episodeThumbnails.isNotEmpty == true) return;
+    final bgmId = bangumiIdFromUrl(_detail?.infoUrl ?? widget.infoUrl ?? '');
+    if (bgmId == null || bgmId <= 0 || _thumbnailBgmId == bgmId) return;
+    _thumbnailBgmId = bgmId;
+    try {
+      final cross = await widget.controller.catalog.index.find(bangumi: bgmId);
+      final aniListId = cross?.aniList;
+      if (aniListId == null || aniListId <= 0) return;
+      if (_thumbnailAniListId == aniListId) return;
+      _thumbnailAniListId = aniListId;
+      final thumbs = await widget.controller.anilist.fetchStreamingEpisodes(
+        aniListId,
+      );
+      if (mounted &&
+          _thumbnailBgmId == bgmId &&
+          _thumbnailAniListId == aniListId &&
+          thumbs.isNotEmpty) {
+        setState(() => _episodeThumbnails = thumbs);
+      }
+    } catch (_) {
+      // Optional enrichment only; never disrupt playback.
+    }
   }
 
   void _startProgressTimer() {
@@ -4787,27 +4816,51 @@ class _TheaterScreenState extends State<TheaterScreen> {
       ],
       episodes: rawEpisodes.isEmpty
           ? null
-          : NouveauEpisodePillGrid(
-              episodes: rawEpisodes
-                  .map(
-                    (ep) => NouveauEpisodeItem(
-                      number: ep.number,
-                      title: ep.title,
-                      data: ep,
-                    ),
-                  )
-                  .toList(),
-              currentEpisodeNumber: epNum,
-              watchedEpisodes: watchedSet,
-              sectionIcon: Icons.playlist_play_rounded,
-              badgeText: (context.isChinese
-                  ? '共 ${rawEpisodes.length} 集'
-                  : '${rawEpisodes.length} episodes'),
-              enableSearch: false,
-              maxColumns: 6,
-              onSelectEpisode: (item) =>
-                  _switchEpisode((item.data as EpisodeItem).watchUrl),
-            ),
+          : () {
+              final thumbnails =
+                  _aniListMatch.media?.episodeThumbnails.isNotEmpty == true
+                  ? _aniListMatch.media!.episodeThumbnails
+                  : _episodeThumbnails;
+              final items = [
+                for (final ep in rawEpisodes)
+                  NouveauEpisodeItem(
+                    number: ep.number,
+                    title: ep.title,
+                    thumbnailUrl: thumbnails[ep.number] ?? '',
+                    hasDub: ep.hasDub,
+                    data: ep,
+                  ),
+              ];
+              return NouveauEpisodeStrip(
+                horizontalPadding: 0,
+                sectionTitle: context.tr('选集', 'Episodes'),
+                sectionIcon: Icons.playlist_play_rounded,
+                watchedLabel: context.tr('已看完', 'Watched'),
+                dubLabel: context.tr('英配', 'DUB'),
+                summaryLabel: context.isChinese
+                    ? '共 ${rawEpisodes.length} 集'
+                    : '${rawEpisodes.length} eps',
+                currentEpisodeNumber: epNum,
+                watchedEpisodes: watchedSet,
+                episodes: items,
+                onSelectEpisode: (item) =>
+                    _switchEpisode((item.data as EpisodeItem).watchUrl),
+                onViewAll: () async {
+                  final picked = await showNouveauEpisodeSheet(
+                    context: context,
+                    title: context.tr('选择剧集', 'Select episode'),
+                    watchedLabel: context.tr('已看完', 'Watched'),
+                    dubLabel: context.tr('英配', 'DUB'),
+                    currentEpisodeNumber: epNum,
+                    watchedEpisodes: watchedSet,
+                    episodes: items,
+                  );
+                  if (picked != null && mounted) {
+                    _switchEpisode((picked.data as EpisodeItem).watchUrl);
+                  }
+                },
+              );
+            }(),
       footer: _trackBangumi
           ? BangumiSourcePanel(
               controller: widget.controller,

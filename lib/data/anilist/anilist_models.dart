@@ -342,6 +342,7 @@ class AniListMediaInfo {
     this.characters = const [],
     this.relations = const [],
     this.recommendations = const [],
+    this.episodeThumbnails = const {},
   });
 
   final int id;
@@ -392,6 +393,10 @@ class AniListMediaInfo {
   final List<AniListCharacterItem> characters;
   final List<AniListRelatedItem> relations;
   final List<AniListRelatedItem> recommendations;
+
+  /// Public episode still URLs keyed by 1-based episode number from AniList
+  /// `streamingEpisodes` (when available).
+  final Map<int, String> episodeThumbnails;
 
   /// High-confidence, non-spoiler tags suitable for local taste profiling.
   List<String> get recommendationTags => details.tags.isNotEmpty
@@ -459,6 +464,7 @@ class AniListMediaInfo {
     characters: characters,
     relations: relations,
     recommendations: recommendations,
+    episodeThumbnails: episodeThumbnails,
   );
 
   factory AniListMediaInfo.fromGraphQl(Map<String, dynamic> map) {
@@ -575,8 +581,37 @@ class AniListMediaInfo {
       characters: characters,
       relations: relations,
       recommendations: recommendations,
+      episodeThumbnails: parseAniListStreamingThumbnails(
+        map['streamingEpisodes'],
+      ),
     );
   }
+}
+
+final _episodeTitleNumber = RegExp(
+  r'^(?:episode|ep\.?)\s*(\d+)\b|^(\d+)\s*[.:：\-–—]',
+  caseSensitive: false,
+);
+
+/// Extracts episode thumbnails keyed by episode number from AniList
+/// `streamingEpisodes`. Only explicitly numbered titles over `https://` are
+/// mapped so specials or recaps never shift onto the wrong episode.
+Map<int, String> parseAniListStreamingThumbnails(Object? raw) {
+  if (raw is! List) return const {};
+  final result = <int, String>{};
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final title = (item['title'] ?? '').toString().trim();
+    final thumb = (item['thumbnail'] ?? '').toString().trim();
+    if (title.isEmpty || !thumb.startsWith('https://')) continue;
+    final match = _episodeTitleNumber.firstMatch(title);
+    final rawNum = match?.group(1) ?? match?.group(2);
+    final number = rawNum == null ? null : int.tryParse(rawNum);
+    if (number != null && number > 0 && !result.containsKey(number)) {
+      result[number] = thumb;
+    }
+  }
+  return result.isEmpty ? const {} : Map.unmodifiable(result);
 }
 
 class AniListListItem {

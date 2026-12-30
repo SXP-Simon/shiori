@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.10-pre.1
+
+- **详情页首屏层级升级（Android 预览版）**：Bangumi 与 AniList/英配详情页在海报右侧直接展示开播时间、集数/状态与五星评分，下方配有收藏统计与追番按钮、通栏主播放按钮（左侧快捷选集）及简介上方的横向 16:9 剧集预览条。
+- **剧集卡片与缩略图**：详情页和播放页统一接入带集数、每集标题、`已看完`、播放中波形及 `英配` 徽章的 `NouveauEpisodeStrip` 与双列选集弹层 `showNouveauEpisodeSheet`；接入 AniList 公开 `streamingEpisodes` 单集缩略图（大陆追番模式通过 `bangumi-data` 映射静默拉取，失败不弹窗）。
+- **推荐行与多季关系图**：推荐区改用带缩略图、标题、开播日期/格式及收藏数/评分的 `NouveauRecommendationRow`；关联作品与观看顺序新增纵向相连的「系列关系图」页面，高亮当前季度并显示追番状态。
+- **英配体验优化**：英配详情页提供显式「日配 SUB / 英配 DUB」音轨切换并透传至播放页；Bangumi 详情页在已关联英文片源时直接于操作栏展示「英配片源」入口。
+- 依赖更新：锁定 `shiori_ui` `0.3.0-pre.16`（`90a67ad`）。
+
 ## v0.0.9
 
 - **分享与导出**：分享弹窗（`NouveauShareDialog`）新增「浅色 / 深色」实时预览切换，支持按所选模式直接导出 PNG；导出文件名加入模式与时间戳，避免 Android / OriginOS 系统分享面板缓存旧缩略图。

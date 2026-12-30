@@ -307,8 +307,8 @@ void main() {
         expect(find.text('AniList'), findsOneWidget);
         expect(find.text('Source result'), findsNothing);
         expect(
-          tester.getTopLeft(find.text('Community choice')).dx,
-          lessThan(tester.getTopLeft(find.text('Second choice')).dx),
+          tester.getTopLeft(find.text('Community choice')).dy,
+          lessThan(tester.getTopLeft(find.text('Second choice')).dy),
         );
         expect(f.calls, hasLength(1));
         await tester.tap(find.text('Community choice'));
@@ -369,7 +369,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(page('Ghost', loading: true));
-      expect(find.byType(NouveauPosterSkeleton), findsWidgets);
+      expect(find.byType(NouveauStreamingShimmer), findsWidgets);
       expect(find.text('查找作品'), findsNothing);
       await tester.pumpWidget(page('Ghost'));
       await tester.pumpAndSettle();
@@ -511,7 +511,7 @@ void main() {
     );
     await tester.pumpWidget(shelf(_ghost));
     await tester.pump();
-    expect(find.byType(NouveauPosterSkeleton), findsWidgets);
+    expect(find.byType(NouveauStreamingShimmer), findsWidgets);
     await tester.pumpWidget(shelf({..._voted, 'id': 42}));
     pending.complete(_catalog);
     await tester.pumpAndSettle();

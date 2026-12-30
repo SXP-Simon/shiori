@@ -11,6 +11,10 @@ on:
         description: Build and test Linux, macOS and iOS without publishing
         type: boolean
         default: false
+      android_only:
+        description: Build and publish Android APKs only (pre-release tags only)
+        type: boolean
+        default: false
       compare_run:
         description: Optional baseline Release run ID for installed APK comparisons on branches
         required: false
@@ -454,7 +458,7 @@ jobs:
 
   windows:
     if: >-
-      !inputs.ports_only && inputs.candidate_run == '' && !inputs.compare_packaging &&
+      !inputs.ports_only && !inputs.android_only && inputs.candidate_run == '' && !inputs.compare_packaging &&
       (github.ref_type == 'branch' || inputs.compare_run == '')
     runs-on: windows-2022
     timeout-minutes: 35
@@ -558,7 +562,7 @@ jobs:
 
   platforms:
     if: >-
-      inputs.candidate_run == '' && !inputs.compare_packaging &&
+      !inputs.android_only && inputs.candidate_run == '' && !inputs.compare_packaging &&
       (inputs.compare_run == '' || inputs.ports_only)
     uses: ./.github/workflows/platforms.yml
     with:
@@ -567,8 +571,12 @@ jobs:
   publish:
     # Test inputs must never publish, even on a manually selected tag.
     if: >-
+      always() &&
       startsWith(github.ref, 'refs/tags/v') && !inputs.ports_only && !inputs.compare_packaging &&
-      inputs.candidate_run == '' && inputs.compare_run == ''
+      inputs.candidate_run == '' && inputs.compare_run == '' &&
+      needs.android.result == 'success' &&
+      (needs.windows.result == 'success' || (inputs.android_only && needs.windows.result == 'skipped')) &&
+      (needs.platforms.result == 'success' || (inputs.android_only && needs.platforms.result == 'skipped'))
     needs: [android, windows, platforms]
     runs-on: ubuntu-latest
     permissions:
@@ -595,13 +603,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          ANDROID_ONLY: ${{ inputs.android_only }}
         run: |
           set -euo pipefail
+          if [[ "$ANDROID_ONLY" == "true" && "$TAG" != *-* ]]; then
+            echo "::error::android_only publishing is only allowed for pre-release tags"
+            exit 1
+          fi
           cd release-assets
-          for suffix in arm64-v8a.apk armeabi-v7a.apk x86_64.apk universal.apk \
-              arm64-v8a.apk.gz armeabi-v7a.apk.gz x86_64.apk.gz windows-x64.zip \
-              linux-x64.deb macos-arm64.zip macos-x64.zip ios-unsigned.ipa \
-              android-player-sources.zip apple-player-sources.zip; do
+          required=(
+            arm64-v8a.apk armeabi-v7a.apk x86_64.apk universal.apk
+            arm64-v8a.apk.gz armeabi-v7a.apk.gz x86_64.apk.gz
+            android-player-sources.zip
+          )
+          if [[ "$ANDROID_ONLY" != "true" ]]; then
+            required+=(
+              windows-x64.zip linux-x64.deb macos-arm64.zip macos-x64.zip
+              ios-unsigned.ipa apple-player-sources.zip
+            )
+          fi
+          for suffix in "${required[@]}"; do
             test -s "Shiori-$TAG-$suffix"
           done
           sha256sum Shiori-* > SHA256SUMS.txt

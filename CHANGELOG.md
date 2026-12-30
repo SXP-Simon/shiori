@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md) · [Downloads and earlier releases](https://github.com/SXP-Simon/shiori/releases)
 
+## v0.0.10-pre.1
+
+- **Actionable detail hero (Android preview)**: Surface air date, status/episode count, and a 5-star rating directly beside the poster on Bangumi and AniList/English Dub detail pages, followed by collection counts + status button, a full-width primary play bar (with quick episode sheet trigger), and an above-the-fold 16:9 episode preview strip.
+- **Episode cards & AniList stills**: Upgrade both detail and playback pages to `NouveauEpisodeStrip` and the 2-column `showNouveauEpisodeSheet` showing episode numbers, titles, watched pills, active wave bars, and `DUB` badges. Integrate public AniList `streamingEpisodes` thumbnails (silently resolved via `bangumi-data` cross-references in Mainland/Bangumi mode with calm botanical fallbacks).
+- **Richer recommendations & series timeline**: Switch recommendation lists to `NouveauRecommendationRow` displaying thumbnail, title, air date/format, and collection/score stats. Add a vertical **Series timeline** view highlighting the current season and showing tracking status on related parts.
+- **English Dub polish**: Add an explicit **SUB / DUB** track switcher on dub-enabled detail pages and surface linked English dub sources directly inside Bangumi detail actions.
+- Dependency pin: `shiori_ui` `0.3.0-pre.16` (`90a67ad`).
+
 ## v0.0.9
 
 - **Share & export**: Add a compact **Light / Dark** preview toggle inside share dialogs (`NouveauShareDialog`) so exported cards and posters always match the selected appearance. Exported files now use unique mode-and-timestamp names to prevent stale OS share-sheet thumbnails.

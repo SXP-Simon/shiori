@@ -22,6 +22,7 @@ import 'package:shiori/ui/widgets/anilist_sheets.dart';
 import 'package:shiori/ui/widgets/anime_facts.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
+import 'package:shiori/ui/widgets/relation_timeline_screen.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
   const AnimeDetailScreen({
@@ -56,6 +57,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   bool _matching = false;
   bool _loading = true;
   Object? _error;
+  AudioTrack? _audioOverride;
 
   @override
   void initState() {
@@ -344,8 +346,74 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           infoUrl: widget.infoUrl,
           aniListOrigin: widget.aniListOrigin,
           initialProgress: initialProgress,
-          initialAudio: initialAudio ?? widget.controller.preferredAudio,
+          initialAudio:
+              initialAudio ??
+              _audioOverride ??
+              widget.controller.preferredAudio,
         ),
+      ),
+    );
+  }
+
+  Future<void> _openEpisodeSheet(
+    BuildContext context,
+    AnimeDetail detail,
+    WatchProgress? progress,
+    AudioTrack audio,
+  ) async {
+    final picked = await showNouveauEpisodeSheet(
+      context: context,
+      title: context.tr('选择剧集', 'Select episode'),
+      watchedLabel: context.tr('已看完', 'Watched'),
+      dubLabel: context.tr('英配', 'DUB'),
+      currentEpisodeNumber: progress?.episodeNumber,
+      watchedEpisodes: progress?.watchedEpisodes ?? const <int>{},
+      episodes: [
+        for (final ep in detail.episodes)
+          NouveauEpisodeItem(
+            number: ep.number,
+            title: ep.title,
+            thumbnailUrl: _anilistMedia?.episodeThumbnails[ep.number] ?? '',
+            hasDub: ep.hasDub,
+            data: ep,
+          ),
+      ],
+    );
+    if (picked != null && context.mounted) {
+      final ep = picked.data as EpisodeItem;
+      _openTheater(
+        watchUrl: ep.watchUrl,
+        initialProgress: progress,
+        initialAudio: audio,
+      );
+    }
+  }
+
+  void _openWatchOrderTimeline(
+    BuildContext context,
+    AnimeDetail detail,
+    String title,
+  ) {
+    final nodes = <NouveauRelationTimelineNode>[
+      for (final season in detail.watchOrder)
+        NouveauRelationTimelineNode(
+          label: context.tr('第 ${season.order} 部', 'Part ${season.order}'),
+          statusLabel: season.isCurrent ? context.tr('当前', 'Current') : '',
+          title: season.title,
+          meta: [
+            if (season.year.isNotEmpty) season.year,
+            if (season.type.isNotEmpty) season.type,
+            if (season.episodes.isNotEmpty) season.episodes,
+          ].join(' · '),
+          posterUrl: season.posterUrl,
+          isCurrent: season.isCurrent,
+          onTap: season.isCurrent ? null : () => _openDetail(season.infoUrl),
+        ),
+    ];
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            RelationTimelineScreen(seriesTitle: title, nodes: nodes),
       ),
     );
   }
@@ -417,23 +485,110 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                           posterUrl: posterUrl,
                           horizontalPadding: hPad,
                           backdropHeight: viewportWidth < 620 ? 228 : 306,
-                          factChips: _buildFactChips(detail, initial),
-                          primaryActionLabel:
-                              detail == null && primaryAction.watchUrl.isEmpty
+                          infoTrailer: detail == null && initial == null
                               ? null
-                              : primaryAction.label,
-                          onPrimaryAction: primaryAction.watchUrl.isEmpty
-                              ? null
-                              : () => _openTheater(
-                                  watchUrl: primaryAction.watchUrl,
-                                  initialProgress: progress,
-                                  initialAudio:
-                                      progress?.audio ??
-                                      widget.controller.preferredAudio,
-                                ),
-                          actionTrailing: detail == null && initial == null
-                              ? null
-                              : PrismSegmentedPill<TitleLanguage>(
+                              : () {
+                                  final rawScore =
+                                      double.tryParse(detail?.score ?? '') ?? 0;
+                                  final alScore = _anilistMedia?.averageScore;
+                                  final hasDub =
+                                      (detail?.dubCount ??
+                                          initial?.dubCount ??
+                                          0) >
+                                      0;
+                                  final subCount =
+                                      detail?.subCount ??
+                                      initial?.subCount ??
+                                      0;
+                                  final dubCount =
+                                      detail?.dubCount ??
+                                      initial?.dubCount ??
+                                      0;
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          if (detail?.year.trim().isNotEmpty ??
+                                              false)
+                                            NouveauFactPill(
+                                              label: detail!.year.trim(),
+                                            ),
+                                          if (detail?.type.trim().isNotEmpty ??
+                                              false)
+                                            NouveauFactPill(
+                                              label: detail!.typeLabel(
+                                                context.appLanguage,
+                                              ),
+                                            ),
+                                          if (hasDub)
+                                            NouveauFactPill(
+                                              label: context.tr(
+                                                '含英配 $dubCount',
+                                                'DUB $dubCount',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (subCount > 0 || dubCount > 0) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          [
+                                            if (subCount > 0)
+                                              context.tr(
+                                                '日配 $subCount 集',
+                                                'SUB $subCount eps',
+                                              ),
+                                            if (dubCount > 0)
+                                              context.tr(
+                                                '英配 $dubCount 集',
+                                                'DUB $dubCount eps',
+                                              ),
+                                            if (detail?.status
+                                                    .trim()
+                                                    .isNotEmpty ??
+                                                false)
+                                              detail!.statusLabel(
+                                                context.appLanguage,
+                                              ),
+                                          ].join(' · '),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: context
+                                                    .nouveau
+                                                    .scheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                      if (rawScore > 0) ...[
+                                        const SizedBox(height: 10),
+                                        NouveauStarRating(
+                                          score: rawScore,
+                                          caption: alScore != null
+                                              ? 'AniList $alScore%'
+                                              : '',
+                                        ),
+                                      ] else if (alScore != null &&
+                                          alScore > 0) ...[
+                                        const SizedBox(height: 10),
+                                        NouveauStarRating(
+                                          score: alScore.toDouble(),
+                                          maxScore: 100,
+                                          caption: 'AniList',
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                }(),
+                          actionTrailing: initialFailure && initial != null
+                              ? PrismSegmentedPill<TitleLanguage>(
                                   compact: true,
                                   selected: widget.controller.titleLanguage,
                                   onChanged: widget.controller.setTitleLanguage,
@@ -447,7 +602,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                       label: context.tr('日本語', 'Romaji'),
                                     ),
                                   ],
-                                ),
+                                )
+                              : null,
                           onBack: () => Navigator.of(context).maybePop(),
                           isBookmarked: isBookmarked,
                           onToggleBookmark: bookmarkPayload == null
@@ -500,7 +656,164 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                       ),
                     ),
-                    if (detail != null || initial != null)
+                    if (detail != null || initial != null) ...[
+                      if (!initialFailure)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 0),
+                            child: NouveauDetailMetricsBar(
+                              summary: [
+                                if (_anilistMedia?.popularity != null)
+                                  context.tr(
+                                    '${formatCompactStat(context, _anilistMedia!.popularity!)} 追番',
+                                    '${formatCompactStat(context, _anilistMedia!.popularity!)} lists',
+                                  ),
+                                if (_anilistMedia?.favourites != null)
+                                  context.tr(
+                                    '${formatCompactStat(context, _anilistMedia!.favourites!)} 喜欢',
+                                    '${formatCompactStat(context, _anilistMedia!.favourites!)} favs',
+                                  ),
+                              ].join(' / '),
+                              trailing: PrismSegmentedPill<TitleLanguage>(
+                                compact: true,
+                                selected: widget.controller.titleLanguage,
+                                onChanged: widget.controller.setTitleLanguage,
+                                options: [
+                                  const PillOption(
+                                    value: TitleLanguage.en,
+                                    label: 'EN',
+                                  ),
+                                  PillOption(
+                                    value: TitleLanguage.jp,
+                                    label: context.tr('日本語', 'Romaji'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (detail != null || primaryAction.watchUrl.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+                            child: NouveauDetailActionBar(
+                              primaryLabel: primaryAction.label,
+                              onPrimaryPressed: primaryAction.watchUrl.isEmpty
+                                  ? null
+                                  : () => _openTheater(
+                                      watchUrl: primaryAction.watchUrl,
+                                      initialProgress: progress,
+                                      initialAudio:
+                                          _audioOverride ??
+                                          progress?.audio ??
+                                          widget.controller.preferredAudio,
+                                    ),
+                              leadingIcon: detail == null || episodes.isEmpty
+                                  ? null
+                                  : Icons.grid_view_rounded,
+                              leadingTooltip: context.tr(
+                                '选择剧集',
+                                'Select episode',
+                              ),
+                              onLeadingPressed:
+                                  detail == null || episodes.isEmpty
+                                  ? null
+                                  : () => _openEpisodeSheet(
+                                      context,
+                                      detail,
+                                      progress,
+                                      _audioOverride ??
+                                          progress?.audio ??
+                                          widget.controller.preferredAudio,
+                                    ),
+                            ),
+                          ),
+                        ),
+                      if (detail != null && detail.dubCount > 0)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: PrismSegmentedPill<AudioTrack>(
+                                compact: true,
+                                selected:
+                                    _audioOverride ??
+                                    progress?.audio ??
+                                    widget.controller.preferredAudio,
+                                onChanged: (track) =>
+                                    setState(() => _audioOverride = track),
+                                options: [
+                                  PillOption(
+                                    value: AudioTrack.sub,
+                                    label: context.tr(
+                                      '日配 SUB ${detail.subCount}',
+                                      'SUB ${detail.subCount}',
+                                    ),
+                                  ),
+                                  PillOption(
+                                    value: AudioTrack.dub,
+                                    label: context.tr(
+                                      '英配 DUB ${detail.dubCount}',
+                                      'DUB ${detail.dubCount}',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (detail != null && episodes.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 18),
+                            child: NouveauEpisodeStrip(
+                              horizontalPadding: hPad,
+                              sectionTitle: context.tr('选集', 'Episodes'),
+                              watchedLabel: context.tr('已看完', 'Watched'),
+                              dubLabel: context.tr('英配', 'DUB'),
+                              summaryLabel: context.tr(
+                                '已看 ${(progress?.watchedEpisodes ?? const <int>{}).length} · 全 ${episodes.length} 话',
+                                '${(progress?.watchedEpisodes ?? const <int>{}).length} / ${episodes.length} eps',
+                              ),
+                              currentEpisodeNumber: progress?.episodeNumber,
+                              watchedEpisodes:
+                                  progress?.watchedEpisodes ?? const <int>{},
+                              onViewAll: () => _openEpisodeSheet(
+                                context,
+                                detail,
+                                progress,
+                                _audioOverride ??
+                                    progress?.audio ??
+                                    widget.controller.preferredAudio,
+                              ),
+                              episodes: [
+                                for (final ep in episodes)
+                                  NouveauEpisodeItem(
+                                    number: ep.number,
+                                    title: ep.title,
+                                    thumbnailUrl:
+                                        _anilistMedia?.episodeThumbnails[ep
+                                            .number] ??
+                                        '',
+                                    hasDub: ep.hasDub,
+                                    data: ep,
+                                  ),
+                              ],
+                              onSelectEpisode: (item) {
+                                final ep = item.data as EpisodeItem;
+                                _openTheater(
+                                  watchUrl: ep.watchUrl,
+                                  initialProgress: progress,
+                                  initialAudio:
+                                      _audioOverride ??
+                                      progress?.audio ??
+                                      widget.controller.preferredAudio,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 2),
@@ -512,6 +825,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                           ),
                         ),
                       ),
+                    ],
                     if (pending ||
                         (detail != null &&
                             detail.synopsis.trim().isNotEmpty)) ...[
@@ -643,6 +957,14 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             badge: (context.isChinese
                                 ? '共 ${detail.watchOrder.length} 部'
                                 : '${detail.watchOrder.length} titles'),
+                            trailing: NouveauSectionLinkPill(
+                              label: context.tr('系列关系图', 'Timeline'),
+                              onTap: () => _openWatchOrderTimeline(
+                                context,
+                                detail,
+                                title,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -719,39 +1041,6 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
         );
       },
     );
-  }
-
-  List<String> _buildFactChips(AnimeDetail? detail, AnimeCardItem? initial) {
-    final chips = <String>[];
-    if (detail != null) {
-      if (detail.type.trim().isNotEmpty) {
-        chips.add(detail.typeLabel(context.appLanguage));
-      }
-      if (detail.year.trim().isNotEmpty) chips.add(detail.year.trim());
-      if (detail.score.trim().isNotEmpty) {
-        chips.add('★ ${detail.score.trim()}');
-      }
-      final rated = detail.rated.trim();
-      if (rated.isNotEmpty &&
-          !const {
-            'none',
-            'n/a',
-            'unknown',
-            '-',
-          }.contains(rated.toLowerCase())) {
-        chips.add(rated);
-      }
-      if (detail.subCount > 0) chips.add('SUB ${detail.subCount}');
-      if (detail.dubCount > 0) chips.add('DUB ${detail.dubCount}');
-      if (detail.status.trim().isNotEmpty) {
-        chips.add(detail.statusLabel(context.appLanguage));
-      }
-    } else if (initial != null) {
-      if (initial.subCount > 0) chips.add('SUB ${initial.subCount}');
-      if (initial.dubCount > 0) chips.add('DUB ${initial.dubCount}');
-      if (initial.meta.trim().isNotEmpty) chips.add(initial.meta.trim());
-    }
-    return chips;
   }
 
   Widget _buildEcosystemActionRow(

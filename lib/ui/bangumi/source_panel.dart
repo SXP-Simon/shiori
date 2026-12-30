@@ -14,6 +14,7 @@ import 'package:shiori/ui/bangumi/community.dart';
 import 'package:shiori/ui/bangumi/episodes.dart';
 import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/screens/anime_detail_screen.dart';
+import 'package:shiori/ui/widgets/relation_timeline_screen.dart';
 import 'package:shiori/ui/widgets/shiori_toast.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
@@ -758,12 +759,50 @@ class BgmRecommendations extends StatelessWidget {
                   },
                 ),
         ),
-        BgmShelf(
-          controller: controller,
-          items: items,
-          loading: loading,
-          onOpen: (other) => _open(context, controller, other, beforeOpen),
-        ),
+        if (loading)
+          for (var i = 0; i < 4; i++)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  NouveauStreamingShimmer(width: 124, height: 70, radius: 12),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        NouveauSkeletonLine(fraction: 0.85, height: 14),
+                        SizedBox(height: 8),
+                        NouveauSkeletonLine(fraction: 0.45, height: 11),
+                        SizedBox(height: 6),
+                        NouveauSkeletonLine(fraction: 0.55, height: 11),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+        else
+          for (final other in items.take(12))
+            NouveauRecommendationRow(
+              title: bgmTitle(controller, other),
+              imageUrl: bangumiCoverAt(other.coverUrl, 360),
+              dateLabel: formatAirDateLabel(context, other.date),
+              statsLabel: [
+                if (other.popularity > 0)
+                  context.tr(
+                    '${formatCompactStat(context, other.popularity)} 收藏',
+                    '${formatCompactStat(context, other.popularity)} saved',
+                  ),
+                if (other.score > 0)
+                  context.tr(
+                    '${other.score.toStringAsFixed(1)} 分',
+                    other.score.toStringAsFixed(1),
+                  ),
+              ].join(' · '),
+              badge: other.platform.isNotEmpty ? other.platform : null,
+              onTap: () => _open(context, controller, other, beforeOpen),
+            ),
       ],
     );
     return BgmRead<SuggestedShows>(

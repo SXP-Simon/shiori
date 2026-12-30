@@ -131,6 +131,7 @@ mixin _CatalogQueries on _AniListTransport {
         pageInfo { hasNextPage } edges { $_staffFields }
       }
       relations { edges { relationType(version:2) node { $_cardFields } } }
+      streamingEpisodes { title thumbnail }
     ''';
     const recommendations =
         '''
@@ -160,6 +161,42 @@ mixin _CatalogQueries on _AniListTransport {
       // Matching is optional on source pages. Do not turn a missing record
       // into a network retry prompt.
       return null;
+    }
+  }
+
+  static final Map<int, Map<int, String>> _episodeThumbCache = {};
+
+  /// Fetch public episode thumbnail URLs from AniList `streamingEpisodes`.
+  /// Uses an unauthenticated public query and caches results in memory so
+  /// Mainland/Bangumi detail pages can enrich episode cards silently.
+  Future<Map<int, String>> fetchStreamingEpisodes(int id) async {
+    if (id <= 0) return const {};
+    final cached = _episodeThumbCache[id];
+    if (cached != null) return cached;
+    const query = r'''
+      query ($id:Int) {
+        Media(id:$id, type:ANIME) {
+          isAdult
+          streamingEpisodes { title thumbnail }
+        }
+      }
+    ''';
+    try {
+      final data = await _query(query, variables: {'id': id});
+      final media = data['Media'];
+      if (media is! Map || media['isAdult'] == true) {
+        return const {};
+      }
+      final parsed = parseAniListStreamingThumbnails(
+        media['streamingEpisodes'],
+      );
+      if (_episodeThumbCache.length >= 200) {
+        _episodeThumbCache.remove(_episodeThumbCache.keys.first);
+      }
+      _episodeThumbCache[id] = parsed;
+      return parsed;
+    } on _AniListNotFound {
+      return const {};
     }
   }
 

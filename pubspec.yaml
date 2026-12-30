@@ -1,7 +1,7 @@
 name: shiori
 description: Shiori (栞) — Local-first anime watching and tracking with Bangumi and AniList.
 publish_to: 'none'
-version: 0.0.9+22
+version: 0.0.10-pre.1+23
 
 environment:
   sdk: ^3.10.0
@@ -48,7 +48,7 @@ dependencies:
   shiori_ui:
     git:
       url: https://github.com/SXP-Simon/shiori-ui.git
-      ref: ba4f933e3fcd955e0b6b70b28085a8bcb69a5f32
+      ref: 90a67ad165c579d97951f9b828df0b177eaaa76c
   shiori_recommend:
     git:
       url: https://github.com/SXP-Simon/shiori-recommend.git

@@ -26,6 +26,7 @@ import 'package:shiori/ui/bangumi/tracking.dart';
 import 'package:shiori/ui/bangumi/watch_settings.dart';
 import 'package:shiori/ui/sources/source_settings.dart';
 import 'package:shiori/ui/widgets/download_batch_sheet.dart';
+import 'package:shiori/ui/widgets/relation_timeline_screen.dart';
 import 'package:shiori_ui/shiori_ui.dart';
 
 class BangumiDetailScreen extends StatefulWidget {
@@ -59,6 +60,8 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
   CancelToken? _scanToken;
   int revision = 0;
   late int sourceRevision;
+  Map<int, String> _episodeThumbnails = const {};
+  int? _thumbnailAniListId;
   @override
   void initState() {
     super.initState();
@@ -124,6 +127,23 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
         row = value;
         subject ??= value.subject;
       });
+      final aniListId = value.aniList;
+      if (aniListId != null && aniListId > 0) {
+        unawaited(_loadEpisodeThumbnails(aniListId));
+      }
+    }
+  }
+
+  Future<void> _loadEpisodeThumbnails(int aniListId) async {
+    if (_thumbnailAniListId == aniListId) return;
+    _thumbnailAniListId = aniListId;
+    try {
+      final thumbs = await app.anilist.fetchStreamingEpisodes(aniListId);
+      if (mounted && _thumbnailAniListId == aniListId && thumbs.isNotEmpty) {
+        setState(() => _episodeThumbnails = thumbs);
+      }
+    } catch (_) {
+      // Optional enrichment only; Mainland users never see an error banner.
     }
   }
 
@@ -248,6 +268,54 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
     context,
     BgmEpisodeList(controller: app, subject: s, episodes: episodes),
   );
+
+  Future<void> _openEpisodeSheet(
+    BuildContext context,
+    BangumiSubject s,
+    AnimeDetail detail,
+  ) async {
+    final progress = app.progressFor(s.slug);
+    final indexed = playbackEpisodes(s.id, episodes);
+    final watched = {
+      for (final v in indexed.entries)
+        if (app.bangumi.episodeState(v.value.id) == BangumiEpisodeState.watched)
+          v.key,
+    };
+    final current =
+        progress != null &&
+            detail.episodes.any(
+              (item) =>
+                  item.number == progress.episodeNumber &&
+                  compatibleEpisodeUrls(
+                    progress.episodeWatchUrl,
+                    item.watchUrl,
+                  ),
+            )
+        ? progress.episodeNumber
+        : null;
+    final picked = await showNouveauEpisodeSheet(
+      context: context,
+      title: context.tr('选择剧集', 'Select episode'),
+      watchedLabel: context.tr('已看完', 'Watched'),
+      currentEpisodeNumber: current,
+      watchedEpisodes: watched,
+      episodes: [
+        for (final e in detail.episodes)
+          NouveauEpisodeItem(
+            number: e.number,
+            title: e.title,
+            thumbnailUrl: _episodeThumbnails[e.number] ?? '',
+            subtitle: indexed[e.number]?.airdate ?? '',
+            hasDub: e.hasDub,
+            data: e,
+          ),
+      ],
+    );
+    if (picked != null && context.mounted) {
+      await playBgmEpisode(context, app, detail, picked.data as EpisodeItem);
+    }
+  }
+
   void _openCommunity(BangumiSubject s) =>
       pushBgm<void>(context, BgmCommunity(controller: app, subject: s));
 
@@ -370,42 +438,76 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                       alignment: AlignmentDirectional.bottomEnd,
                       child: NouveauSprig(),
                     ),
-                    factChips: [
-                      if (s != null) ...[
-                        if (s.score > 0) '★ ${s.score.toStringAsFixed(1)}',
-                        if (s.rank > 0) '#${s.rank}',
-                        if (s.platform.isNotEmpty)
-                          s.platform
-                        else
-                          bgmType(context, s.type),
-                        if (s.year > 0) '${s.year}',
-                        if (s.episodeCount > 0 && s.type == 2)
-                          context.tr(
-                            '${s.episodeCount} 集',
-                            '${s.episodeCount} eps',
-                          ),
-                      ],
-                    ],
-                    primaryActionLabel: detail == null ? null : action,
-                    primaryActionIcon: canPlay
-                        ? Icons.play_arrow_rounded
-                        : active == 0
-                        ? Icons.playlist_add_rounded
-                        : scanning
-                        ? Icons.stop_rounded
-                        : Icons.manage_search_rounded,
-                    onPrimaryAction: detail == null
+                    infoTrailer: s == null
                         ? null
-                        : canPlay
-                        ? () => playBgmEpisode(context, app, detail, item)
-                        : active == 0
-                        ? () => openSources(context, app)
-                        : () => _scan(detail),
-                    actionTrailing: s == null
-                        ? null
-                        : BangumiTrackingButton(
-                            session: app.bangumi,
-                            subject: s,
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (s.date.isNotEmpty || s.platform.isNotEmpty)
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (s.date.isNotEmpty)
+                                      NouveauFactPill(
+                                        label: formatAirDateLabel(
+                                          context,
+                                          s.date,
+                                        ),
+                                      ),
+                                    if (s.platform.isNotEmpty)
+                                      NouveauFactPill(label: s.platform)
+                                    else
+                                      NouveauFactPill(
+                                        label: bgmType(context, s.type),
+                                      ),
+                                  ],
+                                ),
+                              if (s.episodeCount > 0 && s.type == 2) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  () {
+                                    final entry = app.bangumi.entry(s.id);
+                                    final statusLabel = entry == null
+                                        ? null
+                                        : bangumiStatusLabel(
+                                            context,
+                                            entry.status,
+                                            type: s.type,
+                                          );
+                                    return [
+                                      ?statusLabel,
+                                      context.tr(
+                                        '全 ${s.episodeCount} 话',
+                                        '${s.episodeCount} eps',
+                                      ),
+                                    ].join(' · ');
+                                  }(),
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: context
+                                            .nouveau
+                                            .scheme
+                                            .onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                              if (s.score > 0) ...[
+                                const SizedBox(height: 10),
+                                NouveauStarRating(
+                                  score: s.score,
+                                  caption: [
+                                    if (s.votes > 0)
+                                      context.tr(
+                                        '${s.votes} 人评',
+                                        '${s.votes} votes',
+                                      ),
+                                    if (s.rank > 0) '#${s.rank}',
+                                  ].join(' | '),
+                                ),
+                              ],
+                            ],
                           ),
                     onBack: () => Navigator.maybePop(context),
                     isBookmarked: bookmark.marked,
@@ -461,6 +563,72 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                     ),
                   ),
               ] else ...[
+                block(
+                  NouveauDetailMetricsBar(
+                    summary: [
+                      if ((s.collection['collect'] ?? 0) > 0)
+                        context.tr(
+                          '${formatCompactStat(context, s.collection['collect']!)} 收藏',
+                          '${formatCompactStat(context, s.collection['collect']!)} done',
+                        ),
+                      if ((s.collection['doing'] ?? 0) > 0)
+                        context.tr(
+                          '${formatCompactStat(context, s.collection['doing']!)} 在看',
+                          '${formatCompactStat(context, s.collection['doing']!)} watching',
+                        ),
+                      if ((s.collection['dropped'] ?? 0) > 0)
+                        context.tr(
+                          '${formatCompactStat(context, s.collection['dropped']!)} 抛弃',
+                          '${formatCompactStat(context, s.collection['dropped']!)} dropped',
+                        ),
+                    ].join(' / '),
+                    trailing: BangumiTrackingButton(
+                      session: app.bangumi,
+                      subject: s,
+                    ),
+                  ),
+                  top: 14,
+                ),
+                if (detail != null)
+                  block(
+                    NouveauDetailActionBar(
+                      primaryLabel: action,
+                      primaryIcon: canPlay
+                          ? Icons.play_arrow_rounded
+                          : active == 0
+                          ? Icons.playlist_add_rounded
+                          : scanning
+                          ? Icons.stop_rounded
+                          : Icons.manage_search_rounded,
+                      onPrimaryPressed: canPlay
+                          ? () => playBgmEpisode(context, app, detail, item)
+                          : active == 0
+                          ? () => openSources(context, app)
+                          : () => _scan(detail),
+                      leadingIcon: noEpisode ? null : Icons.grid_view_rounded,
+                      leadingTooltip: context.tr('选择剧集', 'Select episode'),
+                      onLeadingPressed: noEpisode
+                          ? null
+                          : () => _openEpisodeSheet(context, s, detail),
+                    ),
+                    top: 12,
+                  ),
+                if (detail != null && !noEpisode)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 18),
+                      child: _EpisodePreviewStrip(
+                        app: app,
+                        subject: s,
+                        episodes: episodes,
+                        detail: detail,
+                        thumbnails: _episodeThumbnails,
+                        horizontalPadding: x,
+                        onOpenSheet: () =>
+                            _openEpisodeSheet(context, s, detail),
+                      ),
+                    ),
+                  ),
                 if (s.name.isNotEmpty &&
                     s.nameCn.isNotEmpty &&
                     s.name != s.nameCn)
@@ -469,7 +637,7 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                       title == s.name ? s.nameCn : s.name,
                       role: NouveauTextRole.title,
                     ),
-                    top: 12,
+                    top: 14,
                   ),
                 block(
                   _Actions(
@@ -708,6 +876,15 @@ class _Actions extends StatelessWidget {
             },
           ),
         button(Icons.forum_outlined, context.tr('讨论', 'Discuss'), community),
+        if (subject.type == 2 && app.linkedEnglishShows(subject.id).isNotEmpty)
+          button(
+            Icons.spatial_audio_outlined,
+            context.tr('英配片源', 'English dub'),
+            () => pushBgm<void>(
+              context,
+              EnglishMatches(controller: app, subject: subject),
+            ),
+          ),
         button(
           Icons.share_outlined,
           context.tr('分享', 'Share'),
@@ -803,6 +980,97 @@ class _SourceControls extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _EpisodePreviewStrip extends StatelessWidget {
+  const _EpisodePreviewStrip({
+    required this.app,
+    required this.detail,
+    required this.episodes,
+    required this.subject,
+    required this.horizontalPadding,
+    required this.onOpenSheet,
+    this.thumbnails = const {},
+  });
+  final AppController app;
+  final AnimeDetail detail;
+  final BangumiSubject subject;
+  final List<BangumiEpisode> episodes;
+  final double horizontalPadding;
+  final VoidCallback onOpenSheet;
+  final Map<int, String> thumbnails;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = app.progressFor(subject.slug);
+    final indexed = playbackEpisodes(subject.id, episodes);
+    final watched = {
+      for (final v in indexed.entries)
+        if (app.bangumi.episodeState(v.value.id) == BangumiEpisodeState.watched)
+          v.key,
+    };
+    final current =
+        progress != null &&
+            detail.episodes.any(
+              (item) =>
+                  item.number == progress.episodeNumber &&
+                  compatibleEpisodeUrls(
+                    progress.episodeWatchUrl,
+                    item.watchUrl,
+                  ),
+            )
+        ? progress.episodeNumber
+        : null;
+    final total = subject.episodeCount > 0
+        ? subject.episodeCount
+        : detail.episodes.length;
+    final summary = watched.length >= total && total > 0
+        ? context.tr('已看完 · 全 $total 话', 'Completed · $total eps')
+        : context.tr(
+            '已看 ${watched.length} · 全 $total 话',
+            '${watched.length} / $total eps',
+          );
+    return NouveauEpisodeStrip(
+      horizontalPadding: horizontalPadding,
+      sectionTitle: context.tr('选集', 'Episodes'),
+      summaryLabel: summary,
+      watchedLabel: context.tr('已看完', 'Watched'),
+      currentEpisodeNumber: current,
+      watchedEpisodes: watched,
+      onViewAll: onOpenSheet,
+      episodes: [
+        for (final e in detail.episodes)
+          NouveauEpisodeItem(
+            number: e.number,
+            title: e.title,
+            thumbnailUrl: thumbnails[e.number] ?? '',
+            subtitle: indexed[e.number]?.airdate ?? '',
+            hasDub: e.hasDub,
+            data: e,
+          ),
+      ],
+      onSelectEpisode: (e) =>
+          playBgmEpisode(context, app, detail, e.data as EpisodeItem),
+      trailingAction: NouveauIconButton(
+        tooltip: context.tr('选集缓存', 'Download episodes'),
+        icon: const Icon(Icons.download_for_offline_outlined, size: 20),
+        onPressed: () async {
+          if (app.sources.enabledCount == 0 &&
+              !app.downloads.allTasks.any((t) => t.animeSlug == subject.slug)) {
+            await openSources(context, app);
+            if (!context.mounted || app.sources.enabledCount == 0) return;
+          }
+          if (context.mounted) {
+            await showEpisodeDownloadSheet(
+              context,
+              controller: app,
+              detail: detail,
+            );
+          }
+        },
+      ),
     );
   }
 }
@@ -1212,15 +1480,20 @@ class _Relations extends StatelessWidget {
           (groups[tag] ??= []).add(other);
         }
         if (groups.isEmpty) return const SizedBox.shrink();
-        return _RelationShelf(app: app, groups: groups);
+        return _RelationShelf(app: app, subject: subject, groups: groups);
       },
     );
   }
 }
 
 class _RelationShelf extends StatefulWidget {
-  const _RelationShelf({required this.app, required this.groups});
+  const _RelationShelf({
+    required this.app,
+    required this.subject,
+    required this.groups,
+  });
   final AppController app;
+  final BangumiSubject subject;
   final Map<String, List<BangumiSubject>> groups;
   @override
   State<_RelationShelf> createState() => _RelationShelfState();
@@ -1228,10 +1501,80 @@ class _RelationShelf extends StatefulWidget {
 
 class _RelationShelfState extends State<_RelationShelf> {
   String tag = '';
+
+  void _openTimeline(BuildContext context, List<BangumiSubject> all) {
+    final prequels = all
+        .where(
+          (e) =>
+              e.relation.contains('前传') ||
+              e.relation.toLowerCase().contains('prequel'),
+        )
+        .toList();
+    final sequels = all
+        .where(
+          (e) =>
+              e.relation.contains('续集') ||
+              e.relation.toLowerCase().contains('sequel'),
+        )
+        .toList();
+    final mainline = prequels.isNotEmpty || sequels.isNotEmpty
+        ? [...prequels, widget.subject, ...sequels]
+        : [widget.subject, ...all.where((e) => e.type == 2).take(12)];
+
+    String metaOf(BangumiSubject s) => [
+      if (s.year > 0) '${s.year}',
+      if (s.platform.isNotEmpty) s.platform else bgmType(context, s.type),
+      if (s.episodeCount > 0 && s.type == 2)
+        context.tr('${s.episodeCount} 话', '${s.episodeCount} eps'),
+    ].join(' · ');
+
+    final nodes = <NouveauRelationTimelineNode>[
+      for (var i = 0; i < mainline.length; i++)
+        () {
+          final entrySubject = mainline[i];
+          final isCurrent = entrySubject.id == widget.subject.id;
+          final tracked = widget.app.bangumi.entry(entrySubject.id);
+          final statusLabel = isCurrent
+              ? context.tr('当前', 'Current')
+              : tracked != null
+              ? bangumiStatusLabel(
+                  context,
+                  tracked.status,
+                  type: entrySubject.type,
+                )
+              : '';
+          return NouveauRelationTimelineNode(
+            label: context.tr('第 ${i + 1} 部', 'Part ${i + 1}'),
+            statusLabel: statusLabel,
+            title: bgmTitle(widget.app, entrySubject),
+            meta: metaOf(entrySubject),
+            posterUrl: entrySubject.coverUrl.isNotEmpty
+                ? bangumiCoverAt(entrySubject.coverUrl, 240)
+                : '',
+            isCurrent: isCurrent,
+            hasProgress: tracked != null,
+            onTap: isCurrent
+                ? null
+                : () => openBgmSubject(context, widget.app, entrySubject),
+          );
+        }(),
+    ];
+
+    pushBgm<void>(
+      context,
+      RelationTimelineScreen(
+        seriesTitle: bgmTitle(widget.app, widget.subject),
+        nodes: nodes,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = widget.groups;
-    final items = groups[tag] ?? groups.values.expand((v) => v).toList();
+    final all = groups.values.expand((v) => v).toList();
+    final items = groups[tag] ?? all;
+    final hasTimeline = all.isNotEmpty && widget.subject.type == 2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1239,6 +1582,12 @@ class _RelationShelfState extends State<_RelationShelf> {
           context.tr('关联作品', 'Related titles'),
           icon: Icons.hub_outlined,
           count: items.length,
+          trailing: hasTimeline
+              ? NouveauSectionLinkPill(
+                  label: context.tr('系列关系图', 'Timeline'),
+                  onTap: () => _openTimeline(context, all),
+                )
+              : null,
         ),
         NouveauTabs<String>.segmented(
           options: {
