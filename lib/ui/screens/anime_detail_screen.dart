@@ -951,20 +951,28 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 10),
-                          child: PrismSectionHeader(
-                            title: context.tr('系列观看顺序', 'Watch order'),
-                            icon: Icons.playlist_play_rounded,
-                            badge: (context.isChinese
-                                ? '共 ${detail.watchOrder.length} 部'
-                                : '${detail.watchOrder.length} titles'),
-                            trailing: NouveauSectionLinkPill(
-                              label: context.tr('系列关系图', 'Timeline'),
-                              onTap: () => _openWatchOrderTimeline(
-                                context,
-                                detail,
-                                title,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              PrismSectionHeader(
+                                title: context.tr('系列观看顺序', 'Watch order'),
+                                icon: Icons.playlist_play_rounded,
+                                badge: context.isChinese
+                                    ? '共 ${detail.watchOrder.length} 部'
+                                    : '${detail.watchOrder.length} titles',
                               ),
-                            ),
+                              NouveauSectionLinkPill(
+                                label: context.tr('系列关系图', 'Timeline'),
+                                onTap: () => _openWatchOrderTimeline(
+                                  context,
+                                  detail,
+                                  title,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

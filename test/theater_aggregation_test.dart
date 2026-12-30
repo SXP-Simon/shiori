@@ -2207,7 +2207,11 @@ void main() {
     await app.openDetails();
     await app.returnToTheater();
     // The resume overlay covers the video. The episode list remains usable.
-    await app.tap('2');
+    final strip = tester.widget<NouveauEpisodeStrip>(
+      find.byType(NouveauEpisodeStrip),
+    );
+    strip.onSelectEpisode(strip.episodes[1]);
+    await app.drain();
     late.complete();
     await app.drain();
     expect(app.library.attempts, ['A1', 'B1', 'A2']);
@@ -3081,7 +3085,11 @@ void main() {
     await app.sleep('15 min');
     await tester.pump(const Duration(minutes: 14, seconds: 54));
     final late = app.backend.opening = Completer<void>();
-    await app.tap('2');
+    final strip = tester.widget<NouveauEpisodeStrip>(
+      find.byType(NouveauEpisodeStrip),
+    );
+    strip.onSelectEpisode(strip.episodes[1]);
+    await app.drain();
     expect(app.backend.opened.last, endsWith('A2.m3u8'));
     await tester.pump(const Duration(seconds: 6));
     late.complete();
@@ -3131,10 +3139,10 @@ void main() {
       expect(app.library.queries, 0);
       await app.showControls();
       expect(find.byType(NouveauCinemaNextButton), findsNothing);
-      final grid = tester.widget<NouveauEpisodePillGrid>(
-        find.byType(NouveauEpisodePillGrid),
+      final strip = tester.widget<NouveauEpisodeStrip>(
+        find.byType(NouveauEpisodeStrip),
       );
-      grid.onSelectEpisode(grid.episodes.last);
+      strip.onSelectEpisode(strip.episodes.last);
       await app.drain();
       expect(app.library.attempts, ['A3']);
     },
