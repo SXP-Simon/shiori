@@ -704,21 +704,9 @@ class _BangumiDetailScreenState extends State<BangumiDetailScreen> {
                 else if (loading && !metadata)
                   block(const NouveauParagraphSkeleton(), top: 24),
                 if (detail != null) ...[
-                  if (!noEpisode)
-                    block(
-                      RepaintBoundary(
-                        child: _EpisodeGrid(
-                          app: app,
-                          subject: s,
-                          episodes: episodes,
-                          detail: detail,
-                        ),
-                      ),
-                      top: 20,
-                    )
-                  else if (loading)
+                  if (noEpisode && loading)
                     block(const NouveauEpisodeGridSkeleton(), top: 20)
-                  else if (active == 0)
+                  else if (noEpisode && active == 0)
                     block(
                       BgmMessage(
                         context.tr(
@@ -1071,52 +1059,6 @@ class _EpisodePreviewStrip extends StatelessWidget {
           }
         },
       ),
-    );
-  }
-}
-
-class _EpisodeGrid extends StatelessWidget {
-  const _EpisodeGrid({
-    required this.app,
-    required this.detail,
-    required this.episodes,
-    required this.subject,
-  });
-  final AppController app;
-  final AnimeDetail detail;
-  final BangumiSubject subject;
-  final List<BangumiEpisode> episodes;
-  @override
-  Widget build(BuildContext context) {
-    final progress = app.progressFor(subject.slug);
-    final indexed = playbackEpisodes(subject.id, episodes);
-    return NouveauEpisodePillGrid(
-      episodes: [
-        for (final e in detail.episodes)
-          NouveauEpisodeItem(number: e.number, title: e.title, data: e),
-      ],
-      currentEpisodeNumber:
-          progress != null &&
-              detail.episodes.any(
-                (item) =>
-                    item.number == progress.episodeNumber &&
-                    compatibleEpisodeUrls(
-                      progress.episodeWatchUrl,
-                      item.watchUrl,
-                    ),
-              )
-          ? progress.episodeNumber
-          : null,
-      watchedEpisodes: {
-        // Local history includes episodes merely opened. A source-only slot
-        // can be resumed, but it is not a verified watched chapter.
-        for (final v in indexed.entries)
-          if (app.bangumi.episodeState(v.value.id) ==
-              BangumiEpisodeState.watched)
-            v.key,
-      },
-      onSelectEpisode: (e) =>
-          playBgmEpisode(context, app, detail, e.data as EpisodeItem),
     );
   }
 }

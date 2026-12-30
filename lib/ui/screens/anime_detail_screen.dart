@@ -871,7 +871,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         ),
                         crestSize: 56,
                       ),
-                    if (pending || episodes.isNotEmpty) ...[
+                    if (pending) ...[
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 14),
@@ -881,33 +881,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.symmetric(horizontal: hPad),
-                          child: pending
-                              ? const NouveauEpisodeGridSkeleton()
-                              : NouveauEpisodePillGrid(
-                                  episodes: episodes
-                                      .map(
-                                        (ep) => NouveauEpisodeItem(
-                                          number: ep.number,
-                                          title: ep.title,
-                                          data: ep,
-                                        ),
-                                      )
-                                      .toList(),
-                                  currentEpisodeNumber: progress?.episodeNumber,
-                                  watchedEpisodes:
-                                      progress?.watchedEpisodes ??
-                                      const <int>{},
-                                  onSelectEpisode: (item) {
-                                    final ep = item.data as EpisodeItem;
-                                    _openTheater(
-                                      watchUrl: ep.watchUrl,
-                                      initialProgress: progress,
-                                      initialAudio:
-                                          progress?.audio ??
-                                          widget.controller.preferredAudio,
-                                    );
-                                  },
-                                ),
+                          child: const NouveauEpisodeGridSkeleton(),
                         ),
                       ),
                     ],
