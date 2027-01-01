@@ -12,7 +12,7 @@ import 'package:shiori/data/title_folding.dart';
 /// when neither tracker can be reached. Never stores account or episode data.
 class TitleIndex {
   TitleIndex({Future<String> Function()? load}) : _load = load;
-  static const version = '0.3.242';
+  static const version = '0.3.243';
   static const source = 'https://github.com/bangumi-data/bangumi-data';
   final Future<String> Function()? _load;
   _Rows? _ready;

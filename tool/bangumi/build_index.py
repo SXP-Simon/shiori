@@ -30,9 +30,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-VERSION = "0.3.242"
+VERSION = "0.3.243"
 URL = f"https://registry.npmjs.org/bangumi-data/-/bangumi-data-{VERSION}.tgz"
-DIGEST = "461917815274df54396c294fbf455cf32825b8ed0b1976cba8f276be2d31a61a"
+DIGEST = "26f8c56c6c15b74f30e6529a4753cb8cebaec68483047531bc431d5d96cf10c4"
 BROADCAST_SINCE = "2026"
 
 ROOT = Path(__file__).resolve().parents[2]
