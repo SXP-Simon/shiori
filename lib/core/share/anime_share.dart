@@ -120,6 +120,7 @@ class AnimeShare {
     }
     final format = first([bangumi?.platform, aniList?.format, source?.type]);
     final manga = aniList?.isManga ?? false;
+    final volumes = manga ? aniList?.details.volumes : null;
     final count = (bangumi?.type ?? 2) != 2
         ? null
         : [
@@ -142,6 +143,11 @@ class AnimeShare {
           '$count ${manga ? "话" : "集"}'
         else
           '$count ${manga ? "chapter" : "episode"}${count == 1 ? "" : "s"}',
+      if (volumes != null && volumes > 0)
+        if (chinese)
+          '$volumes 卷'
+        else
+          '$volumes volume${volumes == 1 ? "" : "s"}',
     ];
 
     final labels = <String>{};

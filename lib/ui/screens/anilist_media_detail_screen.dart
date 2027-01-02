@@ -545,9 +545,11 @@ class _AniListMediaDetailScreenState extends State<AniListMediaDetailScreen> {
                         controller,
                         title: title,
                         url: media.siteUrl,
-                        subject: media.isManga
-                            ? context.tr('漫画', 'Manga')
-                            : context.tr('番剧', 'anime'),
+                        subject: !media.isManga
+                            ? context.tr('番剧', 'anime')
+                            : media.format == 'NOVEL'
+                            ? context.tr('小说', 'novel')
+                            : context.tr('漫画', 'Manga'),
                         media: media,
                         malUrl: media.idMal == null
                             ? null
