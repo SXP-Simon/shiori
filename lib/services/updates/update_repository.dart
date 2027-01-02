@@ -6,7 +6,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'package:shiori/services/updates/update_model.dart';
 
 /// Fetches and validates GitHub Release metadata & `SHA256SUMS.txt` checksums
-/// for `SXP-Simon/shiori`.
+/// for `umbrae-lab/shiori`.
 class UpdateRepository {
   UpdateRepository({HttpClient Function()? clientFactory})
     : _clientFactory = clientFactory ?? HttpClient.new;

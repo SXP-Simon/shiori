@@ -1,11 +1,11 @@
 # Shiori 界面开发规范
 
-修改界面前先读[仓库约定](../AGENTS.md)。应用从 [Shiori UI 的公开入口](https://github.com/SXP-Simon/shiori-ui/blob/main/lib/shiori_ui.dart)组合界面。组件库负责所有可以独立复用的视觉和交互。两边的工作顺序见[组件开发规范](https://github.com/SXP-Simon/shiori-ui/blob/main/doc/components.zh-CN.md)。
+修改界面前先读[仓库约定](../AGENTS.md)。应用从 [Shiori UI 的公开入口](https://github.com/umbrae-lab/shiori-ui/blob/main/lib/shiori_ui.dart)组合界面。组件库负责所有可以独立复用的视觉和交互。两边的工作顺序见[组件开发规范](https://github.com/umbrae-lab/shiori-ui/blob/main/doc/components.zh-CN.md)。
 
 ## 开始一个界面改动
 
 1. 在应用内搜索同类用法。核对 `pubspec.lock` 中 `shiori_ui` 的 `resolved-ref`，以这个提交实际导出的 API 为准。组件库主干可能更新。
-2. 查[组件目录](https://github.com/SXP-Simon/shiori-ui/blob/main/README.zh-CN.md)和[可运行示例](https://github.com/SXP-Simon/shiori-ui/tree/main/example)。先用现有组件及其变体。若缺少交互或样式，先在组件库扩展，补示例、测试、文档与公共导出。
+2. 查[组件目录](https://github.com/umbrae-lab/shiori-ui/blob/main/README.zh-CN.md)和[可运行示例](https://github.com/umbrae-lab/shiori-ui/tree/main/example)。先用现有组件及其变体。若缺少交互或样式，先在组件库扩展，补示例、测试、文档与公共导出。
 3. 页面把领域对象转换为展示数据，注入本地化文案、受控值、插槽和回调。应用仅导入 `package:shiori_ui/shiori_ui.dart`。禁止导入 `src`、引用相邻仓库源码、复制组件实现、用别名或私有组件绕过边界。
 4. 合入应用前，核对当前产品范围。审查混合 PR 时逐项看改动、依赖和测试。仅提取当前功能可独立使用的部分。改布局时避免同时引入无关媒体类型、站点、权限或存储变更。
 

@@ -1,6 +1,6 @@
 # Shiori 栞
 
-[English](README.md) · **简体中文** · [下载](https://github.com/SXP-Simon/shiori/releases/latest) · [更新日志](CHANGELOG.zh-CN.md)
+[English](README.md) · **简体中文** · [下载](https://github.com/umbrae-lab/shiori/releases/latest) · [更新日志](CHANGELOG.zh-CN.md)
 
 Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客户端。打开放送表看看今天播什么，从上次停下的位置继续看，也可以顺着喜欢的声优找到下一部作品。
 
@@ -21,21 +21,21 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 开始使用
 
-按设备选择下方的 v0.0.8 安装包。也可以在[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)查看所有附件。
+按设备选择下方的 v0.0.8 安装包。也可以在[最新稳定版](https://github.com/umbrae-lab/shiori/releases/latest)查看所有附件。
 
 | 平台 | 下载 | 安装与升级 |
 | --- | --- | --- |
-| Android 7.0 及以上 | [ARM64（推荐）](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-arm64-v8a.apk) · [32 位 ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-x86_64.apk) · [通用包](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-universal.apk) | 大多数手机选 ARM64，不确定时选通用包。打开 APK，按提示允许安装，可覆盖旧版。 |
-| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-windows-x64.zip) | 退出旧版，完整解压到新文件夹，运行 `shiori.exe`。保留同目录的 DLL 和 `data` 文件夹。 |
-| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-linux-x64.deb) | 在兼容的 Ubuntu 或 Debian 桌面系统上，从下载目录运行 `sudo apt install ./Shiori-v0.0.8-linux-x64.deb`。 |
-| macOS | [Apple 芯片 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-x64.zip) | 退出旧版，解压后将 `Shiori.app` 移到「应用程序」。 |
-| iOS 与 iPadOS 13 及以上 | [未签名 IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-ios-unsigned.ipa) | 按 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签。升级请沿用原账户和应用标识。 |
+| Android 7.0 及以上 | [ARM64（推荐）](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-arm64-v8a.apk) · [32 位 ARM](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-armeabi-v7a.apk) · [x86_64](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-x86_64.apk) · [通用包](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-universal.apk) | 大多数手机选 ARM64，不确定时选通用包。打开 APK，按提示允许安装，可覆盖旧版。 |
+| Windows x64 | [ZIP](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-windows-x64.zip) | 退出旧版，完整解压到新文件夹，运行 `shiori.exe`。保留同目录的 DLL 和 `data` 文件夹。 |
+| Linux x64 | [DEB](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-linux-x64.deb) | 在兼容的 Ubuntu 或 Debian 桌面系统上，从下载目录运行 `sudo apt install ./Shiori-v0.0.8-linux-x64.deb`。 |
+| macOS | [Apple 芯片 11+](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-arm64.zip) · [Intel 10.15+](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-x64.zip) | 退出旧版，解压后将 `Shiori.app` 移到「应用程序」。 |
+| iOS 与 iPadOS 13 及以上 | [未签名 IPA](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-ios-unsigned.ipa) | 按 [iOS 安装指南](docs/ios.zh-CN.md)用自己的 Apple 账户签名安装。免费签名通常每 7 天需续签。升级请沿用原账户和应用标识。 |
 
 - **Android** 的 `.apk.gz` 供应用内更新使用。手动安装请下载表中的 APK。
 - **Linux** 包在 Ubuntu 24.04 构建。APT 会安装 GTK 3、`libgles2`、`libmpv2` 等依赖。保存登录信息需解锁系统密钥环。
 - **macOS** 版使用临时签名，未经 Apple 公证。若首次打开受阻，请先核对来源和校验值，再到「系统设置 → 隐私与安全性」选择「仍要打开」（若有此选项）。升级后系统可能要求重新授权访问应用数据。
 
-要尝试[预发布版本](https://github.com/SXP-Simon/shiori/releases)，可在 **设置 → 版本与更新** 打开「接收预发布版本」。
+要尝试[预发布版本](https://github.com/umbrae-lab/shiori/releases)，可在 **设置 → 版本与更新** 打开「接收预发布版本」。
 
 发行附件包含 `SHA256SUMS.txt`。Android、macOS 和 iOS 随包提供 libmpv（LGPL 2.1 或更高版本）和 FFmpeg（LGPL 3 或更高版本）。`android-player-sources.zip` 和 `apple-player-sources.zip` 可与同一标签的应用源码配套使用。详见[许可声明](NOTICES)、[Android 重新链接说明](tool/android/README.md)和 [Apple 播放器源码说明](tool/apple/README.md)。
 
@@ -149,7 +149,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 ## 参与界面开发
 
-修改界面前请读[仓库约定](AGENTS.md)和 [UI 开发规范](docs/ui.zh-CN.md)。所有成品控件、主题样式和复用交互由 [Shiori UI](https://github.com/SXP-Simon/shiori-ui) 统一提供。缺少组件时先在组件库补齐公共 API、示例与测试。应用负责业务、路由、平台集成和本地化文案，依赖与锁文件固定到同一远程提交。
+修改界面前请读[仓库约定](AGENTS.md)和 [UI 开发规范](docs/ui.zh-CN.md)。所有成品控件、主题样式和复用交互由 [Shiori UI](https://github.com/umbrae-lab/shiori-ui) 统一提供。缺少组件时先在组件库补齐公共 API、示例与测试。应用负责业务、路由、平台集成和本地化文案，依赖与锁文件固定到同一远程提交。
 
 本地执行 `(cd tool/ui && dart pub get --enforce-lockfile && dart run check_test.dart && dart run check.dart)` 可运行[界面边界检查](.github/workflows/ui.yml)。涉及视觉变更时请附窄屏、大字号、浅深主题的验证结果。
 
@@ -157,7 +157,7 @@ Shiori 是一款适用于 Android、Windows、Linux、macOS 和 iOS 的番剧客
 
 改动 AniList 请求时，请运行[接口兼容性测试](tool/anilist/README.md)。模拟请求可在本地对照官方 GraphQL 类型和枚举校验，公开读取单独验证。
 
-Linux 桌面版使用 Flutter 3.47.9，其中包含 [X11 窗口缩放修复](https://github.com/flutter/flutter/pull/187626)。其他平台使用 Flutter 3.44.8。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/SXP-Simon/shiori-ui)。
+Linux 桌面版使用 Flutter 3.47.9，其中包含 [X11 窗口缩放修复](https://github.com/flutter/flutter/pull/187626)。其他平台使用 Flutter 3.44.8。Android 需要 JDK 17 和 Android SDK 36。Windows 版在 Windows 上构建，Apple 平台需要 macOS、Xcode 和 CocoaPods。Linux 需安装 `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`。获取依赖时会拉取 [Shiori UI 组件库](https://github.com/umbrae-lab/shiori-ui)。
 
 各平台都需 CMake 3.22 及以上、Ninja 和 C++17 工具链。首次构建或测试时，[ech_http](https://pub.dev/packages/ech_http/versions/0.2.4) 的构建脚本会从 GitHub 下载对应平台的依赖并校验 SHA-256。网络库随安装包提供。
 

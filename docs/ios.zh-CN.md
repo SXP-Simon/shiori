@@ -2,7 +2,7 @@
 
 [English](ios.md) · **简体中文** · [全平台安装说明](../README.zh-CN.md)
 
-Shiori 支持 **iOS 或 iPadOS 13 及以上版本**。签名工具可能要求更高的系统版本。请在[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)展开 **Assets**，下载文件名以 `-ios-unsigned.ipa` 结尾的真机安装包。请在电脑上用自己的 Apple 账户签名后安装。个人使用时，免费账户即可。
+Shiori 支持 **iOS 或 iPadOS 13 及以上版本**。签名工具可能要求更高的系统版本。请在[最新稳定版](https://github.com/umbrae-lab/shiori/releases/latest)展开 **Assets**，下载文件名以 `-ios-unsigned.ipa` 结尾的真机安装包。请在电脑上用自己的 Apple 账户签名后安装。个人使用时，免费账户即可。
 
 ## 用 AltStore Classic 安装 IPA
 

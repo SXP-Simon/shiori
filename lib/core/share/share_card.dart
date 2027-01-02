@@ -157,7 +157,7 @@ class _CardDialogState extends State<_CardDialog> {
       content: widget.content,
       cover: frame,
       backdrop: frame,
-      repoLabel: 'github.com/SXP-Simon/shiori',
+      repoLabel: 'github.com/umbrae-lab/shiori',
       codeSize: 64,
       codeCaption: codeCaption,
       code: code == null

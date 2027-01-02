@@ -274,7 +274,7 @@ class SceneSearchClient {
         contentType: type,
         headers: const {
           'Accept': 'application/json',
-          'User-Agent': 'Shiori (https://github.com/SXP-Simon/shiori)',
+          'User-Agent': 'Shiori (https://github.com/umbrae-lab/shiori)',
         },
         connectTimeout: const Duration(seconds: 8),
         sendTimeout: const Duration(seconds: 12),

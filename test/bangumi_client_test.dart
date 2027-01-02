@@ -785,8 +785,8 @@ void main() {
         expect(
           request.headers['User-Agent'],
           allOf(
-            startsWith('SXP-Simon/shiori/'),
-            contains('https://github.com/SXP-Simon/shiori'),
+            startsWith('umbrae-lab/shiori/'),
+            contains('https://github.com/umbrae-lab/shiori'),
           ),
         );
       }

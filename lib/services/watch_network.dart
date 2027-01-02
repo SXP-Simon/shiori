@@ -277,7 +277,7 @@ enum WatchProbe {
         /* Test host. */
       }
       final agent =
-          'SXP-Simon/shiori/$version (${Platform.operatingSystem}) (https://github.com/SXP-Simon/shiori)';
+          'umbrae-lab/shiori/$version (${Platform.operatingSystem}) (https://github.com/umbrae-lab/shiori)';
       if (BangumiTransport.supports(uri)) {
         // A diagnostic must neither inherit a bearer nor change the route
         // remembered by the active session.

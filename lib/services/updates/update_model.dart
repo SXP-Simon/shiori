@@ -1,6 +1,6 @@
 import 'package:pub_semver/pub_semver.dart';
 
-const String shioriReleaseRepository = 'SXP-Simon/shiori';
+const String shioriReleaseRepository = 'umbrae-lab/shiori';
 final Uri shioriReleasesPage = Uri.https(
   'github.com',
   '/$shioriReleaseRepository/releases',

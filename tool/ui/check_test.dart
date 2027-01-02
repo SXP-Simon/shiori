@@ -118,8 +118,8 @@ Widget example() => const Column(children: [
 
   const sha = '1234567890123456789012345678901234567890';
   const recSha = 'abcdef0123456789abcdef0123456789abcdef01';
-  const url = 'https://github.com/SXP-Simon/shiori-ui.git';
-  const recUrl = 'https://github.com/SXP-Simon/shiori-recommend.git';
+  const url = 'https://github.com/umbrae-lab/shiori-ui.git';
+  const recUrl = 'https://github.com/umbrae-lab/shiori-recommend.git';
   const spec =
       'dependencies: {shiori_ui: {git: {url: "$url", ref: "$sha"}}, shiori_recommend: {git: {url: "$recUrl", ref: "$recSha"}}}';
   const lock =

@@ -659,7 +659,7 @@ packages:
       path: "."
       ref: "91fd1675a4c35b74c1c4fd16b01d709084165601"
       resolved-ref: "91fd1675a4c35b74c1c4fd16b01d709084165601"
-      url: "https://github.com/SXP-Simon/shiori-recommend.git"
+      url: "https://github.com/umbrae-lab/shiori-recommend.git"
     source: git
     version: "0.2.2"
   shiori_ui:
@@ -668,7 +668,7 @@ packages:
       path: "."
       ref: "91b8feeb29e46d75530fac490215d6e0c424e9c0"
       resolved-ref: "91b8feeb29e46d75530fac490215d6e0c424e9c0"
-      url: "https://github.com/SXP-Simon/shiori-ui.git"
+      url: "https://github.com/umbrae-lab/shiori-ui.git"
     source: git
     version: "0.3.0-pre.16"
   sky_engine:

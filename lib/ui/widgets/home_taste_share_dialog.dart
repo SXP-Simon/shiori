@@ -172,7 +172,7 @@ class _TasteShareDialogState extends State<_TasteShareDialog> {
           ),
           facets: activeFacets,
           footerNote: posterContext.tr('来查查最近你的成分', 'Check your anime mix'),
-          footerLink: 'github.com/SXP-Simon/shiori',
+          footerLink: 'github.com/umbrae-lab/shiori',
         ),
       ),
     );

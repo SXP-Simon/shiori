@@ -1,6 +1,6 @@
 # Shiori 更新日志
 
-[English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/SXP-Simon/shiori/releases)
+[English](CHANGELOG.md) · **简体中文** · [下载和历史版本](https://github.com/umbrae-lab/shiori/releases)
 
 ## v0.0.11-pre.1
 

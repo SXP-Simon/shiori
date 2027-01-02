@@ -337,8 +337,8 @@ List<String> checkDependency(String manifest, String lockfile) {
   final lock = loadYaml(lockfile);
   final findings = <String>[];
   const pinnedPackages = [
-    ('shiori_ui', 'https://github.com/SXP-Simon/shiori-ui.git'),
-    ('shiori_recommend', 'https://github.com/SXP-Simon/shiori-recommend.git'),
+    ('shiori_ui', 'https://github.com/umbrae-lab/shiori-ui.git'),
+    ('shiori_recommend', 'https://github.com/umbrae-lab/shiori-recommend.git'),
   ];
   for (final (name, repo) in pinnedPackages) {
     final dependency = spec['dependencies']?[name];

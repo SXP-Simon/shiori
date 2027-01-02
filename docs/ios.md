@@ -2,7 +2,7 @@
 
 **English** · [简体中文](ios.zh-CN.md) · [All platforms](../README.md)
 
-Shiori runs on **iOS or iPadOS 13 or later**. Signing tools may require a newer OS. In [the latest release](https://github.com/SXP-Simon/shiori/releases/latest), expand **Assets** and download the file ending in `-ios-unsigned.ipa`. Use a computer and your own Apple Account to sign and install this IPA on a physical device. A free account works for personal use.
+Shiori runs on **iOS or iPadOS 13 or later**. Signing tools may require a newer OS. In [the latest release](https://github.com/umbrae-lab/shiori/releases/latest), expand **Assets** and download the file ending in `-ios-unsigned.ipa`. Use a computer and your own Apple Account to sign and install this IPA on a physical device. A free account works for personal use.
 
 ## Install the IPA with AltStore Classic
 

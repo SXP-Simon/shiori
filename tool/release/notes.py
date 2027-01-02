@@ -54,5 +54,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", help="Release tag including the v prefix")
     args = parser.parse_args()
-    repository = os.environ.get("GITHUB_REPOSITORY", "SXP-Simon/shiori")
+    repository = os.environ.get("GITHUB_REPOSITORY", "umbrae-lab/shiori")
     print(render(args.tag, repository), end="")

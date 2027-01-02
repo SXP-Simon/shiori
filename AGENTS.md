@@ -1,10 +1,10 @@
 # Shiori 仓库工作约定
 
-Before changing UI, read the [development guide](docs/ui.zh-CN.md). All reusable UI belongs in [shiori-ui](https://github.com/SXP-Simon/shiori-ui). Use its public barrel, add missing controls there first and pin an accessible Git commit here. Run the UI checks below.
+Before changing UI, read the [development guide](docs/ui.zh-CN.md). All reusable UI belongs in [shiori-ui](https://github.com/umbrae-lab/shiori-ui). Use its public barrel, add missing controls there first and pin an accessible Git commit here. Run the UI checks below.
 
 ## 修改界面前先读
 
-**组件统一由 [Shiori UI](https://github.com/SXP-Simon/shiori-ui) 提供。** 先看 [UI 开发规范](docs/ui.zh-CN.md) 和 [组件目录](https://github.com/SXP-Simon/shiori-ui/blob/main/README.zh-CN.md)。在应用里只通过 `package:shiori_ui/shiori_ui.dart` 引用公开接口。
+**组件统一由 [Shiori UI](https://github.com/umbrae-lab/shiori-ui) 提供。** 先看 [UI 开发规范](docs/ui.zh-CN.md) 和 [组件目录](https://github.com/umbrae-lab/shiori-ui/blob/main/README.zh-CN.md)。在应用里只通过 `package:shiori_ui/shiori_ui.dart` 引用公开接口。
 
 - 先查现有组件、变体和主题。缺能力时在 `shiori-ui` 扩展或实现，补上示例、测试和公共导出，再在这里接入。不要在页面私有类里复制组件、手写视觉样式、直接调用其他控件库，或用别名隐藏违规调用。
 - 应用负责页面组合、领域状态、路由、权限、账号隔离、媒体生命周期、资源路径和本地化文案。Flutter 的布局、文本、图标、焦点、语义及原生平台视图可以作为基础设施使用。可复用的按钮、表单、卡片、控制条、绘制、浮层、交互反馈及它们的尺寸、颜色和动效归组件库。

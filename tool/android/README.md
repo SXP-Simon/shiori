@@ -27,7 +27,7 @@ Gradle 从 `android/key.properties` 或 CI 的 `ANDROID_KEYSTORE_PATH`、`ANDROI
 - `filter_assets.dart` 从 Android 副本和 `AssetManifest.bin` 同时移除 media_kit 的 Web HLS 脚本。Android 播放和离线下载仍使用原生播放器和应用自己的下载器。
 - Android Release 使用 `--omit-display-italic`，只从暂存副本和两份清单中移除没有页面引用的 Playfair Display 斜体文件。标题使用正体，AniList 和 Bangumi 的斜体正文使用文楷或等宽字体。保留文楷两种完整字重、Playfair 正体和全部许可。组件库及其他平台的字体不变。若新增斜体标题或改动富文本的字体，请先从 `android/app/build.gradle.kts` 去掉该选项，并复查 `FontManifest.json`。
 - Flutter 的 `NOTICES.Z` 本身是 gzip。Android Release 复用同一个 SDK 的 `zipalign -z` 压缩其中的 Deflate 数据，保留 gzip 头、校验值和原始长度。只有文件变小且解压后逐字节一致才替换。`archive` 仅供构建工具读写中间 ZIP，无需在设备上安装解压组件。
-- 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/SXP-Simon/shiori-ui/blob/f95ba0d3b666bb8b93149b59d5f9f6205c98164d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对 Flutter 资源（包括字体、图标和着色器）重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
+- 组件库保留全字形 TTF，生成方法见 [Shiori UI](https://github.com/umbrae-lab/shiori-ui/blob/f95ba0d3b666bb8b93149b59d5f9f6205c98164d/tool/prepare_shiori_text.py)。使用 SDK 的 `zipalign -z` 对 Flutter 资源（包括字体、图标和着色器）重新做 Deflate 压缩。只有解压内容逐字节相同且确实变小时才替换暂存文件。此步骤会增加全量构建时间。
 - 本地化委托使用 Flutter 提供的中英文实现。更新 intl 或新增界面语言时，检查 `lib/l10n/framework_localizations.dart` 和 `tool/generate_date_formats.dart`，运行 `dart tool/generate_date_formats.dart`，再用 `flutter test test/framework_localizations_test.dart` 对照 Flutter 的默认实现。
 
 Shiori 使用 [media-kit v1.1.7 的 default 构建](https://github.com/media-kit/libmpv-android-video-build/tree/fe8c3ac1a91c09aa6fb1deccbc833f1bafa54768/buildscripts)。构建流程在 APK 对齐和签名前处理原生库。Android 6.0 起支持 [APS2 动态重定位表](https://android.googlesource.com/platform/ndk/+/main/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)与 GNU 哈希，本项目最低版本为 Android 7.0。
@@ -48,7 +48,7 @@ llvm-symbolizer --obj=libmpv.arm64-v8a.debug --inlines 0x8b3174
 
 ## CI 构建与测试输入
 
-[Release 工作流](../../.github/workflows/release.yml)会生成 Android APK、Windows ZIP、Linux amd64 DEB、macOS 两种架构的 ZIP 和 iOS 无签名 IPA，以及 Android 与 Apple 播放器源码包。各平台安装包均可从[最新稳定版](https://github.com/SXP-Simon/shiori/releases/latest)下载。安装方法见[项目说明](../../README.zh-CN.md)与 [iOS 安装指南](../../docs/ios.zh-CN.md)。
+[Release 工作流](../../.github/workflows/release.yml)会生成 Android APK、Windows ZIP、Linux amd64 DEB、macOS 两种架构的 ZIP 和 iOS 无签名 IPA，以及 Android 与 Apple 播放器源码包。各平台安装包均可从[最新稳定版](https://github.com/umbrae-lab/shiori/releases/latest)下载。安装方法见[项目说明](../../README.zh-CN.md)与 [iOS 安装指南](../../docs/ios.zh-CN.md)。
 
 在分支上手动运行只生成产物。可选的 `tag` 使用 `pubspec.yaml` 中去掉构建号的版本并加上 `v`，例如 `v0.0.5-pre.1`。填写时须与应用版本一致。选择 `ports_only` 时关闭对比输入，工作流仅构建 Linux、macOS、iOS 和 Apple 播放器源码包。也可直接运行 [Linux 与 Apple 工作流](../../.github/workflows/platforms.yml)，其唯一输入为可选的 `tag`。版本标签会在关闭测试输入时触发发布。
 

@@ -47,11 +47,11 @@ dependencies:
   wakelock_plus: ^1.4.0
   shiori_ui:
     git:
-      url: https://github.com/SXP-Simon/shiori-ui.git
+      url: https://github.com/umbrae-lab/shiori-ui.git
       ref: 91b8feeb29e46d75530fac490215d6e0c424e9c0
   shiori_recommend:
     git:
-      url: https://github.com/SXP-Simon/shiori-recommend.git
+      url: https://github.com/umbrae-lab/shiori-recommend.git
       ref: 91fd1675a4c35b74c1c4fd16b01d709084165601
 
 dev_dependencies:

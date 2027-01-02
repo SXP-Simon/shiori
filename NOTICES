@@ -37,7 +37,7 @@ the FFmpeg license above.
 
 For source, build options, replacement and relinking instructions see the
 tool/android/README.md in the corresponding Shiori source revision at
-https://github.com/SXP-Simon/shiori
+https://github.com/umbrae-lab/shiori
 The LGPL permits modification of the covered libraries. You can rebuild
 Shiori with your replacement library and sign your own build. Reverse
 engineering for debugging those changes is permitted under the LGPL.

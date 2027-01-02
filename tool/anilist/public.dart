@@ -15,7 +15,7 @@ Future<void> main() async {
       connectTimeout: const Duration(seconds: 12),
       receiveTimeout: const Duration(seconds: 18),
       headers: {
-        'User-Agent': 'Shiori public API check (github.com/SXP-Simon/shiori)',
+        'User-Agent': 'Shiori public API check (github.com/umbrae-lab/shiori)',
       },
     ),
   );

@@ -94,21 +94,21 @@ AppRelease _sampleRelease({String version = '0.0.4'}) {
       ReleaseAsset(
         'Shiori-$tag-arm64-v8a.apk',
         Uri.parse(
-          'https://github.com/SXP-Simon/shiori/releases/download/$tag/Shiori-$tag-arm64-v8a.apk',
+          'https://github.com/umbrae-lab/shiori/releases/download/$tag/Shiori-$tag-arm64-v8a.apk',
         ),
         48 * 1024 * 1024,
       ),
       ReleaseAsset(
         'Shiori-$tag-universal.apk',
         Uri.parse(
-          'https://github.com/SXP-Simon/shiori/releases/download/$tag/Shiori-$tag-universal.apk',
+          'https://github.com/umbrae-lab/shiori/releases/download/$tag/Shiori-$tag-universal.apk',
         ),
         109 * 1024 * 1024,
       ),
       ReleaseAsset(
         'Shiori-$tag-windows-x64.zip',
         Uri.parse(
-          'https://github.com/SXP-Simon/shiori/releases/download/$tag/Shiori-$tag-windows-x64.zip',
+          'https://github.com/umbrae-lab/shiori/releases/download/$tag/Shiori-$tag-windows-x64.zip',
         ),
         49 * 1024 * 1024,
       ),

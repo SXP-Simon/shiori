@@ -95,7 +95,7 @@ void main() {
         encrypted.calls.every(
           (r) =>
               !r.followRedirects &&
-              r.headers['user-agent']!.startsWith('SXP-Simon/shiori/'),
+              r.headers['user-agent']!.startsWith('umbrae-lab/shiori/'),
         ),
         isTrue,
       );

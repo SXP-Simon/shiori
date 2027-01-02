@@ -92,7 +92,7 @@ Maintainer: SXP-Simon <SXP-Simon@users.noreply.github.com>
 Installed-Size: $(du -sk "$pkg" | cut -f1)
 Depends: $dependencies
 Suggests: gnome-keyring
-Homepage: https://github.com/SXP-Simon/shiori
+Homepage: https://github.com/umbrae-lab/shiori
 Description: Anime player and AniList client
  Browse anime, track watch progress, and connect to AniList.
 CONTROL

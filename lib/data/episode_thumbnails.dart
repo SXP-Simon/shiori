@@ -33,7 +33,7 @@ class EpisodeThumbnailService {
                baseUrl: 'https://api.ani.zip',
                connectTimeout: const Duration(seconds: 6),
                receiveTimeout: const Duration(seconds: 8),
-               headers: const {'User-Agent': 'SXP-Simon/shiori'},
+               headers: const {'User-Agent': 'umbrae-lab/shiori'},
              ),
            ),
        _tmdbDio =
@@ -43,7 +43,7 @@ class EpisodeThumbnailService {
                baseUrl: 'https://api.themoviedb.org/3',
                connectTimeout: const Duration(seconds: 6),
                receiveTimeout: const Duration(seconds: 8),
-               headers: const {'User-Agent': 'SXP-Simon/shiori'},
+               headers: const {'User-Agent': 'umbrae-lab/shiori'},
              ),
            ),
        _aniZipEchGet = aniZipEchGet,
@@ -301,7 +301,7 @@ class EpisodeThumbnailService {
       );
       final resp = await client.get(
         uri,
-        headers: const {'User-Agent': 'SXP-Simon/shiori'},
+        headers: const {'User-Agent': 'umbrae-lab/shiori'},
       );
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final decoded = jsonDecode(resp.body);

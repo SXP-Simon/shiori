@@ -1,6 +1,6 @@
 # Shiori 栞
 
-**English** · [简体中文](README.zh-CN.md) · [Downloads](https://github.com/SXP-Simon/shiori/releases/latest) · [Changelog](CHANGELOG.md)
+**English** · [简体中文](README.zh-CN.md) · [Downloads](https://github.com/umbrae-lab/shiori/releases/latest) · [Changelog](CHANGELOG.md)
 
 Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what airs today, pick up an episode where you left off, or follow a favorite voice actor to your next series.
 
@@ -21,21 +21,21 @@ Shiori is an anime app for Android, Windows, Linux, macOS and iOS. Check what ai
 
 ## Get started
 
-Choose the v0.0.8 installer for your device below. The [latest stable release](https://github.com/SXP-Simon/shiori/releases/latest) lists all assets.
+Choose the v0.0.8 installer for your device below. The [latest stable release](https://github.com/umbrae-lab/shiori/releases/latest) lists all assets.
 
 | Platform | Download | Installation and updates |
 | --- | --- | --- |
-| Android 7.0+ | [ARM64 (recommended)](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-arm64-v8a.apk) · [32-bit ARM](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-armeabi-v7a.apk) · [x86_64](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-x86_64.apk) · [Universal](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
-| Windows x64 | [ZIP](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
-| Linux x64 | [DEB](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.8-linux-x64.deb` in the download folder. |
-| macOS | [Apple silicon 11+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-arm64.zip) · [Intel 10.15+](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
-| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/SXP-Simon/shiori/releases/download/v0.0.8/Shiori-v0.0.8-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
+| Android 7.0+ | [ARM64 (recommended)](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-arm64-v8a.apk) · [32-bit ARM](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-armeabi-v7a.apk) · [x86_64](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-x86_64.apk) · [Universal](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-universal.apk) | Choose ARM64 for most phones or Universal if unsure. Open the APK and follow the prompts to install or update. |
+| Windows x64 | [ZIP](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-windows-x64.zip) | Quit Shiori, extract the entire archive to a new folder and run `shiori.exe`. Keep the DLLs and `data` folder alongside it. |
+| Linux x64 | [DEB](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-linux-x64.deb) | On a compatible Ubuntu or Debian desktop, run `sudo apt install ./Shiori-v0.0.8-linux-x64.deb` in the download folder. |
+| macOS | [Apple silicon 11+](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-arm64.zip) · [Intel 10.15+](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-macos-x64.zip) | Quit Shiori, unzip the archive and move `Shiori.app` to Applications. |
+| iOS and iPadOS 13+ | [Unsigned IPA](https://github.com/umbrae-lab/shiori/releases/download/v0.0.8/Shiori-v0.0.8-ios-unsigned.ipa) | Follow the [iOS installation guide](docs/ios.md) to sign with your Apple Account. Free signing usually needs renewal every seven days. Keep the same account and bundle ID for updates. |
 
 - **Android** uses `.apk.gz` for in-app updates. Choose the APK above for manual installation.
 - **Linux** builds use Ubuntu 24.04. APT installs GTK 3, `libgles2`, `libmpv2` and other dependencies. Unlock your system keyring to save sign-ins.
 - **macOS** builds use ad hoc signatures and have no Apple notarization. If macOS blocks the first launch, verify the source and checksum before choosing **System Settings → Privacy & Security → Open Anyway**, if available. After an upgrade, macOS may ask for access to existing app data.
 
-To try [prereleases](https://github.com/SXP-Simon/shiori/releases), enable **Include prereleases** in **Settings → App updates**.
+To try [prereleases](https://github.com/umbrae-lab/shiori/releases), enable **Include prereleases** in **Settings → App updates**.
 
 Release assets include `SHA256SUMS.txt`. Android, macOS and iOS bundle libmpv (LGPL 2.1 or later) and FFmpeg (LGPL 3 or later). The `android-player-sources.zip` and `apple-player-sources.zip` assets pair with the app source from the same tag. See the [notices](NOTICES), [Android relinking instructions](tool/android/README.md) and [Apple player source guide](tool/apple/README.md).
 
@@ -149,7 +149,7 @@ Read posts with inline images, reveal spoilers when you’re ready and follow ne
 
 ## Contributing UI
 
-Read [AGENTS.md](AGENTS.md) and the [UI development guide](docs/ui.zh-CN.md) before editing a screen. Reuse the public [Shiori UI library](https://github.com/SXP-Simon/shiori-ui). Add missing controls, styling, accessibility, examples and component tests there first. This app owns domain state, navigation, platform integration and localized copy. Keep both dependency files on the same published Git commit.
+Read [AGENTS.md](AGENTS.md) and the [UI development guide](docs/ui.zh-CN.md) before editing a screen. Reuse the public [Shiori UI library](https://github.com/umbrae-lab/shiori-ui). Add missing controls, styling, accessibility, examples and component tests there first. This app owns domain state, navigation, platform integration and localized copy. Keep both dependency files on the same published Git commit.
 
 Run the [UI integration checks](.github/workflows/ui.yml) locally with `(cd tool/ui && dart pub get --enforce-lockfile && dart run check_test.dart && dart run check.dart)`. Include narrow, large-text, light and dark layouts when reviewing a visual change.
 
@@ -157,7 +157,7 @@ Run the [UI integration checks](.github/workflows/ui.yml) locally with `(cd tool
 
 When changing AniList requests, run the [API compatibility checks](tool/anilist/README.md). Validate mock operations against the official GraphQL schema locally and check public reads separately.
 
-Build the Linux desktop app with Flutter 3.47.9 for its [X11 window resize fix](https://github.com/flutter/flutter/pull/187626). Use Flutter 3.44.8 on the other platforms. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/SXP-Simon/shiori-ui) during dependency setup.
+Build the Linux desktop app with Flutter 3.47.9 for its [X11 window resize fix](https://github.com/flutter/flutter/pull/187626). Use Flutter 3.44.8 on the other platforms. Android uses JDK 17 and Android SDK 36. Build Windows on Windows and Apple packages on macOS with Xcode and CocoaPods. On Linux, install `clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libssl-dev libmpv-dev dpkg-dev`. Flutter fetches the [Shiori UI components](https://github.com/umbrae-lab/shiori-ui) during dependency setup.
 
 All platforms need CMake 3.22 or later, Ninja and a C++17 toolchain. On the first build or test run, the [ech_http](https://pub.dev/packages/ech_http/versions/0.2.4) build hook downloads its platform dependencies from GitHub and verifies their SHA-256 hashes. The networking library ships with the app.
 

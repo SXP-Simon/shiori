@@ -103,7 +103,7 @@ Future<String> _buildAgent() async {
   } catch (_) {
     // Development runners without the package-info plugin.
   }
-  return 'SXP-Simon/shiori/$version (${Platform.operatingSystem}) (https://github.com/SXP-Simon/shiori)';
+  return 'umbrae-lab/shiori/$version (${Platform.operatingSystem}) (https://github.com/umbrae-lab/shiori)';
 }
 
 String? _userAgent;

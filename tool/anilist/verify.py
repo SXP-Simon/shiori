@@ -30,7 +30,7 @@ def fetch_schema(path: Path):
         headers={
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "Shiori schema check (github.com/SXP-Simon/shiori)",
+            "User-Agent": "Shiori schema check (github.com/umbrae-lab/shiori)",
         },
     )
     with urlopen(request, timeout=30) as response:

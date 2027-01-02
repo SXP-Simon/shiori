@@ -395,7 +395,7 @@ https://9anime.ms/info/s''');
       expect(
         find.descendant(
           of: art,
-          matching: find.text('github.com/SXP-Simon/shiori'),
+          matching: find.text('github.com/umbrae-lab/shiori'),
         ),
         findsOneWidget,
       );
